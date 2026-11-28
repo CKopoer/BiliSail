@@ -14,6 +14,7 @@ import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/workspace_link.dart';
+import '../../../shared/ui/width_layout_builder.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/messages_controller.dart';
 import '../application/message_center_controller.dart';
@@ -185,9 +186,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
         progress: _pagingProgress,
         child: Column(
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                if (constraints.maxWidth < 600 &&
+            WidthLayoutBuilder(
+              builder: (context, width) {
+                if (width < 600 &&
                     (section != InboxSection.private || selectedId != null)) {
                   return const SizedBox.shrink();
                 }
@@ -202,10 +203,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
               },
             ),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final sidebar = constraints.maxWidth >= 1000;
-                  final narrow = constraints.maxWidth < 600;
+              child: WidthLayoutBuilder(
+                builder: (context, width) {
+                  final sidebar = width >= 1000;
+                  final narrow = width < 600;
                   final pages = RetainedTabView<InboxSection>(
                     key: ValueKey(auth.$2),
                     viewKey: const ValueKey('message-section-pager'),
@@ -222,9 +223,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                           if (tab == InboxSection.system)
                             const _SystemWriteMessage(),
                           Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
-                                final wide = constraints.maxWidth >= 720;
+                            child: WidthLayoutBuilder(
+                              builder: (context, width) {
+                                final wide = width >= 720;
                                 final list = _InboxList(
                                   section: tab,
                                   filter: tab == InboxSection.private

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/presentation/input_scope.dart';
+import '../../core/presentation/motion_preferences.dart';
 import '../../core/presentation/workspace_activity.dart';
 import 'featured_navigation_scope.dart';
 
@@ -10,18 +11,20 @@ class BottomNavigationScrollRegion extends StatefulWidget {
   const BottomNavigationScrollRegion({
     super.key,
     required this.destination,
-    required this.enabled,
-    required this.navigationBuilder,
+    required this.navigation,
+    required this.navigationHeight,
+    required this.keyboardOpen,
     required this.child,
-    this.featuredNavigationHeight,
+    this.manualToggle = false,
     this.featuredSidebarNavigation,
   });
 
   final Object destination;
-  final bool enabled;
-  final Widget Function(BuildContext, bool visible)? navigationBuilder;
+  final Widget? navigation;
+  final double navigationHeight;
+  final bool keyboardOpen;
   final Widget child;
-  final double? featuredNavigationHeight;
+  final bool manualToggle;
   final FeaturedNavigation? featuredSidebarNavigation;
 
   @override
@@ -42,9 +45,13 @@ class _BottomNavigationScrollRegionState
   double _wheelTravel = 0;
   Duration? _lastWheelInput;
 
-  bool get _usesFeaturedNavigation => widget.featuredNavigationHeight != null;
+  bool get _usesFeaturedNavigation =>
+      widget.navigation != null && widget.manualToggle;
   bool get _reactsToScrolling =>
-      _active && widget.enabled && !_usesFeaturedNavigation;
+      _active &&
+      widget.navigation != null &&
+      !widget.keyboardOpen &&
+      !widget.manualToggle;
 
   @override
   void didChangeDependencies() {
@@ -57,8 +64,8 @@ class _BottomNavigationScrollRegionState
   void didUpdateWidget(BottomNavigationScrollRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.destination != oldWidget.destination ||
-        widget.featuredNavigationHeight != oldWidget.featuredNavigationHeight ||
-        (!widget.enabled && !_usesFeaturedNavigation)) {
+        widget.navigation == null ||
+        (widget.keyboardOpen && !widget.manualToggle)) {
       _reset();
     }
   }
@@ -153,47 +160,83 @@ class _BottomNavigationScrollRegionState
 
   @override
   Widget build(BuildContext context) {
-    final navigation = widget.navigationBuilder?.call(context, _visible);
-    final featuredHeight = widget.featuredNavigationHeight;
+    final navigation = widget.navigation;
+    final showBar = navigation != null && _visible && !widget.keyboardOpen;
     return Stack(
       fit: StackFit.expand,
       children: [
-        Column(
-          children: [
-            Expanded(
-              child: FeaturedNavigationScope(
-                navigation: _usesFeaturedNavigation
-                    ? (
-                        placement: FeaturedNavigationPlacement.bottom,
-                        visible: _visible,
-                        onToggle: _toggleFeaturedNavigation,
-                      )
-                    : widget.featuredSidebarNavigation,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: Listener(
-                    onPointerSignal: _onPointerSignal,
-                    child: widget.child,
-                  ),
-                ),
+        // Resize the viewport once per toggle. Only the bar moves on animation ticks.
+        Padding(
+          padding: EdgeInsets.only(
+            bottom: showBar ? widget.navigationHeight : 0,
+          ),
+          child: FeaturedNavigationScope(
+            navigation: _usesFeaturedNavigation
+                ? (
+                    placement: FeaturedNavigationPlacement.bottom,
+                    visible: _visible,
+                    onToggle: _toggleFeaturedNavigation,
+                  )
+                : widget.featuredSidebarNavigation,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: Listener(
+                onPointerSignal: _onPointerSignal,
+                child: widget.child,
               ),
             ),
-            if (featuredHeight == null)
-              ?navigation
-            else if (_visible && widget.enabled)
-              // The bar animates separately without resizing the pager.
-              SizedBox(height: featuredHeight),
-          ],
+          ),
         ),
-        if (featuredHeight != null && navigation != null)
+        if (navigation != null)
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            height: featuredHeight,
-            child: ClipRect(child: navigation),
+            height: widget.navigationHeight,
+            child: ClipRect(
+              child: _animatedNavigation(context, navigation, visible: showBar),
+            ),
           ),
       ],
+    );
+  }
+
+  Widget _animatedNavigation(
+    BuildContext context,
+    Widget navigation, {
+    required bool visible,
+  }) {
+    final animate =
+        _active && !widget.keyboardOpen && !shouldReduceMotion(context);
+    final target = visible ? 1.0 : 0.0;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: target, end: target),
+      duration: animate ? const Duration(milliseconds: 180) : Duration.zero,
+      curve: Curves.easeOutCubic,
+      child: TickerMode(
+        enabled: _active && visible,
+        child: RepaintBoundary(child: navigation),
+      ),
+      builder: (context, value, child) {
+        final progress = animate ? value : target;
+        final interactive = _active && visible && progress == 1;
+        return Offstage(
+          offstage: progress == 0,
+          child: ExcludeFocus(
+            excluding: !interactive,
+            child: ExcludeSemantics(
+              excluding: !interactive,
+              child: IgnorePointer(
+                ignoring: !interactive,
+                child: FractionalTranslation(
+                  translation: Offset(0, 1 - progress),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -1001,26 +1001,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   Expanded(
                     child: BottomNavigationScrollRegion(
                       destination: (tab.id, tab.location),
-                      enabled:
-                          bottomNavigation &&
-                          View.of(context).viewInsets.bottom == 0,
-                      featuredNavigationHeight:
-                          bottomNavigation && tab.isFeatured
-                          ? _bottomNavigationHeight
+                      navigation: bottomNavigation
+                          ? _bottomNavigation(context)
                           : null,
+                      navigationHeight: _bottomNavigationHeight,
+                      // Scaffold removes the keyboard insets from its body's MediaQuery.
+                      keyboardOpen: View.of(context).viewInsets.bottom > 0,
+                      manualToggle: tab.isFeatured,
                       featuredSidebarNavigation:
                           !compact && (tab.isFeatured || tab.isStory)
                           ? (
                               placement: FeaturedNavigationPlacement.sidebar,
                               visible: !_sidebarCollapsed,
                               onToggle: _toggleSidebar,
-                            )
-                          : null,
-                      navigationBuilder: bottomNavigation
-                          ? (context, visible) => _animatedBottomNavigation(
-                              context,
-                              scrollVisible: visible,
-                              featured: tab.isFeatured,
                             )
                           : null,
                       child: Row(
@@ -1889,53 +1882,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
               ),
             ),
           ],
-        );
-      },
-    );
-  }
-
-  Widget _animatedBottomNavigation(
-    BuildContext context, {
-    required bool scrollVisible,
-    required bool featured,
-  }) {
-    // Scaffold clears the body's insets. Read the view to hide immediately
-    // when the keyboard opens, including during a scroll-driven transition.
-    final keyboardOpen = View.of(context).viewInsets.bottom > 0;
-    final animateVisibility = !keyboardOpen && !shouldReduceMotion(context);
-    final target = scrollVisible && !keyboardOpen ? 1.0 : 0.0;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: target, end: target),
-      duration: animateVisibility
-          ? const Duration(milliseconds: 180)
-          : Duration.zero,
-      curve: Curves.easeOutCubic,
-      child: _bottomNavigation(context),
-      builder: (context, value, child) {
-        final progress = animateVisibility ? value : target;
-        if (progress == 0) {
-          return const SizedBox.shrink();
-        }
-        return ExcludeFocus(
-          excluding: progress < 1,
-          child: ExcludeSemantics(
-            excluding: progress < 1,
-            child: IgnorePointer(
-              ignoring: progress < 1,
-              child: featured
-                  ? FractionalTranslation(
-                      translation: Offset(0, 1 - progress),
-                      child: Opacity(opacity: progress, child: child),
-                    )
-                  : ClipRect(
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        heightFactor: progress,
-                        child: Opacity(opacity: progress, child: child),
-                      ),
-                    ),
-            ),
-          ),
         );
       },
     );

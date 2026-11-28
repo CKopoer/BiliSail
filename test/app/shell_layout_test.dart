@@ -862,6 +862,7 @@ void main() {
           final search = find.byKey(const ValueKey('workspace-search'));
           final before = tester.getSize(content).height;
           final navigationHeight = tester.getSize(navigation).height;
+          final barTop = tester.getTopLeft(navigation).dy;
           tester.widget<TextField>(search).controller!.text = '保留草稿';
           await tester.showKeyboard(search);
           tester.view.viewInsets = const FakeViewPadding(bottom: 320);
@@ -874,24 +875,12 @@ void main() {
             expect(tester.getSize(content).height, before);
             expect(navigation.hitTestable(), findsOneWidget);
           } else {
-            expect(tester.getSize(content).height, before + navigationHeight);
+            expect(tester.getSize(content).height, before);
             await tester.pump(const Duration(milliseconds: 60));
+            expect(tester.getSize(content).height, before);
             expect(
-              tester.getSize(content).height,
-              inExclusiveRange(before, before + navigationHeight),
-            );
-            expect(
-              tester
-                  .widget<Opacity>(
-                    find
-                        .ancestor(
-                          of: navigation,
-                          matching: find.byType(Opacity),
-                        )
-                        .first,
-                  )
-                  .opacity,
-              inExclusiveRange(0.0, 1.0),
+              tester.getTopLeft(navigation).dy,
+              inExclusiveRange(barTop, barTop + navigationHeight),
             );
             expect(navigation.hitTestable(), findsNothing);
           }
