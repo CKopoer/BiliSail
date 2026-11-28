@@ -5261,9 +5261,7 @@ void main() {
       (tester) async {
         final engine = _FakeEngine();
         final session = _session(engine);
-        final geometry = FeaturedControlsGeometry();
         addTearDown(session.close);
-        addTearDown(geometry.dispose);
         await tester.pumpWidget(
           _app(
             session,
@@ -5274,7 +5272,7 @@ void main() {
             onBack: () {},
             onHome: () {},
             showNavigationInPlayer: true,
-            featuredGeometry: geometry,
+            featured: true,
             featuredNavigationPlacement: placement,
           ),
         );
@@ -5332,9 +5330,7 @@ void main() {
       final engine = _FakeEngine();
       final session = _session(engine);
       final window = _FakeWindowService();
-      final geometry = FeaturedControlsGeometry();
       addTearDown(session.close);
-      addTearDown(geometry.dispose);
       await tester.pumpWidget(
         _app(
           session,
@@ -5342,7 +5338,7 @@ void main() {
           AppSettings(playerControlsMode: PlayerControlsMode.click),
           width: width,
           playerHeight: 440,
-          featuredGeometry: geometry,
+          featured: true,
         ),
       );
       await _pumpFrames(tester);
@@ -5359,21 +5355,22 @@ void main() {
           )
           .first;
       final actions = find.byType(FeaturedVideoActions);
+      final overlay = find.byType(FeaturedVideoOverlay);
+      double opacity() =>
+          tester.widget<FeaturedVideoOverlay>(overlay).controlsOpacity.value;
       final surface = _surfacePoint(tester);
       (Rect, Rect) positions() =>
           (tester.getRect(title), tester.getRect(comments));
       final hiddenPosition = positions();
       final initialPlayback = engine.currentSnapshot.desiredPlaying;
       final heatHeight = width < 600 ? 16.0 : 24.0;
-      final playerEdge = tester
-          .getBottomLeft(find.byType(FeaturedVideoOverlay))
-          .dy;
+      final playerEdge = tester.getBottomLeft(overlay).dy;
       void expectDockedAt(double bottom) {
         expect(tester.getRect(identity).bottom, moreOrLessEquals(bottom));
         expect(tester.getRect(actions).bottom, moreOrLessEquals(bottom));
       }
 
-      expect(geometry.opacity.value, 0);
+      expect(opacity(), 0);
       expectDockedAt(playerEdge - 12);
 
       Future<void> tapSurface() async {
@@ -5463,7 +5460,6 @@ void main() {
       );
       final plainControlsHeight = tester.getSize(controls).height;
       final visiblePosition = positions();
-      expect(geometry.height.value, plainControlsHeight);
       expectDockedAt(tester.getRect(controls).top - 4);
       await checkHover(visible: true);
 
@@ -5476,11 +5472,10 @@ void main() {
         span: engine.currentSnapshot.duration,
         points: const [HighEnergyPoint(0, 0), HighEnergyPoint(1, 1)],
       );
-      await _pumpFrames(tester);
+      await tester.pump();
       expect(highEnergy, findsOneWidget);
       expect(tester.getSize(controls).height, plainControlsHeight + heatHeight);
       expect(tester.getRect(slider), sliderRect);
-      expect(geometry.height.value, plainControlsHeight + heatHeight);
       expectDockedAt(tester.getRect(controls).top - 4);
 
       await tapSurface();
@@ -5489,7 +5484,7 @@ void main() {
       session.highEnergy.value = null;
       await _pumpFrames(tester);
       expect(highEnergy, findsNothing);
-      expect(geometry.opacity.value, 0);
+      expect(opacity(), 0);
       expect(positions(), hiddenPosition);
       expect(engine.currentSnapshot.desiredPlaying, initialPlayback);
 
@@ -5570,10 +5565,8 @@ void main() {
     (tester) async {
       final engine = _FakeEngine();
       final session = _session(engine);
-      final geometry = FeaturedControlsGeometry();
       final window = _FakeWindowService();
       addTearDown(session.close);
-      addTearDown(geometry.dispose);
 
       Future<void> setMode(PlayerControlsMode mode) async {
         await tester.pumpWidget(
@@ -5581,7 +5574,7 @@ void main() {
             session,
             window,
             AppSettings(playerControlsMode: mode),
-            featuredGeometry: geometry,
+            featured: true,
             playerHeight: 440,
           ),
         );
@@ -5650,9 +5643,7 @@ void main() {
         const FakeAccessibilityFeatures(reduceMotion: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final session = _session(_FakeEngine());
-    final geometry = FeaturedControlsGeometry();
     addTearDown(session.close);
-    addTearDown(geometry.dispose);
     await tester.pumpWidget(
       _app(
         session,
@@ -5660,20 +5651,25 @@ void main() {
         const AppSettings.defaults(),
         width: 360,
         playerHeight: 440,
-        featuredGeometry: geometry,
+        featured: true,
       ),
     );
     await _pumpFrames(tester);
-    final edge = tester.getRect(find.byType(FeaturedVideoOverlay)).bottom;
+    final overlay = find.byType(FeaturedVideoOverlay);
+    final edge = tester.getRect(overlay).bottom;
     final actions = find.byType(FeaturedVideoActions);
+    final controls = find.byKey(const ValueKey('player-controls'));
     final surface = find.byKey(const ValueKey('player-surface-tap-target'));
     for (final opacity in [1.0, 0.0]) {
       tester.widget<GestureDetector>(surface).onTap!();
       await tester.pump();
-      expect(geometry.opacity.value, opacity);
+      expect(
+        tester.widget<FeaturedVideoOverlay>(overlay).controlsOpacity.value,
+        opacity,
+      );
       expect(
         tester.getRect(actions).bottom,
-        edge - (opacity == 1 ? geometry.height.value + 4 : 12),
+        edge - (opacity == 1 ? tester.getSize(controls).height + 4 : 12),
       );
     }
     await tester.pumpWidget(const SizedBox());
@@ -12034,7 +12030,7 @@ Widget _app(
   bool showNavigationInPlayer = false,
   SettingsRepository? settingsRepository,
   VoidCallback? onToggleComments,
-  FeaturedControlsGeometry? featuredGeometry,
+  bool featured = false,
   FeaturedNavigationPlacement? featuredNavigationPlacement,
   ContentLink link = const ContentLink(),
 }) => ProviderScope(
@@ -12084,7 +12080,7 @@ Widget _app(
                   child: AspectRatio(
                     aspectRatio: 16 / 9,
                     child: _wrapFeaturedPlayer(
-                      featuredGeometry,
+                      featured,
                       PlaybackPanel(
                         detail: target == null ? _detail : null,
                         part: target == null ? _part : null,
@@ -12114,36 +12110,31 @@ Widget _app(
 );
 
 Widget _wrapFeaturedPlayer(
-  FeaturedControlsGeometry? geometry,
+  bool featured,
   Widget player, {
   required FeaturedNavigationPlacement? navigationPlacement,
 }) {
-  if (geometry == null) return player;
+  if (!featured) return player;
   var showOverlays = true;
   var showNavigation = true;
   return StatefulBuilder(
     builder: (context, setState) {
       final content = FeaturedPlayerMouseRegion(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            FeaturedPagingScope(
-              showVideoOverlays: showOverlays,
-              onToggleVideoOverlays: () =>
-                  setState(() => showOverlays = !showOverlays),
-              controlsGeometry: geometry,
-              child: player,
-            ),
-            if (showOverlays)
-              FeaturedVideoOverlay(
-                detail: _detail,
-                controlsGeometry: geometry,
-                onLogin: () {},
-                onOpenUser: (_) {},
-                onShowDescription: () {},
-                onShowComments: () {},
-              ),
-          ],
+        child: FeaturedPagingScope(
+          showVideoOverlays: showOverlays,
+          onToggleVideoOverlays: () =>
+              setState(() => showOverlays = !showOverlays),
+          videoOverlay: showOverlays
+              ? (opacity) => FeaturedVideoOverlay(
+                  detail: _detail,
+                  controlsOpacity: opacity,
+                  onLogin: () {},
+                  onOpenUser: (_) {},
+                  onShowDescription: () {},
+                  onShowComments: () {},
+                )
+              : null,
+          child: player,
         ),
       );
       return FeaturedNavigationScope(

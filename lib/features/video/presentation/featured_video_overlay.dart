@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
-import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/user_follow_button.dart';
 import '../../../shared/ui/video_card.dart';
@@ -17,7 +16,7 @@ class FeaturedVideoOverlay extends StatelessWidget {
   const FeaturedVideoOverlay({
     super.key,
     required this.detail,
-    required this.controlsGeometry,
+    required this.controlsOpacity,
     required this.onLogin,
     required this.onOpenUser,
     required this.onShowDescription,
@@ -25,23 +24,25 @@ class FeaturedVideoOverlay extends StatelessWidget {
   });
 
   final VideoDetail detail;
-  final FeaturedControlsGeometry controlsGeometry;
+  final ValueListenable<double> controlsOpacity;
   final VoidCallback onLogin, onShowDescription, onShowComments;
   final ValueChanged<UserId> onOpenUser;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: controlsGeometry.height,
-    child: _FeaturedVideoIdentity(
+  Widget build(BuildContext context) {
+    final identity = _FeaturedVideoIdentity(
       detail: detail,
       onLogin: onLogin,
       onOpenUser: onOpenUser,
       onShowDescription: onShowDescription,
-    ),
-    builder: (context, height, identity) => LayoutBuilder(
+    );
+    return LayoutBuilder(
       builder: (context, bounds) {
         const margin = _FeaturedOverlayPlacement.margin;
-        final raisedBottom = (height + 4).clamp(margin, double.infinity);
+        final raisedBottom = (bounds.maxHeight - bounds.minHeight + 4).clamp(
+          margin,
+          double.infinity,
+        );
         final horizontal =
             bounds.maxHeight - raisedBottom <
             FeaturedVideoActions.verticalHeight(context);
@@ -55,7 +56,7 @@ class FeaturedVideoOverlay extends StatelessWidget {
             horizontal && bounds.maxWidth - actionsWidth - 3 * margin < 190;
         return Flow(
           delegate: _FeaturedOverlayPlacement(
-            opacity: controlsGeometry.opacity,
+            opacity: controlsOpacity,
             lift: raisedBottom - margin,
             cardWidth:
                 (bounds.maxWidth -
@@ -66,7 +67,7 @@ class FeaturedVideoOverlay extends StatelessWidget {
             stackAboveActions: stackAboveActions,
           ),
           children: [
-            identity!,
+            identity,
             VideoActionsScope(
               detail: detail,
               onLogin: onLogin,
@@ -78,8 +79,8 @@ class FeaturedVideoOverlay extends StatelessWidget {
           ],
         );
       },
-    ),
-  );
+    );
+  }
 }
 
 /// Both children keep their layout and repaint boundaries throughout the fade.

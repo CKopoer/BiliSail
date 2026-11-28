@@ -587,27 +587,26 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
         picture: (inline) => _slotPicture(item.id, pictureCid, inline),
         foreground: !selected
             ? null
-            : (inline) => _FeaturedPlayerLayers(
+            : (inline) => FeaturedPlayerMouseRegion(
                 key: ValueKey(part?.cid),
-                player: (geometry) => _player(
+                child: _player(
                   item,
                   detail,
                   part,
                   inline,
-                  controlsGeometry: geometry,
                   seed: seed,
                   failed: result?.hasError == true,
+                  overlay: active && _showVideoOverlays && detail != null
+                      ? (opacity) => FeaturedVideoOverlay(
+                          detail: detail,
+                          controlsOpacity: opacity,
+                          onLogin: widget.onLogin,
+                          onOpenUser: widget.onOpenUser,
+                          onShowDescription: () => _toggle(_Info.description),
+                          onShowComments: () => _toggle(_Info.comments),
+                        )
+                      : null,
                 ),
-                overlay: active && _showVideoOverlays && detail != null
-                    ? (geometry) => FeaturedVideoOverlay(
-                        detail: detail,
-                        controlsGeometry: geometry,
-                        onLogin: widget.onLogin,
-                        onOpenUser: widget.onOpenUser,
-                        onShowDescription: () => _toggle(_Info.description),
-                        onShowComments: () => _toggle(_Info.comments),
-                      )
-                    : null,
               ),
       ),
     );
@@ -654,7 +653,7 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
     VideoDetail? detail,
     VideoPart? part,
     FeaturedInlinePicture inline, {
-    required FeaturedControlsGeometry controlsGeometry,
+    required FeaturedOverlayBuilder? overlay,
     required bool seed,
     required bool failed,
   }) {
@@ -662,10 +661,16 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
       return const Center(child: CircularProgressIndicator());
     }
     if (detail == null || part == null) {
-      return StateView.error(
+      final error = StateView.error(
         message: detail == null ? '视频详情加载失败' : '找不到此视频分 P',
         onAction: () => ref.invalidate(videoDetailProvider(item.id)),
       );
+      return overlay == null
+          ? error
+          : Stack(
+              fit: StackFit.expand,
+              children: [error, overlay(const AlwaysStoppedAnimation(0.0))],
+            );
     }
     return RecommendationPlaybackScope(
       value: seed ? widget.seedAttribution : item.recommendationPlayback,
@@ -675,7 +680,7 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
             : const ContentLink(),
         child: FeaturedPagingScope(
           inlinePicture: _preparingSession == null ? null : inline,
-          controlsGeometry: controlsGeometry,
+          videoOverlay: overlay,
           showVideoOverlays: _showVideoOverlays,
           onToggleVideoOverlays: _toggleVideoOverlays,
           child: PlaybackPageCommands(
@@ -740,35 +745,6 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
                 ),
         ),
       ],
-    ),
-  );
-}
-
-/// The active card owns the inset so a swipe cannot reuse the previous bar.
-final class _FeaturedPlayerLayers extends StatefulWidget {
-  const _FeaturedPlayerLayers({super.key, required this.player, this.overlay});
-
-  final Widget Function(FeaturedControlsGeometry) player;
-  final Widget Function(FeaturedControlsGeometry)? overlay;
-
-  @override
-  State<_FeaturedPlayerLayers> createState() => _FeaturedPlayerLayersState();
-}
-
-final class _FeaturedPlayerLayersState extends State<_FeaturedPlayerLayers> {
-  final _geometry = FeaturedControlsGeometry();
-
-  @override
-  void dispose() {
-    _geometry.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FeaturedPlayerMouseRegion(
-    child: Stack(
-      fit: StackFit.expand,
-      children: [widget.player(_geometry), ?widget.overlay?.call(_geometry)],
     ),
   );
 }

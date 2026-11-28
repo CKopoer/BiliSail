@@ -5,6 +5,7 @@ import 'package:bili_player/bili_player.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/ui/app_cover_image.dart';
+import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/playback_page_commands.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
 import '../application/playback_session.dart';
@@ -31,7 +32,7 @@ class AudioPlaybackView extends StatelessWidget {
     this.completedOverlay,
     this.infoToggle,
     this.overlayToggle,
-    this.onControlsInsetChanged,
+    this.featuredOverlay,
   });
 
   final PlaybackSession session;
@@ -43,20 +44,14 @@ class AudioPlaybackView extends StatelessWidget {
   final Widget? completedOverlay;
   final Widget? infoToggle;
   final Widget? overlayToggle;
-  final ValueChanged<double>? onControlsInsetChanged;
+  final Widget? featuredOverlay;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final ready =
         !session.isResolving && session.media != null && session.error == null;
-    onControlsInsetChanged?.call(
-      _verticalPadding +
-          _audioTimelineHeight +
-          _audioToolbarHeight +
-          (session.error == null ? 0 : _audioErrorHeight),
-    );
-    return Material(
+    final content = Material(
       key: const ValueKey('audio-playback-view'),
       color: scheme.surfaceContainer,
       child: SafeArea(
@@ -327,6 +322,30 @@ class AudioPlaybackView extends StatelessWidget {
           ),
         ),
       ),
+    );
+    final overlay = featuredOverlay;
+    if (overlay == null) return content;
+    final toolbarHeight =
+        _verticalPadding +
+        _audioTimelineHeight +
+        _audioToolbarHeight +
+        (session.error == null ? 0 : _audioErrorHeight);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        LayoutBuilder(
+          builder: (context, bounds) => Align(
+            child: ConstrainedBox(
+              constraints: featuredOverlayConstraints(
+                bounds.biggest,
+                toolbarHeight,
+              ),
+              child: overlay,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

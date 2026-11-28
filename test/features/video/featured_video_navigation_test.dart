@@ -19,6 +19,7 @@ import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
 import 'package:bilisail/shared/ui/featured_navigation_scope.dart';
+import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/measured_list_view.dart';
 import 'package:bilisail/shared/ui/playback_page_commands.dart';
 import 'package:flutter/gestures.dart';
@@ -518,8 +519,11 @@ Widget _screen(
   playerBuilder: (context, detail, part) => ColoredBox(
     key: ValueKey('playing-${part.cid}'),
     color: Colors.black,
-    child: withEditor
-        ? Center(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        if (withEditor)
+          Center(
             key: const ValueKey('test-controls'),
             child: SizedBox(
               width: 160,
@@ -537,13 +541,16 @@ Widget _screen(
                 ],
               ),
             ),
-          )
-        : withNavigationToggle
-        ? const Align(
+          ),
+        if (withNavigationToggle)
+          const Align(
             alignment: Alignment.topCenter,
             child: Material(child: FeaturedNavigationToggle()),
-          )
-        : const SizedBox.expand(),
+          ),
+        ?FeaturedPagingScope.maybeOf(context)?.videoOverlay
+            ?.call(const AlwaysStoppedAnimation(0.0)),
+      ],
+    ),
   ),
   onLogin: () {},
   onOpenUser: (_) {},

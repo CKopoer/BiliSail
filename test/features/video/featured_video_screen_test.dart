@@ -353,23 +353,28 @@ void main() {
                   ),
                   playerBuilder: (context, detail, part) {
                     final featured = FeaturedPagingScope.maybeOf(context)!;
-                    if (part.cid == '0') {
-                      featured.controlsGeometry?.reportHeight(80);
-                    }
                     return ColoredBox(
                       key: ValueKey('playing-${part.cid}'),
                       color: Colors.black,
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        child: IconButton(
-                          key: const ValueKey('toggle-test-overlays'),
-                          onPressed: featured.onToggleVideoOverlays,
-                          icon: Icon(
-                            featured.showVideoOverlays
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Align(
+                            alignment: Alignment.topRight,
+                            child: IconButton(
+                              key: const ValueKey('toggle-test-overlays'),
+                              onPressed: featured.onToggleVideoOverlays,
+                              icon: Icon(
+                                featured.showVideoOverlays
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                              ),
+                            ),
                           ),
-                        ),
+                          ?featured.videoOverlay?.call(
+                            const AlwaysStoppedAnimation(0.0),
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -385,14 +390,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(videos.details, [videos.items[0].id]);
       final overlay = find.byType(FeaturedVideoOverlay);
-      expect(
-        tester
-            .widget<FeaturedVideoOverlay>(overlay)
-            .controlsGeometry
-            .height
-            .value,
-        80,
-      );
+      expect(find.text('片段 0'), findsOneWidget);
       final pager = find.byType(PageView);
       final drag = await tester.startGesture(tester.getCenter(pager));
       await drag.moveBy(const Offset(0, -120));
@@ -403,14 +401,7 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
-      expect(
-        tester
-            .widget<FeaturedVideoOverlay>(overlay)
-            .controlsGeometry
-            .height
-            .value,
-        0,
-      );
+      expect(find.text('片段 1'), findsOneWidget);
       final reverse = await tester.startGesture(tester.getCenter(pager));
       await reverse.moveBy(const Offset(0, 120));
       await tester.pump();

@@ -18,9 +18,13 @@ import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/video/application/featured_video_preparation.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
+import 'package:bilisail/features/video/presentation/featured_video_overlay.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
+import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -120,6 +124,107 @@ class _PagingEngine extends CardFakeEngine {
 }
 
 void main() {
+  testWidgets(
+    'wheel and key switches dock dynamic overlays on their first frame',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 340);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final videos = _Videos(count: 2);
+      final feed = FeaturedFeedController(
+        videos,
+        FeaturedSource.desktop,
+        RecommendationFilter(const RecommendationSettings.defaults()),
+      );
+      final session = PlaybackSession(
+        engine: CardFakeEngine(),
+        repository: SystemMediaFixtureRepository(),
+        progress: SystemMediaFixtureProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      final window = FakePlaybackWindowService(
+        viewId: tester.view.viewId,
+        setFullScreen: (_) async {},
+        activate: () async {},
+      );
+      final settings = const AppSettings.defaults().copyWith(
+        playerControlsMode: PlayerControlsMode.dynamic,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            videoRepositoryProvider.overrideWithValue(videos),
+            playbackSessionProvider.overrideWithValue(session),
+          ],
+          child: InputTestApp(
+            home: Scaffold(
+              body: FeaturedVideoScreen(
+                createController: () => feed,
+                splitWidth: 1000,
+                onLogin: () {},
+                onOpenUser: (_) {},
+                playerBuilder: (_, detail, part) => PlaybackPanel(
+                  detail: detail,
+                  part: part,
+                  settings: settings,
+                  window: window,
+                  onToggleComments: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final overlay = find.byType(FeaturedVideoOverlay);
+      final actions = find.byType(FeaturedVideoActions);
+      final toolbar = find.byKey(const ValueKey('player-controls'));
+
+      Future<void> checkSwitch(int target) async {
+        var overlayFrames = 0;
+        for (var frame = 0; frame < 24; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (feed.selected != target || overlay.evaluate().isEmpty) continue;
+          overlayFrames++;
+          final identity = find
+              .ancestor(
+                of: find.text(videos.items[target].title),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Material && widget.color == Colors.black54,
+                ),
+              )
+              .first;
+          expect(toolbar.hitTestable(), findsOneWidget);
+          final dock = tester.getTopLeft(toolbar).dy - 4;
+          expect(
+            tester.widget<FeaturedVideoActions>(actions).horizontal,
+            isTrue,
+          );
+          expect(tester.getRect(actions).bottom, moreOrLessEquals(dock));
+          expect(tester.getRect(identity).bottom, moreOrLessEquals(dock));
+        }
+        expect(feed.selected, target);
+        expect(overlayFrames, greaterThan(1));
+      }
+
+      tester.binding.handlePointerEvent(
+        const PointerScrollEvent(
+          kind: PointerDeviceKind.mouse,
+          position: Offset(400, 100),
+          scrollDelta: Offset(0, 120),
+        ),
+      );
+      await checkSwitch(1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await checkSwitch(0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
   testWidgets(
     'the feed retains details for the last 8 visited parts across navigation',
     (tester) async {

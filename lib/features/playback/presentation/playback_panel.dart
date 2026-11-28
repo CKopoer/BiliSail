@@ -1318,6 +1318,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   _ControlsLayout? _cachedControlsLayout;
   final _swipeSeekPreview = ValueNotifier<Duration?>(null);
   final FocusNode _focusNode = FocusNode(debugLabel: 'video player');
+  final _featuredControlsOpacity = ValueNotifier(0.0);
   final GlobalKey _playerBoundsKey = GlobalKey();
   bool _composeExpanded = false;
   final GlobalKey _composerKey = GlobalKey();
@@ -1495,6 +1496,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     FocusManager.instance.removeListener(_onControlsFocusChanged);
     widget.shortcuts.endTouchHold();
     _swipeSeekPreview.dispose();
+    _featuredControlsOpacity.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -1953,7 +1955,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     final featured = widget.fullScreen
         ? null
         : FeaturedPagingScope.maybeOf(context);
-    final geometry = featured?.controlsGeometry;
+    final videoOverlay = featured?.videoOverlay?.call(_featuredControlsOpacity);
     final usesSlotPicture = featured?.inlinePicture != null;
     final featuredNavigation = featured == null
         ? null
@@ -2045,7 +2047,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                       completedOverlay: completedOverlay,
                       infoToggle: infoToggle,
                       overlayToggle: overlayToggle,
-                      onControlsInsetChanged: geometry?.showAudioToolbar,
+                      featuredOverlay: featured?.videoOverlay?.call(
+                        const AlwaysStoppedAnimation(1.0),
+                      ),
                       navigation: ValueListenableBuilder<PlaybackNavigation?>(
                         valueListenable: widget.navigation,
                         builder: (context, actions, _) => Row(
@@ -2585,7 +2589,6 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                             Positioned.fill(
                               child: _BottomPlayerLayers(
                                 controlsVisible: controls && widget.active,
-                                onControlsInsetChanged: geometry?.reportHeight,
                                 subtitleBottomPadding:
                                     settings.subtitleBottomPadding,
                                 sponsorBlockBottomPadding:
@@ -2710,7 +2713,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                       child: _controlsVisibility(
                                         visible: controls,
                                         hoverRegion: 'bar',
-                                        featuredOpacity: geometry?.opacity,
+                                        featuredOpacity: featured == null
+                                            ? null
+                                            : _featuredControlsOpacity,
                                         retainDynamicPress: true,
                                         child: Theme(
                                           data: _playerControlsTheme(context),
@@ -2772,7 +2777,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                                       child: PlaybackSnapshotBuilder(
                                                         enabled:
                                                             controls ||
-                                                            geometry == null,
+                                                            featured == null,
                                                         snapshots:
                                                             session.snapshots,
                                                         select: (snapshot) => (
@@ -2852,7 +2857,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                                   child: _ControlBar(
                                                     trackTime:
                                                         controls ||
-                                                        geometry == null,
+                                                        featured == null,
                                                     layout: layout,
                                                     infoToggle: infoToggle,
                                                     overlayToggle:
@@ -2894,6 +2899,11 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                         ),
                                       ),
                                     ),
+                                  if (videoOverlay != null)
+                                    LayoutId(
+                                      id: _BottomPlayerSlot.featuredOverlay,
+                                      child: videoOverlay,
+                                    ),
                                 ],
                               ),
                             ),
@@ -2913,21 +2923,25 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   }
 }
 
-enum _BottomPlayerSlot { controls, subtitle, subtitleMessage, sponsor }
+enum _BottomPlayerSlot {
+  controls,
+  subtitle,
+  subtitleMessage,
+  sponsor,
+  featuredOverlay,
+}
 
 // Progress, subtitle layout and control fades change independently of video.
 // Keep their paint invalidations inside this layer even when a cue changes size.
 class _BottomPlayerLayers extends StatelessWidget {
   const _BottomPlayerLayers({
     required this.controlsVisible,
-    required this.onControlsInsetChanged,
     required this.subtitleBottomPadding,
     required this.sponsorBlockBottomPadding,
     required this.children,
   });
 
   final bool controlsVisible;
-  final ValueChanged<double>? onControlsInsetChanged;
   final double subtitleBottomPadding;
   final double sponsorBlockBottomPadding;
   final List<Widget> children;
@@ -2937,7 +2951,6 @@ class _BottomPlayerLayers extends StatelessWidget {
     child: CustomMultiChildLayout(
       delegate: _BottomPlayerLayout(
         controlsVisible: controlsVisible,
-        onControlsInsetChanged: onControlsInsetChanged,
         subtitleBottomPadding: subtitleBottomPadding,
         sponsorBlockBottomPadding: sponsorBlockBottomPadding,
       ),
@@ -2949,13 +2962,11 @@ class _BottomPlayerLayers extends StatelessWidget {
 class _BottomPlayerLayout extends MultiChildLayoutDelegate {
   _BottomPlayerLayout({
     required this.controlsVisible,
-    required this.onControlsInsetChanged,
     required this.subtitleBottomPadding,
     required this.sponsorBlockBottomPadding,
   });
 
   final bool controlsVisible;
-  final ValueChanged<double>? onControlsInsetChanged;
   final double subtitleBottomPadding;
   final double sponsorBlockBottomPadding;
 
@@ -2972,7 +2983,13 @@ class _BottomPlayerLayout extends MultiChildLayoutDelegate {
         Offset(0, size.height - controlsHeight),
       );
     }
-    onControlsInsetChanged?.call(controlsHeight);
+    if (hasChild(_BottomPlayerSlot.featuredOverlay)) {
+      layoutChild(
+        _BottomPlayerSlot.featuredOverlay,
+        featuredOverlayConstraints(size, controlsHeight),
+      );
+      positionChild(_BottomPlayerSlot.featuredOverlay, Offset.zero);
+    }
     // The setting measures from the player edge. Lift only when needed to
     // clear the actual bar, including wrapped time and the expanded editor.
     final bottom = controlsVisible && controlsHeight + 8 > subtitleBottomPadding
@@ -3019,7 +3036,6 @@ class _BottomPlayerLayout extends MultiChildLayoutDelegate {
   @override
   bool shouldRelayout(_BottomPlayerLayout oldDelegate) =>
       controlsVisible != oldDelegate.controlsVisible ||
-      onControlsInsetChanged != oldDelegate.onControlsInsetChanged ||
       subtitleBottomPadding != oldDelegate.subtitleBottomPadding ||
       sponsorBlockBottomPadding != oldDelegate.sponsorBlockBottomPadding;
 }

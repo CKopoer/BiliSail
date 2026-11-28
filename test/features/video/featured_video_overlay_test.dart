@@ -65,9 +65,7 @@ void main() {
     final authors = _Authors();
     final actions = FakeActions();
     final detail = ValueNotifier(_detail);
-    final controlsGeometry = FeaturedControlsGeometry()..showAudioToolbar(80);
     addTearDown(detail.dispose);
-    addTearDown(controlsGeometry.dispose);
     UserId? opened;
     var detailsShown = 0;
     var commentsShown = 0;
@@ -75,7 +73,6 @@ void main() {
     await _pump(
       tester,
       detail: detail,
-      controlsGeometry: controlsGeometry,
       authors: authors,
       actions: actions,
       signedIn: true,
@@ -129,10 +126,8 @@ void main() {
     tester,
   ) async {
     final detail = ValueNotifier(_detail);
-    final geometry = FeaturedControlsGeometry();
     final actions = FakeActions();
     addTearDown(detail.dispose);
-    addTearDown(geometry.dispose);
     final copied = <String>[];
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -144,13 +139,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    await _pump(
-      tester,
-      detail: detail,
-      controlsGeometry: geometry,
-      authors: _Authors(),
-      actions: actions,
-    );
+    await _pump(tester, detail: detail, authors: _Authors(), actions: actions);
     for (final video in [_detail, _other]) {
       detail.value = video;
       await tester.pumpAndSettle();
@@ -177,9 +166,9 @@ void main() {
   ) async {
     final authors = _Authors();
     final detail = ValueNotifier(_detail);
-    final controlsGeometry = FeaturedControlsGeometry()..showAudioToolbar(60);
+    final toolbarHeight = ValueNotifier(60.0);
     addTearDown(detail.dispose);
-    addTearDown(controlsGeometry.dispose);
+    addTearDown(toolbarHeight.dispose);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 400);
     addTearDown(tester.view.resetPhysicalSize);
@@ -187,7 +176,7 @@ void main() {
     await _pump(
       tester,
       detail: detail,
-      controlsGeometry: controlsGeometry,
+      toolbarHeight: toolbarHeight,
       authors: authors,
       actions: FakeActions(),
       textScale: 2,
@@ -196,7 +185,7 @@ void main() {
     final coins = find.text('215');
     expect(tester.getCenter(likes).dx, tester.getCenter(coins).dx);
 
-    controlsGeometry.height.value = 190;
+    toolbarHeight.value = 190;
     await tester.pump();
     expect(
       tester.getCenter(likes).dy,
@@ -238,13 +227,10 @@ void main() {
     final pending = Completer<VideoAuthor>();
     final authors = _Authors()..firstResult = pending.future;
     final detail = ValueNotifier(_detail);
-    final controlsGeometry = FeaturedControlsGeometry()..showAudioToolbar(80);
     addTearDown(detail.dispose);
-    addTearDown(controlsGeometry.dispose);
     await _pump(
       tester,
       detail: detail,
-      controlsGeometry: controlsGeometry,
       authors: authors,
       actions: FakeActions(),
       settle: false,
@@ -268,7 +254,7 @@ void main() {
 Future<void> _pump(
   WidgetTester tester, {
   required ValueNotifier<VideoDetail> detail,
-  required FeaturedControlsGeometry controlsGeometry,
+  ValueNotifier<double>? toolbarHeight,
   required _Authors authors,
   required FakeActions actions,
   bool signedIn = false,
@@ -292,14 +278,34 @@ Future<void> _pump(
             data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
             child: ValueListenableBuilder(
               valueListenable: detail,
-              builder: (context, value, _) => FeaturedVideoOverlay(
-                detail: value,
-                controlsGeometry: controlsGeometry,
-                onLogin: () {},
-                onOpenUser: onOpenUser ?? (_) {},
-                onShowDescription: onShowDescription ?? () {},
-                onShowComments: onShowComments ?? () {},
-              ),
+              builder: (context, value, _) {
+                final overlay = FeaturedVideoOverlay(
+                  detail: value,
+                  controlsOpacity: const AlwaysStoppedAnimation(1.0),
+                  onLogin: () {},
+                  onOpenUser: onOpenUser ?? (_) {},
+                  onShowDescription: onShowDescription ?? () {},
+                  onShowComments: onShowComments ?? () {},
+                );
+                if (toolbarHeight == null) {
+                  return SizedBox.expand(child: overlay);
+                }
+                return LayoutBuilder(
+                  builder: (context, bounds) => ValueListenableBuilder(
+                    valueListenable: toolbarHeight,
+                    child: overlay,
+                    builder: (context, height, child) => Align(
+                      child: ConstrainedBox(
+                        constraints: featuredOverlayConstraints(
+                          bounds.biggest,
+                          height,
+                        ),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
