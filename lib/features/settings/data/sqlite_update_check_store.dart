@@ -25,18 +25,14 @@ final class SqliteUpdateCheckStore implements UpdateCheckStore {
   Future<bool> claimAutomaticPrompt(AppVersion version) async {
     try {
       return await database.transaction(() async {
+        // Older records contain only the base version, which parses as build 0.
         final lastVersion = AppVersion.tryParse(
           await database.readSetting(lastPromptedVersionKey) ?? '',
         );
-        if (lastVersion != null &&
-            (lastVersion.baseVersion == version.baseVersion ||
-                lastVersion.compareTo(version) > 0)) {
+        if (lastVersion != null && version.compareTo(lastVersion) <= 0) {
           return false;
         }
-        await database.writeSetting(
-          lastPromptedVersionKey,
-          version.baseVersion,
-        );
+        await database.writeSetting(lastPromptedVersionKey, version.label);
         return true;
       });
     } catch (_) {

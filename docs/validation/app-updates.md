@@ -6,7 +6,7 @@
 
 关于页显示真实应用版本、可点击的 `https://github.com/CKopoer/BiliSail` 和“检查更新”。应用启动后不阻塞首屏，每个本地日历日首次启动检查一次；先持久化尝试日期，自动检查失败或没有新版本时不弹窗，当天重启不再次检查。手动检查不受日期限制，有加载状态和明确结果，与正在进行的自动检查共享同一次请求。
 
-2026-10-24 调整自动提醒规则：按 `major.minor.patch` 持久化最后自动提醒的版本，同一版本跨日、重启或仅增加 `+N` 构建号均不再自动弹窗；例如已提醒 `1.1.1+3` 后，`1.1.1+4` 保持安静，发现 `1.1.2` 时再次提醒。记录只向更新的版本推进，远端候选回退不会重新提醒旧版本。每日查询仍照常进行；手动点击“检查更新”绕过自动提醒记录，每次仍可提示包含最新构建号的新版本，合并进自动请求的手动检查也遵守此规则。
+2026-11-29 起，自动提醒按完整版本去重。已提醒 `1.1.1+3` 后，发现 `1.1.1+4` 时会再次提醒；同一构建跨日或重启只提醒一次，远端候选回退时也保持安静。手动检查每次都与已安装版本比较，即使与自动检查共用请求，也会提示可用更新。
 
 2026-10-28 增加“设置 → 关于 → 检查预发布更新”，默认关闭，沿用 2026-10-25 的正式版筛选行为。关闭时，手动与每日自动检查均排除 GitHub 标记为 `prerelease: true` 的预发布版本，只从正式 Release 中选择候选；开启时，两类检查均将正式版和预发布版按完整版本号比较，选择最新候选，弹窗保留预发布标记。`draft: true` 的草稿始终排除，渠道不按标签拼写猜测。没有候选时，手动检查按开关提示“暂无已发布的正式版本”或“暂无已发布的版本”，自动检查保持安静，也不写入自动版本提醒记录。
 
@@ -21,11 +21,11 @@
 - 独立无凭据 `HttpClient`，单次 GET `https://api.github.com/repos/CKopoer/BiliSail/releases?per_page=100`；`Accept: application/vnd.github+json`、`X-GitHub-Api-Version: 2026-03-10`。不附 Bilibili Cookie/token，不跟随重定向、不自动重试，保留系统 TLS 验证。
 - 检查列表第一页最多 100 个 Release，要求 `draft`、`prerelease` 为 JSON 布尔值；始终要求 `draft: false`，默认还要求 `prerelease: false`，仅在开启“检查预发布更新”时接受预发布版。不根据标签名称推断 GitHub 的预发布标记。空列表或全部被渠道筛选排除表示暂无符合渠道的发布；存在符合渠道的记录但均非有效版本时不伪装成“已是最新”。仍保留最多 100 项的查询上限，不继续翻页查找更早的版本。
 - 2026-10-25 核对并于 2026-10-28 复核 [GitHub List releases 官方协议（API 2026-03-10）](https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#list-releases)：公开资源可匿名读取，响应为 Release 数组，分页参数只有 `per_page`（最多 100）和 `page`，不提供服务端排除预览版的查询参数，因此在客户端检查 `draft`／`prerelease`。另有 [Get the latest release](https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-the-latest-release) 返回单个非草稿、非预览版对象；官方说明其 latest 选择关联 `created_at`，不等同于本项目按语义版本和数字构建号取最大值，因此继续使用列表端点按设置筛选渠道。
-- 版本先按 `major.minor.patch` 与预发布标识比较，再比较数字 Flutter `+N` 构建号，支持 `v0.1.0+2`。同一语义版本的不同数字构建仍被识别为更新，但自动弹窗按三段版本号去重，手动检查不受此限制；非数字构建元数据不改变优先级，不按字符串字典序比较。
+- 版本先按 `major.minor.patch` 与预发布标识比较，再按数值比较 Flutter `+N` 构建号，支持 `v0.1.0+2`。缺失或非数字构建元数据的比较值为 0。
 - `package_info_plus 10.2.2` 从已有锁定的传递依赖提升为直接依赖，BSD-3-Clause，支持 Android/Windows/macOS，未改变解析版本。常规运行读取平台包版本，[Release 脚本](../../tool/build-release.ps1) 通过 `BILISAIL_RELEASE_VERSION` 注入实际 `x.y.z+N`，避免 Android split APK 的 `versionCode +2000` 被当作 Release 构建号。自行执行 split APK 构建时应传相同 Dart define。
 - 网络总读取期限 12 秒，整个检查期限 20 秒；响应最多 2 MiB，展示说明最多 12000 字符。说明按 Markdown 显示；作为更新目标的 Release 链接只接受本仓库的 HTTPS 地址，拒绝其他 host、仓库、端口、userinfo、query 或 fragment。正文链接与图片限制为不含 userinfo 的 HTTP(S) URL；打开正文链接最多等待 12 秒。
 - 新增精确依赖 [`flutter_markdown_plus 1.0.12`](https://pub.dev/packages/flutter_markdown_plus/versions/1.0.12)，BSD-3-Clause；采用其 Flutter 组件和传递依赖 `markdown 7.3.1`，无新增原生插件或二进制资产。包声明覆盖项目目标平台，实际设备展示仍需逐平台验证。根应用锁文件同步，四个独立包不增加 Markdown 依赖。
-- 日期写入既有 `settings` 表的 `app_update.last_startup_day.v1`，最后自动提醒的三段版本号写入 `app_update.last_prompted_version.v1`，与账号无关。提醒记录在发布待显示提示前通过事务认领，读取或保存失败时自动检查保持安静；退出或超时后的存储响应不能恢复弹窗。不改表、不改变当前 SQLite schemaVersion 3、不清空设置或历史；版本查询、HTTP、日期及提醒存储与链接打开均通过应用层注入。
+- 日期写入既有 `settings` 表的 `app_update.last_startup_day.v1`，最后自动提醒的完整版本写入 `app_update.last_prompted_version.v1`，与账号无关。已有的三段版本记录按构建号 0 读取。升级后，若同版本的正构建号仍高于已安装版本，可能再提醒一次。提醒记录在展示前通过事务写入，读取或保存失败时自动检查保持安静，退出或超时后的存储响应不能恢复弹窗。两个键沿用既有表结构，版本查询、HTTP、日期及提醒存储与链接打开均通过应用层注入。
 
 ## 参考与采用范围
 
@@ -39,6 +39,8 @@
 仅借鉴流程与职责，独立编写 Dart/Flutter；未复制 C#/XAML、资源、版本描述 schema，亦不依赖或修改相邻仓库。参考项目每次 release 启动检查，本项目按用户要求增加每日尝试记录；未加入忽略版本或镜像更新地址功能。
 
 ## 验证
+
+2026-11-29 构建号提醒：离线回归覆盖同版本高构建自动弹窗、跨日去重、回退、旧三段记录兼容及手动重复检查。根检查的格式、静态分析、打包边界和离线测试通过，共 7745 项测试通过。根应用 14 项因 Windows 符号链接权限跳过，bili_player 9 项需要额外原生测试配置，bili_mux 14 项因未配置 `BILI_MUX_LIBRARY` 跳过。本轮验证使用离线数据，实机弹窗和 GitHub 在线读取未复验。
 
 2026-10-28 预发布开关：更新检查、SQLite 设置与恢复默认的 104 项定向测试通过，覆盖两类检查的渠道选择、草稿排除、跨渠道版本排序、预发布标记与协议校验、设置加载等待、无需重启切换、空候选提示、界面保存失败回退、旧快照及非法值回退、保存选择和各平台恢复默认。`tool/check.ps1 -SkipPub` 通过格式、静态分析、打包边界和离线测试：根应用 3209、bili_api 495、bili_player 83、bili_danmaku 116、bili_mux 5 项通过，共 3908 项；根应用 13 项因 Windows 符号链接权限不足跳过，mux 10 项原生用例因未配置 `BILI_MUX_LIBRARY` 跳过。日志 `artifacts/app-updates-prerelease-setting-check-20261028.log`。本次复核 GitHub 官方文档，未执行实际发布列表的在线烟测；未构建安装包或进行平台实机验收，未发现可热重载的运行中调试实例。验证结束时存在其他会话的导航与标签保留相关修改，本次保持原样，验证结果以本轮日志为准。
 

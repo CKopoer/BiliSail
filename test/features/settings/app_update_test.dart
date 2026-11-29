@@ -412,16 +412,7 @@ void main() {
                 ? '0.2.0+1'
                 : null;
             expect(state.pendingRelease?.version.label, expectedVersion);
-            expect(
-              store.promptedVersion,
-              automatic
-                  ? (includePrereleases
-                        ? '9.0.0'
-                        : hasFullRelease
-                        ? '0.2.0'
-                        : null)
-                  : null,
-            );
+            expect(store.promptedVersion, automatic ? expectedVersion : null);
             if (expectedVersion == null) {
               expect(state.message, automatic ? null : '暂无已发布的正式版本');
             }
@@ -571,7 +562,7 @@ void main() {
     expect(await store.claimAutomaticPrompt(_version('1.1.1+3')), isTrue);
     expect(
       await first.readSetting(SqliteUpdateCheckStore.lastPromptedVersionKey),
-      '1.1.1',
+      '1.1.1+3',
     );
     await first.close();
     final second = AppDatabase(NativeDatabase(file));
@@ -579,8 +570,9 @@ void main() {
     final restored = SqliteUpdateCheckStore(second);
     expect(await restored.claimStartupDay('2026-10-06'), isFalse);
     expect(await restored.claimStartupDay('2026-10-07'), isTrue);
-    expect(await restored.claimAutomaticPrompt(_version('1.1.1+3')), isFalse);
-    expect(await restored.claimAutomaticPrompt(_version('v1.1.1+4')), isFalse);
+    expect(await restored.claimAutomaticPrompt(_version('v1.1.1+3')), isFalse);
+    expect(await restored.claimAutomaticPrompt(_version('1.1.1+10')), isTrue);
+    expect(await restored.claimAutomaticPrompt(_version('1.1.1+9')), isFalse);
     expect(await restored.claimAutomaticPrompt(_version('1.1.2+0')), isTrue);
     expect(await restored.claimAutomaticPrompt(_version('1.1.1+99')), isFalse);
     expect(await restored.claimAutomaticPrompt(_version('1.2.0+0')), isTrue);
@@ -590,6 +582,23 @@ void main() {
       '{"font":"harmonyOsSans"}',
     );
     expect(second.schemaVersion, 4);
+  });
+  test('legacy reminder records are read as build zero', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    await database.writeSetting(
+      SqliteUpdateCheckStore.lastPromptedVersionKey,
+      '1.1.1',
+    );
+    final store = SqliteUpdateCheckStore(database);
+    expect(await store.claimAutomaticPrompt(_version('1.1.0+99')), isFalse);
+    expect(await store.claimAutomaticPrompt(_version('1.1.1+0')), isFalse);
+    expect(await store.claimAutomaticPrompt(_version('1.1.1+4')), isTrue);
+    expect(
+      await database.readSetting(SqliteUpdateCheckStore.lastPromptedVersionKey),
+      '1.1.1+4',
+    );
+    expect(await store.claimAutomaticPrompt(_version('1.1.1+4')), isFalse);
   });
   test(
     'automatic check runs once per local day, including failed attempts',
@@ -645,8 +654,9 @@ void main() {
     expect(container.read(appUpdateControllerProvider).message, '暂无已发布的正式版本');
   });
   test('manual checks bypass automatic version reminders every time', () async {
-    final repository = _UpdateRepository()..release = _release('1.1.1+4');
-    final store = _CheckStore()..promptedVersion = '1.1.1';
+    final repository = _UpdateRepository(installed: '1.1.1+3')
+      ..release = _release('1.1.1+4');
+    final store = _CheckStore()..promptedVersion = '1.1.1+4';
     final container = _container(repository, store);
     final controller = container.read(appUpdateControllerProvider.notifier);
     await controller.checkOnStartup();
@@ -768,41 +778,44 @@ void main() {
     expect(container.read(appUpdateControllerProvider).pendingRelease, isNull);
     expect(container.read(appUpdateControllerProvider).message, isNull);
   });
-  testWidgets(
-    'automatic prompts persist across days and ignore build-only releases',
-    (tester) async {
-      final repository = _UpdateRepository();
-      final store = _CheckStore();
-      final opened = <Uri>[];
-      var day = 6;
-      for (final (version, shouldPrompt) in [
-        ('1.1.1+3', true),
-        ('1.1.1+3', false),
-        ('1.1.1+4', false),
-        ('1.1.2+0', true),
-      ]) {
-        repository.release = _release(version);
-        await tester.pumpWidget(
-          _app(repository, store, opened, now: DateTime(2026, 10, day++)),
-        );
+  testWidgets('automatic prompts show higher builds once across restarts', (
+    tester,
+  ) async {
+    final repository = _UpdateRepository(installed: '1.1.1+2');
+    final store = _CheckStore();
+    final opened = <Uri>[];
+    var day = 6;
+    final releases = [
+      ('1.1.1+2', false),
+      ('1.1.1+3', true),
+      ('1.1.1+3', false),
+      ('1.1.1+4', true),
+      ('1.1.1+4', false),
+      ('1.1.1+3', false),
+      ('1.1.2+0', true),
+    ];
+    for (final (version, shouldPrompt) in releases) {
+      repository.release = _release(version);
+      await tester.pumpWidget(
+        _app(repository, store, opened, now: DateTime(2026, 10, day++)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(AlertDialog),
+        shouldPrompt ? findsOneWidget : findsNothing,
+        reason: version,
+      );
+      if (shouldPrompt) {
+        expect(find.text('发现新版本 $version'), findsOneWidget);
+        await tester.tap(find.text('稍后再说'));
         await tester.pumpAndSettle();
-        expect(
-          find.byType(AlertDialog),
-          shouldPrompt ? findsOneWidget : findsNothing,
-          reason: version,
-        );
-        if (shouldPrompt) {
-          expect(find.text('发现新版本 $version'), findsOneWidget);
-          await tester.tap(find.text('稍后再说'));
-          await tester.pumpAndSettle();
-        }
-        await tester.pumpWidget(const SizedBox.shrink());
       }
-      expect(repository.calls, 4);
-      expect(opened, isEmpty);
-      expect(tester.takeException(), isNull);
-    },
-  );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    expect(repository.calls, releases.length);
+    expect(opened, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'startup prompt appears outside settings and opens exact Release only on click',
     (tester) async {
@@ -1054,6 +1067,9 @@ ${'long-code-line-' * 20}
 }
 
 final class _UpdateRepository implements AppUpdateRepository {
+  _UpdateRepository({this.installed = '0.1.0+1'});
+
+  final String installed;
   AppRelease? release;
   AppFailure? error;
   Completer<AppRelease?>? pending;
@@ -1061,7 +1077,7 @@ final class _UpdateRepository implements AppUpdateRepository {
   int calls = 0;
   final requestedPrereleases = <bool>[];
   @override
-  Future<AppVersion> installedVersion() async => _version('0.1.0+1');
+  Future<AppVersion> installedVersion() async => _version(installed);
   @override
   Future<AppRelease?> latestRelease(
     RequestCancellation token, {
@@ -1090,8 +1106,11 @@ final class _CheckStore implements UpdateCheckStore {
   @override
   Future<bool> claimAutomaticPrompt(AppVersion version) async {
     if (pendingPrompt case final result?) return result.future;
-    if (promptedVersion == version.baseVersion) return false;
-    promptedVersion = version.baseVersion;
+    final lastVersion = AppVersion.tryParse(promptedVersion ?? '');
+    if (lastVersion != null && version.compareTo(lastVersion) <= 0) {
+      return false;
+    }
+    promptedVersion = version.label;
     return true;
   }
 }
