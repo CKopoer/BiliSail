@@ -30,6 +30,7 @@ class PlaybackPageLayout extends StatefulWidget {
     this.collapsedAction,
     this.summaryBuilder,
     this.summaryIdentity,
+    this.minimumDescriptionSpace = double.infinity,
   });
 
   final PlaybackSplitPage splitPage;
@@ -48,6 +49,7 @@ class PlaybackPageLayout extends StatefulWidget {
   final Widget Function(BuildContext context, {required bool measuring})?
   summaryBuilder;
   final Object? summaryIdentity;
+  final double minimumDescriptionSpace;
 
   @override
   State<PlaybackPageLayout> createState() => _PlaybackPageLayoutState();
@@ -159,6 +161,7 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
       dimensions: dimensions,
       contentKey: widget.contentKey,
       summaryIdentity: widget.summaryIdentity ?? widget.contentKey,
+      minimumDescriptionSpace: widget.minimumDescriptionSpace,
       summaryBuilder: widget.summaryBuilder,
       builder: (context, bottomHeight, bottomSummary) => AnimatedBuilder(
         animation: _scroll,

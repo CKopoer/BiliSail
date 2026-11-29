@@ -249,6 +249,9 @@ void main() {
           .toggleDescription!();
       await tester.pumpAndSettle();
       expect(find.text('测试简介'), findsNothing);
+      tester.view.physicalSize = const Size(900, 1000);
+      await tester.pumpAndSettle();
+      expect(find.text('测试简介'), findsNothing);
       await tester.tap(find.text('展开'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('评论'));
@@ -260,6 +263,7 @@ void main() {
           PlaybackSplitPage.video: PlaybackSplitStyle.right,
         },
       );
+      tester.view.physicalSize = const Size(900, 800);
       await tester.pumpAndSettle();
       expect(tester.getSize(player).height, 800);
       expect(find.text('简介'), findsOneWidget);
@@ -286,6 +290,7 @@ void main() {
       videoDimensions: const VideoDimensions(9, 16),
     );
     addTearDown(session.dispose);
+    final extras = _ExtrasRepository();
     var downloads = 0;
     UserId? opened;
     const player = ValueKey('video-area');
@@ -298,7 +303,7 @@ void main() {
             const _VideoRepository(authorMid: '42', includeCollection: false),
           ),
           videoAuthorRepositoryProvider.overrideWithValue(_QueueAuthors()),
-          videoExtrasRepositoryProvider.overrideWithValue(_ExtrasRepository()),
+          videoExtrasRepositoryProvider.overrideWithValue(extras),
         ],
         child: InputTestApp(
           home: ResponsiveLayoutScope(
@@ -329,9 +334,22 @@ void main() {
     await tester.pumpAndSettle();
     final author = find.byType(VideoAuthorHeader);
     final bar = find.byType(VideoActionsBar);
+    final stats = find.text('7.1万粉丝 · 1.2万获赞');
+    void expectSingleStatsLine() {
+      final paragraph = tester.renderObject<RenderParagraph>(stats);
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(
+          baseOffset: 0,
+          extentOffset: paragraph.text.toPlainText().length,
+        ),
+      );
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+      expect(paragraph.didExceedMaxLines, isFalse);
+    }
+
     void expectActionsAtRightEdge() {
       final download = find.widgetWithText(TextButton, '下载');
-      final summaryToggle = find.widgetWithText(TextButton, '收起');
+      final summaryToggle = find.widgetWithText(TextButton, '展开');
       expect(
         tester.getRect(download).right,
         tester.getRect(summaryToggle).right,
@@ -339,6 +357,9 @@ void main() {
     }
 
     final stackedPlayerHeight = tester.getSize(find.byKey(player)).height;
+    expect(find.text('测试简介'), findsNothing);
+    expect(extras.tagRequests, 0);
+    expectSingleStatsLine();
     expect(
       tester.getTopLeft(bar).dy,
       greaterThan(tester.getBottomLeft(author).dy),
@@ -349,7 +370,8 @@ void main() {
       tester.view.physicalSize = Size(width, 600);
       await tester.pumpAndSettle();
       final authorRect = tester.getRect(author);
-      expect(authorRect.width, lessThanOrEqualTo(280));
+      expect(authorRect.width, inInclusiveRange(280, 320));
+      expectSingleStatsLine();
       expect(
         tester.getCenter(find.text('已关注')).dy,
         closeTo(authorRect.center.dy, 1),
@@ -375,10 +397,36 @@ void main() {
     expect(opened, const UserId('42'));
     expect(downloads, 1);
 
+    tester.view.physicalSize = const Size(1000, 600);
+    await tester.pumpAndSettle();
+    final playerSize = tester.getSize(find.byKey(player));
+    final compactHeight = 600 - playerSize.height;
+    final landscapeHeight = playerSize.width * 9 / 16;
+    session.snapshots.value = session.snapshots.value.copyWith(
+      videoDimensions: const VideoDimensions(16, 9),
+    );
+    tester.view.physicalSize = Size(1000, landscapeHeight + compactHeight + 12);
+    await tester.pumpAndSettle();
+    expect(find.text('展开'), findsOneWidget);
+    expect(find.text('测试简介'), findsNothing);
+    expect(extras.tagRequests, 0);
+    tester.view.physicalSize = Size(1000, landscapeHeight + compactHeight + 80);
+    await tester.pumpAndSettle();
+    expect(find.text('测试简介').hitTestable(), findsOneWidget);
+    expect(extras.tagRequests, 1);
+    expect(
+      tester.getSize(find.byKey(player)).height,
+      closeTo(landscapeHeight, 1),
+    );
+
+    tester
+        .widget<PlaybackPageCommands>(find.byType(PlaybackPageCommands))
+        .toggleDescription!();
     tester.view.physicalSize = const Size(1000, 800);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpAndSettle();
+    expectSingleStatsLine();
     expectActionsAtRightEdge();
     expect(
       tester.getTopLeft(bar).dy,

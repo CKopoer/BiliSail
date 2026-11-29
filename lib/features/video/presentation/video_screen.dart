@@ -67,6 +67,15 @@ typedef VideoPlayerBuilder = Widget Function(
 );
 
 const _descriptionTransitionDuration = Duration(milliseconds: 220);
+const _descriptionLineHeight = 1.6;
+const _descriptionTopGap = 4.0;
+
+double _minimumDescriptionSpace(BuildContext context) {
+  final fontSize = Theme.of(context).textTheme.bodyMedium?.fontSize ?? 14;
+  final lineHeight =
+      MediaQuery.textScalerOf(context).scale(fontSize) * _descriptionLineHeight;
+  return _descriptionTopGap + 2 * lineHeight;
+}
 
 final class VideoScreen extends ConsumerStatefulWidget {
   const VideoScreen({
@@ -619,6 +628,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                       collapsedAction: collapsedAction,
                                       splitPage: PlaybackSplitPage.video,
                                       minimumInfoHeight: 480,
+                                      minimumDescriptionSpace:
+                                          _minimumDescriptionSpace(context),
                                       summaryIdentity: (
                                         video,
                                         selected,
@@ -692,7 +703,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     required bool below,
     bool measuring = false,
   }) {
-    final expanded = !measuring && (_descriptionExpandedOverride ?? below);
+    final expanded = !measuring && _descriptionExpanded(context, below: below);
     if (expanded && _tagSubscription == null) {
       // The visible panel starts the read. Retain it across layout changes.
       final id = widget.id;
@@ -823,14 +834,14 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 4),
+                  const SizedBox(height: _descriptionTopGap),
                   SelectionArea(
                     child: Text(
                       video.description.isEmpty
                           ? 'UP 主还没有填写简介'
                           : video.description,
                       style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(height: 1.6),
+                          ?.copyWith(height: _descriptionLineHeight),
                     ),
                   ),
                   VideoTagsPanel(id: widget.id, onSearch: widget.onSearchTag),
@@ -842,9 +853,14 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     );
   }
 
+  bool _descriptionExpanded(BuildContext? context, {required bool below}) =>
+      _descriptionExpandedOverride ??
+      (below && PlaybackSplitLayout.hasRoomForDescription(context));
+
   void _toggleVideoDetails(int tab, bool showInfo) {
-    final below = PlaybackSplitLayout.readInfoBelow(_infoKey.currentContext);
-    final expanded = _descriptionExpandedOverride ?? below;
+    final context = _infoKey.currentContext;
+    final below = PlaybackSplitLayout.readInfoBelow(context);
+    final expanded = _descriptionExpanded(context, below: below);
     if (tab == 0 && showInfo && below) {
       setState(() => _descriptionExpandedOverride = !expanded);
       return;
@@ -1379,7 +1395,7 @@ final class _VideoAuthorRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const maxAuthorWidth = 280.0;
+    const maxAuthorWidth = 320.0;
     final cappedAuthor = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: maxAuthorWidth),
       child: author,
@@ -1397,7 +1413,7 @@ final class _VideoAuthorRow extends StatelessWidget {
         // Four counts and two short labels, each with a 48px touch target.
         final captionSize = MediaQuery.textScalerOf(context).scale(12);
         final actionsWidth =
-            4 * math.max(48.0, 3.5 * captionSize + 12) +
+            4 * math.max(48.0, 3 * captionSize + 12) +
             2 * math.max(48.0, 2 * captionSize + 12);
         final authorWidth = math.min(
           maxAuthorWidth,

@@ -20,7 +20,7 @@ final class VideoAuthorHeader extends ConsumerWidget {
     this.onLogin,
     this.onOpenUser,
   });
-  static const compactInlineWidth = 224.0;
+  static const compactInlineWidth = 280.0;
 
   final VideoDetail video;
   final bool compact;
@@ -56,6 +56,11 @@ final class VideoAuthorHeader extends ConsumerWidget {
     final openAuthor = userId?.isValid == true && onOpenUser != null
         ? () => onOpenUser!(userId!)
         : null;
+    final statistics = Text(
+      '${compactCount(author?.followerCount)}粉丝 · '
+      '${compactCount(author?.likeCount)}获赞',
+      style: theme.textTheme.bodySmall,
+    );
     final identity = InkWell(
       onTap: openAuthor,
       onTertiaryTapUp: WorkspaceLinkScope.middleClick(context, openAuthor),
@@ -78,11 +83,10 @@ final class VideoAuthorHeader extends ConsumerWidget {
                   style: theme.textTheme.titleSmall?.copyWith(height: 16 / 14),
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  '${compactCount(author?.followerCount)}粉丝 · '
-                  '${compactCount(author?.likeCount)}获赞',
-                  style: theme.textTheme.bodySmall,
-                ),
+                if (compact)
+                  FittedBox(fit: BoxFit.scaleDown, child: statistics)
+                else
+                  statistics,
               ],
             ),
           ),

@@ -19,6 +19,7 @@ class PlaybackSplitLayout extends StatefulWidget {
     required this.contentKey,
     required this.summaryIdentity,
     required this.summaryBuilder,
+    this.minimumDescriptionSpace = double.infinity,
     required this.builder,
   });
 
@@ -29,6 +30,9 @@ class PlaybackSplitLayout extends StatefulWidget {
   final VideoDimensions? dimensions;
   final Object contentKey;
   final Object summaryIdentity;
+
+  /// Height needed beyond the measured compact summary to open its description.
+  final double minimumDescriptionSpace;
   final Widget Function(BuildContext context, {required bool measuring})?
   summaryBuilder;
 
@@ -47,6 +51,12 @@ class PlaybackSplitLayout extends StatefulWidget {
   static bool readInfoBelow(BuildContext? context) =>
       context?.getInheritedWidgetOfExactType<_SplitPosition>()?.below ?? false;
 
+  static bool hasRoomForDescription(BuildContext? context) =>
+      context
+          ?.dependOnInheritedWidgetOfExactType<_SplitPosition>()
+          ?.roomForDescription ??
+      false;
+
   @override
   State<PlaybackSplitLayout> createState() => _PlaybackSplitLayoutState();
 }
@@ -57,11 +67,15 @@ class _PlaybackSplitLayoutState extends State<PlaybackSplitLayout> {
   Object? _pending;
   double _compactHeight = 0;
   bool _autoBelow = false;
+  bool _roomForDescription = false;
 
   @override
   void didUpdateWidget(PlaybackSplitLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.contentKey != widget.contentKey) _autoBelow = false;
+    if (oldWidget.contentKey != widget.contentKey) {
+      _autoBelow = false;
+      _roomForDescription = false;
+    }
   }
 
   void _measure(Object inputs) {
@@ -137,18 +151,28 @@ class _PlaybackSplitLayoutState extends State<PlaybackSplitLayout> {
           : style == PlaybackSplitStyle.below && free < _compactHeight
           ? math.min(_compactHeight, bounds.maxHeight * .4)
           : free;
+      if (!showBelow) {
+        _roomForDescription = false;
+      } else if (!needsMeasure) {
+        _roomForDescription =
+            maxSummaryHeight - _compactHeight >= widget.minimumDescriptionSpace;
+      }
       final bottomSummary = showBelow
           ? Material(
               color: Theme.of(context).colorScheme.surface,
               child: SingleChildScrollView(
                 key: PageStorageKey(('playback-summary', widget.contentKey)),
                 primary: false,
-                child: widget.summaryBuilder!(context, measuring: false),
+                child: Builder(
+                  builder: (context) =>
+                      widget.summaryBuilder!(context, measuring: false),
+                ),
               ),
             )
           : null;
       return _SplitPosition(
         below: below,
+        roomForDescription: _roomForDescription,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -181,8 +205,15 @@ class _PlaybackSplitLayoutState extends State<PlaybackSplitLayout> {
 }
 
 class _SplitPosition extends InheritedWidget {
-  const _SplitPosition({required this.below, required super.child});
+  const _SplitPosition({
+    required this.below,
+    required this.roomForDescription,
+    required super.child,
+  });
   final bool below;
+  final bool roomForDescription;
   @override
-  bool updateShouldNotify(_SplitPosition oldWidget) => below != oldWidget.below;
+  bool updateShouldNotify(_SplitPosition oldWidget) =>
+      below != oldWidget.below ||
+      roomForDescription != oldWidget.roomForDescription;
 }
