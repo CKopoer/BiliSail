@@ -970,20 +970,30 @@ final class _BiliAppShellState extends State<BiliAppShell>
             final captionTools = workspaceHeaderVisibleForPlatform(
               Theme.of(context).platform,
             );
-            final navigationTools = compact
-                ? null
-                : Row(
+            final mobileLandscape =
+                _mobile &&
+                MediaQuery.orientationOf(context) == Orientation.landscape;
+            final showSidebarToggle =
+                !compact && (!mobileLandscape || _sidebarCollapsed);
+            final showPlaybackReturn =
+                !compact &&
+                !tab.isPlayback &&
+                (!mobileLandscape || playback != null);
+            final navigationTools = showSidebarToggle || showPlaybackReturn
+                ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _sidebarToggle(context, caption: captionTools),
-                      if (!tab.isPlayback)
+                      if (showSidebarToggle)
+                        _sidebarToggle(context, caption: captionTools),
+                      if (showPlaybackReturn)
                         _returnToPlaybackButton(
                           context,
                           enabled: playback != null,
                           caption: captionTools,
                         ),
                     ],
-                  );
+                  )
+                : null;
             final colors = Theme.of(context).colorScheme;
             final header = [
               if (_dualTabs || _singlePage) ...[

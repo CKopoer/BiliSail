@@ -110,6 +110,9 @@ void main() {
       (tester) async {
         _wideView(tester);
         final settings = shortcutSettingsForPlatform(defaultTargetPlatform);
+        final mobile =
+            defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS;
         final modifier = settings.useAppleDefaults
             ? LogicalKeyboardKey.metaLeft
             : LogicalKeyboardKey.controlLeft;
@@ -131,7 +134,7 @@ void main() {
           findMaterialTooltip(
             settings.useAppleDefaults ? '收起侧栏（⌘ Command+B）' : '收起侧栏（Ctrl+B）',
           ),
-          findsOneWidget,
+          mobile ? findsNothing : findsOneWidget,
         );
         await tester.sendKeyDownEvent(modifier);
         await tester.sendKeyDownEvent(LogicalKeyboardKey.keyB);

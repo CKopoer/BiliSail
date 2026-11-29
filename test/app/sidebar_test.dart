@@ -150,7 +150,10 @@ void main() {
               ? 164.0
               : 76.0;
           expect(tester.getSize(_region).width, expectedWidth);
-          expect(_toggle, width < 600 ? findsNothing : findsOneWidget);
+          expect(
+            _toggle,
+            width < 600 || width > 900 ? findsNothing : findsOneWidget,
+          );
           if (width >= 600) {
             final home = find.byKey(const ValueKey('workspace-nav-home'));
             final icon = tester.getRect(
@@ -226,6 +229,7 @@ void main() {
       expect(find.text('保留草稿'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets(
@@ -264,6 +268,7 @@ void main() {
       expect(tester.getSize(_region).width, 76);
       expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   for (final mode in WorkspaceNavigationMode.values) {
@@ -272,7 +277,7 @@ void main() {
         'router saves or rolls back sidebar preferences: $mode failure=$failSave',
         (tester) async {
           tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = const Size(1280, 900);
+          tester.view.physicalSize = const Size(900, 1280);
           addTearDown(tester.view.resetDevicePixelRatio);
           addTearDown(tester.view.resetPhysicalSize);
           final repository = _SettingsRepository(mode)..failSave = failSave;

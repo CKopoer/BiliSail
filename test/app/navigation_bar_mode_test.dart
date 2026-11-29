@@ -89,6 +89,25 @@ void main() {
         await show(threshold: 600);
         await tester.pumpAndSettle();
         expect(tester.getSize(_sidebar).width, 76);
+        expect(_toggle, findsOneWidget);
+        await tester.tap(_toggle);
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(800, 700);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(_sidebar).width, 0);
+        expect(_toggle, findsOneWidget);
+        await tester.tap(_toggle);
+        await tester.pumpAndSettle();
+        final toolbar = find.byKey(const ValueKey('workspace-sidebar-toolbar'));
+        final body = find.byKey(const ValueKey('workspace-body'));
+        final mobile = platform != TargetPlatform.windows;
+        expect(tester.getSize(_sidebar).width, 76);
+        expect(_toggle, mobile ? findsNothing : findsOneWidget);
+        expect(toolbar, mobile ? findsNothing : findsOneWidget);
+        expect(
+          tester.getTopLeft(body).dy,
+          mobile ? 0 : tester.getSize(toolbar).height,
+        );
         expect(
           tester.element(
             find.byKey(const ValueKey('navigation-threshold-content')),
@@ -278,7 +297,10 @@ void main() {
               find.byKey(const ValueKey('workspace-primary-content')),
               findsOneWidget,
             );
-            expect(_toggle, bottom ? findsNothing : findsOneWidget);
+            expect(
+              _toggle,
+              bottom || (mobile && width > 900) ? findsNothing : findsOneWidget,
+            );
             expect(tester.element(draft), same(original));
             expect(find.text('导航切换保留草稿'), findsOneWidget);
             // Live remains grouped by page width, independently of bar placement.

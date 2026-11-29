@@ -429,7 +429,7 @@ final class _SettingsCategoryPageState
                             SidebarStyle.compact: '图标文字上下',
                           }, controller.setSidebarStyle),
                           const Text(
-                            '使用侧边栏时生效；随窗口宽度模式按下方导航栏阈值展开。可用左上角按钮完全收起或展开，保留当前页面和侧栏样式。',
+                            '随窗口宽度模式按下方阈值展开。左上角可收放侧栏，移动端横屏时仅在侧栏已收起时显示展开按钮。',
                             style: TextStyle(fontSize: 12),
                           ),
                           for (final (group, label, description) in const [
