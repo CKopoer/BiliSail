@@ -215,10 +215,13 @@ void main() {
           ),
       ];
       await repository.enqueue(batch, const DownloadSelection());
-      expect(active, [true]);
-      expect(sources.resolveCalls, 0);
-      started.complete();
-      await idle.future.timeout(const Duration(seconds: 5));
+      try {
+        expect(active, [true]);
+        expect(sources.resolveCalls, 0);
+      } finally {
+        started.complete();
+      }
+      await idle.future;
       expect(active, [true, false]);
       expect(
         repository.current.tasks.map((t) => t.status),
@@ -395,12 +398,27 @@ void main() {
       );
       final downloadRoot = '${documents.path}/BiliSail/offline';
       await openRepository(files: files, directory: downloadRoot);
-      slow = true;
-      await repository.enqueue([item], const DownloadSelection());
-      await _waitFor(repository, DownloadStatus.downloading);
-      final id = repository.current.tasks.single.id;
-      final directory = repository.current.tasks.single.directory;
-      await repository.close();
+      final requested = Completer<void>();
+      final releaseResponse = Completer<void>();
+      // Keep the first transfer in flight until the repository has closed.
+      streamVideo = (response) async {
+        if (!requested.isCompleted) requested.complete();
+        await releaseResponse.future;
+        response.add(media);
+      };
+      final DownloadTask task;
+      try {
+        await repository.enqueue([item], const DownloadSelection());
+        await requested.future.timeout(const Duration(seconds: 20));
+        task = repository.current.tasks.single;
+        expect(task.status, DownloadStatus.downloading);
+        await repository.close();
+      } finally {
+        streamVideo = null;
+        releaseResponse.complete();
+      }
+      final id = task.id;
+      final directory = task.directory;
       final row = await db
           .customSelect('SELECT record_json FROM download_tasks')
           .getSingle();
@@ -415,7 +433,6 @@ void main() {
       await openRepository(files: files, directory: downloadRoot);
       expect(repository.current.tasks.single.status, DownloadStatus.paused);
       expect(repository.current.tasks.single.directory, legacyPath);
-      slow = false;
       await repository.resume(id);
       await _waitFor(repository, DownloadStatus.completed);
       expect((await repository.offlineTask(id)).directory, legacyPath);

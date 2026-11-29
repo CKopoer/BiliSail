@@ -1,3 +1,4 @@
+import '../../support/douyin_sans_test_font.dart';
 import '../../support/material_tooltip_finder.dart';
 
 import 'package:bilisail/app/theme.dart';
@@ -153,6 +154,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   setUpAll(() async {
+    await loadDouyinSansTestFont();
     await (FontLoader('HarmonyOS Sans')
           ..addFont(
             rootBundle.load(
