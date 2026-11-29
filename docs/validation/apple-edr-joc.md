@@ -2,7 +2,7 @@
 
 ## 视频
 
-macOS 和 iOS 共用 BiliSail 的 media_kit 播放会话、分轨请求、缓冲、seek 和音频时钟。选中的视频轨为 Dolby Vision Profile 5、Profile 8、HDR10 或 HLG 时，Flutter 平台视图承载独立的 CAMetalLayer。mpv 的 gpu-next 和 libplacebo 通过 MoltenVK 向该层提交画面。普通 SDR 源沿用原有纹理。Apple 原生依赖包含可重建配方、源码版本、补丁和许可。[应用显示面](../../apple/AppleVideoSurface.swift) · [固定依赖及校验值](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-joc-dependent-2026-11-28)
+macOS 和 iOS 共用 BiliSail 的 media_kit 播放会话、分轨请求、缓冲、seek 和音频时钟。选中的视频轨为 Dolby Vision Profile 5、Profile 8、HDR10 或 HLG 时，Flutter 平台视图承载独立的 CAMetalLayer。mpv 的 gpu-next 和 libplacebo 通过 MoltenVK 向该层提交画面。普通 SDR 源沿用原有纹理。Apple 原生依赖包含可重建配方、源码版本、补丁和许可。[应用显示面](../../apple/AppleVideoSurface.swift) · [macOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/macos-coreaudio-route-2026-11-29) · [iOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-joc-dependent-2026-11-28)
 
 | 源与设备 | 接入行为 | 如何判读 |
 | --- | --- | --- |
@@ -71,6 +71,18 @@ macOS Release 和 iPhone 模拟器使用本次发布的归档，通过在线／�
 macOS 播放器在打开媒体前设置 `audio-format=float`，采样率和声道数继续协商。mpv 只对解码后的 PCM 应用此选项，JOC 压缩包仍交给 `apple-joc`。单个驱动初始化失败时允许 mpv 继续尝试后备输出。mpv 确认所有输出失败时，播放器结束等待并提示检查系统声音输出设备。[mpv 音频输出协商](https://github.com/mpv-player/mpv/blob/41f6a6450/player/audio.c)
 
 Windows 上用同一段 48 kHz 双声道 AAC 和 libmpv 空输出对照，默认输出为 `floatp`，设置后为 `float`，两次均为 48 kHz 双声道。原生故障回归另行验证输出初始化失败可到达设备错误提示。本次 macOS Release 回归已确认 48 kHz 立体声 AAC 实际输出为 `coreaudio / float`。报告者的内置扬声器仍待复测。[macOS 播放日志](https://github.com/CKopoer/BiliSail/actions/runs/46125266765/job/140919180908)
+
+### macOS 等待音轨及切换输出设备闪退（2026-11-29）
+
+`v1.3.1+0` 与修复前的主分支原生库均基于 mpv `41f6a6450`。旧 CoreAudio 驱动把 `AudioChannelLayout` 传给要求 `SInt32[]` 的 `kAudioOutputUnitProperty_ChannelMap`。部分设备返回 `-50`，此时视频可以已经解码，必需的音轨却一直无法就绪。主分支此前使用交错浮点规避了报告者的 48 kHz 样例，底层仍会调用这个接口。[报告者的同机对照](https://github.com/CKopoer/BiliSail/issues/183) · [mpv 对声道映射的修正](https://github.com/mpv-player/mpv/commit/3dae21b1ed4793912a8f9de1c5eb3cf32d227bce)
+
+旧驱动先注册设备列表和默认输出监听，再初始化 AudioUnit。后续初始化失败时，mpv 释放音频输出对象，监听仍持有其地址。正常销毁时也会先释放 AudioUnit，再撤销监听。下一次设备变化可能访问失效对象。上游有相同回调的崩溃栈，本次报告未附现场栈。[旧版驱动](https://github.com/mpv-player/mpv/blob/41f6a645068483470267271e1d09966ca3b9f413/audio/out/ao_coreaudio.c) · [上游崩溃记录](https://github.com/mpv-player/mpv/issues/18274)
+
+本次固定的 macOS 原生库使用系统协商的声道映射，AudioUnit 就绪后才监听设备。注册部分成功时会撤回已装的监听，关闭前在串行队列上解除回调与播放对象的关联。系统默认输出变化时由原播放会话重新打开音频输出，按新设备协商格式。[原生补丁](https://github.com/CKopoer/libmpv-darwin-build/blob/6756a2f329cb6ca04c894bec7b94e66bc726fbb2/bilisail/macos-coreaudio.patch)
+
+macOS arm64 原生回归用 48 kHz 立体声 AAC，令系统边界拒绝一次音频初始化并核对 libmpv 错误 `-14`。切换默认设备后，同一播放器重新打开音频并推进至 0.57 秒。播放中切回原设备推进至 1.16 秒，暂停时再切换，确认暂停状态并在继续后推进至 1.70 秒。每次都核对 CoreAudio 实际接受的设备 ID。arm64、x86_64 均完成原生构建，报告者的扬声器、蓝牙耳机及 HDMI 输出仍待对应硬件复测。[双架构构建](https://github.com/CKopoer/BiliSail/actions/runs/46226165458) · [故障和切换实测](https://github.com/CKopoer/BiliSail/actions/runs/46226409152/job/141232368550)
+
+macOS arm64 的应用 Release 使用新发布的依赖也通过了这组切换回归。48 kHz 立体声 AAC、普通 DD+ 均得到 `coreaudio / float`。在线与离线分轨、MKV 和 MP4 的 Atmos 音轨继续使用 `apple-joc`。正常和延迟就绪两组 JOC 回录中，左右声道各 60 个时间窗全部匹配 PCM 参考。[应用播放、设备切换与回录](https://github.com/CKopoer/BiliSail/actions/runs/46226618146/job/141233012031)
 
 ## 构建与验证
 

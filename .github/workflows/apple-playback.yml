@@ -8,6 +8,8 @@ on:
       - 'apple/**'
       - 'tool/validation/apple_*'
       - 'tool/native_tests/apple_joc_continuity.m'
+      - 'tool/native_tests/macos_coreaudio_*.c'
+      - 'tool/test-macos-coreaudio-route.sh'
       - 'packages/bili_player/lib/src/*dolby*'
       - 'packages/bili_player/lib/src/native_hdr_output.dart'
       - 'pubspec.lock'
@@ -114,11 +116,16 @@ jobs:
         if: matrix.platform == 'macos'
         run: |
           brew install switchaudio-osx
-          brew install --cask blackhole-2ch
+          brew install --cask blackhole-2ch blackhole-16ch
           sudo killall coreaudiod || true
-          for n in {1..30}; do SwitchAudioSource -a | grep -q 'BlackHole 2ch' && break; sleep 1; done
+          for n in {1..30}; do
+            outputs=$(SwitchAudioSource -t output -a)
+            [[ $outputs == *'BlackHole 2ch'* && $outputs == *'BlackHole 16ch'* ]] && break
+            sleep 1
+          done
           SwitchAudioSource -s 'BlackHole 2ch' -t output
           frameworks="$PWD/build/macos/Build/Products/Release/BiliSail.app/Contents/Frameworks"
+          bash tool/test-macos-coreaudio-route.sh "$frameworks" build/apple-plugins/macos/media_kit_video/common/mpv/include
           clang -I build/apple-plugins/macos/media_kit_video/common/mpv/include \
             tool/native_tests/apple_joc_continuity.m -F "$frameworks" -framework Mpv \
             -framework AVFoundation -framework Foundation -framework CoreMedia \
