@@ -1,98 +1,37 @@
-name: BiliSail Darwin EDR
-on:
-  push:
-    branches: [codex/apple-joc-output]
-    paths: ['.github/workflows/apple-native.yml']
-  workflow_dispatch:
+name: CoreAudio route validation
+on: workflow_dispatch
 permissions:
   contents: read
-concurrency:
-  group: darwin-edr-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 jobs:
-  slice:
+  route:
     runs-on: macos-15
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [mac-arm, mac-intel, iphone, sim-arm, sim-intel]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: CKopoer/libmpv-darwin-build
-          ref: 17b615f65b44e674d4d896a2f67e02a010884e78
       - uses: actions/checkout@v4
         with:
           repository: mpv-player/mpv
           ref: 41f6a645068483470267271e1d09966ca3b9f413
           path: mpv
-      - uses: actions/checkout@v4
-        with:
-          repository: mpvkit/MPVKit
-          ref: d9194243bdc68b87d8989376ab52aee7da6c8e0b
-          path: kit
-      - uses: actions/cache@v4
-        with:
-          path: archives
-          key: darwin-edr-inputs-${{ hashFiles('bilisail/dependencies.json') }}
-      - name: Build libmpv and validate Apple slice
+      - name: Verify the universal release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          brew list meson >/dev/null || brew install meson
-          brew list ninja >/dev/null || brew install ninja
-          git -C mpv apply ../kit/Sources/BuildScripts/patch/libmpv/0001-player-add-moltenvk-context.patch
-          git -C mpv apply ../bilisail/joc-packet-probe.patch ../bilisail/embedded-cocoa.patch
-          git -C mpv apply ../bilisail/apple-joc-output.patch
-          cp bilisail/ao_apple_joc.m bilisail/joc_dependent.h mpv/audio/out/
-          python3 bilisail/build.py build ${{ matrix.target }}
-      - name: Exercise compressed JOC renderer
-        if: matrix.target == 'mac-arm'
-        run: |
-          curl --fail --silent --show-error -L --range 0-33554431 --max-time 180 'https://media.developer.dolby.com/DolbyVision_Atmos/mp4/iOS_P5_GlassBlowing2_1920x1080%4059.94fps_15200kbps.mp4' -o sample-prefix.mp4
-          echo '2e1a62c39519ccef267353672aff6c2985b7ef145739fb60b56029fa91ec6fac  sample-prefix.mp4' | shasum -a 256 -c -
-          clang -std=c11 -Wall -Werror bilisail/joc_dependent_test.c -o joc-dependent-test
-          ./joc-dependent-test
-          ./joc-probe sample-prefix.mp4
-          clang -fobjc-arc -I mpv/include bilisail/joc_route_probe.m slices/mac-arm/Mpv \
-            -framework AVFoundation -framework Foundation -framework CoreMedia -o joc-route-probe
-          install_name_tool -change @rpath/Mpv.framework/Mpv "$PWD/slices/mac-arm/Mpv" joc-route-probe
-          codesign --force --sign - joc-route-probe
-          ./joc-route-probe sample-prefix.mp4
-      - uses: actions/upload-artifact@v4
-        with:
-          name: slice-${{ matrix.target }}
-          path: slices/${{ matrix.target }}/Mpv
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: configure-${{ matrix.target }}
-          path: mpv-build/meson-logs/meson-log.txt
-          if-no-files-found: ignore
-  archive:
-    needs: slice
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: CKopoer/libmpv-darwin-build
-          ref: 17b615f65b44e674d4d896a2f67e02a010884e78
-      - uses: actions/checkout@v4
-        with:
-          repository: mpv-player/mpv
-          ref: 41f6a645068483470267271e1d09966ca3b9f413
-          path: mpv
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: slice-*
-          path: downloads
-      - name: Package universal XCFrameworks
-        run: |
-          mkdir slices
-          for f in downloads/slice-*; do mv "$f" "slices/${f#downloads/slice-}"; done
-          python3 bilisail/build.py package macos
-          python3 bilisail/build.py package ios
-          shasum -a 256 bilisail-edr-*.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: darwin-edr
-          path: bilisail-edr-*.tar.gz
+          mkdir -p build/sdk
+          gh run download 46226165458 -n darwin-edr -D build
+          echo 'fc8b58182fb47e2cd3dc2e145f45d1d4ee016bb8e81a2aefed87546f428ce02e  build/bilisail-edr-macos.tar.gz' | shasum -a 256 -c -
+          tar -xzf build/bilisail-edr-macos.tar.gz -C build/sdk
+          brew install switchaudio-osx
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          brew install --cask blackhole-2ch blackhole-16ch
+          sudo killall coreaudiod || true
+          for n in {1..30}; do
+            outputs=$(SwitchAudioSource -t output -a)
+            [[ $outputs == *'BlackHole 2ch'* && $outputs == *'BlackHole 16ch'* ]] && break
+            sleep 1
+          done
+          SwitchAudioSource -s 'BlackHole 2ch' -t output
+          frameworks="$PWD/build/sdk/Mpv.xcframework/macos-arm64_x86_64"
+          codesign --force --sign - "$frameworks/Mpv.framework/Mpv"
+          bash tool/test-macos-coreaudio-route.sh "$frameworks" mpv/include
