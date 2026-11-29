@@ -1,5 +1,7 @@
 # 第三方来源与分发检查
 
+BiliSail 自有源码采用 [GNU General Public License v3.0](LICENSE)（`GPL-3.0-only`）。本文件记录第三方组件与素材各自适用的许可及权利范围。
+
 Android 的杜比音轨使用 Google AndroidX Media3 ExoPlayer 1.9.2（Apache License 2.0）调用系统媒体组件。播放所需的杜比解码器由设备提供。[AndroidX Media3 源码和许可](https://github.com/androidx/media/tree/1.9.2)
 
 ## 2026-11-23 播放组件
@@ -36,7 +38,7 @@ Windows ARM64 的 libmpv 改用 [Carapacik/libmpv-win32-video-cmake 20261031](ht
 
 
 
-记录日期：2026-10-05。本文件用于本地 0.1.0 预览的来源追踪，不表示已经完成对外发行所需的全部原生许可证归档。项目尚未确定自己的开源许可证。
+记录日期：2026-10-05。本文件用于本地 0.1.0 预览的来源追踪，不表示已经完成对外发行所需的全部原生许可证归档。
 
 ## 2026-11-01 Windows ANGLE 硬解回退修复
 
