@@ -98,7 +98,8 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 | 收藏状态 | GET /x/v2/fav/video/favoured | aid；data.favoured；无分页 |
 | 收藏夹选择 | GET /x/v3/fav/folder/created/list-all | up_mid、rid=aid、type=2；data.list[].id/title/fav_state；无分页，最多1000个 |
 | 点赞/取消点赞 | POST /x/web-interface/archive/like | bvid、like=1/2、csrf；JSON code=0 确认成功 |
-| 投币 | POST /x/web-interface/coin/add | 视频详情的 aid、multiply=1/2、select_like=0、cross_domain=true、csrf；用户选择后提交 |
+| 投币 | POST /x/web-interface/coin/add | Web Cookie 和 CSRF；视频详情的 aid、multiply=1/2、select_like=0、cross_domain=true、source=web_normal、ga=1；用户选择后提交 |
+| 投币验证 | POST /x/gaia-vgate/v1/register、/x/gaia-vgate/v1/validate | Web Cookie 和 CSRF；注册传 `-401` 的 `ga_data` 作为 `json_payload`，校验传极验的 challenge／validate／seccode 与注册 token；仅在 `is_valid=1` 后提交确认过的投币 |
 | 收藏夹变更 | POST /x/v3/fav/resource/deal | rid=aid、type=2、add_media_ids/del_media_ids、csrf；只发差集 |
 | 稍后再看 | POST /x/v2/history/toview/add | bvid、csrf；成功后按钮标记已加入 |
 | 发送弹幕 | POST /x/v2/dm/post | bvid、oid=cid、type=1、msg、progress毫秒、mode=1/4/5、color、fontsize=25、pool=0、plat=1、rnd秒、csrf；最多100字符 |
@@ -111,7 +112,7 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 
 2026-11-30 在 Android 16 的现装正式版 1.3.1+2 上，用已登录账号向普通视频提交一枚硬币，界面显示业务码 `-401`，已投状态未变化。官网视频页通过安全验证码模块处理 `-401`，并用用户完成验证后取得的凭证提交。确切的服务端触发条件未取得。Android、iOS、Windows、macOS 和 Linux 共用 Web 投币接口，设备标识按安装单独保存，设备初始化携带实际操作系统。
 
-共享投币链路将 `-401` 识别为需要安全验证，提供按钮打开当前稿件的官方页面，由用户用同一账号在那里完成验证和投币。返回仍有效的原页面和账号时，重新读取一次互动状态。官方链接仅包含稿件身份，投币 POST 保持单次提交。Android 现装版已确认既有官方页面入口可打开本次稿件。离线回归覆盖 `-401` 识别、冷却期内不重复提交、用户取消、官方链接及返回后的状态读取。修改后的应用由用户构建并实机确认。 [官网视频页脚本](https://s1.hdslb.com/bfs/static/jinkela/video/video.1c844672f6c28a9d90567bb0d4993ae0069bda16.js)
+投币收到带 Gaia v1 极验挑战的 `-401` 后，哔帆复用隔离的验证码弹窗。应用 Cookie 仅随原生 API 请求发送，弹窗只接收验证码配置。验证成功后带 `token`、`gaia_vtoken` 和表单 `tk` 提交一次原稿件与枚数，按服务器确认更新已投状态。关闭弹窗、换页、账号切换、缺失或不支持的挑战均结束本次流程，写入结果不明时仍走状态核对。移除了投币专用官网跳转及返回刷新。离线测试覆盖成功、取消、旧账号、拒绝和结果不明，修复版实机验证待完成。 [官网视频页脚本](https://s1.hdslb.com/bfs/static/jinkela/video/video.1c844672f6c28a9d90567bb0d4993ae0069bda16.js) · [Gaia 验证脚本](https://s1.hdslb.com/bfs/static/jinkela/risk-captcha-sdk/CaptchaLoader.logic.d883af7c.js)
 
 ## 本地产物与平台范围
 

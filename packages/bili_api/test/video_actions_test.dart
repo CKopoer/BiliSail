@@ -213,6 +213,8 @@ void main() {
       'multiply': '1',
       'select_like': '0',
       'cross_domain': 'true',
+      'source': 'web_normal',
+      'ga': '1',
       'csrf': 'fixture-csrf',
     });
     expect(transport.posts, 1);

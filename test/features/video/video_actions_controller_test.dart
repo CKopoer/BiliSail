@@ -187,8 +187,9 @@ final class _Repository implements VideoActionsRepository {
   Future<void> coin(
     VideoActionTarget target,
     int count,
-    RequestCancellation cancellation,
-  ) => write();
+    RequestCancellation cancellation, {
+    VideoCoinCaptchaSolver? solveCaptcha,
+  }) => write();
   @override
   Future<void> favorite(
     VideoActionTarget target,

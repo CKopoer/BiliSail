@@ -50,7 +50,7 @@ class ApiRequests implements ApiSessionProvider {
   }) async {
     final epoch = _epoch;
     final signal = ApiCancellation();
-    cancellation?.onCancel(signal.cancel);
+    final detach = cancellation?.onCancel(signal.cancel);
     _active.add(signal);
     final watch = Stopwatch()..start();
     var outcome = CoreDiagnosticOutcome.success;
@@ -89,6 +89,7 @@ class ApiRequests implements ApiSessionProvider {
           : CoreDiagnosticOutcome.failed;
       rethrow;
     } finally {
+      detach?.call();
       _active.remove(signal);
       diagnostics?.record(
         CoreDiagnosticEvent.requestFinished,
@@ -134,6 +135,13 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
       _ => '当前账号没有观看权限，或内容存在地区限制',
     },
   ),
+  ApiFailureCategory.rateLimited
+      when error.requiresVerification &&
+          const {
+            'video_coin',
+            'video_coin_verification',
+          }.contains(error.endpointId) =>
+    const AppFailure(AppFailureKind.rateLimited, '暂时无法完成投币安全验证，请稍后重试'),
   ApiFailureCategory.rateLimited => AppFailure(
     AppFailureKind.rateLimited,
     error.requiresVerification
@@ -141,7 +149,6 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
         : error.retryAfter != null
         ? '请求触发了限流或风控，请等待 ${error.retryAfter!.inSeconds + 1} 秒后重试；若持续出现，请前往哔哩哔哩官网检查登录和验证状态'
         : '请求触发了限流或风控，请稍后重试；若持续出现，请前往哔哩哔哩官网检查登录和验证状态',
-    requiresVerification: error.requiresVerification,
   ),
   ApiFailureCategory.notFound => const AppFailure(
     AppFailureKind.notFound,
@@ -163,6 +170,9 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
       final int code => '投币失败（哔哩哔哩错误码 $code）',
       null => '投币暂不可用，请稍后重试',
     }),
+  ApiFailureCategory.unavailable
+      when error.endpointId == 'video_coin_verification' =>
+    const AppFailure(AppFailureKind.unknown, '暂时无法完成投币安全验证，请稍后重试'),
   ApiFailureCategory.unavailable => const AppFailure(
     AppFailureKind.playback,
     '当前内容暂不可用，请稍后重试',

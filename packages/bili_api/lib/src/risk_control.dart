@@ -8,6 +8,32 @@ const webUserAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
 
+final class ApiVideoCoinChallenge implements Exception {
+  const ApiVideoCoinChallenge._(this.registrationPayload);
+  final String registrationPayload;
+
+  static ApiVideoCoinChallenge? fromResponse(ApiHttpResponse response) {
+    if (response.statusCode != 200 || response.body.length > 64 * 1024) {
+      return null;
+    }
+    try {
+      if (jsonDecode(utf8.decode(response.body)) case {
+        'code': -401 || '-401',
+        'data': {'ga_data': final Map<String, Object?> challenge},
+      }) {
+        if (challenge['decisions'] != null &&
+            challenge['grisk_id'] != null &&
+            challenge['decision_ctx'] != null) {
+          return ApiVideoCoinChallenge._(jsonEncode(challenge));
+        }
+      }
+    } on FormatException {
+      // The normal response decoder classifies malformed replies.
+    }
+    return null;
+  }
+}
+
 /// Recognize challenges before DTO parsing, including successful envelopes.
 ApiFailure? riskControlFailure(
   ApiHttpResponse response,

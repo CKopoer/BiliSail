@@ -16,7 +16,6 @@ void main() {
       ),
     );
     expect(verification.kind, AppFailureKind.rateLimited);
-    expect(verification.requiresVerification, isTrue);
     expect(verification.message, contains('安全验证'));
     final cooldown = mapApiFailure(
       const ApiFailure(
@@ -26,7 +25,15 @@ void main() {
       ),
     );
     expect(cooldown.message, allOf(contains('风控'), contains('31 秒')));
-    expect(cooldown.requiresVerification, isFalse);
+    final coin = mapApiFailure(
+      const ApiFailure(
+        ApiFailureCategory.rateLimited,
+        'video_coin',
+        businessCode: -401,
+        requiresVerification: true,
+      ),
+    );
+    expect(coin.message, '暂时无法完成投币安全验证，请稍后重试');
   });
   test('coin rejections show the business reason or numeric code', () {
     for (final (code, message) in [

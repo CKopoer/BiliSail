@@ -3,6 +3,17 @@ import '../../../domain/video.dart';
 
 typedef VideoActionTarget = ({VideoId id, String aid});
 
+typedef VideoCoinCaptchaProof = ({
+  String challenge,
+  String validate,
+  String seccode,
+});
+typedef VideoCoinCaptchaSolver = Future<VideoCoinCaptchaProof?> Function(
+  String gt,
+  String challenge,
+  RequestCancellation cancellation,
+);
+
 final class VideoInteraction {
   const VideoInteraction({
     this.liked = false,
@@ -53,8 +64,9 @@ abstract interface class VideoActionsRepository {
   Future<void> coin(
     VideoActionTarget target,
     int count,
-    RequestCancellation cancellation,
-  );
+    RequestCancellation cancellation, {
+    VideoCoinCaptchaSolver? solveCaptcha,
+  });
   Future<void> favorite(
     VideoActionTarget target,
     List<String> add,

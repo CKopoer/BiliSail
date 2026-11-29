@@ -22,13 +22,11 @@ final class VideoActionsState {
     this.busy = false,
     this.watchLaterAdded = false,
     this.message,
-    this.coinRequiresVerification = false,
     this.uncertain = const {},
   });
   final VideoInteraction interaction;
   final bool loading, loaded, signedIn, busy, watchLaterAdded;
   final String? message;
-  final bool coinRequiresVerification;
   final Set<String> uncertain;
 
   int remainingCoins(int limit) => (limit - interaction.coins).clamp(0, limit);
@@ -40,7 +38,6 @@ final class VideoActionsState {
     bool? busy,
     bool? watchLaterAdded,
     String? message,
-    bool coinRequiresVerification = false,
     Set<String>? uncertain,
   }) => VideoActionsState(
     interaction: interaction ?? this.interaction,
@@ -50,7 +47,6 @@ final class VideoActionsState {
     busy: busy ?? this.busy,
     watchLaterAdded: watchLaterAdded ?? this.watchLaterAdded,
     message: message,
-    coinRequiresVerification: coinRequiresVerification,
     uncertain: uncertain ?? this.uncertain,
   );
 }
@@ -124,8 +120,9 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     String action,
     Future<void> Function(VideoActionsRepository, RequestCancellation)
     operation,
-    VideoActionsState Function(VideoActionsState) success,
-  ) async {
+    VideoActionsState Function(VideoActionsState) success, {
+    RequestCancellation? lifetime,
+  }) async {
     if (!state.signedIn || state.busy || state.uncertain.contains(action)) {
       return false;
     }
@@ -134,6 +131,7 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     final generation = ++_generation;
     _cancellation.cancel();
     _cancellation = RequestCancellation();
+    final detach = lifetime?.onCancel(_cancellation.cancel);
     state = state.copyWith(busy: true, loading: false);
     try {
       await operation(repo, _cancellation);
@@ -148,8 +146,6 @@ class VideoActionsController extends Notifier<VideoActionsState> {
       }
       state = state.copyWith(
         busy: false,
-        coinRequiresVerification:
-            action == 'coin' && e is AppFailure && e.requiresVerification,
         message: e is UnknownWriteOutcome
             ? '结果暂时无法确认，未自动重试。请核对状态后再操作。'
             : _message(e),
@@ -158,6 +154,8 @@ class VideoActionsController extends Notifier<VideoActionsState> {
             : state.uncertain,
       );
       return false;
+    } finally {
+      detach?.call();
     }
   }
 
@@ -171,16 +169,22 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     );
   }
 
-  Future<bool> coin(int count, {required int limit}) {
+  Future<bool> coin(
+    int count, {
+    required int limit,
+    VideoCoinCaptchaSolver? solveCaptcha,
+    RequestCancellation? lifetime,
+  }) {
     if (!state.loaded || count < 1 || count > state.remainingCoins(limit)) {
       return Future.value(false);
     }
     return _perform(
       'coin',
-      (r, c) => r.coin(target, count, c),
+      (r, c) => r.coin(target, count, c, solveCaptcha: solveCaptcha),
       (s) => s.copyWith(
         interaction: s.interaction.copyWith(coins: s.interaction.coins + count),
       ),
+      lifetime: lifetime,
     );
   }
 

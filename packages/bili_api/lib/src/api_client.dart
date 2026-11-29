@@ -700,6 +700,8 @@ final class BiliApiClient {
     if (!const {
       '/x/web-interface/archive/like',
       '/x/web-interface/coin/add',
+      '/x/gaia-vgate/v1/register',
+      '/x/gaia-vgate/v1/validate',
       '/x/v3/fav/resource/deal',
       '/x/v3/fav/resource/batch-deal',
       '/x/v3/fav/folder/del',
@@ -737,6 +739,26 @@ final class BiliApiClient {
       throw ArgumentError('Unsupported mutation');
     }
     return _submitForm(_api.replace(path: path), endpoint, fields, context);
+  }
+
+  Future<void> submitVideoCoinForm(
+    Map<String, String> fields, {
+    required bool captureChallenge,
+    String? verifiedToken,
+    ApiRequestContext? context,
+  }) async {
+    await _submitForm(
+      _api.replace(
+        path: '/x/web-interface/coin/add',
+        queryParameters: verifiedToken == null
+            ? null
+            : {'token': verifiedToken, 'gaia_vtoken': verifiedToken},
+      ),
+      'video_coin',
+      {...fields, 'tk': ?verifiedToken},
+      context,
+      captureCoinChallenge: captureChallenge && verifiedToken == null,
+    );
   }
 
   /// Reports profile fields through the space site's legacy status envelope.
@@ -1037,6 +1059,7 @@ final class BiliApiClient {
     Map<String, Object?>? jsonBody,
     ({Uint8List bytes, String mimeType})? upload,
     Map<String, String>? wbiParameters,
+    bool captureCoinChallenge = false,
   }) async {
     final live = uri.host == 'api.live.bilibili.com';
     final message = uri.host == 'api.vc.bilibili.com';
@@ -1133,6 +1156,10 @@ final class BiliApiClient {
       throw ApiFailure(ApiFailureCategory.timeout, endpoint);
     }
     check();
+    if (captureCoinChallenge) {
+      final challenge = ApiVideoCoinChallenge.fromResponse(response);
+      if (challenge != null) throw challenge;
+    }
     _riskControl.inspect(uri, endpoint, response, epoch, _clock());
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiFailure(

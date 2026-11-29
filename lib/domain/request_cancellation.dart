@@ -5,20 +5,22 @@ final class RequestCancellation {
 
   bool get isCancelled => _isCancelled;
 
-  void onCancel(void Function() listener) {
+  void Function() onCancel(void Function() listener) {
     if (_isCancelled) {
       listener();
-      return;
+      return () {};
     }
     _listeners.add(listener);
+    return () => _listeners.remove(listener);
   }
 
   void cancel() {
     if (_isCancelled) return;
     _isCancelled = true;
-    for (final listener in _listeners) {
+    final listeners = _listeners.toList();
+    _listeners.clear();
+    for (final listener in listeners) {
       listener();
     }
-    _listeners.clear();
   }
 }

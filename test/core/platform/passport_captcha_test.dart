@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:bilisail/core/platform/passport_captcha.dart';
+import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_all/webview_all.dart';
@@ -163,6 +164,40 @@ void main() {
       },
     );
   }
+
+  testWidgets('cancellation dismisses and releases the private captcha view', (
+    tester,
+  ) async {
+    final cancellation = RequestCancellation();
+    Future<PassportCaptchaProof?>? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () {
+              result = showPassportCaptcha(
+                context,
+                'fixture-gt',
+                'fixture-challenge',
+                cancellation: cancellation,
+              );
+            },
+            child: const Text('验证'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('验证'));
+    await tester.pump();
+    await tester.pump();
+    final native = platform.controller;
+    expect(native.html, isNotNull);
+    cancellation.cancel();
+    await tester.pumpAndSettle();
+    expect(await result, isNull);
+    expect(find.text('安全验证'), findsNothing);
+    expect(native.closes, 1);
+  });
 
   testWidgets('captcha caller waits for native store release before retrying', (
     tester,
