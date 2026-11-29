@@ -526,6 +526,10 @@ void main() {
       'featured player navigation (seeded: $seeded, return: $hasReturn)',
       (tester) async {
         _size(tester, 390);
+        final showWorkspaceNavigation =
+            seeded &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS);
         final videos = _Videos();
         final back = PageBackController();
         addTearDown(back.dispose);
@@ -561,7 +565,7 @@ void main() {
                   body: PlaybackNavigation(
                     onBack: () => backs++,
                     onHome: () => homes++,
-                    showInPlayer: !seeded,
+                    showInPlayer: !showWorkspaceNavigation,
                     child: _screen(
                       videos,
                       seeded: seeded,
@@ -593,7 +597,9 @@ void main() {
         final titleLayer = find.byKey(
           const ValueKey('player-control-title-layer'),
         );
-        final navigationCount = seeded ? findsOneWidget : findsNothing;
+        final navigationCount = showWorkspaceNavigation
+            ? findsOneWidget
+            : findsNothing;
 
         Future<void> tapPicture() async {
           await tester.tap(find.byType(PageView));
@@ -613,7 +619,7 @@ void main() {
         }
 
         await openControls();
-        if (seeded) {
+        if (showWorkspaceNavigation) {
           expect(tester.getCenter(details).dy, tester.getCenter(backButton).dy);
           expect(tester.getCenter(details).dy, tester.getCenter(homeButton).dy);
           await tester.tap(backButton);
@@ -635,13 +641,20 @@ void main() {
         expect(details, findsOneWidget);
         expect(backButton, navigationCount);
         expect(homeButton, navigationCount);
-        expect(backs, seeded ? 1 : 0);
-        expect(homes, seeded ? 1 : 0);
+        expect(backs, showWorkspaceNavigation ? 1 : 0);
+        expect(homes, showWorkspaceNavigation ? 1 : 0);
         expect(back.goBack(), hasReturn);
         expect(returns, hasReturn ? 1 : 0);
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
       },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.linux,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      }),
     );
   }
 }

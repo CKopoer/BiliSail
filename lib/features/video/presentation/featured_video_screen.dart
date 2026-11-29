@@ -675,7 +675,9 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
           videoOverlay: overlay,
           showVideoOverlays: _showVideoOverlays,
           onToggleVideoOverlays: _toggleVideoOverlays,
-          showWorkspaceNavigation: feed.seed != null,
+          showWorkspaceNavigation:
+              feed.seed != null &&
+              WindowSizePolicy.isMobile(Theme.of(context).platform),
           onOpenDetails: widget.onOpenDetails == null
               ? null
               : () => _openDetails(item.id, part.cid, seed: seed),
