@@ -23,6 +23,8 @@ import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/domain/home_repository.dart';
 import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
+import 'package:bilisail/shared/ui/network_avatar.dart';
+import 'package:bilisail/shared/ui/user_follow_button.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/domain/playback_mode.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
@@ -305,6 +307,74 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('right sidebar fits the author and follow button on one row', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final layout = ValueNotifier(
+      ResponsiveLayoutSettings(videoSidebarWidth: 260),
+    );
+    addTearDown(layout.dispose);
+    UserId? opened;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(_QueueSignedInAuth.new),
+          videoRepositoryProvider.overrideWithValue(
+            const _VideoRepository(authorMid: '42', includeCollection: false),
+          ),
+          videoAuthorRepositoryProvider.overrideWithValue(_QueueAuthors()),
+          videoExtrasRepositoryProvider.overrideWithValue(_ExtrasRepository()),
+        ],
+        child: InputTestApp(
+          home: ValueListenableBuilder(
+            valueListenable: layout,
+            builder: (context, value, child) =>
+                ResponsiveLayoutScope(settings: value, child: child!),
+            child: Scaffold(
+              body: VideoScreen(
+                id: const VideoId('BV1abc123456'),
+                playerBuilder: (_, _, _) => const SizedBox.expand(),
+                onOpenUser: (user) => opened = user,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final header = find.byType(VideoAuthorHeader);
+    final avatar = find.descendant(
+      of: header,
+      matching: find.byType(NetworkAvatar),
+    );
+    final identity = find
+        .ancestor(of: avatar, matching: find.byType(InkWell))
+        .first;
+    final follow = find.descendant(
+      of: header,
+      matching: find.byType(UserFollowButton),
+    );
+
+    expect(tester.getSize(header).width, 236);
+    expect(tester.getCenter(follow).dy, tester.getCenter(avatar).dy);
+    expect(find.text('已关注').hitTestable(), findsOneWidget);
+    await tester.tap(avatar);
+    expect(opened, const UserId('42'));
+
+    layout.value = layout.value.copyWith(videoSidebarWidth: 380);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(follow).right, tester.getRect(header).right);
+    expect(
+      tester.getRect(identity).right,
+      lessThan(tester.getRect(follow).left - 8),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('below-player author shares a row with all six video actions', (
     tester,

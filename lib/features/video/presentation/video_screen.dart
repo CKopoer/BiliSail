@@ -401,6 +401,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                       video,
                       actions,
                       below: false,
+                      sidebar: wide,
                     );
                     final hasCollection =
                         video.parts.length > 1 || video.collection != null;
@@ -701,6 +702,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     VideoDetail video,
     Widget? actions, {
     required bool below,
+    bool sidebar = false,
     bool measuring = false,
   }) {
     final expanded = !measuring && _descriptionExpanded(context, below: below);
@@ -720,6 +722,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     final author = VideoAuthorHeader(
       video: video,
       compact: compactAuthor,
+      sidebar: sidebar,
       onLogin: widget.onLogin,
       onOpenUser: widget.onOpenUser,
     );
