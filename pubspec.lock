@@ -692,8 +692,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: media_kit
-      ref: ccf5fafaa1c78c8c1ab65d4ce62728c2a5d1eb5b
-      resolved-ref: ccf5fafaa1c78c8c1ab65d4ce62728c2a5d1eb5b
+      ref: "88bfc2052b796e07e3bab8139a77f248d410858c"
+      resolved-ref: "88bfc2052b796e07e3bab8139a77f248d410858c"
       url: "https://github.com/CKopoer/media-kit.git"
     source: git
     version: "1.1.11"
@@ -701,8 +701,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: media_kit_video
-      ref: ccf5fafaa1c78c8c1ab65d4ce62728c2a5d1eb5b
-      resolved-ref: ccf5fafaa1c78c8c1ab65d4ce62728c2a5d1eb5b
+      ref: "88bfc2052b796e07e3bab8139a77f248d410858c"
+      resolved-ref: "88bfc2052b796e07e3bab8139a77f248d410858c"
       url: "https://github.com/CKopoer/media-kit.git"
     source: git
     version: "1.2.5"
