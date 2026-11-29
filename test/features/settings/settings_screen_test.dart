@@ -1710,21 +1710,21 @@ void main() {
       );
       await tester.pumpAndSettle();
       final slider = find.byWidgetPredicate(
-        (widget) => widget is Slider && widget.min == 260 && widget.max == 420,
+        (widget) => widget is Slider && widget.min == 300 && widget.max == 420,
       );
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
       final control = tester.widget<Slider>(slider);
       expect(control.value, 380);
-      expect(control.divisions, 16);
-      control.onChanged!(260);
+      expect(control.divisions, 12);
+      control.onChanged!(300);
       await tester.pump();
-      expect(find.text('视频页右侧栏宽度 · 260 逻辑像素'), findsOneWidget);
+      expect(find.text('视频页右侧栏宽度 · 300 逻辑像素'), findsOneWidget);
       expect(repository.settings.responsiveLayout.videoSidebarWidth, 380);
-      control.onChangeEnd!(260);
+      control.onChangeEnd!(300);
       await tester.pumpAndSettle();
-      expect(repository.settings.responsiveLayout.videoSidebarWidth, 260);
-      expect(tester.widget<Slider>(slider).value, 260);
+      expect(repository.settings.responsiveLayout.videoSidebarWidth, 300);
+      expect(tester.widget<Slider>(slider).value, 300);
     },
   );
 

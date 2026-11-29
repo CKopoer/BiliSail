@@ -63,7 +63,7 @@ void main() {
         navigationBarBreakpoint: 319,
         sidebarExpandedWidth: 599,
         playbackSideBySideWidth: 6001,
-        videoSidebarWidth: 259,
+        videoSidebarWidth: 299,
       );
       expect(invalid.navigationBarBreakpoint, 600);
       expect(invalid.sidebarExpandedWidth, 1600);
@@ -188,6 +188,7 @@ void main() {
           null,
           'invalid',
           <String, Object?>{},
+          {'videoSidebarWidth': 260},
           {
             'videoGridMinWidths': [300, 300],
             'navigationBarBreakpoint': 319,
@@ -266,7 +267,7 @@ void main() {
           PlaybackSplitPage.live: PlaybackSplitStyle.automatic,
           PlaybackSplitPage.course: PlaybackSplitStyle.below,
         };
-        for (final width in [260.0, 420.0]) {
+        for (final width in [300.0, 420.0]) {
           await repository.save(
             AppSettings(
               responsiveLayout: ResponsiveLayoutSettings(

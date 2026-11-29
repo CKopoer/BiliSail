@@ -216,9 +216,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 520);
-      layout.value = layout.value.copyWith(videoSidebarWidth: 260);
+      layout.value = layout.value.copyWith(videoSidebarWidth: 300);
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(_TrackedPlayer)).width, 640);
+      expect(tester.getSize(find.byType(_TrackedPlayer)).width, 600);
       await tester.tap(find.text('评论'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -316,7 +316,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final layout = ValueNotifier(
-      ResponsiveLayoutSettings(videoSidebarWidth: 260),
+      ResponsiveLayoutSettings(videoSidebarWidth: 300),
     );
     addTearDown(layout.dispose);
     UserId? opened;
@@ -360,7 +360,7 @@ void main() {
       matching: find.byType(UserFollowButton),
     );
 
-    expect(tester.getSize(header).width, 236);
+    expect(tester.getSize(header).width, 276);
     expect(tester.getCenter(follow).dy, tester.getCenter(avatar).dy);
     expect(find.text('已关注').hitTestable(), findsOneWidget);
     await tester.tap(avatar);
