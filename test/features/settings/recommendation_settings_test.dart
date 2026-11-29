@@ -139,7 +139,7 @@ void main() {
         const RecommendationSettings.defaults().toJson(),
       );
       final selected = RecommendationSettings(
-        openStoryCardsInFeed: false,
+        openStoryCardsInFeed: true,
         reportInteractions: false,
         keepPrevious: true,
         minimumLikeRatio: 3,
@@ -213,11 +213,14 @@ void main() {
           failSave ? RecommendationSource.web : RecommendationSource.desktop,
         );
         final story = find.widgetWithText(SwitchListTile, '首页 Story 卡进入上下滑模式');
-        expect(tester.widget<SwitchListTile>(story).value, isTrue);
+        expect(tester.widget<SwitchListTile>(story).value, isFalse);
         await tester.tap(story);
         await tester.pumpAndSettle();
-        expect(repository.value.recommendations.openStoryCardsInFeed, failSave);
-        expect(tester.widget<SwitchListTile>(story).value, failSave);
+        expect(
+          repository.value.recommendations.openStoryCardsInFeed,
+          !failSave,
+        );
+        expect(tester.widget<SwitchListTile>(story).value, !failSave);
         final reporting = find.widgetWithText(SwitchListTile, '上报推荐卡片曝光和点击');
         await tester.ensureVisible(reporting);
         expect(tester.widget<SwitchListTile>(reporting).value, isTrue);
@@ -248,7 +251,10 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
-          expect(repository.value.recommendations.openStoryCardsInFeed, isTrue);
+          expect(
+            repository.value.recommendations.openStoryCardsInFeed,
+            isFalse,
+          );
           expect(repository.value.theme, AppThemePreference.dark);
         }
         expect(tester.takeException(), isNull);

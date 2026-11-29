@@ -40,23 +40,22 @@ void main() {
       );
     }
   });
-  test('Story cards use the feed by default and preserve a saved opt-out', () {
+  test('Story cards open details by default and preserve opt-in', () {
+    expect(RecommendationSettings().openStoryCardsInFeed, isFalse);
     expect(
       const RecommendationSettings.defaults().openStoryCardsInFeed,
-      isTrue,
+      isFalse,
     );
-    expect(RecommendationSettings.fromJson({}).openStoryCardsInFeed, isTrue);
+    expect(RecommendationSettings.fromJson({}).openStoryCardsInFeed, isFalse);
     expect(
-      RecommendationSettings.fromJson({'openStoryCardsInFeed': 'false'})
+      RecommendationSettings.fromJson({'openStoryCardsInFeed': 'true'})
           .openStoryCardsInFeed,
-      isTrue,
+      isFalse,
     );
-    final saved = RecommendationSettings().copyWith(
-      openStoryCardsInFeed: false,
-    );
+    final saved = RecommendationSettings().copyWith(openStoryCardsInFeed: true);
     expect(
       RecommendationSettings.fromJson(saved.toJson()).openStoryCardsInFeed,
-      isFalse,
+      isTrue,
     );
     expect(saved.filterKey, RecommendationSettings().filterKey);
   });

@@ -52,7 +52,7 @@ final class RecommendationSettings {
        exemptFollowed = true,
        filterRelated = true;
 
-  static const _defaultOpenStoryCardsInFeed = true;
+  static const _defaultOpenStoryCardsInFeed = false;
   static const _defaultReportInteractions = true;
   static const likeRatios = [0, 1, 2, 3, 4];
   static const durations = [0, 30, 60, 90, 120];
