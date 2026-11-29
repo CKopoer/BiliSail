@@ -28,6 +28,9 @@ final class VideoActionsState {
   final bool loading, loaded, signedIn, busy, watchLaterAdded;
   final String? message;
   final Set<String> uncertain;
+
+  int remainingCoins(int limit) => (limit - interaction.coins).clamp(0, limit);
+
   VideoActionsState copyWith({
     VideoInteraction? interaction,
     bool? loading,
@@ -162,11 +165,8 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     );
   }
 
-  Future<bool> coin(int count) {
-    if (!state.loaded ||
-        count < 1 ||
-        count > 2 ||
-        state.interaction.coins + count > 2) {
+  Future<bool> coin(int count, {required int limit}) {
+    if (!state.loaded || count < 1 || count > state.remainingCoins(limit)) {
       return Future.value(false);
     }
     return _perform(

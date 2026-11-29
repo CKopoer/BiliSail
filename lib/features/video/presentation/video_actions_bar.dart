@@ -119,7 +119,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
       return;
     }
     final current = _currentOperation();
-    final available = (2 - state.interaction.coins).clamp(0, 2);
+    final available = state.remainingCoins(widget.detail.coinLimit);
     if (available == 0) {
       _notice('已为这个视频投币');
       return;
@@ -143,7 +143,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
       ),
     );
     if (count != null && current()) {
-      await _run((c) => c.coin(count));
+      await _run((c) => c.coin(count, limit: widget.detail.coinLimit));
     }
   }
 

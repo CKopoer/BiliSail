@@ -128,17 +128,14 @@ final class VideoActionsClient {
     }, context: context);
   }
 
-  Future<void> coin(
-    String bvid,
-    int count, {
-    ApiRequestContext? context,
-  }) async {
-    _bvid(bvid);
+  Future<void> coin(String aid, int count, {ApiRequestContext? context}) async {
+    _id(aid);
     if (count < 1 || count > 2) throw ArgumentError('Invalid coin count');
     await api.submitForm('/x/web-interface/coin/add', 'video_coin', {
-      'bvid': bvid,
+      'aid': aid,
       'multiply': '$count',
       'select_like': '0',
+      'cross_domain': 'true',
     }, context: context);
   }
 

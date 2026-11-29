@@ -98,7 +98,7 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 | 收藏状态 | GET /x/v2/fav/video/favoured | aid；data.favoured；无分页 |
 | 收藏夹选择 | GET /x/v3/fav/folder/created/list-all | up_mid、rid=aid、type=2；data.list[].id/title/fav_state；无分页，最多1000个 |
 | 点赞/取消点赞 | POST /x/web-interface/archive/like | bvid、like=1/2、csrf；JSON code=0 确认成功 |
-| 投币 | POST /x/web-interface/coin/add | bvid、multiply=1/2、select_like=0、csrf；用户选择后提交 |
+| 投币 | POST /x/web-interface/coin/add | 视频详情的 aid、multiply=1/2、select_like=0、cross_domain=true、csrf；用户选择后提交 |
 | 收藏夹变更 | POST /x/v3/fav/resource/deal | rid=aid、type=2、add_media_ids/del_media_ids、csrf；只发差集 |
 | 稍后再看 | POST /x/v2/history/toview/add | bvid、csrf；成功后按钮标记已加入 |
 | 发送弹幕 | POST /x/v2/dm/post | bvid、oid=cid、type=1、msg、progress毫秒、mode=1/4/5、color、fontsize=25、pool=0、plat=1、rnd秒、csrf；最多100字符 |
@@ -106,6 +106,8 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 协议定位参考相邻 UWP 的 PlayerAPI.cs、User/WatchLaterAPI.cs、User/FavoriteAPI.cs 和 VideoAPI.cs 中的读取接口；其中 App 写入不能直接用于 Web 会话，本次 Web 参数独立实现并以 fixture 验证。补充核对 [Web like/favorite 源码](https://github.com/SmallPeaches/BiliCheater/blob/main/videoapi.py)、[Web coin 调用源码](https://github.com/Dawnnnnnn/bilibili-tools/blob/master/main.py)，没有复制其实现或重试策略。空降字段依据 [BilibiliSponsorBlock API](https://github.com/hanydd/BilibiliSponsorBlock/wiki/API)，无源码复制。
 
 账号头像来自 nav.face，UP头像来自 view.owner.face / 动态作者字段，保留在类型化模型直至 NetworkAvatar；图片加载失败显示姓名首个完整字素。可选头像字段兼容旧安全会话快照。账号识别在页面作用域加入 mid，避免同名账号之间混用状态。
+
+2026-11-29 核对官网视频页投币逻辑后，Android 与 Windows 共用的 Web 写入改用详情返回的 `aid`。投币总上限按详情 `copyright` 计算，`1` 或 `3` 为两枚，其他已知值为一枚，缺失时沿用两枚。弹窗根据已投枚数限制选项，提交前再次核对。服务端业务拒绝显示对应原因，未识别的错误显示业务码。离线测试覆盖参数、枚数上限及单次写入，Android 原始失败的业务码与真实账号投币仍待实机核实。 [官网视频页脚本](https://s1.hdslb.com/bfs/static/jinkela/video/video.1c844672f6c28a9d90567bb0d4993ae0069bda16.js)
 
 ## 本地产物与平台范围
 

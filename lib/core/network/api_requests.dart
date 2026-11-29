@@ -150,6 +150,18 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
     AppFailureKind.protocol,
     '服务返回了暂不支持的数据，请稍后重试',
   ),
+  ApiFailureCategory.unavailable when error.endpointId == 'video_coin' =>
+    AppFailure(AppFailureKind.unknown, switch (error.businessCode) {
+      -102 => '账号已被封停，无法投币',
+      -104 => '硬币余额不足',
+      10003 => '稿件不存在，无法投币',
+      34002 => '不能给自己的稿件投币',
+      34003 => '所选硬币数量不符合稿件的投币限制',
+      34004 => '投币间隔太短，请稍后再试',
+      34005 => '已达到该稿件的投币上限',
+      final int code => '投币失败（哔哩哔哩错误码 $code）',
+      null => '投币暂不可用，请稍后重试',
+    }),
   ApiFailureCategory.unavailable => const AppFailure(
     AppFailureKind.playback,
     '当前内容暂不可用，请稍后重试',

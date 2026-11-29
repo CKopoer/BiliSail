@@ -199,6 +199,7 @@ final class VideoDetail {
     this.authorMid,
     this.likeCount,
     this.coinCount,
+    this.coinLimit = 2,
     this.favoriteCount,
     this.shareCount,
     this.replyCount,
@@ -215,6 +216,7 @@ final class VideoDetail {
   final String? authorMid;
   final int? likeCount;
   final int? coinCount;
+  final int coinLimit;
   final int? favoriteCount;
   final int? shareCount;
   final int? replyCount;

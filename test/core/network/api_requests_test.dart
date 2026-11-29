@@ -26,6 +26,27 @@ void main() {
     );
     expect(cooldown.message, allOf(contains('风控'), contains('31 秒')));
   });
+  test('coin rejections show the business reason or numeric code', () {
+    for (final (code, message) in [
+      (-104, '硬币余额不足'),
+      (34003, '所选硬币数量不符合稿件的投币限制'),
+      (34005, '已达到该稿件的投币上限'),
+      (90001, '投币失败（哔哩哔哩错误码 90001）'),
+    ]) {
+      final failure = mapApiFailure(
+        ApiFailure(
+          ApiFailureCategory.unavailable,
+          'video_coin',
+          businessCode: code,
+        ),
+      );
+      expect(failure.message, message);
+    }
+    final playback = mapApiFailure(
+      const ApiFailure(ApiFailureCategory.unavailable, 'playurl'),
+    );
+    expect(playback.kind, AppFailureKind.playback);
+  });
   test(
     'session advance cancels an old response even if transport errors',
     () async {

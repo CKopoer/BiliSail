@@ -2579,6 +2579,10 @@ final class BiliApiClient {
           : _id(_optionalMap(data['owner'])?['mid'], 'video_detail'),
       likeCount: _count(stats?['like']),
       coinCount: _count(stats?['coin']),
+      coinLimit: switch (_int(data['copyright'])) {
+        null || 1 || 3 => 2,
+        _ => 1,
+      },
       favoriteCount: _count(stats?['favorite']),
       shareCount: _count(stats?['share']),
       replyCount: _count(stats?['reply']),

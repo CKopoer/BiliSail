@@ -225,6 +225,33 @@ void main() {
       expect(findMaterialTooltip('已投 2 枚'), findsOneWidget);
     },
   );
+  testWidgets('Android reposts only allow one coin', (tester) async {
+    final repo = FakeActions();
+    await pumpActions(
+      tester,
+      repo,
+      signedIn: true,
+      detail: VideoDetail(
+        summary: testDetail.summary,
+        description: '',
+        parts: testDetail.parts,
+        aid: '11',
+        coinCount: 0,
+        coinLimit: 1,
+      ),
+    );
+    await tester.tap(findMaterialTooltip('投币 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 枚'), findsNothing);
+    expect(repo.calls, ['load']);
+    await tester.tap(find.text('1 枚'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'coin:1']);
+    await tester.tap(findMaterialTooltip('已投 1 枚'));
+    await tester.pumpAndSettle();
+    expect(find.text('为视频投币'), findsNothing);
+    expect(repo.calls, ['load', 'coin:1']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   testWidgets('like feedback uses a transient notice', (tester) async {
     final repo = FakeActions();
     await pumpActions(tester, repo, signedIn: true);

@@ -198,16 +198,49 @@ void main() {
       expect(transport.posts, 1);
     });
   }
+  test('coin writes use the exact aid and Web form parameters', () async {
+    final transport = _Transport();
+    final client = VideoActionsClient(
+      BiliApiClient(transport: transport, cookieJar: cookies()),
+    );
+    await client.coin('9007199254740993', 1);
+    expect(
+      transport.uri,
+      Uri.https('api.bilibili.com', '/x/web-interface/coin/add'),
+    );
+    expect(transport.fields, {
+      'aid': '9007199254740993',
+      'multiply': '1',
+      'select_like': '0',
+      'cross_domain': 'true',
+      'csrf': 'fixture-csrf',
+    });
+    expect(transport.posts, 1);
+  });
+  test('video details carry the copyright-specific coin limit', () async {
+    final transport = _Transport();
+    final api = BiliApiClient(transport: transport);
+    for (final (copyright, limit) in [(1, 2), (2, 1), (3, 2), (null, 2)]) {
+      transport.result = response({
+        'aid': 42,
+        'bvid': 'BV1234567890',
+        'title': 'Fixture',
+        'pages': [
+          {'cid': 9, 'page': 1},
+        ],
+        'copyright': ?copyright,
+      });
+      final detail = await api.getVideoDetail('BV1234567890');
+      expect(detail.coinLimit, limit);
+    }
+  });
   for (final status in [500, 302]) {
     test('HTTP $status mutation is not replayed', () async {
       final transport = _Transport()..result = response(null, status: status);
       final client = VideoActionsClient(
         BiliApiClient(transport: transport, cookieJar: cookies()),
       );
-      await expectLater(
-        client.coin('BV1234567890', 2),
-        throwsA(isA<ApiFailure>()),
-      );
+      await expectLater(client.coin('42', 2), throwsA(isA<ApiFailure>()));
       expect(transport.posts, 1);
       expect(transport.fields['multiply'], '2');
       expect(transport.fields['select_like'], '0');
@@ -308,6 +341,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     gets.add(uri);
+    if (uri.path == '/x/web-interface/view') return result;
     return response(switch (uri.path) {
       '/x/web-interface/archive/has/like' => 1,
       '/x/web-interface/archive/coins' => {'multiply': 2},

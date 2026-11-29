@@ -80,7 +80,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
       _write((ctx) => client.like(t.id.value, liked, context: ctx), c);
   @override
   Future<void> coin(VideoActionTarget t, int count, RequestCancellation c) =>
-      _write((ctx) => client.coin(t.id.value, count, context: ctx), c);
+      _write((ctx) => client.coin(t.aid, count, context: ctx), c);
   @override
   Future<void> favorite(
     VideoActionTarget t,

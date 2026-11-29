@@ -103,6 +103,7 @@ class ApiVideoRepository
       ),
       likeCount: detail.likeCount,
       coinCount: detail.coinCount,
+      coinLimit: detail.coinLimit,
       favoriteCount: detail.favoriteCount,
       shareCount: detail.shareCount,
       summary: VideoSummary(

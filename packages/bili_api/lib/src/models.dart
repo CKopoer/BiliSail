@@ -310,6 +310,7 @@ final class ApiVideoDetail {
     this.ownerMid,
     this.likeCount,
     this.coinCount,
+    this.coinLimit = 2,
     this.favoriteCount,
     this.shareCount,
     this.collection,
@@ -333,6 +334,7 @@ final class ApiVideoDetail {
   final String? ownerMid;
   final int? likeCount;
   final int? coinCount;
+  final int coinLimit;
   final int? favoriteCount;
   final int? shareCount;
   final ApiVideoCollection? collection;
