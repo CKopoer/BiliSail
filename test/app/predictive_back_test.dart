@@ -574,6 +574,30 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  testWidgets('bottom root Back does not preview an earlier detail tab', (
+    tester,
+  ) async {
+    final router = _router(mode: WorkspaceNavigationMode.multipleTabs);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    router.go('/history');
+    await tester.pumpAndSettle();
+    final history = find.text('page /history', skipOffstage: false);
+    final retained = tester.element(history);
+    await tester.tap(find.byKey(const ValueKey('workspace-bottom-mine')));
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/me');
+
+    expect(await systemBackGesture(tester, 'startBackGesture'), isFalse);
+    await systemBackGesture(tester, 'commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/');
+    expect(find.text('退出哔帆？'), findsNothing);
+    expect(tester.element(history), same(retained));
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('root exit, page-local Back and modals retain their priority', (
     tester,
   ) async {

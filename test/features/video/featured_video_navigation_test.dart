@@ -224,21 +224,33 @@ void main() {
     (tester) async {
       _size(tester, 390);
       final videos = _Videos(withPanelContent: true);
+      final router = GoRouter(
+        initialLocation: '/featured',
+        routes: [
+          ShellRoute(
+            builder: (_, state, child) => BiliAppShell(
+              location: state.uri.toString(),
+              navigationMode: WorkspaceNavigationMode.singlePage,
+              pageBuilder: (_, tab) => tab.isFeatured
+                  ? _screen(videos, withNavigationToggle: true)
+                  : const SizedBox(),
+              child: child,
+            ),
+            routes: [
+              for (final path in ['/', '/featured'])
+                GoRoute(path: path, builder: (_, _) => const SizedBox()),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             authControllerProvider.overrideWith(_GuestAuth.new),
             videoRepositoryProvider.overrideWithValue(videos),
           ],
-          child: InputTestApp(
-            home: BiliAppShell(
-              location: '/featured',
-              navigationMode: WorkspaceNavigationMode.singlePage,
-              pageBuilder: (_, _) =>
-                  _screen(videos, withNavigationToggle: true),
-              child: const SizedBox.shrink(),
-            ),
-          ),
+          child: InputTestApp.router(routerConfig: router),
         ),
       );
       await tester.pumpAndSettle();
@@ -274,6 +286,9 @@ void main() {
       expect(tester.element(player), same(retained));
       expect(videos.refreshes, [false]);
 
+      await back();
+      expect(router.routeInformationProvider.value.uri.path, '/');
+      expect(exit, findsNothing);
       if (defaultTargetPlatform == TargetPlatform.android) {
         await back();
         expect(exit, findsOneWidget);

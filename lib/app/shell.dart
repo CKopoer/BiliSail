@@ -256,15 +256,20 @@ final class _BiliAppShellState extends State<BiliAppShell>
     displaySize: WindowSizePolicy.displaySize(View.of(context)),
     availableWidth: width,
   );
-  bool get _compactChannels => _compactLayout(
-    MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal,
-  );
+  bool get _compactChannels => _compactLayout(_navigationWidth);
+  double get _navigationWidth =>
+      MediaQuery.sizeOf(context).width -
+      MediaQuery.paddingOf(context).horizontal;
   List<WorkspaceSection> get _primarySections => [
     WorkspaceSection.home,
     if (widget.showFeaturedNavigation) WorkspaceSection.featured,
     WorkspaceSection.dynamic,
     if (!_compactChannels) WorkspaceSection.live,
     WorkspaceSection.mine,
+  ];
+  List<WorkspaceSection> get _bottomSections => [
+    ..._primarySections,
+    if (!_compactChannels) WorkspaceSection.settings,
   ];
 
   bool _usesBottomNavigation(double width) {
@@ -279,6 +284,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool get _canReturnFromMessages =>
       _mobile && _workspace.canReturnFromMessages;
+
+  bool get _canReturnHome {
+    final tab = _displayTab;
+    if (!tab.pinned ||
+        !tab.isRoot ||
+        !_usesBottomNavigation(_navigationWidth)) {
+      return false;
+    }
+    final section = sectionForLocation(tab.location, compact: _compactChannels);
+    return section != WorkspaceSection.home &&
+        _bottomSections.contains(section);
+  }
 
   bool get _desktopDual =>
       _dualTabs && widget.playbackWindowBuilder != null && !_windowFailed;
@@ -304,14 +321,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool get _canGoBack =>
       (_pageBack[_displayTab.id]?.canGoBack ?? false) ||
       _canReturnFromMessages ||
+      _canReturnHome ||
       (_desktopDual ? _workspace.canGoBackBrowsing : _workspace.canGoBack);
 
   bool _goBackWithinPage() => _pageBack[_displayTab.id]?.goBack() ?? false;
 
-  bool get _canGestureBack => !_dualTabs && !_singlePage
-      ? (_pageBack[_displayTab.id]?.canGoBack ?? false) ||
-            (_ios && _canReturnFromMessages) ||
-            !_displayTab.pinned
+  bool get _closesTabOnGestureBack =>
+      !_dualTabs &&
+      !_singlePage &&
+      !(_ios && _canReturnFromMessages) &&
+      !_canReturnHome;
+
+  bool get _canGestureBack => _closesTabOnGestureBack
+      ? (_pageBack[_displayTab.id]?.canGoBack ?? false) || !_displayTab.pinned
       : _canGoBack;
 
   void _closeCurrentTabOrBackWithinPage() {
@@ -321,7 +343,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void _gestureBack() {
     // Separate tabs close just like the close command; visit history can
     // otherwise select an old player while retaining the page being left.
-    if (!_dualTabs && !_singlePage && !(_ios && _canReturnFromMessages)) {
+    if (_closesTabOnGestureBack) {
       _closeCurrentTabOrBackWithinPage();
     } else {
       _goBack();
@@ -620,6 +642,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool _goBack() {
     if (_goBackWithinPage()) return true;
+    if (_canReturnHome) {
+      _selectSection(WorkspaceSection.home, compact: true);
+      return true;
+    }
     if (!(_canReturnFromMessages
         ? _workspace.returnFromMessages()
         : _desktopDual
@@ -859,8 +885,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
     final windowBuilder = widget.playbackWindowBuilder;
     final localBack = _pageBack[_displayTab.id]?.canGoBack ?? false;
-    final destination =
-        _ios && !_singlePage && !_dualTabs && !_canReturnFromMessages
+    final destination = _canReturnHome
+        ? null
+        : _ios && _closesTabOnGestureBack
         ? _workspace.destinationAfterClosingActive
         : _workspace.backDestination(
             fromMessages: _canReturnFromMessages,
@@ -941,10 +968,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
             ? Theme.of(context).colorScheme.surface
             : null,
         floatingActionButton:
-            _usesBottomNavigation(
-                  MediaQuery.sizeOf(context).width -
-                      MediaQuery.paddingOf(context).horizontal,
-                ) &&
+            _usesBottomNavigation(_navigationWidth) &&
                 _dualTabs &&
                 !_desktopDual &&
                 !tab.isPlayback &&
@@ -1218,9 +1242,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   Widget _withBackPreview(BuildContext context, Widget child) {
     if (!_android || _desktopDual || widget.pageBuilder == null) return child;
-    final destination = _workspace.backDestination(
-      fromMessages: _canReturnFromMessages,
-    );
+    // A bottom section and Home share the same retained root view.
+    final destination = _canReturnHome
+        ? null
+        : _workspace.backDestination(fromMessages: _canReturnFromMessages);
     final supported =
         destination != null &&
         _viewsForTab(
@@ -1898,10 +1923,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }
 
   Widget _bottomNavigation(BuildContext context) {
-    final sections = [
-      ..._primarySections,
-      if (!_compactChannels) WorkspaceSection.settings,
-    ];
+    final sections = _bottomSections;
     final tab = _frameTab(context);
     final selected = sectionForLocation(
       tab.location,

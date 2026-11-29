@@ -1468,10 +1468,11 @@ void main() {
             await tester.pumpAndSettle();
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
-            expect(find.text('退出哔帆？'), findsOneWidget);
+            final location = router.routeInformationProvider.value.uri;
+            expect(location.path, '/');
+            expect(location.queryParameters['channel'], 'popular');
+            expect(find.byType(AlertDialog), findsNothing);
             expect(inbox.read(messagesControllerProvider).selected, isNotNull);
-            await tester.tap(find.text('取消'));
-            await tester.pumpAndSettle();
           }
           expect(messages.sends, 0);
           expect(tester.takeException(), isNull);

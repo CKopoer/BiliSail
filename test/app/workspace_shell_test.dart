@@ -1,6 +1,7 @@
 import '../support/material_tooltip_finder.dart';
 
 import '../support/input_test_app.dart';
+import '../support/system_back_gesture.dart';
 
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/platform_defaults.dart';
@@ -18,6 +19,7 @@ import 'package:bilisail/features/search/domain/search_repository.dart';
 import 'package:bilisail/features/search/domain/search_result.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:flutter/services.dart';
@@ -553,8 +555,77 @@ void main() {
 
   for (final mode in WorkspaceNavigationMode.values) {
     _workspaceTestWidgets(
+      'bottom destinations return to the retained Home channel in $mode',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final router = _router(
+          (_, tab) => _CounterPage(tab: tab, onDispose: (_) {}),
+          navigationMode: mode,
+          initialLocation: '/?channel=popular&section=每周必看',
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+        final root = tester.element(find.byType(_CounterPage));
+        final bar = find.byType(NavigationBar);
+        for (final (section, index) in [
+          ('featured', 1),
+          ('dynamic', 2),
+          ('mine', 3),
+        ]) {
+          await tester.tap(find.byKey(ValueKey('workspace-bottom-$section')));
+          await tester.pumpAndSettle();
+          expect(tester.widget<NavigationBar>(bar).selectedIndex, index);
+
+          if (defaultTargetPlatform == TargetPlatform.iOS) {
+            await tester.dragFrom(const Offset(5, 310), const Offset(220, 0));
+          } else if (section == 'dynamic') {
+            expect(
+              await systemBackGesture(tester, 'startBackGesture'),
+              isFalse,
+            );
+            await systemBackGesture(tester, 'cancelBackGesture');
+            await tester.pumpAndSettle();
+            expect(tester.widget<NavigationBar>(bar).selectedIndex, index);
+            await systemBackGesture(tester, 'startBackGesture');
+            await systemBackGesture(tester, 'commitBackGesture');
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pumpAndSettle();
+
+          final location = router.routeInformationProvider.value.uri;
+          expect(location.path, '/');
+          expect(location.queryParameters['channel'], 'popular');
+          expect(location.queryParameters['section'], '每周必看');
+          expect(tester.widget<NavigationBar>(bar).selectedIndex, 0);
+          expect(tester.element(find.byType(_CounterPage)), same(root));
+          expect(find.byType(AlertDialog), findsNothing);
+        }
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.text('退出哔帆？'), findsOneWidget);
+        }
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    _workspaceTestWidgets(
       'Android root Back requires explicit exit and modal dismissal wins in $mode',
       (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1280, 844);
+        tester.view.display.size = const Size(1280, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.display.resetSize);
         final platformCalls = <MethodCall>[];
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
@@ -2331,6 +2402,7 @@ GoRouter _router(
           '/messages',
           '/downloads',
           '/me',
+          '/featured',
         ])
           GoRoute(path: path, builder: (_, state) => const SizedBox.shrink()),
       ],
