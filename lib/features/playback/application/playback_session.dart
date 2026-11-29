@@ -701,14 +701,15 @@ class PlaybackSession extends ChangeNotifier {
       error == null &&
       (_resolving || media != null);
 
-  /// Carry the user's play/pause choice across a video route's loading gap.
-  /// A completed source is the one exception: advancing starts the next item.
+  /// Set the next source's playback intent before its route loads.
+  /// Direct list selection uses autoplay. Completion advances from zero.
   bool prepareNextVideo(
     VideoId id,
     String cid, {
     required VideoId nextId,
     String? nextCid,
     bool completed = false,
+    bool useAutoPlay = false,
   }) {
     if (_disposed ||
         detail?.summary.id != id ||
@@ -723,7 +724,8 @@ class PlaybackSession extends ChangeNotifier {
     _nextSourceIntent = (
       id: nextId,
       cid: nextCid,
-      playing: completed ? true : _desiredPlaying,
+      playing:
+          completed || (useAutoPlay ? _settings.autoPlay : _desiredPlaying),
       position: completed ? Duration.zero : null,
       scope: _scope,
       epoch: _epoch,

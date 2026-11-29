@@ -3272,6 +3272,7 @@ final class _ProfilePagingSession extends Fake
     required VideoId nextId,
     String? nextCid,
     bool completed = false,
+    bool useAutoPlay = false,
   }) {
     advances.add((id: nextId, completed: completed));
     return true;

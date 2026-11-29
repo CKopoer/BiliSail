@@ -14,13 +14,18 @@ final class WatchLaterQueuePlayback {
       queue.scope == session.accountScope() &&
       queue.sessionEpoch == session.sessionEpoch();
 
-  /// Explicit selection preserves play/pause intent; completion resumes.
+  /// Opening a different video from the list follows the autoplay setting.
   bool select(WatchLaterQueue queue, PlaybackSession session, VideoId nextId) {
     if (!_valid(queue, session) || queue.indexOf(nextId) < 0) return false;
     final currentId = session.detail?.summary.id;
     final currentCid = session.part?.cid;
     if (currentId != null && currentCid != null) {
-      session.prepareNextVideo(currentId, currentCid, nextId: nextId);
+      session.prepareNextVideo(
+        currentId,
+        currentCid,
+        nextId: nextId,
+        useAutoPlay: true,
+      );
     }
     return true;
   }

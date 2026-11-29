@@ -7929,9 +7929,8 @@ void main() {
     },
   );
 
-  test(
-    'watch-later explicit selection keeps pause and rejects old account epoch',
-    () async {
+  for (final autoPlay in [true, false]) {
+    test('watch-later selection uses autoplay=$autoPlay', () async {
       var scope = 'user:7';
       var epoch = 4;
       final engine = _FakeEngine();
@@ -7943,7 +7942,7 @@ void main() {
         sessionEpoch: () => epoch,
       );
       addTearDown(session.close);
-      session.configureSettings(AppSettings(autoPlay: false));
+      session.configureSettings(AppSettings(autoPlay: autoPlay));
       final first = _detail('one');
       final second = _detail('two');
       final queue = WatchLaterQueue(
@@ -7959,10 +7958,18 @@ void main() {
       final owner = Object();
       session.attach(owner);
       await session.activate(owner, first, first.parts.first);
-      expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+      await session.togglePlaying();
+      expect(
+        engine.currentSnapshot.phase,
+        autoPlay ? PlaybackPhase.paused : PlaybackPhase.playing,
+      );
       expect(playback.select(queue, session, second.summary.id), isTrue);
       await session.activate(owner, second, second.parts.first);
-      expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+      expect(session.detail?.summary.id, second.summary.id);
+      expect(
+        engine.currentSnapshot.phase,
+        autoPlay ? PlaybackPhase.playing : PlaybackPhase.paused,
+      );
       expect(
         playback.adjacent(queue, session, second.summary.id, -1),
         first.summary.id,
@@ -7974,8 +7981,8 @@ void main() {
       expect(playback.completed(queue, session, second.summary.id), isNull);
       scope = 'user:8';
       expect(playback.select(queue, session, first.summary.id), isFalse);
-    },
-  );
+    });
+  }
 
   test(
     'watch-later pending play intent cannot cross a session epoch',
