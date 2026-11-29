@@ -5,6 +5,7 @@ import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/core/presentation/android_system_ui.dart';
 import 'package:bilisail/core/presentation/mobile_playback_status_bar.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/shared/ui/featured_navigation_scope.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -45,14 +46,19 @@ void main() {
               builder: (_, state, child) => BiliAppShell(
                 location: state.uri.toString(),
                 navigationMode: WorkspaceNavigationMode.singlePage,
+                navigationBarMode: NavigationBarMode.bottom,
                 pageBuilder: (_, tab) => SizedBox.expand(
                   key: ValueKey('content-${tab.location.path}'),
+                  child: tab.isFeatured
+                      ? const Center(child: FeaturedNavigationToggle())
+                      : null,
                 ),
                 child: child,
               ),
               routes: [
                 for (final path in [
                   '/',
+                  '/featured',
                   '/video/:id',
                   '/pgc/:id',
                   '/live/:id',
@@ -145,6 +151,41 @@ void main() {
         router.go('/');
         await tester.pumpAndSettle();
         expect(await topPixel(), browseColor);
+
+        final themedBrightness = dark ? 'Brightness.dark' : 'Brightness.light';
+        for (final size in [const Size(390, 844), const Size(900, 600)]) {
+          tester.view.physicalSize = size;
+          tester.view.display.size = size;
+          router.go('/featured');
+          await tester.pumpAndSettle();
+          final featured = find.byKey(const ValueKey('content-/featured'));
+          final page = tester.element(featured);
+          final top = tester.getTopLeft(featured).dy;
+          final normalColor = await topPixel();
+          expect(normalColor, isNot(Colors.black));
+          expect(styles.last['statusBarBrightness'], themedBrightness);
+
+          await tester.tap(find.byTooltip('收起底栏'));
+          await tester.pumpAndSettle();
+          expect(await topPixel(), Colors.black);
+          expect(styles.last['statusBarIconBrightness'], 'Brightness.light');
+          expect(styles.last['statusBarBrightness'], 'Brightness.dark');
+          expect(tester.getTopLeft(featured).dy, top);
+          expect(tester.element(featured), same(page));
+
+          await tester.tap(find.byTooltip('展开底栏'));
+          await tester.pumpAndSettle();
+          expect(await topPixel(), normalColor);
+          expect(styles.last['statusBarBrightness'], themedBrightness);
+          expect(tester.element(featured), same(page));
+
+          await tester.tap(find.byTooltip('收起底栏'));
+          await tester.pumpAndSettle();
+          router.go('/');
+          await tester.pumpAndSettle();
+          expect(await topPixel(), normalColor);
+          expect(styles.last['statusBarBrightness'], themedBrightness);
+        }
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant({

@@ -11,11 +11,13 @@ class MobilePlaybackStatusBar extends StatefulWidget {
     required this.enabled,
     required this.builder,
     this.fullScreenVideo = false,
+    this.compactDisplayOnly = true,
   });
 
   final bool enabled;
   final WidgetBuilder builder;
   final bool fullScreenVideo;
+  final bool compactDisplayOnly;
 
   @override
   State<MobilePlaybackStatusBar> createState() =>
@@ -62,23 +64,34 @@ class _MobilePlaybackStatusBarState extends State<MobilePlaybackStatusBar>
 
   @override
   Widget build(BuildContext context) {
-    final platform = Theme.of(context).platform;
+    final theme = Theme.of(context);
+    final platform = theme.platform;
     final padding = MediaQuery.paddingOf(context);
     final child = widget.builder(context);
-    if (!widget.enabled || !WindowSizePolicy.isMobile(platform)) {
-      return child;
-    }
+    final usePlaybackStyle =
+        widget.enabled && (!widget.compactDisplayOnly || _compactDisplay);
+    if (!WindowSizePolicy.isMobile(platform)) return child;
     // iOS can report a top inset in landscape fullscreen. Keep the status
     // style while letting the video and danmaku paint to the top edge.
     final paintBackground =
-        !widget.fullScreenVideo ||
-        platform != TargetPlatform.iOS ||
-        MediaQuery.orientationOf(context) != Orientation.landscape;
+        usePlaybackStyle &&
+        (!widget.fullScreenVideo ||
+            platform != TargetPlatform.iOS ||
+            MediaQuery.orientationOf(context) != Orientation.landscape);
+    // iOS keeps the last style when the top sample has no annotation.
+    final style = usePlaybackStyle
+        ? const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+            systemStatusBarContrastEnforced: false,
+          )
+        : SystemUiOverlayStyle(statusBarBrightness: theme.brightness);
     return Stack(
       fit: StackFit.expand,
       children: [
         child,
-        if (_compactDisplay)
+        if (usePlaybackStyle || platform == TargetPlatform.iOS)
           Positioned(
             left: 0,
             right: 0,
@@ -88,12 +101,7 @@ class _MobilePlaybackStatusBarState extends State<MobilePlaybackStatusBar>
             height: padding.top > 0 ? padding.top : 1,
             child: IgnorePointer(
               child: AnnotatedRegion<SystemUiOverlayStyle>(
-                value: const SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
-                  statusBarIconBrightness: Brightness.light,
-                  statusBarBrightness: Brightness.dark,
-                  systemStatusBarContrastEnforced: false,
-                ),
+                value: style,
                 child: paintBackground
                     ? const ColoredBox(color: Colors.black)
                     : const SizedBox.expand(),

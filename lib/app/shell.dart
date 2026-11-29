@@ -925,8 +925,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     Widget pages,
   ) => WorkspaceFrameTab(
     tab: tab,
-    child: MobilePlaybackStatusBar(
-      enabled: tab.isPlayback,
+    child: Builder(
       builder: (context) => Scaffold(
         backgroundColor: _android || _compactChannels
             ? Theme.of(context).colorScheme.surface
@@ -950,185 +949,177 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 child: const Icon(Icons.play_arrow_rounded),
               )
             : null,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = _usesBottomNavigation(constraints.maxWidth);
-              final bottomNavigation =
-                  compact &&
-                  !tab.isPlayback &&
-                  !tab.isProfile &&
-                  !tab.hasOwnNavigation;
-              final extended = switch (widget.sidebarStyle) {
-                SidebarStyle.automatic =>
-                  constraints.maxWidth >= widget.sidebarExpandedWidth,
-                SidebarStyle.expanded => true,
-                SidebarStyle.compact => false,
-              };
-              final playback = _workspace.latestPlayback;
-              final captionTools = workspaceHeaderVisibleForPlatform(
-                Theme.of(context).platform,
-              );
-              final navigationTools = compact
-                  ? null
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _sidebarToggle(context, caption: captionTools),
-                        if (!tab.isPlayback)
-                          _returnToPlaybackButton(
-                            context,
-                            enabled: playback != null,
-                            caption: captionTools,
-                          ),
-                      ],
-                    );
-              final colors = Theme.of(context).colorScheme;
-              return Column(
-                children: [
-                  if (_dualTabs || _singlePage) ...[
-                    if (!_android && widget.windowControlsBuilder != null)
-                      _dualWindowCaption(
-                        context,
-                        navigationTools: navigationTools,
-                      )
-                    else if (!_android && !_desktopDual && tab.isPlayback)
-                      _playbackHeader(context, navigationTools: navigationTools)
-                    else if (navigationTools != null)
-                      SizedBox(
-                        key: const ValueKey('workspace-sidebar-toolbar'),
-                        height: captionTools ? desktopCaptionHeight : 40,
-                        child: Row(children: [navigationTools]),
-                      ),
-                  ] else
-                    _tabStrip(context, navigationTools: navigationTools),
-                  Expanded(
-                    child: BottomNavigationScrollRegion(
-                      destination: (tab.id, tab.location),
-                      navigation: bottomNavigation
-                          ? _bottomNavigation(context)
-                          : null,
-                      navigationHeight: _bottomNavigationHeight,
-                      // Scaffold removes the keyboard insets from its body's MediaQuery.
-                      keyboardOpen: View.of(context).viewInsets.bottom > 0,
-                      manualToggle: tab.isFeatured,
-                      featuredSidebarNavigation:
-                          !compact && (tab.isFeatured || tab.isStory)
-                          ? (
-                              placement: FeaturedNavigationPlacement.sidebar,
-                              visible: !_sidebarCollapsed,
-                              onToggle: _toggleSidebar,
-                            )
-                          : null,
-                      child: Row(
-                        key: const ValueKey('workspace-body'),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final availableWidth = constraints
+                .deflate(MediaQuery.paddingOf(context))
+                .maxWidth;
+            final compact = _usesBottomNavigation(availableWidth);
+            final bottomNavigation =
+                compact &&
+                !tab.isPlayback &&
+                !tab.isProfile &&
+                !tab.hasOwnNavigation;
+            final extended = switch (widget.sidebarStyle) {
+              SidebarStyle.automatic =>
+                availableWidth >= widget.sidebarExpandedWidth,
+              SidebarStyle.expanded => true,
+              SidebarStyle.compact => false,
+            };
+            final playback = _workspace.latestPlayback;
+            final captionTools = workspaceHeaderVisibleForPlatform(
+              Theme.of(context).platform,
+            );
+            final navigationTools = compact
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _sidebarToggle(context, caption: captionTools),
+                      if (!tab.isPlayback)
+                        _returnToPlaybackButton(
+                          context,
+                          enabled: playback != null,
+                          caption: captionTools,
+                        ),
+                    ],
+                  );
+            final colors = Theme.of(context).colorScheme;
+            final header = [
+              if (_dualTabs || _singlePage) ...[
+                if (!_android && widget.windowControlsBuilder != null)
+                  _dualWindowCaption(context, navigationTools: navigationTools)
+                else if (!_android && !_desktopDual && tab.isPlayback)
+                  _playbackHeader(context, navigationTools: navigationTools)
+                else if (navigationTools != null)
+                  SizedBox(
+                    key: const ValueKey('workspace-sidebar-toolbar'),
+                    height: captionTools ? desktopCaptionHeight : 40,
+                    child: Row(children: [navigationTools]),
+                  ),
+              ] else
+                _tabStrip(context, navigationTools: navigationTools),
+            ];
+            return BottomNavigationScrollRegion(
+              destination: (tab.id, tab.location),
+              navigation: bottomNavigation ? _bottomNavigation(context) : null,
+              navigationHeight: _bottomNavigationHeight,
+              // Scaffold removes the keyboard insets from its body's MediaQuery.
+              keyboardOpen: View.of(context).viewInsets.bottom > 0,
+              manualToggle: tab.isFeatured,
+              featuredSidebarNavigation:
+                  !compact && (tab.isFeatured || tab.isStory)
+                  ? (
+                      placement: FeaturedNavigationPlacement.sidebar,
+                      visible: !_sidebarCollapsed,
+                      onToggle: _toggleSidebar,
+                    )
+                  : null,
+              // Paint behind the top inset while keeping the workspace inside it.
+              frameBuilder: (_, body, featuredBottomCollapsed) =>
+                  MobilePlaybackStatusBar(
+                    enabled: tab.isPlayback || featuredBottomCollapsed,
+                    compactDisplayOnly: !featuredBottomCollapsed,
+                    builder: (_) => SafeArea(
+                      child: Column(
                         children: [
-                          _sidebarRegion(
-                            context,
-                            compact: compact,
-                            extended: extended,
-                          ),
-                          Expanded(
-                            child: AnimatedPadding(
-                              duration: compact || shouldReduceMotion(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 240),
-                              curve: Curves.easeInOutCubic,
-                              padding: compact
-                                  ? EdgeInsets.zero
-                                  : EdgeInsets.fromLTRB(
-                                      _sidebarCollapsed ? 16 : 0,
-                                      12,
-                                      16,
-                                      16,
-                                    ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  compact ? 0 : 18,
-                                ),
-                                child: ColoredBox(
-                                  color: colors.surface,
-                                  // Switching a retained root restores dense image
-                                  // lists. Keep that content stationary while the
-                                  // bottom bar animates its selected destination.
-                                  child: RepaintBoundary(
-                                    key: const ValueKey(
-                                      'workspace-primary-content',
-                                    ),
-                                    child: ScrollHeaderRegion(
-                                      enabled: compact,
-                                      child: ScrollHeaderLayout(
-                                        enabled: compact,
-                                        header:
-                                            compact &&
-                                                tab.location.path !=
-                                                    '/search' &&
-                                                !tab.isPlayback &&
-                                                !tab.isProfile &&
-                                                !tab.hasOwnNavigation &&
-                                                !tab.isMessages &&
-                                                sectionForLocation(
-                                                      tab.location,
-                                                      compact: _compactChannels,
-                                                    ) ==
-                                                    WorkspaceSection.home
-                                            ? _tools(context)
-                                            : const SizedBox.shrink(),
-                                        child: Column(
-                                          children: [
-                                            if (tab.location.path !=
-                                                    '/search' &&
-                                                !tab.isPlayback &&
-                                                !tab.isProfile &&
-                                                !tab.hasOwnNavigation &&
-                                                !tab.isMessages &&
-                                                !tab.isFeatured)
-                                              LayoutBuilder(
-                                                builder: (context, bounds) =>
-                                                    _navigationHeader(
-                                                      context,
-                                                      bounds,
-                                                      _channelBar(
-                                                        context,
-                                                        compact: compact,
-                                                      ),
-                                                      showTools: compact
-                                                          ? false
-                                                          : null,
-                                                      compact: compact,
-                                                    ),
-                                              ),
-                                            Expanded(
-                                              child: PageToolbarLeading(
-                                                leading:
-                                                    tab.isMessages &&
-                                                        _frameShowsBack(
-                                                          context,
-                                                        ) &&
-                                                        widget.windowControlsBuilder ==
-                                                            null
-                                                    ? _backButton()
-                                                    : null,
-                                                child: pages,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                          ...header,
+                          Expanded(child: body),
                         ],
                       ),
                     ),
                   ),
+              child: Row(
+                key: const ValueKey('workspace-body'),
+                children: [
+                  _sidebarRegion(context, compact: compact, extended: extended),
+                  Expanded(
+                    child: AnimatedPadding(
+                      duration: compact || shouldReduceMotion(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240),
+                      curve: Curves.easeInOutCubic,
+                      padding: compact
+                          ? EdgeInsets.zero
+                          : EdgeInsets.fromLTRB(
+                              _sidebarCollapsed ? 16 : 0,
+                              12,
+                              16,
+                              16,
+                            ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(compact ? 0 : 18),
+                        child: ColoredBox(
+                          color: colors.surface,
+                          // Switching a retained root restores dense image
+                          // lists. Keep that content stationary while the
+                          // bottom bar animates its selected destination.
+                          child: RepaintBoundary(
+                            key: const ValueKey('workspace-primary-content'),
+                            child: ScrollHeaderRegion(
+                              enabled: compact,
+                              child: ScrollHeaderLayout(
+                                enabled: compact,
+                                header:
+                                    compact &&
+                                        tab.location.path != '/search' &&
+                                        !tab.isPlayback &&
+                                        !tab.isProfile &&
+                                        !tab.hasOwnNavigation &&
+                                        !tab.isMessages &&
+                                        sectionForLocation(
+                                              tab.location,
+                                              compact: _compactChannels,
+                                            ) ==
+                                            WorkspaceSection.home
+                                    ? _tools(context)
+                                    : const SizedBox.shrink(),
+                                child: Column(
+                                  children: [
+                                    if (tab.location.path != '/search' &&
+                                        !tab.isPlayback &&
+                                        !tab.isProfile &&
+                                        !tab.hasOwnNavigation &&
+                                        !tab.isMessages &&
+                                        !tab.isFeatured)
+                                      LayoutBuilder(
+                                        builder: (context, bounds) =>
+                                            _navigationHeader(
+                                              context,
+                                              bounds,
+                                              _channelBar(
+                                                context,
+                                                compact: compact,
+                                              ),
+                                              showTools: compact ? false : null,
+                                              compact: compact,
+                                            ),
+                                      ),
+                                    Expanded(
+                                      child: PageToolbarLeading(
+                                        leading:
+                                            tab.isMessages &&
+                                                _frameShowsBack(context) &&
+                                                widget.windowControlsBuilder ==
+                                                    null
+                                            ? _backButton()
+                                            : null,
+                                        child: pages,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ),
     ),
