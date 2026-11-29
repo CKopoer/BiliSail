@@ -31,11 +31,13 @@ void main() {
 
   for (final density in [1.0, 2.625]) {
     testWidgets(
-      'tablet recommendation grid retains data across resizing at density=$density',
+      'tablet grid retains data when the automatic sidebar resizes at density=$density',
       (tester) async {
         _configure(tester, density);
         final repository = _OfflineFeed();
-        await tester.pumpWidget(_app(repository));
+        await tester.pumpWidget(
+          _app(repository, sidebarStyle: SidebarStyle.automatic),
+        );
         await tester.pumpAndSettle();
         final feed = tester.element(find.byType(FeedScreen));
 
@@ -58,6 +60,7 @@ void main() {
           (const Size(1536, 960), 5, 76.0),
           (const Size(1599, 1000), 5, 76.0),
           (const Size(1600, 1000), 5, 164.0),
+          (const Size(1800, 1000), 5, 164.0),
           (const Size(1920, 1080), 6, 164.0),
           (const Size(600, 960), 3, 76.0),
         ]) {
@@ -90,6 +93,19 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
+
+  testWidgets('wide tablet grid fits six columns with the default sidebar', (
+    tester,
+  ) async {
+    _configure(tester, 1);
+    tester.view.physicalSize = const Size(1800, 1000);
+    await tester.pumpWidget(_app(_OfflineFeed()));
+    await tester.pumpAndSettle();
+
+    final sidebar = find.byKey(const ValueKey('workspace-side-navigation'));
+    expect(tester.getSize(sidebar).width, 76);
+    _expectGrid(tester, 6, 1800);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('enlarged text reduces columns only when cards need more room', (
     tester,
@@ -151,14 +167,18 @@ void _expectGrid(WidgetTester tester, int columns, double windowWidth) {
 
 String _title(int index) => '用于平板尺寸核查的长标题推荐视频 $index，包含中文与 English';
 
-Widget _app(_OfflineFeed repository) => ProviderScope(
+Widget _app(
+  _OfflineFeed repository, {
+  SidebarStyle sidebarStyle = AppSettings.defaultSidebarStyle,
+}) => ProviderScope(
   overrides: [feedRepositoryProvider.overrideWithValue(repository)],
   child: MaterialApp(
     theme: BiliTheme.light(),
-    home: const BiliAppShell(
+    home: BiliAppShell(
       location: '/',
       navigationMode: WorkspaceNavigationMode.dualTabs,
-      child: FeedScreen(),
+      sidebarStyle: sidebarStyle,
+      child: const FeedScreen(),
     ),
   ),
 );
