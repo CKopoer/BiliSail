@@ -171,7 +171,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 62);
+        expect(snapshot['schemaVersion'], 63);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1325,6 +1325,65 @@ void main() {
       expect(database.schemaVersion, 4);
     }
   });
+  test('migrates legacy HarmonyOS interface font once without overwriting other fields', () async {
+    for (final version in [null, 61]) {
+      final legacy = {
+        'schemaVersion': ?version,
+        'font': 'harmonyOsSans',
+        'danmakuFont': 'harmonyOsSans',
+        'systemFontFamily': 'Microsoft YaHei',
+        'theme': 'dark',
+        'extra': {'value': 42},
+      };
+      await database.writeSetting('preferences.v1', jsonEncode(legacy));
+
+      final migrated = await repository.load();
+      expect(migrated.font, AppFontPreference.douyinSans);
+      expect(migrated.theme, AppThemePreference.dark);
+      expect(migrated.danmakuFont, DanmakuFontPreference.harmonyOsSans);
+      expect(migrated.systemFontFamily, 'Microsoft YaHei');
+      expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
+        ...legacy,
+        'schemaVersion': 63,
+        'font': 'douyinSans',
+      });
+
+      final restarted = SqliteSettingsRepository(database);
+      expect((await restarted.load()).font, AppFontPreference.douyinSans);
+      await restarted.save(
+        migrated.copyWith(font: AppFontPreference.harmonyOsSans),
+      );
+      expect(
+        (await SqliteSettingsRepository(database).load()).font,
+        AppFontPreference.harmonyOsSans,
+      );
+      expect(database.schemaVersion, 4);
+    }
+  });
+  test(
+    'keeps other legacy fonts and newer HarmonyOS choices as saved',
+    () async {
+      for (final (version, font) in [
+        (61, AppFontPreference.system),
+        (61, AppFontPreference.installed),
+        (61, AppFontPreference.douyinSans),
+        (62, AppFontPreference.harmonyOsSans),
+        (63, AppFontPreference.harmonyOsSans),
+        (64, AppFontPreference.harmonyOsSans),
+      ]) {
+        final snapshot = jsonEncode({
+          'schemaVersion': version,
+          'font': font.name,
+          'systemFontFamily': 'Microsoft YaHei',
+        });
+        await database.writeSetting('preferences.v1', snapshot);
+        final loaded = await repository.load();
+        expect(loaded.font, font);
+        expect(loaded.systemFontFamily, 'Microsoft YaHei');
+        expect(await database.readSetting('preferences.v1'), snapshot);
+      }
+    },
+  );
   test(
     'interface and danmaku font choices survive reload independently',
     () async {

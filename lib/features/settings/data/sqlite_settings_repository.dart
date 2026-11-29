@@ -11,6 +11,10 @@ import '../domain/shortcut_settings.dart';
 import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
+  static const _snapshotKey = 'preferences.v1';
+  static const _snapshotVersion = 63;
+  static const _firstDouyinSnapshotVersion = 62;
+
   SqliteSettingsRepository(
     this.database, {
     this.defaultNavigationMode = WorkspaceNavigationMode.dualTabs,
@@ -46,8 +50,8 @@ class SqliteSettingsRepository implements SettingsRepository {
   );
 
   @override
-  Future<AppSettings> load() async {
-    final value = await database.readSetting('preferences.v1');
+  Future<AppSettings> load() => database.transaction(() async {
+    final value = await database.readSetting(_snapshotKey);
     if (value == null) {
       return defaults;
     }
@@ -67,6 +71,15 @@ class SqliteSettingsRepository implements SettingsRepository {
     List<String> strings(String key, List<String> fallback) {
       final value = decoded[key];
       return value is List ? value.whereType<String>().toList() : fallback;
+    }
+
+    // Version 62 was the first snapshot version exclusive to builds with
+    // Douyin Sans. Keep HarmonyOS Sans choices saved by those builds.
+    if (integer('schemaVersion', 0) < _firstDouyinSnapshotVersion &&
+        decoded['font'] == AppFontPreference.harmonyOsSans.name) {
+      decoded['font'] = AppFontPreference.douyinSans.name;
+      decoded['schemaVersion'] = _snapshotVersion;
+      await database.writeSetting(_snapshotKey, jsonEncode(decoded));
     }
 
     final danmakuArea = number('danmakuArea', defaultDanmakuArea);
@@ -348,15 +361,15 @@ class SqliteSettingsRepository implements SettingsRepository {
         defaults.sponsorBlockBottomPadding,
       ),
     ).normalized();
-  }
+  });
 
   @override
   Future<void> save(AppSettings settings) {
     final value = settings.normalized();
     return database.writeSetting(
-      'preferences.v1',
+      _snapshotKey,
       jsonEncode({
-        'schemaVersion': 62,
+        'schemaVersion': _snapshotVersion,
         'appIcon': value.appIcon.name,
         'recommendations': value.recommendations.toJson(),
         'navigationBarMode': value.navigationBarMode.name,
