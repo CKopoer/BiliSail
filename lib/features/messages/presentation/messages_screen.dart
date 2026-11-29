@@ -173,13 +173,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     );
     final controller = ref.read(messagesControllerProvider.notifier);
     return PageBackHandler(
-      enabled: selectedId != null || section != InboxSection.private,
+      enabled: section != InboxSection.private,
       onBack: () {
-        if (section == InboxSection.private && selectedId != null) {
-          controller.closeConversation();
-        } else {
-          controller.selectSection(InboxSection.private);
-        }
+        controller.selectSection(InboxSection.private);
         return true;
       },
       child: TabPagingScope(
@@ -244,7 +240,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                                     ),
                                   );
                                 }
-                                final thread = selectedId == null
+                                final conversation = selectedId == null
                                     ? const StateView.empty(
                                         message: '选择一个会话查看消息',
                                         icon: Icons.chat_bubble_outline,
@@ -318,6 +314,15 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                                         onOpenUser: widget.onOpenUser,
                                         onOpenTarget: widget.onOpenTarget,
                                       );
+                                final thread = PageBackHandler(
+                                  enabled: selectedId != null,
+                                  hideBottomNavigation: !wide,
+                                  onBack: () {
+                                    controller.closeConversation();
+                                    return true;
+                                  },
+                                  child: conversation,
+                                );
                                 if (!wide) {
                                   return selectedId == null ? list : thread;
                                 }

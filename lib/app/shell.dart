@@ -959,7 +959,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 compact &&
                 !tab.isPlayback &&
                 !tab.isProfile &&
-                !tab.hasOwnNavigation;
+                !tab.hasOwnNavigation &&
+                !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
             final extended = switch (widget.sidebarStyle) {
               SidebarStyle.automatic =>
                 availableWidth >= widget.sidebarExpandedWidth,
