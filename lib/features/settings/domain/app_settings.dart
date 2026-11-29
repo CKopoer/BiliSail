@@ -63,7 +63,7 @@ enum InterfaceScalePreference {
       values.where((item) => item.percent == value).firstOrNull ?? automatic;
 }
 
-enum DanmakuFontPreference { system, harmonyOsSans, installed }
+enum DanmakuFontPreference { system, harmonyOsSans, installed, douyinSans }
 
 extension AppFontFamily on AppFontPreference {
   String? resolveFamily(String installedFamily) => switch (this) {
@@ -77,6 +77,7 @@ extension AppFontFamily on AppFontPreference {
 
 extension DanmakuFontFamily on DanmakuFontPreference {
   String? resolveFamily(String installedFamily) => switch (this) {
+    DanmakuFontPreference.douyinSans => 'Douyin Sans',
     DanmakuFontPreference.harmonyOsSans => 'HarmonyOS Sans',
     DanmakuFontPreference.system => null,
     DanmakuFontPreference.installed =>
