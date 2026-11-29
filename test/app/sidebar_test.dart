@@ -198,15 +198,16 @@ void main() {
       final draft = find.byKey(const ValueKey('draft'));
       final element = tester.element(draft);
       await tester.enterText(draft, '保留草稿');
+      expect(tester.getSize(_region).width, 76);
       final buttonRect = tester.getRect(_toggle);
       await tester.tap(_toggle);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
-      expect(tester.getSize(_region).width, inExclusiveRange(0, 164));
+      expect(tester.getSize(_region).width, inExclusiveRange(0, 76));
       expect(tester.getRect(_toggle), buttonRect);
       await tester.tap(_toggle);
       await tester.pumpAndSettle();
-      expect(tester.getSize(_region).width, 164);
+      expect(tester.getSize(_region).width, 76);
       await tester.tap(_toggle);
       await tester.pumpAndSettle();
       expect(tester.getSize(_region).width, 0);
@@ -224,7 +225,7 @@ void main() {
       expect(tester.getSize(_region).width, 0);
       await tester.tap(_toggle);
       await tester.pumpAndSettle();
-      expect(tester.getSize(_region).width, 164);
+      expect(tester.getSize(_region).width, 76);
       expect(tester.element(draft), same(element));
       expect(find.text('保留草稿'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -306,7 +307,7 @@ void main() {
           expect(tester.getSize(_region).width, failSave ? 76 : 164);
           expect(
             repository.settings.sidebarStyle,
-            failSave ? SidebarStyle.automatic : SidebarStyle.expanded,
+            failSave ? SidebarStyle.compact : SidebarStyle.expanded,
           );
           await tester.tap(_toggle);
           await tester.pumpAndSettle();

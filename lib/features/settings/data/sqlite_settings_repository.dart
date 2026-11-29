@@ -111,7 +111,7 @@ class SqliteSettingsRepository implements SettingsRepository {
           SidebarStyle.values
               .where((item) => item.name == decoded['sidebarStyle'])
               .firstOrNull ??
-          SidebarStyle.automatic,
+          AppSettings.defaultSidebarStyle,
       navigationBarMode:
           NavigationBarMode.values
               .where((item) => item.name == decoded['navigationBarMode'])

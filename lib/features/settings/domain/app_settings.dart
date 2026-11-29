@@ -100,6 +100,7 @@ typedef PlaybackCacheSettings = ({
 
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
+  static const defaultSidebarStyle = SidebarStyle.compact;
 
   static const defaultPlaybackCache = (
     videoForwardMiB: defaultForwardCacheMiB,
@@ -119,7 +120,7 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
-    this.sidebarStyle = SidebarStyle.automatic,
+    this.sidebarStyle = defaultSidebarStyle,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
@@ -221,7 +222,7 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
-    this.sidebarStyle = SidebarStyle.automatic,
+    this.sidebarStyle = defaultSidebarStyle,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,

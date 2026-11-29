@@ -667,7 +667,7 @@ void main() {
   test(
     'sidebar preferences migrate independently and persist all choices',
     () async {
-      expect((await repository.load()).sidebarStyle, SidebarStyle.automatic);
+      expect((await repository.load()).sidebarStyle, SidebarStyle.compact);
       expect((await repository.load()).sidebarCollapsed, isFalse);
       for (final invalid in [null, 42, 'invalid', true]) {
         await database.writeSetting(
@@ -680,7 +680,7 @@ void main() {
           }),
         );
         final loaded = await repository.load();
-        expect(loaded.sidebarStyle, SidebarStyle.automatic);
+        expect(loaded.sidebarStyle, SidebarStyle.compact);
         expect(loaded.sidebarCollapsed, invalid is bool ? invalid : false);
         expect(loaded.theme, AppThemePreference.dark);
       }

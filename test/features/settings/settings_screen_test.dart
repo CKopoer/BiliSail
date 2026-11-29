@@ -772,7 +772,7 @@ void main() {
         ..settings = defaults.copyWith(
           defaultShowComments: true,
           fullscreenSwipeControls: false,
-          sidebarStyle: SidebarStyle.compact,
+          sidebarStyle: SidebarStyle.expanded,
           sidebarCollapsed: true,
           theme: AppThemePreference.dark,
           danmakuArea: 1,
@@ -810,7 +810,7 @@ void main() {
       expect(repository.settings.danmakuFontScale, .6);
       expect(repository.settings.shortcuts.enabled, isTrue);
       expect(repository.settings.fullscreenSwipeControls, isTrue);
-      expect(repository.settings.sidebarStyle, SidebarStyle.automatic);
+      expect(repository.settings.sidebarStyle, SidebarStyle.compact);
       expect(repository.settings.sidebarCollapsed, isFalse);
       expect(
         tester

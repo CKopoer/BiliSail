@@ -158,7 +158,7 @@ final class BiliAppShell extends StatefulWidget {
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
-    this.sidebarStyle = SidebarStyle.automatic,
+    this.sidebarStyle = AppSettings.defaultSidebarStyle,
     this.navigationBarBreakpoint = 600,
     this.sidebarExpandedWidth = 1600,
     this.navigationBarMode = NavigationBarMode.automatic,
