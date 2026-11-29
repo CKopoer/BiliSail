@@ -423,6 +423,12 @@ final class _SettingsCategoryPageState
                             '自动模式根据窗口宽度切换底栏和侧边栏；也可固定使用底栏或侧边栏。',
                             style: TextStyle(fontSize: 12),
                           ),
+                          _toggle(
+                            '显示精选入口',
+                            s.showFeaturedNavigation,
+                            controller.setShowFeaturedNavigation,
+                            '在底栏和侧边栏显示精选入口。',
+                          ),
                           _choices('侧栏样式', s.sidebarStyle, const {
                             SidebarStyle.automatic: '随窗口宽度',
                             SidebarStyle.expanded: '完整侧栏',

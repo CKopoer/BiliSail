@@ -121,6 +121,7 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
+    this.showFeaturedNavigation = true,
     this.sidebarStyle = defaultSidebarStyle,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
@@ -223,6 +224,7 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
+    this.showFeaturedNavigation = true,
     this.sidebarStyle = defaultSidebarStyle,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
@@ -317,6 +319,7 @@ final class AppSettings {
   final bool closeTabOnRightClick;
   final bool closeTabOnDoubleClick;
   final NavigationBarMode navigationBarMode;
+  final bool showFeaturedNavigation;
   final SidebarStyle sidebarStyle;
   final bool sidebarCollapsed;
   final ResponsiveLayoutSettings responsiveLayout;
@@ -439,6 +442,7 @@ final class AppSettings {
     bool? closeTabOnRightClick,
     bool? closeTabOnDoubleClick,
     NavigationBarMode? navigationBarMode,
+    bool? showFeaturedNavigation,
     SidebarStyle? sidebarStyle,
     bool? sidebarCollapsed,
     ResponsiveLayoutSettings? responsiveLayout,
@@ -531,6 +535,8 @@ final class AppSettings {
     closeTabOnRightClick: closeTabOnRightClick ?? this.closeTabOnRightClick,
     closeTabOnDoubleClick: closeTabOnDoubleClick ?? this.closeTabOnDoubleClick,
     navigationBarMode: navigationBarMode ?? this.navigationBarMode,
+    showFeaturedNavigation:
+        showFeaturedNavigation ?? this.showFeaturedNavigation,
     sidebarStyle: sidebarStyle ?? this.sidebarStyle,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     responsiveLayout: responsiveLayout ?? this.responsiveLayout,

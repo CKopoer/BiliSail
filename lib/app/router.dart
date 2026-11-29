@@ -153,6 +153,7 @@ GoRouter createBiliRouter({
             defaultDynamicTab: settings.defaultDynamicTab,
             appIcon: settings.appIcon,
             navigationBarMode: settings.navigationBarMode,
+            showFeaturedNavigation: settings.showFeaturedNavigation,
             predictiveBackEnabled: settings.predictiveBackEnabled,
             sidebarStyle: settings.sidebarStyle,
             navigationBarBreakpoint:

@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 64;
+  static const _snapshotVersion = 65;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -117,6 +117,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['navigationBarMode'])
               .firstOrNull ??
           NavigationBarMode.automatic,
+      showFeaturedNavigation: boolean('showFeaturedNavigation', true),
       sidebarCollapsed: boolean('sidebarCollapsed', false),
       predictiveBackEnabled: boolean('predictiveBackEnabled', true),
       responsiveLayout: _responsiveLayout(decoded['responsiveLayout']),
@@ -378,6 +379,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'appIcon': value.appIcon.name,
         'recommendations': value.recommendations.toJson(),
         'navigationBarMode': value.navigationBarMode.name,
+        'showFeaturedNavigation': value.showFeaturedNavigation,
         'sidebarStyle': value.sidebarStyle.name,
         'sidebarCollapsed': value.sidebarCollapsed,
         'responsiveLayout': {

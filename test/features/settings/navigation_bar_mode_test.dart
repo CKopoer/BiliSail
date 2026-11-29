@@ -1,12 +1,17 @@
 import 'dart:convert';
 
+import 'package:bilisail/app/router.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/data/sqlite_settings_repository.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/memory_settings_repository.dart';
 
 void main() {
   test(
@@ -89,4 +94,108 @@ void main() {
       );
     },
   );
+
+  test(
+    'featured navigation defaults, persists and resets independently',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repository = SqliteSettingsRepository(database);
+      expect((await repository.load()).showFeaturedNavigation, isTrue);
+      for (final setting in [
+        <String, Object?>{},
+        {'showFeaturedNavigation': 'false'},
+      ]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({'schemaVersion': 64, ...setting}),
+        );
+        expect((await repository.load()).showFeaturedNavigation, isTrue);
+      }
+
+      final container = ProviderContainer(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      final controller = container.read(settingsControllerProvider.notifier);
+      await controller.setShowFeaturedNavigation(false);
+      await controller.setNavigationBarMode(NavigationBarMode.sidebar);
+      final saved = await SqliteSettingsRepository(database).load();
+      expect(saved.showFeaturedNavigation, isFalse);
+      expect(saved.navigationBarMode, NavigationBarMode.sidebar);
+
+      await controller.resetToDefaults();
+      expect((await repository.load()).showFeaturedNavigation, isTrue);
+      expect(database.schemaVersion, 4);
+    },
+  );
+
+  testWidgets('featured switch updates bottom and sidebar navigation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = MemorySettingsRepository()
+      ..value = const AppSettings.defaults(
+        sidebarStyle: SidebarStyle.automatic,
+      );
+    final router = createBiliRouter(
+      initialLocation: '/settings',
+      playerBuilder: (_, _, _) => const SizedBox(),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp.router(
+          builder: AppNoticeHost.builder,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.widgetWithText(SwitchListTile, '显示精选入口');
+    final bottom = find.byKey(const ValueKey('workspace-bottom-featured'));
+    final sidebar = find.byKey(const ValueKey('workspace-nav-featured'));
+
+    Future<void> toggleFeatured() async {
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+    }
+
+    expect(bottom, findsOneWidget);
+    await toggleFeatured();
+    expect(bottom, findsNothing);
+    expect(
+      find.byKey(const ValueKey('workspace-bottom-dynamic')),
+      findsOneWidget,
+    );
+    expect(repository.value.showFeaturedNavigation, isFalse);
+
+    for (final width in [1280.0, 1680.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+      expect(
+        find.byKey(const ValueKey('workspace-nav-dynamic')),
+        findsOneWidget,
+      );
+    }
+    await toggleFeatured();
+    expect(sidebar, findsOneWidget);
+    expect(repository.value.showFeaturedNavigation, isTrue);
+
+    repository.failWrites = true;
+    await toggleFeatured();
+    expect(sidebar, findsOneWidget);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(find.text('设置保存失败，请重试'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

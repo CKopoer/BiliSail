@@ -162,6 +162,7 @@ final class BiliAppShell extends StatefulWidget {
     this.navigationBarBreakpoint = 600,
     this.sidebarExpandedWidth = 1600,
     this.navigationBarMode = NavigationBarMode.automatic,
+    this.showFeaturedNavigation = true,
     this.sidebarCollapsed,
     this.defaultDynamicTab = DynamicPageTab.dynamic,
     this.onSidebarCollapsedChanged,
@@ -181,6 +182,7 @@ final class BiliAppShell extends StatefulWidget {
   final int navigationBarBreakpoint;
   final int sidebarExpandedWidth;
   final NavigationBarMode navigationBarMode;
+  final bool showFeaturedNavigation;
   final bool? sidebarCollapsed;
   final DynamicPageTab defaultDynamicTab;
   final ValueChanged<bool>? onSidebarCollapsedChanged;
@@ -257,6 +259,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool get _compactChannels => _compactLayout(
     MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal,
   );
+  List<WorkspaceSection> get _primarySections => [
+    WorkspaceSection.home,
+    if (widget.showFeaturedNavigation) WorkspaceSection.featured,
+    WorkspaceSection.dynamic,
+    if (!_compactChannels) WorkspaceSection.live,
+    WorkspaceSection.mine,
+  ];
+
   bool _usesBottomNavigation(double width) {
     final compact = _compactLayout(width);
     if (_mobile && compact) return true;
@@ -1810,13 +1820,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       ],
                     ),
                   ),
-                  for (final item in [
-                    WorkspaceSection.home,
-                    WorkspaceSection.featured,
-                    WorkspaceSection.dynamic,
-                    if (!_compactChannels) WorkspaceSection.live,
-                    WorkspaceSection.mine,
-                  ])
+                  for (final item in _primarySections)
                     entry(
                       item.label,
                       _sectionIcon(
@@ -1895,11 +1899,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   Widget _bottomNavigation(BuildContext context) {
     final sections = [
-      WorkspaceSection.home,
-      WorkspaceSection.featured,
-      WorkspaceSection.dynamic,
-      if (!_compactChannels) WorkspaceSection.live,
-      WorkspaceSection.mine,
+      ..._primarySections,
       if (!_compactChannels) WorkspaceSection.settings,
     ];
     final tab = _frameTab(context);
