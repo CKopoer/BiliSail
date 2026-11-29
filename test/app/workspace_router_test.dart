@@ -124,6 +124,7 @@ void main() {
         settings.settings = settings.settings.copyWith(
           danmakuEnabled: false,
           allowConcurrentPlayback: mode == WorkspaceNavigationMode.multipleTabs,
+          playerControlsMode: PlayerControlsMode.click,
         );
         final window = WindowService();
         final router = createBiliRouter(
@@ -199,6 +200,10 @@ void main() {
           expect(session.detail?.summary.id, first);
 
           (session.engine as _WindowPlaybackEngine).advance(position);
+          final surface = tester.getRect(find.byType(PlaybackPanel));
+          await tester.tapAt(surface.centerLeft + Offset(surface.width / 3, 0));
+          await tester.pump(const Duration(milliseconds: 350));
+          await settle();
           await tester.tap(findMaterialTooltip('进入视频详情'));
           await settle();
           final details = find.byType(VideoScreen);
