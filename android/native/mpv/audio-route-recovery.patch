@@ -1,0 +1,272 @@
+--- a/audio/out/ao_aaudio.c
++++ b/audio/out/ao_aaudio.c
+@@ -174,25 +174,18 @@
+     "`aaudio_masks` and `aaudio_chmaps` MUST have the same number of entries.");
+ 
+ /*
+- * The values corresponds to indexes of `aaudio_chmaps`
+- *
+- * Different devices may support different number of max channels
+- * depending on what they set `FCC_LIMIT` to
+- * See https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio.h;l=234
++ * Devices have different platform channel-count limits (FCC_LIMIT).
++ * Retry with successively smaller sets of supported output layouts.
+  */
+-static const uint8_t aaudio_max_chnums[] = {
+-    MP_ARRAY_SIZE(aaudio_chmaps),
+-    22, /* FCC_12 */
+-    19, /* FCC_8  */
+-    2,  /* FCC_2  */
+-    1   /* FCC_1  */
+-};
++static const int max_channels[] = {MP_NUM_CHANNELS, 12, 8, 2, 1};
+ 
+ static bool load_lib_functions(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+ 
+     p->device_api = android_get_device_api_level();
++    if (p->device_api < 26)
++        return false;
+     p->lib_handle = dlopen("libaaudio.so", RTLD_NOW | RTLD_GLOBAL);
+     if (!p->lib_handle)
+         return false;
+@@ -270,7 +263,7 @@
+ static int init(struct ao *ao)
+ {
+     if (!load_lib_functions(ao))
+-        return -1;
++        goto cleanup;
+ 
+     struct priv *p = ao->priv;
+ 
+@@ -280,7 +273,7 @@
+     if ((result = p->AAudio_createStreamBuilder(&builder)) < 0) {
+         MP_ERR(ao, "AAudio_createStreamBuilder() returned %s\n",
+                p->AAudio_convertResultToText(result));
+-        return -1;
++        goto cleanup;
+     }
+ 
+     aaudio_format_t format;
+@@ -329,22 +322,23 @@
+     }
+ 
+     if (p->device_api >= 32) {
+-        uint8_t i = 0;
+-        struct mp_chmap channels = ao->channels;
+-
+-        do {
++        aaudio_channel_mask_t previous = AAUDIO_CHANNEL_INVALID;
++        for (int i = 0; i < MP_ARRAY_SIZE(max_channels); i++) {
++            struct mp_chmap channels = ao->channels;
+             struct mp_chmap_sel sel = {0, .tmp = p};
+             aaudio_channel_mask_t channel_mask = AAUDIO_CHANNEL_INVALID;
+ 
+-            for (int j = 1; j < aaudio_max_chnums[i]; j++)
+-                mp_chmap_sel_add_map(&sel, &aaudio_chmaps[j]);
++            for (int j = 1; j < MP_ARRAY_SIZE(aaudio_chmaps); j++) {
++                if (aaudio_chmaps[j].num <= max_channels[i])
++                    mp_chmap_sel_add_map(&sel, &aaudio_chmaps[j]);
++            }
+ 
+             if (!ao_chmap_sel_adjust(ao, &sel, &channels)) {
+                 MP_ERR(ao, "Failed to find channel map\n");
+                 goto err;
+             }
+ 
+-            for (uint8_t j = 0; j < aaudio_max_chnums[i]; j++) {
++            for (int j = 1; j < MP_ARRAY_SIZE(aaudio_chmaps); j++) {
+                 if (mp_chmap_equals(&aaudio_chmaps[j], &channels)) {
+                     channel_mask = aaudio_masks[j];
+                     break;
+@@ -352,16 +346,19 @@
+             }
+ 
+             assert(channel_mask != AAUDIO_CHANNEL_INVALID);
++            if (channel_mask == previous)
++                continue;
++            previous = channel_mask;
+             p->AAudioStreamBuilder_setChannelMask(builder, channel_mask);
+ 
+             result = p->AAudioStreamBuilder_openStream(builder, &p->stream);
+ 
++            if (result == AAUDIO_OK)
++                ao->channels = channels;
+             if (result != AAUDIO_ERROR_OUT_OF_RANGE) {
+                 break;
+             }
+-        } while (i++ < MP_ARRAY_SIZE(aaudio_max_chnums));
+-
+-        ao->channels = channels;
++        }
+     } else {
+         result = p->AAudioStreamBuilder_openStream(builder, &p->stream);
+     }
+@@ -375,7 +372,7 @@
+     if (p->device_api < 32) {
+         int32_t channel_count = p->AAudioStream_getChannelCount(p->stream);
+ 
+-        if (channel_count >= MP_ARRAY_SIZE(aaudio_default_chmaps) ||
++        if (channel_count <= 0 || channel_count >= MP_ARRAY_SIZE(aaudio_default_chmaps) ||
+             (ao->channels = aaudio_default_chmaps[channel_count]).num == 0) {
+             MP_ERR(ao, "Unknown layout for channel count: %" PRId32 "\n",
+                    channel_count);
+@@ -389,6 +386,8 @@
+     return 1;
+ err:
+     p->AAudioStreamBuilder_delete(builder);
++cleanup:
++    uninit(ao);
+     return -1;
+ }
+ 
+@@ -438,7 +437,7 @@
+         case AAUDIO_STREAM_STATE_PAUSING:
+         case AAUDIO_STREAM_STATE_FLUSHING:
+             if ((result = p->AAudioStream_waitForStateChange(p->stream,
+-                                state, &state, INT64_MAX)) < 0) {
++                                state, &state, MP_TIME_S_TO_NS(1))) < 0) {
+                 MP_ERR(ao, "AAudioStream_waitForStateChange() returned %s\n",
+                        p->AAudio_convertResultToText(result));
+                 return ao_request_reload(ao);
+@@ -453,7 +452,7 @@
+         }
+ 
+         if ((result = p->AAudioStream_waitForStateChange(p->stream,
+-                            AAUDIO_STREAM_STATE_PAUSING, &state, INT64_MAX)) < 0) {
++                            AAUDIO_STREAM_STATE_PAUSING, &state, MP_TIME_S_TO_NS(1))) < 0) {
+             MP_ERR(ao, "AAudioStream_waitForStateChange() returned %s\n",
+                    p->AAudio_convertResultToText(result));
+             return ao_request_reload(ao);
+--- a/audio/out/ao_opensles.c
++++ b/audio/out/ao_opensles.c
+@@ -85,8 +85,11 @@
+         mp_time_ns() + MP_TIME_S_TO_NS(delay), NULL, true, true);
+ 
+     res = (*buffer_queue)->Enqueue(buffer_queue, p->buf, p->bytes_per_enqueue);
+-    if (res != SL_RESULT_SUCCESS)
++    if (res != SL_RESULT_SUCCESS) {
+         MP_ERR(ao, "Failed to Enqueue: %d\n", res);
++        if (res == SL_RESULT_RESOURCE_LOST || res == SL_RESULT_CONTROL_LOST)
++            ao_request_reload(ao);
++    }
+ 
+     mp_mutex_unlock(&p->buffer_lock);
+ }
+@@ -113,6 +116,12 @@
+     mp_chmap_from_channels(&ao->channels, 2);
+     // Upstream "Wilhelm" supports only 8000 <= rate <= 192000
+     ao->samplerate = MPCLAMP(ao->samplerate, 8000, 192000);
++
++    int r = mp_mutex_init(&p->buffer_lock);
++    if (r) {
++        MP_ERR(ao, "Failed to initialize the mutex: %d\n", r);
++        return -1;
++    }
+ 
+     CHK(slCreateEngine(&p->sl, 0, NULL, 0, NULL, NULL));
+     CHK((*p->sl)->Realize(p->sl, SL_BOOLEAN_FALSE));
+@@ -167,12 +176,6 @@
+     p->buf = calloc(1, p->bytes_per_enqueue);
+     if (!p->buf) {
+         MP_ERR(ao, "Failed to allocate device buffer\n");
+-        goto error;
+-    }
+-
+-    int r = mp_mutex_init(&p->buffer_lock);
+-    if (r) {
+-        MP_ERR(ao, "Failed to initialize the mutex: %d\n", r);
+         goto error;
+     }
+ 
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -368,17 +368,6 @@
+     return 0;
+ }
+ 
+-static int AudioTrack_Recreate(struct ao *ao)
+-{
+-    struct priv *p = ao->priv;
+-    JNIEnv *env = MP_JNI_GET_ENV(ao);
+-
+-    MP_JNI_CALL_VOID(p->audiotrack, AudioTrack.release);
+-    MP_JNI_EXCEPTION_LOG(ao);
+-    MP_JNI_GLOBAL_FREEP(&p->audiotrack);
+-    return AudioTrack_New(ao);
+-}
+-
+ static uint32_t AudioTrack_getPlaybackHeadPosition(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+@@ -588,10 +577,10 @@
+             if (ret >= 0) {
+                 p->written_frames += ret / ao->sstride;
+             } else if (ret == AudioManager.ERROR_DEAD_OBJECT) {
+-                MP_WARN(ao, "AudioTrack.write failed with ERROR_DEAD_OBJECT. Recreating AudioTrack...\n");
+-                if (AudioTrack_Recreate(ao) < 0) {
+-                    MP_ERR(ao, "AudioTrack_Recreate failed\n");
+-                }
++                // Let the core reopen and start the new route with a fresh audio clock.
++                MP_WARN(ao, "AudioTrack output disconnected, reloading\n");
++                ao_request_reload(ao);
++                break;
+             } else {
+                 MP_ERR(ao, "AudioTrack.write failed with %d\n", ret);
+             }
+@@ -651,17 +640,23 @@
+     if (!env)
+         return -1;
+ 
+-    mp_mutex_init(&p->lock);
+-    mp_cond_init(&p->wakeup);
+-
+     if (init_jni(ao) < 0)
+         return -1;
++    if (mp_mutex_init(&p->lock)) {
++        uninit_jni(ao);
++        return -1;
++    }
++    if (mp_cond_init(&p->wakeup)) {
++        mp_mutex_destroy(&p->lock);
++        uninit_jni(ao);
++        return -1;
++    }
+ 
+     if (af_fmt_is_spdif(ao->format)) {
+         p->format = AudioFormat.ENCODING_IEC61937;
+         if (!p->format || !AudioTrack.writeShortV23) {
+             MP_ERR(ao, "spdif passthrough not supported by API\n");
+-            return -1;
++            goto error;
+         }
+     } else if (ao->format == AF_FORMAT_U8) {
+         p->format = AudioFormat.ENCODING_PCM_8BIT;
+@@ -679,7 +674,7 @@
+             AudioTrack.getNativeOutputSampleRate,
+             AudioManager.STREAM_MUSIC
+         );
+-        if (MP_JNI_EXCEPTION_LOG(ao) == 0) {
++        if (MP_JNI_EXCEPTION_LOG(ao) == 0 && samplerate > 0) {
+             MP_VERBOSE(ao, "AudioTrack.nativeOutputSampleRate = %d\n", samplerate);
+             ao->samplerate = MPMIN(samplerate, ao->samplerate);
+         }
+@@ -733,7 +728,7 @@
+     );
+     if (MP_JNI_EXCEPTION_LOG(ao) < 0 || buffer_size <= 0) {
+         MP_FATAL(ao, "AudioTrack.getMinBufferSize returned an invalid size: %d", buffer_size);
+-        return -1;
++        goto error;
+     }
+ 
+     // Choose double of the minimum buffer size suggested by the driver, but not
+@@ -754,7 +749,7 @@
+     jobject timestamp = MP_JNI_NEW(AudioTimestamp.clazz, AudioTimestamp.ctor);
+     if (MP_JNI_EXCEPTION_LOG(ao) < 0 || !timestamp) {
+         MP_FATAL(ao, "AudioTimestamp could not be created\n");
+-        return -1;
++        goto error;
+     }
+     p->timestamp = (*env)->NewGlobalRef(env, timestamp);
+     MP_JNI_LOCAL_FREEP(&timestamp);
