@@ -27,6 +27,7 @@ import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/measured_list_view.dart';
 import 'package:bilisail/shared/ui/playback_navigation.dart';
 import 'package:bilisail/shared/ui/playback_page_commands.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -216,6 +217,72 @@ void main() {
       expect(videos.refreshes, [false]);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'mobile Back closes featured details before restoring the bottom bar',
+    (tester) async {
+      _size(tester, 390);
+      final videos = _Videos(withPanelContent: true);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(_GuestAuth.new),
+            videoRepositoryProvider.overrideWithValue(videos),
+          ],
+          child: InputTestApp(
+            home: BiliAppShell(
+              location: '/featured',
+              navigationMode: WorkspaceNavigationMode.singlePage,
+              pageBuilder: (_, _) =>
+                  _screen(videos, withNavigationToggle: true),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> back() async {
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          await tester.dragFrom(const Offset(5, 310), const Offset(220, 0));
+        } else {
+          await tester.binding.handlePopRoute();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      final bar = find.byKey(const ValueKey('workspace-bottom-navigation'));
+      final exit = find.text('退出哔帆？');
+      await tester.tap(find.byTooltip('收起底栏'));
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      await tester.tap(find.text('片段 1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CloseButton), findsOneWidget);
+
+      await back();
+      expect(find.byType(CloseButton), findsNothing);
+      expect(bar, findsNothing);
+      expect(exit, findsNothing);
+
+      final player = find.byKey(const ValueKey('playing-1'));
+      final retained = tester.element(player);
+      await back();
+      expect(bar.hitTestable(), findsOneWidget);
+      expect(exit, findsNothing);
+      expect(tester.element(player), same(retained));
+      expect(videos.refreshes, [false]);
+
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await back();
+        expect(exit, findsOneWidget);
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   for (final comments in [true, false]) {

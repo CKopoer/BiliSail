@@ -159,9 +159,12 @@ class _BottomNavigationScrollRegionState
     binding.ensureVisualUpdate();
   }
 
-  void _toggleFeaturedNavigation() {
-    if (_active && _usesFeaturedNavigation) {
-      setState(() => _visible = !_visible);
+  void _showFeaturedNavigation() => _setFeaturedNavigationVisible(true);
+  void _hideFeaturedNavigation() => _setFeaturedNavigationVisible(false);
+
+  void _setFeaturedNavigationVisible(bool visible) {
+    if (_active && _usesFeaturedNavigation && _visible != visible) {
+      setState(() => _visible = visible);
     }
   }
 
@@ -182,7 +185,9 @@ class _BottomNavigationScrollRegionState
                 ? (
                     placement: FeaturedNavigationPlacement.bottom,
                     visible: _visible,
-                    onToggle: _toggleFeaturedNavigation,
+                    onToggle: _visible
+                        ? _hideFeaturedNavigation
+                        : _showFeaturedNavigation,
                   )
                 : widget.featuredSidebarNavigation,
             child: NotificationListener<ScrollNotification>(

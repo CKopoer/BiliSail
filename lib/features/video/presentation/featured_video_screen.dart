@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/input/input_stroke.dart';
 import '../../../core/input/shortcut_dispatcher.dart';
+import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/input_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../core/presentation/page_back_scope.dart';
@@ -415,14 +416,23 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
 
   Widget _viewer(VideoSummary? current, AsyncValue<VideoDetail>? detail) {
     final navigation = FeaturedNavigationScope.maybeOf(context);
+    final restoreBottomNavigation =
+        navigation != null &&
+            navigation.placement == FeaturedNavigationPlacement.bottom &&
+            !navigation.visible &&
+            WindowSizePolicy.isMobile(Theme.of(context).platform)
+        ? navigation.onToggle
+        : null;
+    final backAction = widget.onReturnToVideo ?? restoreBottomNavigation;
     return PageBackHandler(
-      enabled: active && (panel != null || widget.onReturnToVideo != null),
+      enabled: active && (panel != null || backAction != null),
       onBack: () {
         if (panel != null) {
           setState(() => panel = null);
-        } else {
-          widget.onReturnToVideo?.call();
+          return true;
         }
+        if (backAction == null) return false;
+        backAction();
         return true;
       },
       child: Stack(
