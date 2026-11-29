@@ -161,7 +161,7 @@ void main() {
   );
 
   testWidgets(
-    'custom layout threshold updates in place and retains the player',
+    'custom layout threshold and sidebar width update without replacing the player',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(900, 800);
@@ -214,10 +214,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 520);
+      layout.value = layout.value.copyWith(videoSidebarWidth: 340);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(_TrackedPlayer)).width, 560);
       tester.view.physicalSize = const Size(899, 800);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 899);
       tester.view.physicalSize = const Size(900, 800);
+      layout.value = layout.value.copyWith(videoSidebarWidth: 380);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 520);
       // A real decoded aspect ratio enables auto in the already open split.
@@ -239,8 +243,16 @@ void main() {
       );
       expect(find.text('测试简介').hitTestable(), findsOneWidget);
       expect(find.text('测试标签'), findsOneWidget);
+      layout.value = layout.value.copyWith(videoSidebarWidth: 420);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(player), const Size(480, 270));
+      expect(
+        tester.getTopLeft(find.text('测试视频')).dy,
+        greaterThanOrEqualTo(270),
+      );
       togglePlaybackInfo(tester, findPlaybackInfo('收起视频信息'));
       await tester.pumpAndSettle();
+      expect(tester.getSize(player), const Size(900, 800));
       togglePlaybackInfo(tester, findPlaybackInfo('展开视频信息'));
       await tester.pumpAndSettle();
       expect(extras.tagRequests, 1);
@@ -268,6 +280,17 @@ void main() {
       expect(tester.getSize(player).height, 800);
       expect(find.text('简介'), findsOneWidget);
       expect(find.text('测试简介').hitTestable(), findsNothing);
+      layout.value = layout.value.copyWith(
+        playbackSideBySideWidth: 600,
+        videoSidebarWidth: 420,
+      );
+      tester.view.physicalSize = const Size(600, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(player).width, 220);
+      tester.view.physicalSize = const Size(640, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(player).width, 220);
+      tester.view.physicalSize = const Size(900, 800);
       layout.value = const ResponsiveLayoutSettings.defaults();
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 900);

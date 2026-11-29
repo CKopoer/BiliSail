@@ -26,6 +26,7 @@ class PlaybackPageLayout extends StatefulWidget {
     required this.info,
     required this.toggleInfo,
     required this.toggleTooltip,
+    this.sidebarWidth = PlaybackSplitLayout.sidebarWidth,
     this.minimumInfoHeight = 0,
     this.collapsedAction,
     this.summaryBuilder,
@@ -44,6 +45,7 @@ class PlaybackPageLayout extends StatefulWidget {
   final Widget info;
   final VoidCallback toggleInfo;
   final String toggleTooltip;
+  final double sidebarWidth;
   final double minimumInfoHeight;
   final CollapsedPlaybackAction? collapsedAction;
   final Widget Function(BuildContext context, {required bool measuring})?
@@ -129,9 +131,19 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
         ),
       );
     }
-    final infoWidth = widget.wide
-        ? PlaybackSplitLayout.sidebarWidth
-        : bounds.maxWidth;
+    // A wider sidebar must leave at least as much room for the player as
+    // the default sidebar at the lowest side-by-side breakpoint.
+    const minimumPlayerWidth =
+        ResponsiveLayoutSettings.minPlaybackSideBySideWidth -
+        PlaybackSplitLayout.sidebarWidth;
+    final sidebarWidth = math.min(
+      widget.sidebarWidth,
+      math.max(
+        PlaybackSplitLayout.sidebarWidth,
+        bounds.maxWidth - minimumPlayerWidth,
+      ),
+    );
+    final infoWidth = widget.wide ? sidebarWidth : bounds.maxWidth;
     final playerWidth = widget.wide && widget.showInfo
         ? math.max(0.0, bounds.maxWidth - infoWidth)
         : bounds.maxWidth;
@@ -161,6 +173,7 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
       dimensions: dimensions,
       contentKey: widget.contentKey,
       summaryIdentity: widget.summaryIdentity ?? widget.contentKey,
+      infoWidth: sidebarWidth,
       minimumDescriptionSpace: widget.minimumDescriptionSpace,
       summaryBuilder: widget.summaryBuilder,
       builder: (context, bottomHeight, bottomSummary) => AnimatedBuilder(

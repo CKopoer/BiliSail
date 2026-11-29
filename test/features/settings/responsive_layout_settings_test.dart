@@ -22,6 +22,7 @@ void main() {
         expect(settings.responsiveLayout.navigationBarBreakpoint, 600);
         expect(settings.responsiveLayout.sidebarExpandedWidth, 1600);
         expect(settings.responsiveLayout.playbackSideBySideWidth, 1000);
+        expect(settings.responsiveLayout.videoSidebarWidth, 380);
         expect(settings.responsiveLayout.articleWidthFraction, isNull);
         expect(
           splitStyles(settings.responsiveLayout),
@@ -189,6 +190,7 @@ void main() {
             'videoGridMinWidths': [300, 300],
             'navigationBarBreakpoint': 319,
             'playbackSideBySideWidth': '900',
+            'videoSidebarWidth': '420',
             'playbackSplitStyle': 'bogus',
           },
           {
@@ -199,6 +201,7 @@ void main() {
             ],
             'navigationBarBreakpoint': 7000,
             'playbackSideBySideWidth': -1,
+            'videoSidebarWidth': 421,
             'playbackSplitStyle': 2,
           },
         ]) {
@@ -215,6 +218,7 @@ void main() {
           expect(loaded.responsiveLayout.videoGridMinWidths, isNull);
           expect(loaded.responsiveLayout.navigationBarBreakpoint, 600);
           expect(loaded.responsiveLayout.playbackSideBySideWidth, 1000);
+          expect(loaded.responsiveLayout.videoSidebarWidth, 380);
           expect(
             splitStyles(loaded.responsiveLayout),
             everyElement(PlaybackSplitStyle.right),
@@ -229,6 +233,7 @@ void main() {
         final partial = (await repository.load()).responsiveLayout;
         expect(partial.navigationBarBreakpoint, 1280);
         expect(partial.playbackSideBySideWidth, 1000);
+        expect(partial.videoSidebarWidth, 380);
         expect(partial.videoGridMinWidths, isNull);
       },
     );
@@ -251,7 +256,7 @@ void main() {
     );
 
     test(
-      'different page styles round trip alongside the shared width',
+      'page styles, shared threshold and video sidebar width round trip',
       () async {
         const styles = {
           PlaybackSplitPage.video: PlaybackSplitStyle.below,
@@ -259,17 +264,21 @@ void main() {
           PlaybackSplitPage.live: PlaybackSplitStyle.automatic,
           PlaybackSplitPage.course: PlaybackSplitStyle.below,
         };
-        await repository.save(
-          AppSettings(
-            responsiveLayout: ResponsiveLayoutSettings(
-              playbackSplitStyles: styles,
-              playbackSideBySideWidth: 820,
+        for (final width in [340.0, 420.0]) {
+          await repository.save(
+            AppSettings(
+              responsiveLayout: ResponsiveLayoutSettings(
+                playbackSplitStyles: styles,
+                playbackSideBySideWidth: 820,
+                videoSidebarWidth: width,
+              ),
             ),
-          ),
-        );
-        final saved = (await repository.load()).responsiveLayout;
-        expect(saved.playbackSplitStyles, styles);
-        expect(saved.playbackSideBySideWidth, 820);
+          );
+          final saved = (await repository.load()).responsiveLayout;
+          expect(saved.playbackSplitStyles, styles);
+          expect(saved.playbackSideBySideWidth, 820);
+          expect(saved.videoSidebarWidth, width);
+        }
       },
     );
 
@@ -352,7 +361,7 @@ void main() {
           isA<Map<String, Object?>>().having(
             (map) => map['schemaVersion'],
             'schema version',
-            63,
+            64,
           ),
         );
         expect(database.schemaVersion, 4);

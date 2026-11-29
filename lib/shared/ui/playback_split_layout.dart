@@ -19,17 +19,19 @@ class PlaybackSplitLayout extends StatefulWidget {
     required this.contentKey,
     required this.summaryIdentity,
     required this.summaryBuilder,
+    this.infoWidth = sidebarWidth,
     this.minimumDescriptionSpace = double.infinity,
     required this.builder,
   });
 
-  static const sidebarWidth = 380.0;
+  static const sidebarWidth = ResponsiveLayoutSettings.defaultVideoSidebarWidth;
   final PlaybackSplitPage page;
   final bool enabled;
   final bool showInfo;
   final VideoDimensions? dimensions;
   final Object contentKey;
   final Object summaryIdentity;
+  final double infoWidth;
 
   /// Height needed beyond the measured compact summary to open its description.
   final double minimumDescriptionSpace;
@@ -98,10 +100,7 @@ class _PlaybackSplitLayoutState extends State<PlaybackSplitLayout> {
     builder: (context, bounds) {
       final style = ResponsiveLayoutScope.of(context)
           .playbackSplitStyleFor(widget.page);
-      final width = math.max(
-        0.0,
-        bounds.maxWidth - PlaybackSplitLayout.sidebarWidth,
-      );
+      final width = math.max(0.0, bounds.maxWidth - widget.infoWidth);
       final dimensions = widget.dimensions;
       final ratio =
           dimensions != null && dimensions.width > 0 && dimensions.height > 0

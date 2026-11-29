@@ -86,7 +86,7 @@ class ResponsiveLayoutSettingsControls extends StatelessWidget {
           context: context,
           builder: (_) => _BreakpointDialog(
             title: '播放页左右布局阈值',
-            description: '播放页自身可用宽度达到此值时使用左右布局，否则使用上下布局。右侧信息区保持 380 逻辑像素宽。',
+            description: '播放页自身可用宽度达到此值时使用左右布局，否则使用上下布局。',
             labels: const ['左右布局宽度'],
             initial: [settings.playbackSideBySideWidth],
             defaults: const [1000],

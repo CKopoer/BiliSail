@@ -141,6 +141,13 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       ),
     ),
   );
+  Future<void> setVideoSidebarWidth(double value) => update(
+    (current) => current.copyWith(
+      responsiveLayout: current.responsiveLayout.copyWith(
+        videoSidebarWidth: value,
+      ),
+    ),
+  );
   Future<void> setPlaybackSplitStyle(
     PlaybackSplitPage page,
     PlaybackSplitStyle value,

@@ -333,9 +333,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       children: [
         WidthLayoutBuilder(
           builder: (context, width) {
-            final wide =
-                width >=
-                ResponsiveLayoutScope.of(context).playbackSideBySideWidth;
+            final layout = ResponsiveLayoutScope.of(context);
+            final wide = width >= layout.playbackSideBySideWidth;
             final defaultShowInfo = !widget.autoCollapseSidebar;
             bool showInfo() => _infoVisibilityOverride.value ?? defaultShowInfo;
             void toggleInfo() => _infoVisibilityOverride.value = !showInfo();
@@ -645,6 +644,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                                 measuring: measuring,
                                               ),
                                       wide: wide,
+                                      sidebarWidth: layout.videoSidebarWidth,
                                       showInfo: visible,
                                       listening: listening,
                                       dimensions: dimensions,

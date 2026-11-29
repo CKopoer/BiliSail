@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 63;
+  static const _snapshotVersion = 64;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -397,6 +397,7 @@ class SqliteSettingsRepository implements SettingsRepository {
           },
           'playbackSideBySideWidth':
               value.responsiveLayout.playbackSideBySideWidth,
+          'videoSidebarWidth': value.responsiveLayout.videoSidebarWidth,
           'articleWidthFraction': value.responsiveLayout.articleWidthFraction,
         },
         'defaultDynamicTab': value.defaultDynamicTab.name,
@@ -532,6 +533,10 @@ class SqliteSettingsRepository implements SettingsRepository {
       playbackSideBySideWidth: value['playbackSideBySideWidth'] is int
           ? value['playbackSideBySideWidth'] as int
           : 1000,
+      videoSidebarWidth: switch (value['videoSidebarWidth']) {
+        final num width => width.toDouble(),
+        _ => ResponsiveLayoutSettings.defaultVideoSidebarWidth,
+      },
       articleWidthFraction: switch (value['articleWidthFraction']) {
         final num fraction => fraction.toDouble(),
         _ => null,
