@@ -30,7 +30,15 @@ jobs:
           from pathlib import Path
           import struct, tarfile, zipfile, uuid
           def image_id(data):
-              assert data[:4]==bytes.fromhex('cffaedfe')
+              if data[:4] in (bytes.fromhex('cafebabe'),bytes.fromhex('cafebabf')):
+                  wide=data[:4]==bytes.fromhex('cafebabf')
+                  n,=struct.unpack_from('>I',data,4)
+                  for i in range(n):
+                      cpu,sub,start,length=struct.unpack_from('>iiQQ' if wide else '>iiII',data,8+i*(32 if wide else 20))
+                      if cpu==0x100000c:
+                          return image_id(data[start:start+length])
+                  raise AssertionError('Missing arm64 slice')
+              assert data[:4]==bytes.fromhex('cffaedfe'),data[:4].hex()
               n,=struct.unpack_from('<I',data,16)
               offset=32
               for i in range(n):
