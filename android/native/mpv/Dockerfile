@@ -15,7 +15,11 @@ RUN wget -q https://dl.google.com/android/repository/android-ndk-r30-linux.zip -
     echo '5107f898313790e449e87eee2183d9a20602dee9  /tmp/ndk.zip' | sha1sum -c - && \
     mkdir -p sdk/android-sdk-linux/ndk sdk/bin && unzip -q /tmp/ndk.zip -d /tmp && \
     mv /tmp/android-ndk-r30 sdk/android-sdk-linux/ndk/30.0.16248370 && rm /tmp/ndk.zip && \
-    wget -q https://raw.githubusercontent.com/FFmpeg/gas-preprocessor/ac1836309c2e77023c228b7184485597286289d3/gas-preprocessor.pl -O sdk/bin/gas-preprocessor.pl && \
+    git init /tmp/gas-preprocessor && \
+    git -C /tmp/gas-preprocessor fetch --depth 1 https://github.com/FFmpeg/gas-preprocessor.git \
+      ac1836309c2e77023c228b7184485597286289d3 && \
+    git -C /tmp/gas-preprocessor show FETCH_HEAD:gas-preprocessor.pl > sdk/bin/gas-preprocessor.pl && \
+    rm -rf /tmp/gas-preprocessor && \
     chmod +x sdk/bin/gas-preprocessor.pl
 RUN bash -e include/download-deps.sh && bash -e patch.sh && cp flavors/default.sh scripts/ffmpeg.sh
 COPY opensles-performance.patch /tmp/
