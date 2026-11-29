@@ -62,6 +62,7 @@ final class PgcScreen extends ConsumerStatefulWidget {
     this.defaultShowComments = false,
     this.autoCollapseSidebar = false,
     required this.playerBuilder,
+    this.onTitleAvailable,
     this.onEpisodeChanged,
     this.onOpenSeason,
     this.commentsBuilder,
@@ -74,6 +75,7 @@ final class PgcScreen extends ConsumerStatefulWidget {
   final bool? defaultShowComments;
   final bool autoCollapseSidebar;
   final PgcPlayerBuilder playerBuilder;
+  final ValueChanged<String>? onTitleAvailable;
   final ValueChanged<PgcEpisode>? onEpisodeChanged;
   final ValueChanged<PgcSeasonSummary>? onOpenSeason;
   final PgcCommentsBuilder? commentsBuilder;
@@ -256,6 +258,7 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
             ref.read(pgcControllerProvider(_locator).notifier).load(),
       );
     }
+    widget.onTitleAvailable?.call(season.title);
     final selected = state.selectedEpisode;
     final player = _player(season, selected);
     return PlaybackPageCommands(

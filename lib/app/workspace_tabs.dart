@@ -4,13 +4,13 @@ final class WorkspaceTab {
     required this.id,
     required this.location,
     this.pinned = false,
-    this.videoTitle,
+    this.playbackTitle,
   });
 
   final String id;
   final Uri location;
   final bool pinned;
-  final String? videoTitle;
+  final String? playbackTitle;
 
   bool get isVideo => location.path.startsWith('/video/');
   bool get isPgc => location.path.startsWith('/pgc/');
@@ -62,10 +62,10 @@ final class WorkspaceTab {
     if (location.path == '/downloads') return '下载';
     if (location.path == '/me') return '我的';
     if (isOffline) return '离线播放';
-    if (isVideo) return videoTitle ?? location.pathSegments.last;
+    if (isVideo) return playbackTitle ?? location.pathSegments.last;
     if (isCourse) return '课程 · ${location.pathSegments.last}';
-    if (isPgc) return '影视 · ${location.pathSegments.last}';
-    if (isLive) return '直播 · ${location.pathSegments.last}';
+    if (isPgc) return playbackTitle ?? '影视 · ${location.pathSegments.last}';
+    if (isLive) return playbackTitle ?? '直播 · ${location.pathSegments.last}';
     if (isProfile) return '用户主页 · ${location.pathSegments.last}';
     if (isTopic) return '话题 · ${location.pathSegments.last}';
     if (isArticle) return '专栏 · ${location.pathSegments.last}';
@@ -493,31 +493,31 @@ final class WorkspaceTabs {
       id: previous.id,
       location: route.replace(queryParameters: parameters),
       pinned: previous.pinned,
-      videoTitle: previous.location.path == route.path
-          ? previous.videoTitle
+      playbackTitle: previous.location.path == route.path
+          ? previous.playbackTitle
           : null,
     );
     return true;
   }
 
-  /// Metadata belongs to the video, independent of its selected part or queue.
+  /// The title belongs to the media path, independent of its query parameters.
   /// Late responses must not rename a reused or closed playback tab.
-  bool updateVideoTitle(String id, String title, {required Uri location}) {
+  bool updatePlaybackTitle(String id, String title, {required Uri location}) {
     final index = _tabs.indexWhere((tab) => tab.id == id);
     if (index < 0) return false;
     final previous = _tabs[index];
     final value = title.trim();
-    if (!previous.isVideo ||
+    if (!(previous.isVideo || previous.isPgc || previous.isLive) ||
         previous.location.path != location.path ||
         value.isEmpty ||
-        previous.videoTitle == value) {
+        previous.playbackTitle == value) {
       return false;
     }
     _tabs[index] = WorkspaceTab(
       id: previous.id,
       location: previous.location,
       pinned: previous.pinned,
-      videoTitle: value,
+      playbackTitle: value,
     );
     return true;
   }

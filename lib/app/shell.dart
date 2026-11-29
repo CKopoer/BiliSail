@@ -587,7 +587,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
     // Metadata can already be available during a retained page's build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
-          !_workspace.updateVideoTitle(tab.id, title, location: tab.location)) {
+          !_workspace.updatePlaybackTitle(
+            tab.id,
+            title,
+            location: tab.location,
+          )) {
         return;
       }
       setState(() {});

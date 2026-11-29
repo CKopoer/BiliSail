@@ -1088,6 +1088,9 @@ final class _WorkspacePage extends ConsumerWidget {
                   return PgcScreen(
                     key: PageStorageKey('$prefix-${tab.id}'),
                     course: tab.isCourse,
+                    onTitleAvailable: tab.isPgc
+                        ? WorkspacePageNavigation.maybeOf(context)?.updateTitle
+                        : null,
                     onLogin: () => showAppDialog<void>(
                       context: context,
                       builder: (_) => const AccountDialog(),
@@ -1143,6 +1146,8 @@ final class _WorkspacePage extends ConsumerWidget {
                   return LiveScreen(
                     key: PageStorageKey(('live', tab.id, account)),
                     roomId: uri.pathSegments.last,
+                    onTitleAvailable: WorkspacePageNavigation.maybeOf(context)
+                        ?.updateTitle,
                     autoCollapseSidebar: autoCollapseSidebar,
                     composerBuilder: liveComposerBuilder,
                     playerBuilder: (context, id, room) => _workspacePlayer(

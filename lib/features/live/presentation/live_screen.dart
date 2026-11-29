@@ -43,6 +43,7 @@ class LiveScreen extends ConsumerStatefulWidget {
     required this.roomId,
     required this.playerBuilder,
     this.autoCollapseSidebar = false,
+    this.onTitleAvailable,
     this.onOpenUser,
     this.composerBuilder,
   });
@@ -51,6 +52,7 @@ class LiveScreen extends ConsumerStatefulWidget {
   final bool autoCollapseSidebar;
   final LivePlayerBuilder playerBuilder;
   final LiveComposerBuilder? composerBuilder;
+  final ValueChanged<String>? onTitleAvailable;
   final ValueChanged<UserId>? onOpenUser;
 
   @override
@@ -277,6 +279,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     }
 
     final room = page.room;
+    if (room != null) widget.onTitleAvailable?.call(room.anchorName);
 
     // Keep the actual builder below the room scope so inherited dependencies
     // still rebuild it, while chat, audience and sidebar updates reuse its tree.

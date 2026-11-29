@@ -103,7 +103,7 @@ void main() {
       final id = workspace.activeId;
       expect(workspace.active.title, 'BV1ab411c7mD');
       expect(
-        workspace.updateVideoTitle(id, '视频标题', location: location),
+        workspace.updatePlaybackTitle(id, '视频标题', location: location),
         isTrue,
       );
       workspace.acceptRoute(workspace.active.route);
@@ -115,10 +115,13 @@ void main() {
       expect(workspace.active.title, '视频标题');
       expect(workspace.active.location.queryParameters['cid'], '2');
       expect(
-        workspace.updateVideoTitle(id, '视频标题', location: location),
+        workspace.updatePlaybackTitle(id, '视频标题', location: location),
         isFalse,
       );
-      expect(workspace.updateVideoTitle(id, '  ', location: location), isFalse);
+      expect(
+        workspace.updatePlaybackTitle(id, '  ', location: location),
+        isFalse,
+      );
       expect(workspace.active.title, '视频标题');
     },
   );
@@ -129,15 +132,21 @@ void main() {
     final second = Uri.parse('/video/BV1cd411c7mD');
     workspace.acceptRoute(first);
     final id = workspace.activeId;
-    workspace.updateVideoTitle(id, '第一个视频', location: first);
+    workspace.updatePlaybackTitle(id, '第一个视频', location: first);
     workspace.acceptRoute(second);
     expect(workspace.activeId, id);
     expect(workspace.active.title, 'BV1cd411c7mD');
-    expect(workspace.updateVideoTitle(id, '迟到的标题', location: first), isFalse);
-    expect(workspace.updateVideoTitle(id, '第二个视频', location: second), isTrue);
+    expect(
+      workspace.updatePlaybackTitle(id, '迟到的标题', location: first),
+      isFalse,
+    );
+    expect(
+      workspace.updatePlaybackTitle(id, '第二个视频', location: second),
+      isTrue,
+    );
     expect(workspace.active.title, '第二个视频');
     workspace.close(id);
-    expect(workspace.updateVideoTitle(id, '已关闭', location: second), isFalse);
+    expect(workspace.updatePlaybackTitle(id, '已关闭', location: second), isFalse);
     expect(workspace.tabs, hasLength(1));
   });
 
@@ -148,7 +157,7 @@ void main() {
     final id = workspace.activeId;
     workspace.acceptRoute(Uri.parse('/video/BV1cd411c7mD'));
     final activeId = workspace.activeId;
-    workspace.updateVideoTitle(id, '后台视频', location: first);
+    workspace.updatePlaybackTitle(id, '后台视频', location: first);
     expect(workspace.activeId, activeId);
     expect(workspace.active.title, 'BV1cd411c7mD');
     expect(workspace.tabs.firstWhere((tab) => tab.id == id).title, '后台视频');
