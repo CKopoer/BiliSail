@@ -5327,17 +5327,31 @@ void main() {
       final session = _session(engine);
       final window = _FakeWindowService();
       addTearDown(session.close);
-      await tester.pumpWidget(
-        _app(
-          session,
-          window,
-          AppSettings(playerControlsMode: PlayerControlsMode.click),
-          width: width,
-          playerHeight: 440,
-          featured: true,
-        ),
+      Future<void> setHighEnergyEnabled(bool enabled) async {
+        await tester.pumpWidget(
+          _app(
+            session,
+            window,
+            AppSettings(
+              playerControlsMode: PlayerControlsMode.click,
+              highEnergyProgressEnabled: enabled,
+            ),
+            width: width,
+            playerHeight: 440,
+            featured: true,
+          ),
+        );
+        await _pumpFrames(tester);
+      }
+
+      final timelineFinder = find.byType(PlaybackTimelineBar);
+      final slider = find.byKey(const ValueKey('playback-timeline-slider'));
+      await setHighEnergyEnabled(false);
+      expect(
+        tester.getSize(timelineFinder).height,
+        tester.getSize(slider).height,
       );
-      await _pumpFrames(tester);
+      await setHighEnergyEnabled(true);
 
       final controls = find.byKey(const ValueKey('player-controls'));
       final title = find.text(_detail.summary.title);
@@ -5397,7 +5411,6 @@ void main() {
       }
 
       await checkHover(visible: false);
-      final timelineFinder = find.byType(PlaybackTimelineBar);
       final timeline = tester.state(timelineFinder);
       final hiddenTimeline = tester.widget<PlaybackTimelineBar>(timelineFinder);
       final updatedPosition =
@@ -5454,15 +5467,18 @@ void main() {
         tester.widget<PlaybackTimelineBar>(timelineFinder).position,
         updatedPosition,
       );
-      final plainControlsHeight = tester.getSize(controls).height;
+      final reservedControlsHeight = tester.getSize(controls).height;
       final visiblePosition = positions();
       expectDockedAt(tester.getRect(controls).top - 4);
       await checkHover(visible: true);
 
       final highEnergy = find.byKey(const ValueKey('playback-high-energy'));
-      final slider = find.byKey(const ValueKey('playback-timeline-slider'));
       final sliderRect = tester.getRect(slider);
       expect(highEnergy, findsNothing);
+      expect(
+        tester.getSize(timelineFinder).height,
+        sliderRect.height + heatHeight,
+      );
       session.highEnergy.value = HighEnergyTrend(
         step: const Duration(seconds: 1),
         span: engine.currentSnapshot.duration,
@@ -5470,14 +5486,20 @@ void main() {
       );
       await tester.pump();
       expect(highEnergy, findsOneWidget);
-      expect(tester.getSize(controls).height, plainControlsHeight + heatHeight);
+      expect(tester.getSize(controls).height, reservedControlsHeight);
       expect(tester.getRect(slider), sliderRect);
-      expectDockedAt(tester.getRect(controls).top - 4);
+      expect(positions(), visiblePosition);
+
+      // Switching sources clears the previous curve before the next one loads.
+      session.highEnergy.value = null;
+      await tester.pump();
+      expect(highEnergy, findsNothing);
+      expect(tester.getRect(slider), sliderRect);
+      expect(positions(), visiblePosition);
 
       await tapSurface();
       await checkHover(visible: false);
       expectDockedAt(playerEdge - 12);
-      session.highEnergy.value = null;
       await _pumpFrames(tester);
       expect(highEnergy, findsNothing);
       expect(opacity(), 0);

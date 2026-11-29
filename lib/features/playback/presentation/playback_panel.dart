@@ -2028,6 +2028,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                 builder: (context, snapshot) {
                   final sourceGeneration = session.sourceGeneration;
                   final settings = widget.settings.value;
+                  final reserveHighEnergy =
+                      featured != null && settings.highEnergyProgressEnabled;
                   final completedOverlay =
                       widget.active &&
                           snapshot.phase == PlaybackPhase.ended &&
@@ -2781,6 +2783,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                                             chapters: session
                                                                 .chapters,
                                                             trend: trend,
+                                                            reserveHighEnergy:
+                                                                reserveHighEnergy,
                                                           ),
                                                       child: PlaybackSnapshotBuilder(
                                                         enabled:

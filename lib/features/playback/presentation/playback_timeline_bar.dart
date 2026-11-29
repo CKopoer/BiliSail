@@ -31,19 +31,23 @@ class PlaybackTimelineBar extends StatefulWidget {
   /// Calculates the logical height reserved by the playback control bar.
   ///
   /// Tight width and height constraints contain position-driven layout work.
-  /// Recalculate when [width], [duration], [chapters] or [trend] changes.
+  /// [reserveHighEnergy] keeps space above the track while the curve loads.
   static double heightFor({
     required double width,
     required Duration duration,
     required List<VideoChapter> chapters,
     required HighEnergyTrend? trend,
-  }) =>
-      _trackHeight +
-      (normalizeChapters(chapters, duration).isNotEmpty
-          ? _chapterHeight
-          : trend != null && trend.matchesDuration(duration)
-          ? _highEnergyHeight(width)
-          : 0);
+    bool reserveHighEnergy = false,
+  }) {
+    if (normalizeChapters(chapters, duration).isNotEmpty) {
+      return _trackHeight + _chapterHeight;
+    }
+    if (reserveHighEnergy ||
+        (trend != null && trend.matchesDuration(duration))) {
+      return _trackHeight + _highEnergyHeight(width);
+    }
+    return _trackHeight;
+  }
 
   const PlaybackTimelineBar({
     super.key,
@@ -225,6 +229,7 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
               child: Column(
                 key: _barKey,
                 mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   if (widget.chapters.isEmpty && widget.highEnergy != null)
                     ValueListenableBuilder<HighEnergyTrend?>(
