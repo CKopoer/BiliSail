@@ -19,12 +19,25 @@ class PlaybackSplitLayout extends StatefulWidget {
     required this.contentKey,
     required this.summaryIdentity,
     required this.summaryBuilder,
-    this.infoWidth = sidebarWidth,
+    required this.infoWidth,
     this.minimumDescriptionSpace = double.infinity,
     required this.builder,
   });
 
-  static const sidebarWidth = ResponsiveLayoutSettings.defaultVideoSidebarWidth;
+  static const sidebarWidth =
+      ResponsiveLayoutSettings.defaultPlaybackSidebarWidth;
+
+  static double sidebarWidthFor(double pageWidth, double preferredWidth) {
+    // A wider sidebar must leave at least as much room for the player as
+    // the default sidebar at the lowest side-by-side breakpoint.
+    const minimumPlayerWidth =
+        ResponsiveLayoutSettings.minPlaybackSideBySideWidth - sidebarWidth;
+    return math.min(
+      preferredWidth,
+      math.max(sidebarWidth, pageWidth - minimumPlayerWidth),
+    );
+  }
+
   final PlaybackSplitPage page;
   final bool enabled;
   final bool showInfo;

@@ -66,7 +66,7 @@ void main() {
             source: RecommendationSource.desktop,
           ),
           responsiveLayout: defaults.responsiveLayout.copyWith(
-            videoSidebarWidth: 420,
+            playbackSidebarWidth: 420,
             cardCoverRatios: {
               CardCoverGroup.home: customHomeRatio,
               CardCoverGroup.videoDynamic: CardCoverRatio.standard,
@@ -132,7 +132,7 @@ void main() {
       );
       addTearDown(container.dispose);
       final custom = await container.read(settingsControllerProvider.future);
-      expect(custom.responsiveLayout.videoSidebarWidth, 420);
+      expect(custom.responsiveLayout.playbackSidebarWidth, 420);
       expect(
         custom.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home),
         customHomeRatio,
@@ -161,7 +161,7 @@ void main() {
         expect(settings.autoCollapsePlaybackSidebar, isFalse);
         expect(settings.rememberPlaybackRate, isTrue);
         expect(settings.defaultDynamicTab, DynamicPageTab.dynamic);
-        expect(settings.responsiveLayout.videoSidebarWidth, 380);
+        expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.checkPrereleaseUpdates, isFalse);
         expect(settings.navigationMode, defaults.navigationMode);
         expect(

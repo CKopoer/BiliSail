@@ -229,6 +229,15 @@ void main() {
       expect(tester.getRect(player), Rect.fromLTWH(0, 0, 640, header.top));
       expect(tester.getTopLeft(find.text('聊天')).dx, greaterThanOrEqualTo(640));
       expect(chatPosition(tester), same(position));
+      layout.value = layout.value.copyWith(playbackSidebarWidth: 420);
+      await tester.pumpAndSettle();
+      final resizedHeader = tester.getRect(find.byType(LiveRoomHeader));
+      expect(resizedHeader.bottom, 674);
+      expect(resizedHeader.width, 600);
+      expect(
+        tester.getRect(player),
+        Rect.fromLTWH(0, 0, 600, resizedHeader.top),
+      );
       await tester.tap(find.byKey(const ValueKey('live-tab-1')));
       await tester.pumpAndSettle();
       layout.value = layout.value.copyWith(
@@ -237,7 +246,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.text('直播间标题')).dx,
-        greaterThanOrEqualTo(640),
+        greaterThanOrEqualTo(600),
       );
       expect(find.textContaining('共 2 条 SC'), findsOneWidget);
       expect(find.text('保留草稿'), findsOneWidget);
@@ -304,6 +313,22 @@ void main() {
     expect(tester.getTopLeft(chat).dx, tester.getTopRight(player).dx);
     expect(tester.state(player), same(playerState));
 
+    for (final width in [300.0, 420.0]) {
+      layout.value = layout.value.copyWith(playbackSidebarWidth: width);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(player).width, 800 - width);
+      expect(tester.getTopLeft(chat).dx, tester.getTopRight(player).dx);
+      expect(tester.getSize(chat).width, width);
+      expect(tester.state(player), same(playerState));
+      expect(chatPosition(tester), same(chatScrollPosition));
+    }
+
+    layout.value = layout.value.copyWith(playbackSideBySideWidth: 600);
+    await tester.binding.setSurfaceSize(const Size(600, 800));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(player).width, 220);
+    expect(tester.getSize(chat).width, 380);
+    await tester.binding.setSurfaceSize(const Size(800, 800));
     layout.value = const ResponsiveLayoutSettings.defaults();
     await tester.pumpAndSettle();
     expect(findPlaybackInfo('收起直播信息'), findsOneWidget);

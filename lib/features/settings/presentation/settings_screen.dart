@@ -480,21 +480,21 @@ final class _SettingsCategoryPageState
                                 controller.setPlaybackSideBySideWidth,
                           ),
                           _slider(
-                            '视频页右侧栏宽度',
-                            s.responsiveLayout.videoSidebarWidth,
-                            ResponsiveLayoutSettings.minVideoSidebarWidth,
-                            ResponsiveLayoutSettings.maxVideoSidebarWidth,
-                            controller.setVideoSidebarWidth,
+                            '播放页右侧栏宽度',
+                            s.responsiveLayout.playbackSidebarWidth,
+                            ResponsiveLayoutSettings.minPlaybackSidebarWidth,
+                            ResponsiveLayoutSettings.maxPlaybackSidebarWidth,
+                            controller.setPlaybackSidebarWidth,
                             ' 逻辑像素',
                             false,
                             true,
-                            (ResponsiveLayoutSettings.maxVideoSidebarWidth -
+                            (ResponsiveLayoutSettings.maxPlaybackSidebarWidth -
                                     ResponsiveLayoutSettings
-                                        .minVideoSidebarWidth) ~/
+                                        .minPlaybackSidebarWidth) ~/
                                 10,
                           ),
                           const Text(
-                            '用于视频播放页的左右布局，默认 380。窗口较窄时会为播放器保留空间。',
+                            '视频、影视、直播和课程的左右布局共用，默认 380。窗口较窄时会为播放器保留空间。',
                             style: TextStyle(fontSize: 12),
                           ),
                           for (final (page, label) in const [

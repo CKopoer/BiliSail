@@ -216,7 +216,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 520);
-      layout.value = layout.value.copyWith(videoSidebarWidth: 300);
+      layout.value = layout.value.copyWith(playbackSidebarWidth: 300);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 600);
       await tester.tap(find.text('评论'));
@@ -228,7 +228,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 899);
       tester.view.physicalSize = const Size(900, 800);
-      layout.value = layout.value.copyWith(videoSidebarWidth: 380);
+      layout.value = layout.value.copyWith(playbackSidebarWidth: 380);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 520);
       // A real decoded aspect ratio enables auto in the already open split.
@@ -250,7 +250,7 @@ void main() {
       );
       expect(find.text('测试简介').hitTestable(), findsOneWidget);
       expect(find.text('测试标签'), findsOneWidget);
-      layout.value = layout.value.copyWith(videoSidebarWidth: 420);
+      layout.value = layout.value.copyWith(playbackSidebarWidth: 420);
       await tester.pumpAndSettle();
       expect(tester.getSize(player), const Size(480, 270));
       expect(
@@ -289,7 +289,7 @@ void main() {
       expect(find.text('测试简介').hitTestable(), findsNothing);
       layout.value = layout.value.copyWith(
         playbackSideBySideWidth: 600,
-        videoSidebarWidth: 420,
+        playbackSidebarWidth: 420,
       );
       tester.view.physicalSize = const Size(600, 800);
       await tester.pumpAndSettle();
@@ -316,7 +316,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final layout = ValueNotifier(
-      ResponsiveLayoutSettings(videoSidebarWidth: 300),
+      ResponsiveLayoutSettings(playbackSidebarWidth: 300),
     );
     addTearDown(layout.dispose);
     UserId? opened;
@@ -366,7 +366,7 @@ void main() {
     await tester.tap(avatar);
     expect(opened, const UserId('42'));
 
-    layout.value = layout.value.copyWith(videoSidebarWidth: 380);
+    layout.value = layout.value.copyWith(playbackSidebarWidth: 380);
     await tester.pumpAndSettle();
     expect(tester.getRect(follow).right, tester.getRect(header).right);
     expect(

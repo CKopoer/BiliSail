@@ -301,9 +301,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     final player = _playerWidget;
     return PlaybackLayoutBuilder(
       builder: (context, constraints, listening) {
-        final wide =
-            constraints.maxWidth >=
-            ResponsiveLayoutScope.of(context).playbackSideBySideWidth;
+        final layout = ResponsiveLayoutScope.of(context);
+        final wide = constraints.maxWidth >= layout.playbackSideBySideWidth;
+        final sidebarWidth = PlaybackSplitLayout.sidebarWidthFor(
+          constraints.maxWidth,
+          layout.playbackSidebarWidth,
+        );
         _wide = wide;
         return PlaybackLayoutSnapshot(
           builder: (context, dimensions, _) => PlaybackSplitLayout(
@@ -313,6 +316,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
             dimensions: room?.isLive == false ? null : dimensions,
             contentKey: id,
             summaryIdentity: room ?? id,
+            infoWidth: sidebarWidth,
             summaryBuilder: room == null
                 ? null
                 : (context, {required measuring}) => LiveRoomHeader(
@@ -324,10 +328,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                   ),
             builder: (context, maxSummaryHeight, bottomSummary) {
               final playerWidth = _infoVisible && wide
-                  ? math.max(
-                      0.0,
-                      constraints.maxWidth - PlaybackSplitLayout.sidebarWidth,
-                    )
+                  ? math.max(0.0, constraints.maxWidth - sidebarWidth)
                   : constraints.maxWidth;
               final compactAreaHeight = math.min(
                 constraints.maxWidth * 9 / 16,
@@ -370,14 +371,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                     ),
                   ),
                   Positioned(
-                    left: wide
-                        ? constraints.maxWidth -
-                              PlaybackSplitLayout.sidebarWidth
-                        : 0,
+                    right: 0,
                     top: wide ? 0 : compactAreaHeight,
-                    width: wide
-                        ? PlaybackSplitLayout.sidebarWidth
-                        : constraints.maxWidth,
+                    width: wide ? sidebarWidth : constraints.maxWidth,
                     height: infoHeight,
                     child: ExcludeFocus(
                       excluding: !_infoVisible,

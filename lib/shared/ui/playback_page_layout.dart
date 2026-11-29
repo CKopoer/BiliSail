@@ -131,17 +131,9 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
         ),
       );
     }
-    // A wider sidebar must leave at least as much room for the player as
-    // the default sidebar at the lowest side-by-side breakpoint.
-    const minimumPlayerWidth =
-        ResponsiveLayoutSettings.minPlaybackSideBySideWidth -
-        PlaybackSplitLayout.sidebarWidth;
-    final sidebarWidth = math.min(
+    final sidebarWidth = PlaybackSplitLayout.sidebarWidthFor(
+      bounds.maxWidth,
       widget.sidebarWidth,
-      math.max(
-        PlaybackSplitLayout.sidebarWidth,
-        bounds.maxWidth - minimumPlayerWidth,
-      ),
     );
     final infoWidth = widget.wide ? sidebarWidth : bounds.maxWidth;
     final playerWidth = widget.wide && widget.showInfo

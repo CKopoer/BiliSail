@@ -66,11 +66,11 @@
 
 主窗口和独立播放窗使用同一份设置。三项偏好存入 `preferences.v1` 的 `responsiveLayout.playbackSplitStyles`，快照版本 56，数据库版本 3。旧快照的有效共用样式 `playbackSplitStyle` 升级后作为三项的初始值。新配置、恢复默认及缺失或无效的样式采用「信息在右侧」。分栏宽度阈值继续共用。组件测试覆盖独立选择、进入／退出边界、字体缩放、竖屏素材、强制样式、隐藏信息、选集、评论、直播滚动及输入草稿。原生应用构建与实机视觉验收由用户另行确认。
 
-### 视频页右侧栏宽度（2026-11-29）
+### 播放页右侧栏宽度（2026-11-29）
 
-「设置 → 外观 → 视频页右侧栏宽度」支持 300–420 逻辑像素，每档 10，默认 380。松开滑块后保存并应用到普通视频播放页的左右布局。若用户将左右布局阈值调低，实际右栏优先为播放器留出至少 220 逻辑像素。画面下方的摘要按实际左栏宽度重新测量。
+「设置 → 外观 → 播放页右侧栏宽度」支持 300–420 逻辑像素，每档 10，默认 380。松开滑块后保存并同步应用到视频、影视、直播和课程播放页的左右布局。若用户将左右布局阈值调低，实际右栏优先为播放器留出至少 220 逻辑像素。画面下方的摘要按实际左栏宽度重新测量。
 
-宽度保存到 `preferences.v1` 的 `responsiveLayout.videoSidebarWidth`，快照版本为 64。旧快照缺少该字段、值无效或恢复默认时使用 380。组件回归覆盖滑块提交、旧快照回退、宽窄布局边界、摘要重新测量和播放器状态保留。[设置回归](../../test/features/settings/responsive_layout_settings_test.dart) · [视频页回归](../../test/features/video/video_screen_test.dart)
+宽度继续使用 `preferences.v1` 的 `responsiveLayout.videoSidebarWidth` 字段，用户之前为视频页保存的有效值直接应用到这四类页面。缺少该字段、值无效或恢复默认时使用 380。组件回归覆盖滑块提交、旧设置读取、宽窄布局边界、摘要重新测量和播放器状态保留。[设置回归](../../test/features/settings/responsive_layout_settings_test.dart) · [视频页回归](../../test/features/video/video_screen_test.dart) · [影视和课程页回归](../../test/features/pgc/pgc_screen_test.dart) · [直播页回归](../../test/features/live/live_screen_test.dart)
 
 ## 滚动时收起底栏（2026-11-28）
 

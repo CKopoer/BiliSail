@@ -22,7 +22,7 @@ void main() {
         expect(settings.responsiveLayout.navigationBarBreakpoint, 600);
         expect(settings.responsiveLayout.sidebarExpandedWidth, 1600);
         expect(settings.responsiveLayout.playbackSideBySideWidth, 1000);
-        expect(settings.responsiveLayout.videoSidebarWidth, 380);
+        expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.responsiveLayout.articleWidthFraction, isNull);
         expect(
           splitStyles(settings.responsiveLayout),
@@ -63,12 +63,12 @@ void main() {
         navigationBarBreakpoint: 319,
         sidebarExpandedWidth: 599,
         playbackSideBySideWidth: 6001,
-        videoSidebarWidth: 299,
+        playbackSidebarWidth: 299,
       );
       expect(invalid.navigationBarBreakpoint, 600);
       expect(invalid.sidebarExpandedWidth, 1600);
       expect(invalid.playbackSideBySideWidth, 1000);
-      expect(invalid.videoSidebarWidth, 380);
+      expect(invalid.playbackSidebarWidth, 380);
       expect(custom.copyWith(resetVideoGrid: true).videoGridMinWidths, isNull);
     },
   );
@@ -221,7 +221,7 @@ void main() {
           expect(loaded.responsiveLayout.videoGridMinWidths, isNull);
           expect(loaded.responsiveLayout.navigationBarBreakpoint, 600);
           expect(loaded.responsiveLayout.playbackSideBySideWidth, 1000);
-          expect(loaded.responsiveLayout.videoSidebarWidth, 380);
+          expect(loaded.responsiveLayout.playbackSidebarWidth, 380);
           expect(
             splitStyles(loaded.responsiveLayout),
             everyElement(PlaybackSplitStyle.right),
@@ -236,7 +236,7 @@ void main() {
         final partial = (await repository.load()).responsiveLayout;
         expect(partial.navigationBarBreakpoint, 1280);
         expect(partial.playbackSideBySideWidth, 1000);
-        expect(partial.videoSidebarWidth, 380);
+        expect(partial.playbackSidebarWidth, 380);
         expect(partial.videoGridMinWidths, isNull);
       },
     );
@@ -259,8 +259,19 @@ void main() {
     );
 
     test(
-      'page styles, shared threshold and video sidebar width round trip',
+      'the saved video sidebar width is reused by the shared preference',
       () async {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 64,
+            'responsiveLayout': {'videoSidebarWidth': 400},
+          }),
+        );
+        expect(
+          (await repository.load()).responsiveLayout.playbackSidebarWidth,
+          400,
+        );
         const styles = {
           PlaybackSplitPage.video: PlaybackSplitStyle.below,
           PlaybackSplitPage.pgc: PlaybackSplitStyle.right,
@@ -273,14 +284,14 @@ void main() {
               responsiveLayout: ResponsiveLayoutSettings(
                 playbackSplitStyles: styles,
                 playbackSideBySideWidth: 820,
-                videoSidebarWidth: width,
+                playbackSidebarWidth: width,
               ),
             ),
           );
           final saved = (await repository.load()).responsiveLayout;
           expect(saved.playbackSplitStyles, styles);
           expect(saved.playbackSideBySideWidth, 820);
-          expect(saved.videoSidebarWidth, width);
+          expect(saved.playbackSidebarWidth, width);
         }
       },
     );

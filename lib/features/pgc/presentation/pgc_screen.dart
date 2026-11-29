@@ -287,9 +287,8 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
       }),
       child: WidthLayoutBuilder(
         builder: (context, width) {
-          final wide =
-              width >=
-              ResponsiveLayoutScope.of(context).playbackSideBySideWidth;
+          final layout = ResponsiveLayoutScope.of(context);
+          final wide = width >= layout.playbackSideBySideWidth;
           final showInfo = _infoVisible;
           final info = Material(
             key: _sidebarKey,
@@ -433,6 +432,7 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
                             ? PlaybackSplitPage.course
                             : PlaybackSplitPage.pgc,
                         wide: wide,
+                        sidebarWidth: layout.playbackSidebarWidth,
                         showInfo: showInfo,
                         listening: listening,
                         dimensions: dimensions,

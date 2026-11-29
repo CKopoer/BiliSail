@@ -645,7 +645,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                                 measuring: measuring,
                                               ),
                                       wide: wide,
-                                      sidebarWidth: layout.videoSidebarWidth,
+                                      sidebarWidth: layout.playbackSidebarWidth,
                                       showInfo: visible,
                                       listening: listening,
                                       dimensions: dimensions,

@@ -399,7 +399,8 @@ class SqliteSettingsRepository implements SettingsRepository {
           },
           'playbackSideBySideWidth':
               value.responsiveLayout.playbackSideBySideWidth,
-          'videoSidebarWidth': value.responsiveLayout.videoSidebarWidth,
+          // Keep the original preference key when sharing the width.
+          'videoSidebarWidth': value.responsiveLayout.playbackSidebarWidth,
           'articleWidthFraction': value.responsiveLayout.articleWidthFraction,
         },
         'defaultDynamicTab': value.defaultDynamicTab.name,
@@ -535,9 +536,9 @@ class SqliteSettingsRepository implements SettingsRepository {
       playbackSideBySideWidth: value['playbackSideBySideWidth'] is int
           ? value['playbackSideBySideWidth'] as int
           : 1000,
-      videoSidebarWidth: switch (value['videoSidebarWidth']) {
+      playbackSidebarWidth: switch (value['videoSidebarWidth']) {
         final num width => width.toDouble(),
-        _ => ResponsiveLayoutSettings.defaultVideoSidebarWidth,
+        _ => ResponsiveLayoutSettings.defaultPlaybackSidebarWidth,
       },
       articleWidthFraction: switch (value['articleWidthFraction']) {
         final num fraction => fraction.toDouble(),
