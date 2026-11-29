@@ -26,7 +26,9 @@ ApiFailure? riskControlFailure(
           final String value => int.tryParse(value),
           _ => null,
         };
-        verification = hasRiskVoucher(root);
+        // The video Web API uses -401 to trigger the official captcha flow.
+        verification =
+            hasRiskVoucher(root) || (endpoint == 'video_coin' && code == -401);
       }
     } on FormatException {
       // An HTTP 412 may contain an HTML challenge instead of JSON.

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/input/input_stroke.dart';
 import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/network/api_requests.dart';
+import '../../../core/presentation/app_foreground.dart';
 import '../../../core/presentation/input_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/shortcut_command.dart';
@@ -37,6 +38,7 @@ class VideoActionsScope extends ConsumerStatefulWidget {
 class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
   bool _active = false;
   Object? _interaction;
+  bool Function()? _coinReturnIsCurrent;
   int _revision = 0;
 
   VideoActionTarget? get _target {
@@ -69,6 +71,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
   void _invalidateInteraction() {
     _revision++;
     _interaction = null;
+    _coinReturnIsCurrent = null;
   }
 
   bool Function() _currentOperation() {
@@ -105,8 +108,37 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     final current = _currentOperation();
     await action(controller);
     if (current()) {
-      final message = ref.read(provider).message;
-      if (message != null) _notice(message);
+      final result = ref.read(provider);
+      if (result.coinRequiresVerification) {
+        await _offerOfficialCoin(current);
+      } else if (result.message case final message?) {
+        _notice(message);
+      }
+    }
+  }
+
+  Future<void> _offerOfficialCoin(bool Function() current) async {
+    final open = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('投币需要安全验证'),
+        content: const Text('哔哩哔哩要求进行安全验证。可前往官方页面，用同一个账号完成验证和投币。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('打开官方页面'),
+          ),
+        ],
+      ),
+    );
+    if (open != true || !current()) return;
+    _coinReturnIsCurrent = current;
+    if (!await _openOfficial() && identical(_coinReturnIsCurrent, current)) {
+      _coinReturnIsCurrent = null;
     }
   }
 
@@ -242,7 +274,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     }
   }
 
-  Future<void> _openOfficial() async {
+  Future<bool> _openOfficial() async {
     try {
       final opened = await ref.read(externalLinkOpenerProvider)(
         Uri.https(
@@ -250,14 +282,22 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
           '/video/${widget.detail.summary.id.value}',
         ),
       );
-      if (!opened) _notice('无法打开官方页面');
+      if (opened) return true;
     } on PlatformException {
-      _notice('无法打开官方页面');
+      // Show the same feedback as a rejected launch.
     }
+    _notice('无法打开官方页面');
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(appForegroundProvider, (previous, foreground) {
+      if (previous != false || !foreground) return;
+      final current = _coinReturnIsCurrent;
+      _coinReturnIsCurrent = null;
+      if (current?.call() == true) _refresh();
+    });
     final target = _target;
     final state = target == null
         ? const VideoActionsState()

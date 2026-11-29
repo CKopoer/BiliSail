@@ -3,6 +3,7 @@ import '../../support/material_tooltip_finder.dart';
 import 'dart:async';
 
 import 'package:bilisail/core/platform/external_links.dart';
+import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
@@ -252,6 +253,85 @@ void main() {
     expect(find.text('为视频投币'), findsNothing);
     expect(repo.calls, ['load', 'coin:1']);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  testWidgets(
+    'coin verification opens the official video and refreshes on return',
+    (tester) async {
+      final repo = FakeActions()
+        ..coinError = const AppFailure(
+          AppFailureKind.rateLimited,
+          'verify',
+          requiresVerification: true,
+        );
+      final opened = <Uri>[];
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await pumpActions(
+        tester,
+        repo,
+        signedIn: true,
+        openLink: (uri) async {
+          opened.add(uri);
+          return true;
+        },
+      );
+
+      await tester.tap(findMaterialTooltip('投币 0'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1 枚'));
+      await tester.pumpAndSettle();
+      expect(find.text('投币需要安全验证'), findsOneWidget);
+      expect(repo.calls, ['load', 'coin:1']);
+      expect(opened, isEmpty);
+
+      await tester.tap(find.text('打开官方页面'));
+      await tester.pumpAndSettle();
+      expect(opened, [Uri.https('www.bilibili.com', '/video/BV1234567890')]);
+      expect(repo.calls, ['load', 'coin:1']);
+
+      repo.interaction = const VideoInteraction(coins: 1);
+      for (var i = 0; i < 2; i++) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(repo.calls, ['load', 'coin:1', 'load']);
+      expect(findMaterialTooltip('已投 1 枚'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets('cancelling coin verification neither opens nor retries', (
+    tester,
+  ) async {
+    final repo = FakeActions()
+      ..coinError = const AppFailure(
+        AppFailureKind.rateLimited,
+        'verify',
+        requiresVerification: true,
+      );
+    await pumpActions(
+      tester,
+      repo,
+      signedIn: true,
+      openLink: (_) async => fail('Unexpected external launch'),
+    );
+
+    await tester.tap(findMaterialTooltip('投币 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 枚'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('投币需要安全验证'), findsNothing);
+    expect(findMaterialTooltip('投币 0'), findsOneWidget);
+    expect(repo.calls, ['load', 'coin:1']);
+  });
   testWidgets('like feedback uses a transient notice', (tester) async {
     final repo = FakeActions();
     await pumpActions(tester, repo, signedIn: true);
@@ -350,6 +430,8 @@ class FakeActions implements VideoActionsRepository {
   final calls = <String>[];
   Completer<void>? pending;
   bool fail = false;
+  AppFailure? coinError;
+  VideoInteraction interaction = const VideoInteraction();
   String? sentText;
   Duration? sentPosition;
   @override
@@ -366,7 +448,7 @@ class FakeActions implements VideoActionsRepository {
     RequestCancellation cancellation,
   ) async {
     calls.add('load');
-    return const VideoInteraction();
+    return interaction;
   }
 
   @override
@@ -385,7 +467,11 @@ class FakeActions implements VideoActionsRepository {
     VideoActionTarget target,
     int count,
     RequestCancellation cancellation,
-  ) => write('coin:$count');
+  ) async {
+    await write('coin:$count');
+    if (coinError case final error?) throw error;
+  }
+
   @override
   Future<void> like(
     VideoActionTarget target,

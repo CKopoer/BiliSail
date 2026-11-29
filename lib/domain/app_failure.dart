@@ -13,10 +13,15 @@ enum AppFailureKind {
 }
 
 final class AppFailure implements Exception {
-  const AppFailure(this.kind, this.message);
+  const AppFailure(
+    this.kind,
+    this.message, {
+    this.requiresVerification = false,
+  });
 
   final AppFailureKind kind;
   final String message;
+  final bool requiresVerification;
 
   @override
   String toString() => message;

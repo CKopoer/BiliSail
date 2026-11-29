@@ -217,6 +217,29 @@ void main() {
     });
     expect(transport.posts, 1);
   });
+  test(
+    'coin code -401 requires verification and never replays the POST',
+    () async {
+      final transport = _Transport()
+        ..result = ApiHttpResponse(
+          200,
+          Uint8List.fromList(utf8.encode('{"code":-401}')),
+          {},
+        );
+      final client = VideoActionsClient(
+        BiliApiClient(transport: transport, cookieJar: cookies()),
+      );
+      final challenge = isA<ApiFailure>()
+          .having((e) => e.category, 'category', ApiFailureCategory.rateLimited)
+          .having((e) => e.endpointId, 'endpoint', 'video_coin')
+          .having((e) => e.businessCode, 'code', -401)
+          .having((e) => e.requiresVerification, 'requiresVerification', true);
+      await expectLater(client.coin('42', 1), throwsA(challenge));
+      expect(transport.posts, 1);
+      await expectLater(client.coin('42', 1), throwsA(challenge));
+      expect(transport.posts, 1);
+    },
+  );
   test('video details carry the copyright-specific coin limit', () async {
     final transport = _Transport();
     final api = BiliApiClient(transport: transport);

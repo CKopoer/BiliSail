@@ -141,6 +141,7 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
         : error.retryAfter != null
         ? '请求触发了限流或风控，请等待 ${error.retryAfter!.inSeconds + 1} 秒后重试；若持续出现，请前往哔哩哔哩官网检查登录和验证状态'
         : '请求触发了限流或风控，请稍后重试；若持续出现，请前往哔哩哔哩官网检查登录和验证状态',
+    requiresVerification: error.requiresVerification,
   ),
   ApiFailureCategory.notFound => const AppFailure(
     AppFailureKind.notFound,

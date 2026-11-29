@@ -16,6 +16,7 @@ void main() {
       ),
     );
     expect(verification.kind, AppFailureKind.rateLimited);
+    expect(verification.requiresVerification, isTrue);
     expect(verification.message, contains('安全验证'));
     final cooldown = mapApiFailure(
       const ApiFailure(
@@ -25,6 +26,7 @@ void main() {
       ),
     );
     expect(cooldown.message, allOf(contains('风控'), contains('31 秒')));
+    expect(cooldown.requiresVerification, isFalse);
   });
   test('coin rejections show the business reason or numeric code', () {
     for (final (code, message) in [
