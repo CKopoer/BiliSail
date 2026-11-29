@@ -77,12 +77,16 @@ class FeaturedPagingScope extends InheritedWidget {
     this.videoOverlay,
     this.showVideoOverlays = true,
     this.onToggleVideoOverlays,
+    this.showWorkspaceNavigation = false,
+    this.onOpenDetails,
   });
 
   final FeaturedOverlayBuilder? videoOverlay;
   final FeaturedInlinePicture? inlinePicture;
   final bool showVideoOverlays;
   final VoidCallback? onToggleVideoOverlays;
+  final bool showWorkspaceNavigation;
+  final VoidCallback? onOpenDetails;
 
   static FeaturedPagingScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<FeaturedPagingScope>();
@@ -91,5 +95,7 @@ class FeaturedPagingScope extends InheritedWidget {
       !identical(inlinePicture, oldWidget.inlinePicture) ||
       videoOverlay != oldWidget.videoOverlay ||
       showVideoOverlays != oldWidget.showVideoOverlays ||
-      onToggleVideoOverlays != oldWidget.onToggleVideoOverlays;
+      onToggleVideoOverlays != oldWidget.onToggleVideoOverlays ||
+      showWorkspaceNavigation != oldWidget.showWorkspaceNavigation ||
+      onOpenDetails != oldWidget.onOpenDetails;
 }

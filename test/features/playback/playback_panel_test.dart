@@ -5287,12 +5287,8 @@ void main() {
         Finder icon(Finder button, IconData icon) =>
             find.descendant(of: button, matching: find.byIcon(icon));
 
-        final workspaceNavigation =
-            placement == FeaturedNavigationPlacement.bottom
-            ? findsNothing
-            : findsOneWidget;
         expect(back.hitTestable(), findsNothing);
-        expect(home.hitTestable(), workspaceNavigation);
+        expect(home.hitTestable(), findsNothing);
         expect(hide.hitTestable(), findsOneWidget);
         expect(icon(hide, Icons.zoom_out_map_rounded), findsOneWidget);
         expect(
@@ -5308,7 +5304,7 @@ void main() {
         await session.setAudioOnly(true);
         await _pumpFrames(tester);
         expect(back.hitTestable(), findsNothing);
-        expect(home.hitTestable(), workspaceNavigation);
+        expect(home.hitTestable(), findsNothing);
         expect(show.hitTestable(), findsOneWidget);
         await tester.tap(show);
         await _pumpFrames(tester);

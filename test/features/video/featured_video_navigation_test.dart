@@ -1,3 +1,4 @@
+import 'package:bili_player/bili_player.dart' show PlaybackPhase;
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/workspace_root_page.dart';
 import 'package:bilisail/core/presentation/input_scope.dart';
@@ -12,15 +13,19 @@ import 'package:bilisail/features/comments/application/comments_controller.dart'
 import 'package:bilisail/features/comments/domain/comments_repository.dart';
 import 'package:bilisail/features/feed/application/featured_feed_controller.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
+import 'package:bilisail/features/playback/application/playback_session.dart';
+import 'package:bilisail/features/playback/presentation/playback_panel.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
+import 'package:bilisail/features/video/presentation/video_screen.dart';
 import 'package:bilisail/shared/ui/featured_navigation_scope.dart';
 import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/measured_list_view.dart';
+import 'package:bilisail/shared/ui/playback_navigation.dart';
 import 'package:bilisail/shared/ui/playback_page_commands.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +36,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../support/input_test_app.dart';
 import '../../support/material_tooltip_finder.dart';
+import '../../support/system_media_playback_fixture.dart';
+import '../../support/video_card_fake_engine.dart';
+import '../../support/window_service_fake.dart';
 
 void main() {
   for (final (width, prefix) in [
@@ -442,27 +450,64 @@ void main() {
     },
   );
 
-  for (final seeded in [false, true]) {
+  for (final (seeded, hasReturn) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
     testWidgets(
-      'opens details for the current featured card (seeded: $seeded)',
+      'featured player navigation (seeded: $seeded, return: $hasReturn)',
       (tester) async {
         _size(tester, 390);
         final videos = _Videos();
         final back = PageBackController();
         addTearDown(back.dispose);
+        final session = PlaybackSession(
+          engine: _PlaybackEngine(),
+          repository: SystemMediaFixtureRepository(),
+          progress: SystemMediaFixtureProgress(),
+          accountScope: () => 'guest',
+        );
+        addTearDown(session.close);
+        final settings = const AppSettings.defaults().copyWith(
+          playerControlsMode: PlayerControlsMode.click,
+        );
+        final window = FakePlaybackWindowService(
+          viewId: tester.view.viewId,
+          setFullScreen: (_) async {},
+          activate: () async {},
+        );
+        var backs = 0;
+        var homes = 0;
         var returns = 0;
         final opened = <(VideoId, String?)>[];
         await tester.pumpWidget(
-          _withVideos(
-            videos,
-            InputTestApp(
+          ProviderScope(
+            overrides: [
+              videoRepositoryProvider.overrideWithValue(videos),
+              playbackSessionProvider.overrideWithValue(session),
+            ],
+            child: InputTestApp(
               home: PageBackScope(
                 controller: back,
                 child: Scaffold(
-                  body: _screen(
-                    videos,
-                    onOpenDetails: (id, cid, _) => opened.add((id, cid)),
-                    onReturnToVideo: seeded ? () => returns++ : null,
+                  body: PlaybackNavigation(
+                    onBack: () => backs++,
+                    onHome: () => homes++,
+                    showInPlayer: !seeded,
+                    child: _screen(
+                      videos,
+                      seeded: seeded,
+                      onOpenDetails: (id, cid, _) => opened.add((id, cid)),
+                      onReturnToVideo: hasReturn ? () => returns++ : null,
+                      playerBuilder: (_, detail, part) => PlaybackPanel(
+                        detail: detail,
+                        part: part,
+                        settings: settings,
+                        window: window,
+                        onToggleComments: () {},
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -470,14 +515,65 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final details = findMaterialTooltip('进入视频详情');
+        expect(session.error, isNull);
+        final details = findMaterialTooltip('进入视频详情').hitTestable();
+        final backButton = find
+            .byKey(const ValueKey('player-back'))
+            .hitTestable();
+        final homeButton = find
+            .byKey(const ValueKey('player-home'))
+            .hitTestable();
+        final titleLayer = find.byKey(
+          const ValueKey('player-control-title-layer'),
+        );
+        final navigationCount = seeded ? findsOneWidget : findsNothing;
+
+        Future<void> tapPicture() async {
+          await tester.tap(find.byType(PageView));
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> openControls() async {
+          expect(details, findsNothing);
+          await tapPicture();
+          expect(
+            find.descendant(of: titleLayer, matching: details),
+            findsOneWidget,
+          );
+          expect(backButton, navigationCount);
+          expect(homeButton, navigationCount);
+        }
+
+        await openControls();
+        if (seeded) {
+          expect(tester.getCenter(details).dy, tester.getCenter(backButton).dy);
+          expect(tester.getCenter(details).dy, tester.getCenter(homeButton).dy);
+          await tester.tap(backButton);
+          await tester.tap(homeButton);
+        }
         await tester.tap(details);
+        await tapPicture();
+        expect(details, findsNothing);
+        expect(backButton, findsNothing);
+        expect(homeButton, findsNothing);
         await tester.drag(find.byType(PageView), const Offset(0, -480));
         await tester.pumpAndSettle();
+        await openControls();
         await tester.tap(details);
         expect(opened, [(videos.items[0].id, '1'), (videos.items[1].id, '2')]);
-        expect(back.goBack(), seeded);
-        expect(returns, seeded ? 1 : 0);
+
+        await session.setAudioOnly(true);
+        await tester.pumpAndSettle();
+        expect(details, findsOneWidget);
+        expect(backButton, navigationCount);
+        expect(homeButton, navigationCount);
+        expect(backs, seeded ? 1 : 0);
+        expect(homes, seeded ? 1 : 0);
+        expect(back.goBack(), hasReturn);
+        expect(returns, hasReturn ? 1 : 0);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
       },
     );
   }
@@ -503,8 +599,10 @@ Widget _screen(
   _Videos videos, {
   bool withEditor = false,
   bool withNavigationToggle = false,
+  bool seeded = false,
   void Function(VideoId id, String? cid, Duration? position)? onOpenDetails,
   VoidCallback? onReturnToVideo,
+  VideoPlayerBuilder? playerBuilder,
 }) => FeaturedVideoScreen(
   onOpenDetails: onOpenDetails,
   onReturnToVideo: onReturnToVideo,
@@ -512,50 +610,69 @@ Widget _screen(
     videos,
     FeaturedSource.desktop,
     RecommendationFilter(const RecommendationSettings.defaults()),
-    seed: onReturnToVideo == null
-        ? null
-        : (video: videos.items.first.id, cid: '1', aid: null, trackId: null),
+    seed: seeded
+        ? (video: videos.items.first.id, cid: '1', aid: null, trackId: null)
+        : null,
   ),
-  playerBuilder: (context, detail, part) => ColoredBox(
-    key: ValueKey('playing-${part.cid}'),
-    color: Colors.black,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        if (withEditor)
-          Center(
-            key: const ValueKey('test-controls'),
-            child: SizedBox(
-              width: 160,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const TextField(),
-                  TextButton(
-                    key: const ValueKey('open-test-comments'),
-                    onPressed: () =>
-                        PlaybackPageCommands.maybeOf(context)?.toggleComments
-                            ?.call(),
-                    child: const Text('测试评论'),
+  playerBuilder:
+      playerBuilder ??
+      (context, detail, part) => ColoredBox(
+        key: ValueKey('playing-${part.cid}'),
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (withEditor)
+              Center(
+                key: const ValueKey('test-controls'),
+                child: SizedBox(
+                  width: 160,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const TextField(),
+                      TextButton(
+                        key: const ValueKey('open-test-comments'),
+                        onPressed: () =>
+                            PlaybackPageCommands.maybeOf(context)
+                                ?.toggleComments
+                                ?.call(),
+                        child: const Text('测试评论'),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        if (withNavigationToggle)
-          const Align(
-            alignment: Alignment.topCenter,
-            child: Material(child: FeaturedNavigationToggle()),
-          ),
-        ?FeaturedPagingScope.maybeOf(context)?.videoOverlay
-            ?.call(const AlwaysStoppedAnimation(0.0)),
-      ],
-    ),
-  ),
+            if (withNavigationToggle)
+              const Align(
+                alignment: Alignment.topCenter,
+                child: Material(child: FeaturedNavigationToggle()),
+              ),
+            ?FeaturedPagingScope.maybeOf(context)?.videoOverlay
+                ?.call(const AlwaysStoppedAnimation(0.0)),
+          ],
+        ),
+      ),
   onLogin: () {},
   onOpenUser: (_) {},
   splitWidth: 1000,
 );
+
+class _PlaybackEngine extends CardFakeEngine {
+  @override
+  Future<void> setVolume(double volume) async =>
+      publish(snapshot.copyWith(volume: volume));
+
+  @override
+  Future<void> play() async => publish(
+    snapshot.copyWith(phase: PlaybackPhase.playing, desiredPlaying: true),
+  );
+
+  @override
+  Future<void> pause() async => publish(
+    snapshot.copyWith(phase: PlaybackPhase.paused, desiredPlaying: false),
+  );
+}
 
 class _Videos implements FeaturedFeedRepository, VideoRepository {
   _Videos({this.withPanelContent = false});

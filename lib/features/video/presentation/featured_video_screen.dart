@@ -415,7 +415,6 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
 
   Widget _viewer(VideoSummary? current, AsyncValue<VideoDetail>? detail) {
     final navigation = FeaturedNavigationScope.maybeOf(context);
-    final showDetailsButton = current != null && widget.onOpenDetails != null;
     return PageBackHandler(
       enabled: active && (panel != null || widget.onReturnToVideo != null),
       onBack: () {
@@ -498,9 +497,9 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
           if (feed.error case final message?
               when current != null && panel == null)
             PositionedDirectional(
-              start: showDetailsButton ? 64 : 8,
+              start: 8,
               end: 8,
-              top: 8,
+              top: 56,
               child: Align(
                 alignment: AlignmentDirectional.topStart,
                 child: TextButton(
@@ -525,41 +524,24 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
                 child: FeaturedNavigationToggle(color: Colors.white),
               ),
             ),
-          if (showDetailsButton)
-            PositionedDirectional(
-              start: 8,
-              top: 8,
-              child: IconButton(
-                tooltip: '进入视频详情',
-                style: IconButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  backgroundColor: Colors.black54,
-                ),
-                onPressed: () => _openDetails(current, detail?.value),
-                icon: const Icon(Icons.article_outlined),
-              ),
-            ),
         ],
       ),
     );
   }
 
-  void _openDetails(VideoSummary item, VideoDetail? detail) {
-    final seed =
-        refreshRevision == 0 && feed.selected == 0 && feed.seed != null;
-    final cid = _partFor(item, detail, seed: seed)?.cid ?? item.previewCid;
+  void _openDetails(VideoId id, String cid, {required bool seed}) {
     final session = ref.read(playbackManagerProvider) == null
         ? null
         : ref.read(playbackSessionProvider);
     final position =
         session != null &&
-            session.detail?.summary.id == item.id &&
+            session.detail?.summary.id == id &&
             session.part?.cid == cid
         ? session.snapshots.value.position
         : seed && seedPositionPending
         ? widget.seedLink.position
         : null;
-    widget.onOpenDetails?.call(item.id, cid, position);
+    widget.onOpenDetails?.call(id, cid, position);
   }
 
   Widget _page(int index, AsyncValue<VideoDetail>? result) {
@@ -683,6 +665,10 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
           videoOverlay: overlay,
           showVideoOverlays: _showVideoOverlays,
           onToggleVideoOverlays: _toggleVideoOverlays,
+          showWorkspaceNavigation: feed.seed != null,
+          onOpenDetails: widget.onOpenDetails == null
+              ? null
+              : () => _openDetails(item.id, part.cid, seed: seed),
           child: PlaybackPageCommands(
             previousPart: () => _step(-1),
             nextPart: () => _step(1),

@@ -1960,8 +1960,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     final featuredNavigation = featured == null
         ? null
         : FeaturedNavigationScope.maybeOf(context);
-    final hideWorkspaceNavigation =
-        featuredNavigation?.placement == FeaturedNavigationPlacement.bottom;
+    final workspaceNavigationOverride = featured?.showWorkspaceNavigation;
+    final onOpenDetails = featured?.onOpenDetails;
     final infoToggle = featuredNavigation != null
         ? const FeaturedNavigationToggle()
         : PlaybackInfoScope.maybeOf(context) != null
@@ -2052,39 +2052,46 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                       ),
                       navigation: ValueListenableBuilder<PlaybackNavigation?>(
                         valueListenable: widget.navigation,
-                        builder: (context, actions, _) => Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (featured != null)
-                              const SizedBox(width: _featuredDetailsInset),
-                            if ((widget.fullScreen &&
-                                    Theme.of(context).platform ==
-                                        TargetPlatform.iOS) ||
-                                (featured == null &&
-                                    !hideWorkspaceNavigation &&
-                                    (actions?.showInPlayer ?? false)))
-                              IconButton(
-                                key: const ValueKey('player-back'),
-                                tooltip: '返回',
-                                onPressed: widget.fullScreen
-                                    ? _toggleFullScreen
-                                    : actions == null
-                                    ? null
-                                    : () => widget.onNavigate(actions.onBack),
-                                icon: const Icon(Icons.arrow_back_rounded),
-                              ),
-                            if (!hideWorkspaceNavigation &&
-                                (actions?.showInPlayer ?? false))
-                              IconButton(
-                                key: const ValueKey('player-home'),
-                                tooltip: '回到主页',
-                                onPressed: actions == null
-                                    ? null
-                                    : () => widget.onNavigate(actions.onHome),
-                                icon: const Icon(Icons.home_outlined),
-                              ),
-                          ],
-                        ),
+                        builder: (context, actions, _) {
+                          final showNavigation =
+                              actions != null &&
+                              (workspaceNavigationOverride ??
+                                  actions.showInPlayer);
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (showNavigation ||
+                                  (widget.fullScreen &&
+                                      Theme.of(context).platform ==
+                                          TargetPlatform.iOS))
+                                IconButton(
+                                  key: const ValueKey('player-back'),
+                                  tooltip: '返回',
+                                  onPressed: widget.fullScreen
+                                      ? _toggleFullScreen
+                                      : actions == null
+                                      ? null
+                                      : () => widget.onNavigate(actions.onBack),
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                ),
+                              if (showNavigation)
+                                IconButton(
+                                  key: const ValueKey('player-home'),
+                                  tooltip: '回到主页',
+                                  onPressed: () =>
+                                      widget.onNavigate(actions.onHome),
+                                  icon: const Icon(Icons.home_outlined),
+                                ),
+                              if (onOpenDetails != null)
+                                IconButton(
+                                  tooltip: '进入视频详情',
+                                  onPressed: () =>
+                                      widget.onNavigate(onOpenDetails),
+                                  icon: const Icon(Icons.article_outlined),
+                                ),
+                            ],
+                          );
+                        },
                       ),
                     );
                   }
@@ -2416,8 +2423,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                       retainDynamicPress: true,
                                       child: _PlayerTopBar(
                                         navigation: widget.navigation,
-                                        hideNavigation: hideWorkspaceNavigation,
-                                        featuredDetails: featured != null,
+                                        workspaceNavigationOverride:
+                                            workspaceNavigationOverride,
+                                        onOpenDetails: onOpenDetails,
                                         smallWindow: smallWindow,
                                         showSleepTimer: !layout.compact,
                                         onMenuChanged: _onControlsMenuChanged,
@@ -4143,13 +4151,11 @@ class _PlayerRateButton extends StatelessWidget {
   );
 }
 
-const _featuredDetailsInset = 56.0;
-
 class _PlayerTopBar extends StatelessWidget {
   const _PlayerTopBar({
     required this.navigation,
-    required this.hideNavigation,
-    required this.featuredDetails,
+    required this.workspaceNavigationOverride,
+    required this.onOpenDetails,
     required this.smallWindow,
     required this.showSleepTimer,
     required this.onMenuChanged,
@@ -4162,8 +4168,8 @@ class _PlayerTopBar extends StatelessWidget {
     required this.onSettings,
   });
   final ValueListenable<PlaybackNavigation?> navigation;
-  final bool hideNavigation;
-  final bool featuredDetails;
+  final bool? workspaceNavigationOverride;
+  final VoidCallback? onOpenDetails;
   final bool smallWindow;
   final bool showSleepTimer;
   final ValueChanged<bool> onMenuChanged;
@@ -4201,12 +4207,7 @@ class _PlayerTopBar extends StatelessWidget {
         colors: [Colors.black54, Colors.transparent],
       ),
     ),
-    padding: EdgeInsetsDirectional.only(
-      start: featuredDetails ? _featuredDetailsInset : 0,
-      top: 2,
-      end: 6,
-      bottom: 2,
-    ),
+    padding: const EdgeInsetsDirectional.only(top: 2, end: 6, bottom: 2),
     constraints: const BoxConstraints(minHeight: 52),
     child: SafeArea(
       top: fullScreen,
@@ -4216,11 +4217,37 @@ class _PlayerTopBar extends StatelessWidget {
       child: ValueListenableBuilder<PlaybackNavigation?>(
         valueListenable: navigation,
         builder: (context, actions, _) {
-          final showHomeButton =
-              !hideNavigation && (actions?.showInPlayer ?? false);
-          final showBackButton =
-              (showHomeButton && !featuredDetails) ||
-              (fullScreen && Theme.of(context).platform == TargetPlatform.iOS);
+          final showNavigation =
+              actions != null &&
+              (workspaceNavigationOverride ?? actions.showInPlayer);
+          final leading = <Widget>[
+            if (showNavigation ||
+                (fullScreen &&
+                    Theme.of(context).platform == TargetPlatform.iOS))
+              _action(
+                '返回',
+                Icons.arrow_back_rounded,
+                fullScreen
+                    ? onExitFullScreen
+                    : () {
+                        if (actions != null) onNavigate(actions.onBack);
+                      },
+                key: const ValueKey('player-back'),
+              ),
+            if (showNavigation)
+              _action(
+                '回到主页',
+                Icons.home_outlined,
+                () => onNavigate(actions.onHome),
+                key: const ValueKey('player-home'),
+              ),
+            if (onOpenDetails case final openDetails?)
+              _action(
+                '进入视频详情',
+                Icons.article_outlined,
+                () => onNavigate(openDetails),
+              ),
+          ];
           final buttons = <Widget>[
             if (MiniPlayerActions.maybeOf(context) case final mini?)
               _action(
@@ -4275,29 +4302,14 @@ class _PlayerTopBar extends StatelessWidget {
           return LayoutBuilder(
             builder: (context, constraints) {
               final navigationWidth =
-                  ((showBackButton ? 1 : 0) + (showHomeButton ? 1 : 0)) *
-                  _ControlsLayout.buttonWidth;
+                  leading.length * _ControlsLayout.buttonWidth;
               final toolsWidth = (constraints.maxWidth - navigationWidth).clamp(
                 0.0,
                 buttons.length * _ControlsLayout.buttonWidth,
               );
               return Row(
                 children: [
-                  if (showBackButton)
-                    _action(
-                      '返回',
-                      Icons.arrow_back_rounded,
-                      fullScreen
-                          ? onExitFullScreen
-                          : () {
-                              if (actions != null) onNavigate(actions.onBack);
-                            },
-                      key: const ValueKey('player-back'),
-                    ),
-                  if (showHomeButton)
-                    _action('回到主页', Icons.home_outlined, () {
-                      if (actions != null) onNavigate(actions.onHome);
-                    }, key: const ValueKey('player-home')),
+                  ...leading,
                   if (viewers != null)
                     Expanded(
                       child: Padding(
