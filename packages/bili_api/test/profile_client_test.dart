@@ -78,50 +78,81 @@ void main() {
       expect(() => page.items.clear(), throwsUnsupportedError);
     },
   );
-  for (final isSeries in [false, true]) {
+  for (final (isSeries, reverse) in [
+    (false, false),
+    (false, true),
+    (true, false),
+    (true, true),
+  ]) {
     test(
-      'collection archives map statistics and correct parameters $isSeries',
+      '${isSeries ? 'series' : 'season'} archives retain requested order (reverse: $reverse)',
       () async {
-        final page =
-            await client((uri) {
-              expect(
-                uri.path,
-                isSeries
-                    ? '/x/series/archives'
-                    : '/x/polymer/web-space/seasons_archives_list',
-              );
-              expect(
-                uri.queryParameters[isSeries ? 'series_id' : 'season_id'],
-                '9007199254740993123',
-              );
-              expect(uri.queryParameters[isSeries ? 'pn' : 'page_num'], '1');
-              expect(
-                uri.queryParameters[isSeries ? 'sort' : 'sort_reverse'],
-                isSeries ? 'asc' : 'false',
-              );
-              return {
-                'code': 0,
-                'data': {
-                  'page': {'total': 1},
-                  'archives': [
-                    {
-                      'bvid': 'BV1234567890',
-                      'title': '合集投稿',
-                      'duration': 123,
-                      'pubdate': 1700000000,
-                      'stat': {'view': 156, 'danmaku': 7},
-                    },
-                  ],
-                },
-              };
-            }).loadCollectionVideos(
-              '7',
-              '9007199254740993123',
-              isSeries: isSeries,
-              page: 1,
-            );
-        final video = page.items.single.video;
-        expect(page.hasMore, false);
+        final requestedPages = <String>[];
+        final profile = client((uri) {
+          expect(
+            uri.path,
+            isSeries
+                ? '/x/series/archives'
+                : '/x/polymer/web-space/seasons_archives_list',
+          );
+          final page = requestedPages.length + 1;
+          expect(uri.queryParameters, {
+            'mid': '7',
+            if (isSeries) ...{
+              'series_id': '9007199254740993123',
+              'pn': '$page',
+              'ps': '30',
+              'sort': reverse ? 'asc' : 'desc',
+            } else ...{
+              'season_id': '9007199254740993123',
+              'page_num': '$page',
+              'page_size': '30',
+              'sort_reverse': '$reverse',
+            },
+          });
+          requestedPages.add('$page');
+          final archiveIds = page == 1
+              ? Iterable<int>.generate(30, (i) => reverse ? 31 - i : i + 1)
+              : [reverse ? 1 : 31];
+          return {
+            'code': 0,
+            'data': {
+              'page': {'total': 31},
+              'archives': [
+                for (final id in archiveIds)
+                  {
+                    'bvid': 'BV12345678${id.toString().padLeft(2, '0')}',
+                    'title': '合集投稿 $id',
+                    'duration': 123,
+                    'pubdate': 1700000000 + id,
+                    'stat': {'view': 156, 'danmaku': 7},
+                  },
+              ],
+            },
+          };
+        });
+        final first = await profile.loadCollectionVideos(
+          '7',
+          '9007199254740993123',
+          isSeries: isSeries,
+          page: 1,
+          reverse: reverse,
+        );
+        final second = await profile.loadCollectionVideos(
+          '7',
+          '9007199254740993123',
+          isSeries: isSeries,
+          page: 2,
+          reverse: reverse,
+        );
+        expect(requestedPages, ['1', '2']);
+        expect(first.hasMore, isTrue);
+        expect(second.hasMore, isFalse);
+        expect(first.items.map((item) => item.title), [
+          for (var i = 0; i < 30; i++) '合集投稿 ${reverse ? 31 - i : i + 1}',
+        ]);
+        expect(second.items.single.title, '合集投稿 ${reverse ? 1 : 31}');
+        final video = first.items.first.video;
         expect(video?.playCount, 156);
         expect(video?.danmakuCount, 7);
         expect(video?.ownerMid, '7');

@@ -38,6 +38,11 @@ import '../application/profile_controller.dart';
 import '../application/profile_actions_controller.dart';
 import '../domain/profile_repository.dart';
 
+String _collectionOrderLabel(ProfileCollectionOrder order) => switch (order) {
+  ProfileCollectionOrder.original => '默认排序',
+  ProfileCollectionOrder.reversed => '倒序排序',
+};
+
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({
     super.key,
@@ -631,6 +636,7 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
       folderFilter,
       collection,
       collectionTitle,
+      collectionOrder,
       followingGroupId,
       followingQuery,
     ) = ref.watch(
@@ -651,6 +657,9 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
           widget.section == ProfileSection.collections
               ? state.collectionTitle
               : null,
+          widget.section == ProfileSection.collections
+              ? state.collectionOrder
+              : ProfileCollectionOrder.original,
           widget.section == ProfileSection.following
               ? state.followingGroupId
               : null,
@@ -676,7 +685,7 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
       followingQuery,
     );
     return PagedScrollViewport(
-      key: ValueKey((listKey, folderFilter)),
+      key: ValueKey((listKey, folderFilter, collectionOrder)),
       active: widget.active,
       canLoadMore:
           list.page > 0 &&
@@ -694,7 +703,8 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
                 (current.folderId == folderId &&
                     current.folderFilter == folderFilter)) &&
             (widget.section != ProfileSection.collections ||
-                current.collection == collection) &&
+                (current.collection == collection &&
+                    current.collectionOrder == collectionOrder)) &&
             (widget.section != ProfileSection.following ||
                 (current.followingGroupId == followingGroupId &&
                     (
@@ -828,6 +838,29 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
+                        ),
+                        PopupMenuButton<ProfileCollectionOrder>(
+                          key: const ValueKey('profile-collection-sort'),
+                          tooltip:
+                              '排序方式（${_collectionOrderLabel(collectionOrder)}）',
+                          icon: const Icon(Icons.sort),
+                          itemBuilder: (context) => [
+                            for (final order in ProfileCollectionOrder.values)
+                              CheckedPopupMenuItem(
+                                value: order,
+                                checked: order == collectionOrder,
+                                child: Text(_collectionOrderLabel(order)),
+                              ),
+                          ],
+                          onSelected: (order) {
+                            if (order == collectionOrder) return;
+                            if (scrollController.hasClients) {
+                              scrollController.jumpTo(
+                                scrollController.position.minScrollExtent,
+                              );
+                            }
+                            controller.sortCollection(order);
+                          },
                         ),
                       ],
                     ),

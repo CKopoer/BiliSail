@@ -341,6 +341,7 @@ class ApiProfileRepository
                   collection.value,
                   isSeries: collection.isSeries,
                   page: page,
+                  reverse: order == ProfileCollectionOrder.reversed.name,
                   context: context,
                 ),
         ProfileSection.bangumi ||

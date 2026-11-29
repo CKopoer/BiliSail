@@ -72,6 +72,8 @@ abstract interface class ProfileFollowGroupsRepository {
   });
 }
 
+enum ProfileCollectionOrder { original, reversed }
+
 final class ProfileCollectionId {
   const ProfileCollectionId(this.value, {required this.isSeries});
   final String value;

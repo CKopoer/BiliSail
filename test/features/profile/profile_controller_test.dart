@@ -206,6 +206,59 @@ void main() {
     await pagination;
     expect(state().current.items, isEmpty);
   });
+  test(
+    'collection sorting restarts paging and ignores the old order',
+    () async {
+      const original = ProfileCollectionOrder.original;
+      const reversed = ProfileCollectionOrder.reversed;
+      controller.openCollection(
+        const ProfileEntry(
+          id: 'season:1',
+          kind: ProfileEntryKind.collection,
+          title: '测试合集',
+          collection: ProfileCollectionId('1', isSeries: false),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final pending = repo.pending = Completer<ProfilePage>();
+      final oldPage = controller.load();
+      final oldRead = repo.read;
+      repo.pending = null;
+      const first = ProfileEntry(
+        id: 'first',
+        kind: ProfileEntryKind.video,
+        title: '新顺序首屏',
+      );
+      repo.items = const [first];
+
+      controller.sortCollection(reversed);
+      await Future<void>.delayed(Duration.zero);
+      expect(oldRead?.isCancelled, isTrue);
+      expect(state().collectionOrder, reversed);
+      expect(state().current.page, 1);
+      expect(state().current.items, [first]);
+      pending.complete(const ProfilePage(items: [entry], hasMore: false));
+      await oldPage;
+      expect(state().current.items, [first]);
+      expect(state().current.hasMore, isTrue);
+
+      const second = ProfileEntry(
+        id: 'second',
+        kind: ProfileEntryKind.video,
+        title: '新顺序续页',
+      );
+      repo.items = const [second];
+      await controller.load();
+      controller.sortCollection(reversed);
+      expect(state().current.items, [first, second]);
+      expect(repo.collectionReads, [
+        (1, original.name),
+        (2, original.name),
+        (1, reversed.name),
+        (2, reversed.name),
+      ]);
+    },
+  );
   test('new sort and search supersede old query response', () async {
     final pending = Completer<ProfilePage>();
     repo.pending = pending;
@@ -684,6 +737,7 @@ class _Repo implements ProfileRepository, ProfileDetailsRepository {
 
   int epoch = 0;
   int listReads = 0;
+  final collectionReads = <(int, String)>[];
   bool isHidden = false;
   bool hasMore = true;
   List<ProfileEntry> items = const [entry];
@@ -722,6 +776,7 @@ class _Repo implements ProfileRepository, ProfileDetailsRepository {
   }) async {
     listReads++;
     this.collection = collection;
+    if (collection != null) collectionReads.add((page, order));
     read = cancellation;
     this.keyword = keyword;
     if (failure case final error?) throw error;

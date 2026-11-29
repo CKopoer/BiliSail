@@ -92,6 +92,7 @@ final class ProfileClient {
     String id, {
     required bool isSeries,
     required int page,
+    bool reverse = false,
     ApiRequestContext? context,
   }) async {
     _id(mid);
@@ -109,14 +110,14 @@ final class ProfileClient {
               'series_id': id,
               'pn': '$page',
               'ps': '$_size',
-              'sort': 'asc',
+              'sort': reverse ? 'asc' : 'desc',
             }
           : {
               'mid': mid,
               'season_id': id,
               'page_num': '$page',
               'page_size': '$_size',
-              'sort_reverse': 'false',
+              'sort_reverse': '$reverse',
             },
       context,
     );

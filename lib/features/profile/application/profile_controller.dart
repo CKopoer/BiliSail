@@ -54,6 +54,7 @@ final class ProfileState {
     this.folderFilter = defaultFavoriteContentFilter,
     this.collection,
     this.collectionTitle,
+    this.collectionOrder = ProfileCollectionOrder.original,
     this.queueLoading = false,
     this.queueMessage,
     this.followGroupsAvailable = false,
@@ -74,6 +75,7 @@ final class ProfileState {
   final String? detailsMessage;
   final ProfileCollectionId? collection;
   final String? collectionTitle;
+  final ProfileCollectionOrder collectionOrder;
 
   /// Retained presentation state must be discarded when account state resets.
   final int sessionGeneration;
@@ -119,6 +121,7 @@ final class ProfileState {
     bool closeFolder = false,
     ProfileCollectionId? collection,
     String? collectionTitle,
+    ProfileCollectionOrder? collectionOrder,
     bool closeCollection = false,
     bool? queueLoading,
     String? queueMessage,
@@ -164,6 +167,9 @@ final class ProfileState {
     collectionTitle: closeCollection
         ? null
         : collectionTitle ?? this.collectionTitle,
+    collectionOrder: closeCollection
+        ? ProfileCollectionOrder.original
+        : collectionOrder ?? this.collectionOrder,
     queueLoading: queueLoading ?? this.queueLoading,
     queueMessage: clearQueueMessage ? null : queueMessage ?? this.queueMessage,
     followGroupsAvailable: followGroupsAvailable,
@@ -847,6 +853,7 @@ class ProfileController extends Notifier<ProfileState> {
     state = state.copy(
       collection: collection,
       collectionTitle: entry.title,
+      collectionOrder: ProfileCollectionOrder.original,
       section: ProfileSection.collections,
     );
     load(refresh: true);
@@ -854,6 +861,16 @@ class ProfileController extends Notifier<ProfileState> {
 
   void closeCollection() {
     state = state.copy(closeCollection: true);
+    load(refresh: true);
+  }
+
+  void sortCollection(ProfileCollectionOrder order) {
+    if (state.section != ProfileSection.collections ||
+        state.collection == null ||
+        state.collectionOrder == order) {
+      return;
+    }
+    state = state.copy(collectionOrder: order);
     load(refresh: true);
   }
 
@@ -977,6 +994,9 @@ class ProfileController extends Notifier<ProfileState> {
           ? state.folderId
           : null;
       final folderFilter = state.folderFilter;
+      final collection = section == ProfileSection.collections
+          ? state.collection
+          : null;
       final groupId = section == ProfileSection.following
           ? state.followingGroupId
           : null;
@@ -1004,12 +1024,14 @@ class ProfileController extends Notifier<ProfileState> {
               section,
               page: page,
               cursor: base.cursor,
-              order: folderId == null ? state.order : folderFilter.order.name,
+              order: collection != null
+                  ? state.collectionOrder.name
+                  : folderId != null
+                  ? folderFilter.order.name
+                  : state.order,
               keyword: folderId == null ? state.keyword : folderFilter.keyword,
               folderId: folderId,
-              collection: section == ProfileSection.collections
-                  ? state.collection
-                  : null,
+              collection: collection,
               cancellation: read,
             );
       if (!_current(generation, scope, epoch) ||

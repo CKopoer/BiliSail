@@ -69,6 +69,42 @@ void main() {
     expect(page.items.single.video?.duration, const Duration(minutes: 5));
   });
 
+  test('collection order is forwarded to the archive endpoint', () async {
+    final requestedOrders = <String?>[];
+    final requests = ApiRequests();
+    final api = BiliApiClient(
+      sessionProvider: requests,
+      transport: _Transport((uri) {
+        expect(uri.path, '/x/polymer/web-space/seasons_archives_list');
+        requestedOrders.add(uri.queryParameters['sort_reverse']);
+        return {
+          'code': 0,
+          'data': {
+            'page': {'total': 0},
+            'archives': [],
+          },
+        };
+      }),
+    );
+    addTearDown(api.close);
+    final repository = ApiProfileRepository(
+      ProfileClient(api),
+      requests,
+      accountScope: () => 'user:1',
+    );
+    for (final order in ProfileCollectionOrder.values) {
+      await repository.loadEntries(
+        id,
+        ProfileSection.collections,
+        page: 1,
+        collection: const ProfileCollectionId('12', isSeries: false),
+        order: order.name,
+        cancellation: RequestCancellation(),
+      );
+    }
+    expect(requestedOrders, ['false', 'true']);
+  });
+
   test(
     'profile report maps all content and reason codes through ApiRequests',
     () async {
