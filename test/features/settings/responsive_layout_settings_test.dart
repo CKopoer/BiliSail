@@ -63,10 +63,12 @@ void main() {
         navigationBarBreakpoint: 319,
         sidebarExpandedWidth: 599,
         playbackSideBySideWidth: 6001,
+        videoSidebarWidth: 259,
       );
       expect(invalid.navigationBarBreakpoint, 600);
       expect(invalid.sidebarExpandedWidth, 1600);
       expect(invalid.playbackSideBySideWidth, 1000);
+      expect(invalid.videoSidebarWidth, 380);
       expect(custom.copyWith(resetVideoGrid: true).videoGridMinWidths, isNull);
     },
   );
@@ -264,7 +266,7 @@ void main() {
           PlaybackSplitPage.live: PlaybackSplitStyle.automatic,
           PlaybackSplitPage.course: PlaybackSplitStyle.below,
         };
-        for (final width in [340.0, 420.0]) {
+        for (final width in [260.0, 420.0]) {
           await repository.save(
             AppSettings(
               responsiveLayout: ResponsiveLayoutSettings(

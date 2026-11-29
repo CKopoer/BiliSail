@@ -482,7 +482,10 @@ final class _SettingsCategoryPageState
                             ' 逻辑像素',
                             false,
                             true,
-                            8,
+                            (ResponsiveLayoutSettings.maxVideoSidebarWidth -
+                                    ResponsiveLayoutSettings
+                                        .minVideoSidebarWidth) ~/
+                                10,
                           ),
                           const Text(
                             '用于视频播放页的左右布局，默认 380。窗口较窄时会为播放器保留空间。',

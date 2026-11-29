@@ -214,9 +214,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 520);
-      layout.value = layout.value.copyWith(videoSidebarWidth: 340);
+      layout.value = layout.value.copyWith(videoSidebarWidth: 260);
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(_TrackedPlayer)).width, 560);
+      expect(tester.getSize(find.byType(_TrackedPlayer)).width, 640);
+      await tester.tap(find.text('评论'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('简介'));
+      await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(899, 800);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(_TrackedPlayer)).width, 899);

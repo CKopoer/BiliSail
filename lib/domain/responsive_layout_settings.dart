@@ -68,7 +68,7 @@ final class ResponsiveLayoutSettings {
 
   static const defaultPlaybackSplitStyle = PlaybackSplitStyle.right;
   static const minPlaybackSideBySideWidth = 600;
-  static const minVideoSidebarWidth = 340.0;
+  static const minVideoSidebarWidth = 260.0;
   static const defaultVideoSidebarWidth = 380.0;
   static const maxVideoSidebarWidth = 420.0;
   static const minArticleWidthFraction = .3;
