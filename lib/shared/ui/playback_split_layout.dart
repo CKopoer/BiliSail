@@ -124,7 +124,7 @@ class _PlaybackSplitLayoutState extends State<PlaybackSplitLayout> {
       if (!canSplit || style != PlaybackSplitStyle.automatic) {
         _autoBelow = false;
       } else if (widget.showInfo && !needsMeasure) {
-        _autoBelow = free >= _compactHeight + (_autoBelow ? 0 : 24);
+        _autoBelow = free >= _compactHeight + (_autoBelow ? 0 : 4);
       }
 
       // Keep the last decision for the single layout pass spent measuring a

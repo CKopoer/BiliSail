@@ -148,11 +148,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(summary), findsNothing);
-      await resize(543);
+      // The 360-pixel player and 160-pixel summary leave a 3-pixel margin.
+      await resize(523);
       update(() => dimensions = const VideoDimensions(1920, 1080));
       await tester.pumpAndSettle();
-      expect(playerHeight(), 543);
-      await resize(544);
+      expect(playerHeight(), 523);
+      await resize(524);
       expect(tester.getSize(find.byKey(player)), const Size(640, 360));
       expect(tester.getTopLeft(find.byKey(summary)).dy, 360);
       update(() => expanded = true);
