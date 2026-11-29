@@ -2121,7 +2121,10 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                             if (widget.active && !usesSlotPicture)
                               PlayerPicture(
                                 controller: widget.picture,
-                                child: VideoSurface(engine: session.engine),
+                                child: VideoSurface(
+                                  engine: session.engine,
+                                  keepScreenOn: true,
+                                ),
                               ),
                             if (widget.active &&
                                 settings.danmakuEnabled &&

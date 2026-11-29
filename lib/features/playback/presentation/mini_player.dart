@@ -103,7 +103,12 @@ class _MiniPlayerState extends State<MiniPlayer> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            RepaintBoundary(child: VideoSurface(engine: widget.session.engine)),
+            RepaintBoundary(
+              child: VideoSurface(
+                engine: widget.session.engine,
+                keepScreenOn: !widget.session.audioOnly,
+              ),
+            ),
             PlaybackSnapshotBuilder(
               snapshots: widget.session.snapshots,
               select: (s) => (s.phase, s.isBuffering, s.isSeeking),

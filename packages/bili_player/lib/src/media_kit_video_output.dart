@@ -13,6 +13,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'player_contract.dart';
 import 'android_video_viewport.dart';
 import 'background_playback_frame.dart';
+import 'mobile_screen_wake_lock.dart';
 import 'native_video_surface.dart';
 import 'native_hdr_output.dart';
 import 'native_player_properties.dart';
@@ -746,6 +747,9 @@ final class MediaKitVideoOutput
                     key: ObjectKey(controller),
                     controller: controller,
                     controls: mkv.NoVideoControls,
+                    // On mobile the shared surface owns the screen lock for
+                    // every backend and follows foreground visibility.
+                    wakelock: !MobileScreenWakeLock.isSupported,
                     // PlaybackSession owns lifecycle and the user's pause intent.
                     // The old surface may still be mounted while switching to audio.
                     pauseUponEnteringBackgroundMode: false,

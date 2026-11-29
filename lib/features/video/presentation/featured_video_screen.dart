@@ -633,7 +633,10 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
             : IgnorePointer(
                 child: PlayerPicture(
                   controller: inline.controller,
-                  child: VideoSurface(engine: engine),
+                  child: VideoSurface(
+                    engine: engine,
+                    keepScreenOn: identical(engine, session.engine),
+                  ),
                 ),
               );
       },

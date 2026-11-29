@@ -344,6 +344,7 @@ stateDiagram-v2
 - 定时关闭由 `PlaybackManager` 为本次播放共享截止时间，切换／连续播放视频、新建播放页、暂停和缓冲均继续计时；到期暂停全部保留会话并阻止迟到自动播放。关闭最后一个播放页才取消，账号清理和退出同样取消；见[定时关闭](validation/listening-sleep-timer.md)。
 - 每个播放标签拥有独立的 `PlaybackSession` 和 engine，同一标签换 P、选集、清晰度或线路仍替换该会话内的源。“允许多个标签页同时播放”默认关闭，仅在多标签模式生效；用户开启后，打开新播放页不停止旧视频，隐藏只移除 surface、绘制与输入。单／双标签或关闭开关时，由 `PlaybackManager` 先暂停旧会话，再放行新会话，许可同样约束迟到解析和排队播放命令。设置立即生效，关闭并发时保留当前／最近选择的播放标签。导航暂停保留原源、进度和用户意图；返回或恢复允许并发时继续，手动暂停保持暂停。切到普通页面保留最近播放会话；关闭标签只释放自己的会话，账号变化与退出清理全部会话。移动系统后台暂停按各媒体 owner 执行，不能把应用内隐藏等同于系统后台音频支持。验证见 [多标签并发播放](validation/multi-tab-playback.md)。
 - 暂停、缓冲、后台策略变化都同步通知弹幕时钟；后台恢复不得自动抢占已被其他应用取得的音频焦点。
+- Android／iOS 的前台视频画面通过共享 `VideoSurface` 管理防息屏。播放意图生效时，起播、缓冲和正常播放均保持屏幕唤醒。暂停、完播、失败、关闭画面、切到听视频或退到系统后台后恢复系统自动息屏。普通／全屏、精选、小窗及 Android 系统杜比输出共用该策略，列表预览沿用系统自动息屏。组件测试模拟两端生命周期与画面交接，移动端系统行为待实机验证。[Android 屏幕常亮](https://developer.android.com/develop/background-work/background-tasks/awake/screen-on) · [iOS 空闲计时器](https://developer.apple.com/documentation/uikit/uiapplication/isidletimerdisabled)
 
 ## 5. 点播弹幕与字幕
 

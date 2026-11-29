@@ -1,20 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
+import 'mobile_screen_wake_lock.dart';
 import 'player_contract.dart';
 import 'video_composition.dart';
 import 'video_output.dart';
 
 /// Keeps presentation independent of the native player and its controller.
 final class VideoSurface extends StatefulWidget {
-  const VideoSurface({super.key, required this.engine, this.paintScale = 1})
-    : output = null,
-      assert(paintScale > 0 && paintScale < double.infinity);
+  const VideoSurface({
+    super.key,
+    required this.engine,
+    this.paintScale = 1,
+    this.keepScreenOn = false,
+  }) : output = null,
+       assert(paintScale > 0 && paintScale < double.infinity);
 
   const VideoSurface.output({
     super.key,
     required VideoOutput this.output,
     this.paintScale = 1,
   }) : engine = null,
+       keepScreenOn = false,
        assert(paintScale > 0 && paintScale < double.infinity);
 
   final PlayerEngine? engine;
@@ -23,6 +31,9 @@ final class VideoSurface extends StatefulWidget {
   /// Maximum ancestor paint scale, which layout constraints do not include.
   /// Reserve these pixels so a scaled surface does not magnify a small texture.
   final double paintScale;
+
+  /// Keeps Android and iOS awake while this foreground video is playing.
+  final bool keepScreenOn;
 
   @override
   State<VideoSurface> createState() => _VideoSurfaceState();
@@ -33,6 +44,7 @@ final class _VideoSurfaceState extends State<VideoSurface> {
   int _layoutRevision = 0;
   ({double width, double height, double dpr})? _lastLayout;
   VideoOutput? _output;
+  StreamSubscription<PlaybackSnapshot>? _wakeLockSubscription;
 
   static VideoOutput? _resolve(VideoSurface widget) {
     if (widget.output case final output?) return output;
@@ -45,24 +57,63 @@ final class _VideoSurfaceState extends State<VideoSurface> {
     super.initState();
     _output = _resolve(widget);
     _output?.attach(_owner);
+    _watchWakeLock();
   }
 
   @override
   void didUpdateWidget(VideoSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
     final output = _resolve(widget);
-    if (!identical(_output, output)) {
+    final outputChanged = !identical(_output, output);
+    if (outputChanged) {
       _output?.detach(_owner);
       _output = output;
       _layoutRevision++;
       _lastLayout = null;
       _output?.attach(_owner);
     }
+    if (oldWidget.keepScreenOn != widget.keepScreenOn ||
+        !identical(oldWidget.engine, widget.engine) ||
+        outputChanged) {
+      _watchWakeLock();
+    }
+  }
+
+  void _watchWakeLock() {
+    _stopWatchingWakeLock();
+    final engine = widget.engine;
+    if (!widget.keepScreenOn ||
+        !MobileScreenWakeLock.isSupported ||
+        engine == null ||
+        _output == null) {
+      return;
+    }
+    _wakeLockSubscription = engine.snapshots.listen(_updateWakeLock);
+    _updateWakeLock(engine.currentSnapshot);
+  }
+
+  void _updateWakeLock(PlaybackSnapshot snapshot) {
+    final playing = switch (snapshot.phase) {
+      PlaybackPhase.opening ||
+      PlaybackPhase.playing ||
+      PlaybackPhase.buffering => snapshot.desiredPlaying,
+      _ => false,
+    };
+    MobileScreenWakeLock.instance.update(_owner, playing: playing);
+  }
+
+  void _stopWatchingWakeLock() {
+    final subscription = _wakeLockSubscription;
+    if (subscription == null) return;
+    _wakeLockSubscription = null;
+    unawaited(subscription.cancel());
+    MobileScreenWakeLock.instance.update(_owner, playing: false);
   }
 
   @override
   void dispose() {
     _layoutRevision++;
+    _stopWatchingWakeLock();
     _output?.detach(_owner);
     super.dispose();
   }

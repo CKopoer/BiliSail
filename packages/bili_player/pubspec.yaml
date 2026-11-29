@@ -19,6 +19,7 @@ dependencies:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit_video
       ref: 6228584f2dbfca538a09a165fddb4a78ad538def
+  wakelock_plus: 1.8.1
 
 # Pub ignores overrides from transitive packages; repeat these in the app.
 dependency_overrides:
@@ -36,6 +37,7 @@ dependency_overrides:
 
 dev_dependencies:
   material_ui: 1.11.0
+  wakelock_plus_platform_interface: 1.7.0
   flutter_test:
     sdk: flutter
   flutter_lints: 6.0.0

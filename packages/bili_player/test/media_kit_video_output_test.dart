@@ -123,6 +123,31 @@ final class _Harness {
 
 void main() {
   testWidgets(
+    'mobile video texture leaves the screen lock to the shared surface',
+    (tester) async {
+      final player = _Player()..publishDimensions(1920, 1080);
+      final controller = _Controller(player, 1);
+      final harness = _Harness()..controllers.value = controller;
+      addTearDown(() async {
+        harness.output.dispose();
+        controller.dispose();
+        await player.dispose();
+      });
+
+      await tester.pumpWidget(harness.build());
+      expect(
+        tester.widget<mkv.Video>(find.byType(mkv.Video)).wakelock,
+        isFalse,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
     'new video controller starts initialization while mobile vsync is paused',
     (tester) async {
       final player = _UnopenedPlayer();
