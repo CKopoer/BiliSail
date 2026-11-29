@@ -329,12 +329,22 @@ void main() {
     await tester.pumpAndSettle();
     final author = find.byType(VideoAuthorHeader);
     final bar = find.byType(VideoActionsBar);
+    void expectActionsAtRightEdge() {
+      final download = find.widgetWithText(TextButton, '下载');
+      final summaryToggle = find.widgetWithText(TextButton, '收起');
+      expect(
+        tester.getRect(download).right,
+        tester.getRect(summaryToggle).right,
+      );
+    }
+
     final stackedPlayerHeight = tester.getSize(find.byKey(player)).height;
     expect(
       tester.getTopLeft(bar).dy,
       greaterThan(tester.getBottomLeft(author).dy),
     );
 
+    expectActionsAtRightEdge();
     for (final width in [1000.0, 1600.0]) {
       tester.view.physicalSize = Size(width, 600);
       await tester.pumpAndSettle();
@@ -349,6 +359,7 @@ void main() {
         matching: find.byType(TextButton),
       );
       expect(buttons.hitTestable(), findsNWidgets(6));
+      expectActionsAtRightEdge();
       for (var i = 0; i < 6; i++) {
         final center = tester.getCenter(buttons.at(i));
         expect(center.dx, greaterThan(authorRect.right));
@@ -368,6 +379,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpAndSettle();
+    expectActionsAtRightEdge();
     expect(
       tester.getTopLeft(bar).dy,
       greaterThan(tester.getBottomLeft(author).dy),

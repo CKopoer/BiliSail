@@ -712,8 +712,13 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       onLogin: widget.onLogin,
       onOpenUser: widget.onOpenUser,
     );
-    final actionBar = measuring && actions != null
-        ? SizedBox(height: VideoActionsBar.heightFor(context))
+    final actionBar = below && actions != null
+        ? Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: measuring
+                ? SizedBox(height: VideoActionsBar.heightFor(context))
+                : actions,
+          )
         : actions;
     return Padding(
       padding: below
