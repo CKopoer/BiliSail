@@ -1,6 +1,7 @@
 import '../../../core/presentation/motion_preferences.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bili_player/bili_player.dart';
 
@@ -704,11 +705,16 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         }
       });
     }
+    final compactAuthor = below && video.staff.isEmpty;
     final author = VideoAuthorHeader(
       video: video,
+      compact: compactAuthor,
       onLogin: widget.onLogin,
       onOpenUser: widget.onOpenUser,
     );
+    final actionBar = measuring && actions != null
+        ? SizedBox(height: VideoActionsBar.heightFor(context))
+        : actions;
     return Padding(
       padding: below
           ? const EdgeInsets.fromLTRB(20, 16, 20, 16)
@@ -791,18 +797,19 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
           const SizedBox(height: 4),
           if (below) ...[
             const SizedBox(height: 8),
-            author,
+            if (compactAuthor)
+              _VideoAuthorRow(author: author, actions: actionBar)
+            else
+              author,
             const SizedBox(height: 8),
           ],
           if (video.summary.access.kind != VideoAccessKind.normal) ...[
             VideoAccessNotice(video: video.summary),
             const SizedBox(height: 4),
           ],
-          if (actions != null) ...[
+          if (!compactAuthor && actionBar != null) ...[
             if (below) const Divider(height: 12),
-            measuring
-                ? SizedBox(height: VideoActionsBar.heightFor(context))
-                : actions,
+            actionBar,
           ],
           if (!measuring)
             _VideoDescriptionTransition(
@@ -1357,6 +1364,56 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     thickness: 0.7,
     color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.55),
   );
+}
+
+final class _VideoAuthorRow extends StatelessWidget {
+  const _VideoAuthorRow({required this.author, required this.actions});
+
+  final Widget author;
+  final Widget? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    const maxAuthorWidth = 280.0;
+    final cappedAuthor = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: maxAuthorWidth),
+      child: author,
+    );
+    final bar = actions;
+    if (bar == null) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: cappedAuthor,
+      );
+    }
+    return WidthLayoutBuilder(
+      builder: (context, width) {
+        const gap = 12.0;
+        // Four counts and two short labels, each with a 48px touch target.
+        final captionSize = MediaQuery.textScalerOf(context).scale(12);
+        final actionsWidth =
+            4 * math.max(48.0, 3.5 * captionSize + 12) +
+            2 * math.max(48.0, 2 * captionSize + 12);
+        final authorWidth = math.min(
+          maxAuthorWidth,
+          width - actionsWidth - gap,
+        );
+        if (authorWidth < VideoAuthorHeader.compactInlineWidth) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [cappedAuthor, const SizedBox(height: 8), bar],
+          );
+        }
+        return Row(
+          children: [
+            SizedBox(width: authorWidth, child: author),
+            const SizedBox(width: gap),
+            Expanded(child: bar),
+          ],
+        );
+      },
+    );
+  }
 }
 
 final class _VideoDescriptionTransition extends StatefulWidget {

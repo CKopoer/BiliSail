@@ -16,10 +16,14 @@ final class VideoAuthorHeader extends ConsumerWidget {
   const VideoAuthorHeader({
     super.key,
     required this.video,
+    this.compact = false,
     this.onLogin,
     this.onOpenUser,
   });
+  static const compactInlineWidth = 224.0;
+
   final VideoDetail video;
+  final bool compact;
   final VoidCallback? onLogin;
   final ValueChanged<UserId>? onOpenUser;
 
@@ -92,7 +96,7 @@ final class VideoAuthorHeader extends ConsumerWidget {
           builder: (context, constraints) {
             // Large text keeps the statistics legible without squeezing the button.
             if (button == null) return identity;
-            if (constraints.maxWidth < 300 ||
+            if (constraints.maxWidth < (compact ? compactInlineWidth : 300) ||
                 MediaQuery.textScalerOf(context).scale(14) > 20) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -29,6 +29,7 @@ import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
 import 'package:bilisail/features/video/domain/video_author_repository.dart';
 import 'package:bilisail/features/video/presentation/video_author_header.dart';
+import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/video_screen.dart';
 import 'package:bilisail/domain/user.dart';
@@ -272,6 +273,110 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('below-player author shares a row with all six video actions', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 600);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = PlaybackLayoutSessionFake();
+    session.snapshots.value = session.snapshots.value.copyWith(
+      videoDimensions: const VideoDimensions(9, 16),
+    );
+    addTearDown(session.dispose);
+    var downloads = 0;
+    UserId? opened;
+    const player = ValueKey('video-area');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playbackSessionProvider.overrideWithValue(session),
+          authControllerProvider.overrideWith(_QueueSignedInAuth.new),
+          videoRepositoryProvider.overrideWithValue(
+            const _VideoRepository(authorMid: '42', includeCollection: false),
+          ),
+          videoAuthorRepositoryProvider.overrideWithValue(_QueueAuthors()),
+          videoExtrasRepositoryProvider.overrideWithValue(_ExtrasRepository()),
+        ],
+        child: InputTestApp(
+          home: ResponsiveLayoutScope(
+            settings: ResponsiveLayoutSettings(
+              playbackSideBySideWidth: 900,
+              playbackSplitStyles: {
+                PlaybackSplitPage.video: PlaybackSplitStyle.below,
+              },
+            ),
+            child: Scaffold(
+              body: VideoScreen(
+                id: const VideoId('BV1abc123456'),
+                onLogin: () {},
+                onOpenUser: (user) => opened = user,
+                playerBuilder: (context, _, _) {
+                  ProviderScope.containerOf(context)
+                      .read(playbackSessionProvider);
+                  return const SizedBox.expand(key: player);
+                },
+                actionsBuilder: (_, _, _) =>
+                    VideoActionsBar(onDownload: () => downloads++),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final author = find.byType(VideoAuthorHeader);
+    final bar = find.byType(VideoActionsBar);
+    final stackedPlayerHeight = tester.getSize(find.byKey(player)).height;
+    expect(
+      tester.getTopLeft(bar).dy,
+      greaterThan(tester.getBottomLeft(author).dy),
+    );
+
+    for (final width in [1000.0, 1600.0]) {
+      tester.view.physicalSize = Size(width, 600);
+      await tester.pumpAndSettle();
+      final authorRect = tester.getRect(author);
+      expect(authorRect.width, lessThanOrEqualTo(280));
+      expect(
+        tester.getCenter(find.text('已关注')).dy,
+        closeTo(authorRect.center.dy, 1),
+      );
+      final buttons = find.descendant(
+        of: bar,
+        matching: find.byType(TextButton),
+      );
+      expect(buttons.hitTestable(), findsNWidgets(6));
+      for (var i = 0; i < 6; i++) {
+        final center = tester.getCenter(buttons.at(i));
+        expect(center.dx, greaterThan(authorRect.right));
+        expect(center.dy, closeTo(authorRect.center.dy, 1));
+      }
+      expect(
+        tester.getSize(find.byKey(player)).height - stackedPlayerHeight,
+        greaterThanOrEqualTo(40),
+      );
+    }
+    await tester.tap(find.text('UP'));
+    await tester.tap(find.text('下载'));
+    expect(opened, const UserId('42'));
+    expect(downloads, 1);
+
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(bar).dy,
+      greaterThan(tester.getBottomLeft(author).dy),
+    );
+    await tester.ensureVisible(find.text('下载'));
+    await tester.tap(find.text('下载'));
+    expect(downloads, 2);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('sidebar toggles reuse player and information builders', (
     tester,
