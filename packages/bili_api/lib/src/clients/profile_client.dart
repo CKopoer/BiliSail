@@ -610,11 +610,12 @@ final class ProfileClient {
   static ApiProfileEntry _relation(Object? value, String e) {
     final item = _map(value, e);
     final id = _key(item['mid'], e);
+    final name = item['uname'];
     return ApiProfileEntry(
       id: id,
       kind: ApiProfileEntryKind.user,
       userMid: id,
-      title: _text(item['uname'], e),
+      title: name is String && name.trim().isEmpty ? 'UID $id' : _text(name, e),
       subtitle: _string(item['sign']),
       coverUrl: _uri(item['face']),
     );

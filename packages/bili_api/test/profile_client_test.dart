@@ -631,6 +631,36 @@ void main() {
     expect(page.nextCursor, '2');
     expect(page.items.single.userMid, '9007199254740993123');
   });
+  test('followings retain users with blank names', () async {
+    final page = await client((uri) {
+      expect(uri.path, '/x/relation/followings');
+      return {
+        'code': 0,
+        'data': {
+          'total': 124,
+          'list': [
+            {'mid': 10, 'uname': '', 'sign': ''},
+            {'mid': '9007199254740993123', 'uname': 'Named user'},
+            {'mid': 11, 'uname': '  '},
+          ],
+        },
+      };
+    }).loadRelations('1', followers: false, page: 1);
+
+    expect(page.items.map((item) => item.userMid), [
+      '10',
+      '9007199254740993123',
+      '11',
+    ]);
+    expect(page.items.map((item) => item.title), [
+      'UID 10',
+      'Named user',
+      'UID 11',
+    ]);
+    expect(page.totalCount, 124);
+    expect(page.hasMore, isTrue);
+    expect(page.nextCursor, '2');
+  });
   test(
     'malformed list fails and rate limits do not automatically retry',
     () async {
