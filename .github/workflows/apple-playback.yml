@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ios-simulator]
+        platform: [macos]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the checked Dolby sample
@@ -161,3 +161,55 @@ jobs:
             build/joc-captures/*.wav
             build/reference.wav
           if-no-files-found: ignore
+  android-route:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/restore-flutter
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build the Android test app with the patched library
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' >/dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          bash packages/bili_mux/tool/build.sh android-arm64
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug --target-platform android-x64 --android-project-arg=bilisailDevelopmentBuild=true -t tool/validation/android_audio_probe.dart
+          unzip -p build/app/outputs/flutter-apk/app-debug.apk lib/x86_64/libmpv.so | sha256sum
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim
+          script: bash tool/validation/android-test.sh
+  linux-route:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open two PulseAudio outputs with the pinned Linux library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y pulseaudio libva-drm2 libva-wayland2 libva-x11-2 libxpresent1 libpipewire-0.3-0 libvdpau1 libsixel1
+          mkdir -p build/mobile-audio-route
+          gh release download 20261122 -R Predidit/libmpv-linux-build -p libmpv_x86_64.zip -D build/mobile-audio-route
+          cd build/mobile-audio-route
+          echo '717d510a480baec2e939b6fc619d348a419e51e9b13b55643cff2e833bf367f3  libmpv_x86_64.zip' | sha256sum -c -
+          unzip -q libmpv_x86_64.zip
+          export AUDIO_LIB=$(find "$PWD" -name libmpv.so.2 | head -1)
+          ldd "$AUDIO_LIB"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=route_one
+          pactl load-module module-null-sink sink_name=route_two
+          cd ../..
+          python3 tool/validation/linux_audio_probe.py pulse
