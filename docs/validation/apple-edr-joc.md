@@ -2,7 +2,7 @@
 
 ## 视频
 
-macOS 和 iOS 共用 BiliSail 的 media_kit 播放会话、分轨请求、缓冲、seek 和音频时钟。选中的视频轨为 Dolby Vision Profile 5、Profile 8、HDR10 或 HLG 时，Flutter 平台视图承载独立的 CAMetalLayer。mpv 的 gpu-next 和 libplacebo 通过 MoltenVK 向该层提交画面。普通 SDR 源沿用原有纹理。Apple 原生依赖包含可重建配方、源码版本、补丁和许可。[应用显示面](../../apple/AppleVideoSurface.swift) · [macOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/macos-coreaudio-route-2026-11-29) · [iOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-joc-dependent-2026-11-28)
+macOS 和 iOS 共用 BiliSail 的 media_kit 播放会话、分轨请求、缓冲、seek 和音频时钟。选中的视频轨为 Dolby Vision Profile 5、Profile 8、HDR10 或 HLG 时，Flutter 平台视图承载独立的 CAMetalLayer。mpv 的 gpu-next 和 libplacebo 通过 MoltenVK 向该层提交画面。普通 SDR 源沿用原有纹理。Apple 原生依赖包含可重建配方、源码版本、补丁和许可。[应用显示面](../../apple/AppleVideoSurface.swift) · [macOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/macos-coreaudio-route-2026-11-29) · [iOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/ios-audiounit-route-2026-11-29)
 
 | 源与设备 | 接入行为 | 如何判读 |
 | --- | --- | --- |
@@ -83,6 +83,12 @@ Windows 上用同一段 48 kHz 双声道 AAC 和 libmpv 空输出对照，默认
 macOS arm64 原生回归用 48 kHz 立体声 AAC，令系统边界拒绝一次音频初始化并核对 libmpv 错误 `-14`。切换默认设备后，同一播放器重新打开音频并推进至 0.57 秒。播放中切回原设备推进至 1.16 秒，暂停时再切换，确认暂停状态并在继续后推进至 1.70 秒。每次都核对 CoreAudio 实际接受的设备 ID。arm64、x86_64 均完成原生构建，报告者的扬声器、蓝牙耳机及 HDMI 输出仍待对应硬件复测。[双架构构建](https://github.com/CKopoer/BiliSail/actions/runs/46226165458) · [故障和切换实测](https://github.com/CKopoer/BiliSail/actions/runs/46226409152/job/141232368550)
 
 macOS arm64 的应用 Release 使用新发布的依赖也通过了这组切换回归。48 kHz 立体声 AAC、普通 DD+ 均得到 `coreaudio / float`。在线与离线分轨、MKV 和 MP4 的 Atmos 音轨继续使用 `apple-joc`。正常和延迟就绪两组 JOC 回录中，左右声道各 60 个时间窗全部匹配 PCM 参考。[应用播放、设备切换与回录](https://github.com/CKopoer/BiliSail/actions/runs/46226618146/job/141233012031)
+
+### iOS 上缺少输出声道布局（2026-11-29）
+
+旧版 RemoteIO 驱动在打开立体声前也要读取声道布局。读取失败时可能阻止 PCM 启动，其中一条错误路径还会重复释放布局。现在立体声直接打开，多声道仅在系统返回完整、有效的声道描述时采用该映射，否则回退到立体声。iPhone arm64 和模拟器 arm64、x86_64 使用同一份修复。[原生补丁](https://github.com/CKopoer/libmpv-darwin-build/blob/a66ec5b1adb5b13c73626fb101c63913db5d027f/bilisail/ios-audiounit.patch) · [三架构构建](https://github.com/CKopoer/BiliSail/actions/runs/46228900696)
+
+iPhone 模拟器已用应用内播放器打开分轨的 48 kHz 立体声 AAC，实际输出为 `audiounit / floatp`，并通过暂停与恢复。设备构建已生成未签名 IPA。模拟器未覆盖蓝牙、USB 或 HDMI 实物切换。[模拟器播放回归](https://github.com/CKopoer/BiliSail/actions/runs/46229436550/job/141241731630) · [iOS 安装包](https://github.com/CKopoer/BiliSail/actions/runs/46229740381/job/141243326206)
 
 ## 构建与验证
 
