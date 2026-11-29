@@ -37,8 +37,20 @@ void main() {
         defaultVideoCardHoverPlayback: videoCardHoverPlaybackForPlatform(
           platform,
         ),
+        defaultHomeCardCoverRatio: homeCardCoverRatioForPlatform(platform),
       );
+      final expectedHomeRatio = switch (platform) {
+        TargetPlatform.android || TargetPlatform.iOS => CardCoverRatio.standard,
+        _ => CardCoverRatio.widescreen,
+      };
+      final customHomeRatio = expectedHomeRatio == CardCoverRatio.standard
+          ? CardCoverRatio.widescreen
+          : CardCoverRatio.standard;
       final defaults = await repository.load();
+      expect(
+        defaults.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home),
+        expectedHomeRatio,
+      );
       await repository.save(defaults);
       final expected = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
@@ -55,8 +67,9 @@ void main() {
           ),
           responsiveLayout: defaults.responsiveLayout.copyWith(
             cardCoverRatios: {
-              for (final group in CardCoverGroup.values)
-                group: CardCoverRatio.standard,
+              CardCoverGroup.home: customHomeRatio,
+              CardCoverGroup.videoDynamic: CardCoverRatio.standard,
+              CardCoverGroup.mine: CardCoverRatio.standard,
             },
           ),
           closeTabOnMiddleClick: true,
@@ -117,7 +130,11 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      await container.read(settingsControllerProvider.future);
+      final custom = await container.read(settingsControllerProvider.future);
+      expect(
+        custom.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home),
+        customHomeRatio,
+      );
 
       await container
           .read(settingsControllerProvider.notifier)
@@ -152,7 +169,11 @@ void main() {
           CardCoverGroup.values.map(
             settings.responsiveLayout.cardCoverRatioFor,
           ),
-          everyElement(CardCoverRatio.widescreen),
+          [
+            expectedHomeRatio,
+            CardCoverRatio.widescreen,
+            CardCoverRatio.widescreen,
+          ],
         );
         expect(settings.closeTabOnMiddleClick, isFalse);
         expect(settings.closeTabOnRightClick, isFalse);

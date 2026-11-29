@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../domain/recommendation_settings.dart';
+import '../domain/responsive_layout_settings.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../features/settings/domain/shortcut_settings.dart';
 
@@ -49,6 +50,15 @@ bool videoCardHoverPlaybackForPlatform(TargetPlatform platform) =>
 
 bool get defaultVideoCardHoverPlayback =>
     videoCardHoverPlaybackForPlatform(defaultTargetPlatform);
+
+CardCoverRatio homeCardCoverRatioForPlatform(TargetPlatform platform) =>
+    switch (platform) {
+      TargetPlatform.android || TargetPlatform.iOS => CardCoverRatio.standard,
+      _ => CardCoverRatio.widescreen,
+    };
+
+CardCoverRatio get defaultHomeCardCoverRatio =>
+    homeCardCoverRatioForPlatform(defaultTargetPlatform);
 
 RecommendationSource recommendationSourceForPlatform(TargetPlatform platform) =>
     switch (platform) {

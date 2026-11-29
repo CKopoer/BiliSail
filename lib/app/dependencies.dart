@@ -304,6 +304,7 @@ class AppDependencies {
       defaultDanmakuFontScale: defaultDanmakuFontScale,
       defaultPlayerControlsMode: defaultPlayerControlsMode,
       defaultVideoCardHoverPlayback: defaultVideoCardHoverPlayback,
+      defaultHomeCardCoverRatio: defaultHomeCardCoverRatio,
     );
     Future<MediaCdnPreference> cdnPreference() async =>
         (await settings.load()).mediaCdn;

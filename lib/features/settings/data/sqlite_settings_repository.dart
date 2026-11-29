@@ -25,7 +25,10 @@ class SqliteSettingsRepository implements SettingsRepository {
     this.defaultPlayerControlsMode = PlayerControlsMode.click,
     this.defaultVideoCardHoverPlayback = true,
     this.defaultShortcuts = const ShortcutSettings.defaults(),
-  });
+    CardCoverRatio defaultHomeCardCoverRatio = CardCoverRatio.widescreen,
+  }) : _defaultResponsiveLayout = ResponsiveLayoutSettings(
+         cardCoverRatios: {CardCoverGroup.home: defaultHomeCardCoverRatio},
+       );
   final AppDatabase database;
   final WorkspaceNavigationMode defaultNavigationMode;
   final RecommendationSource defaultRecommendationSource;
@@ -35,6 +38,7 @@ class SqliteSettingsRepository implements SettingsRepository {
   final PlayerControlsMode defaultPlayerControlsMode;
   final bool defaultVideoCardHoverPlayback;
   final ShortcutSettings defaultShortcuts;
+  final ResponsiveLayoutSettings _defaultResponsiveLayout;
 
   AppSettings get defaults => AppSettings.defaults(
     shortcuts: defaultShortcuts,
@@ -42,6 +46,7 @@ class SqliteSettingsRepository implements SettingsRepository {
       source: defaultRecommendationSource,
     ),
     navigationMode: defaultNavigationMode,
+    responsiveLayout: _defaultResponsiveLayout,
     highEnergyProgressEnabled: defaultHighEnergyProgressEnabled,
     danmakuArea: defaultDanmakuArea,
     danmakuFontScale: defaultDanmakuFontScale,
@@ -490,7 +495,7 @@ class SqliteSettingsRepository implements SettingsRepository {
 
   ResponsiveLayoutSettings _responsiveLayout(Object? value) {
     if (value is! Map<String, Object?>) {
-      return const ResponsiveLayoutSettings.defaults();
+      return _defaultResponsiveLayout;
     }
     final ratios = value['cardCoverRatios'];
     final ratiosByName = CardCoverRatio.values.asNameMap();
@@ -504,6 +509,7 @@ class SqliteSettingsRepository implements SettingsRepository {
           ? widths.cast<int>()
           : null,
       cardCoverRatios: {
+        ..._defaultResponsiveLayout.cardCoverRatios,
         for (final group in CardCoverGroup.values)
           group: ?(ratios is Map<String, Object?>
               ? ratiosByName[ratios[group.name]]
