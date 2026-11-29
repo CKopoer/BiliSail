@@ -321,6 +321,43 @@ void main() {
       );
       expect(summary.cause, NativeErrorCause.decoder);
       expect(summary.component, prefix);
+      expect(summary.isTransportReadError, false);
+    }
+  });
+
+  test('FFmpeg TLS and I/O read errors can reach VOD recovery', () {
+    const reconnect =
+        'https: Will reconnect at 245760 in 1 second(s), error=I/O error.';
+    expect(
+      NativeErrorSummary.classify(reconnect, prefix: 'ffmpeg').detail,
+      NativeErrorDetail.httpReconnectBackoff,
+    );
+    expect(
+      NativeErrorSummary.classify(
+        reconnect.replaceFirst('1 second', '0 second'),
+        prefix: 'ffmpeg',
+      ).detail,
+      NativeErrorDetail.unknown,
+    );
+    expect(
+      NativeErrorSummary.classify(reconnect, prefix: 'vd').detail,
+      isNot(NativeErrorDetail.httpReconnectBackoff),
+    );
+    for (final message in [
+      'tls: Error in the pull function.',
+      'Input/output error',
+    ]) {
+      expect(
+        NativeErrorSummary.classify(
+          message,
+          prefix: 'ffmpeg',
+        ).isTransportReadError,
+        true,
+      );
+      expect(
+        NativeErrorSummary.classify(message, prefix: 'vo').isTransportReadError,
+        false,
+      );
     }
   });
 }

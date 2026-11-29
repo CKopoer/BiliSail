@@ -140,6 +140,7 @@ final class ValidatedSource {
             videoDecoding: options.videoDecoding,
             androidVideoOutput: androidOutput,
             openTimeout: options.openTimeout,
+            hasNetworkAlternative: options.hasNetworkAlternative,
             androidAudioOutput: options.androidAudioOutput,
             cacheLimits: options.cacheLimits,
             retainPresentation: options.retainPresentation,

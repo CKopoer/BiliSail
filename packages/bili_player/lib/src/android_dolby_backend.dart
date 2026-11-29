@@ -240,6 +240,8 @@ final class AndroidDolbyBackend
   @override
   Duration get buffered => _time('buffered');
   @override
+  bool? get pausedForCache => null;
+  @override
   Stream<BackendEvent> get events => _events.stream;
   PlayerDiagnostics get diagnostics => PlayerDiagnostics(
     generation: _generation,

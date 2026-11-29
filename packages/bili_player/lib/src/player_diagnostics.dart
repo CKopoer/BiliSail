@@ -106,6 +106,7 @@ enum NativeErrorDetail {
   segmentRead,
   playlistReload,
   fatalPacketRead,
+  httpReconnectBackoff,
   avDesync,
   hardwareAdvice,
   decoderFailure,
@@ -176,6 +177,8 @@ final class NativeErrorSummary {
         NativeErrorDetail.audioDriverInit,
       '...treating it as fatal error.' when component == 'lavf' =>
         NativeErrorDetail.fatalPacketRead,
+      _ when component == 'ffmpeg' && _httpReconnectBackoff.hasMatch(value) =>
+        NativeErrorDetail.httpReconnectBackoff,
       _ when value.contains('consider trying') && value.contains('hwdec') =>
         NativeErrorDetail.hardwareAdvice,
       _ when value.contains('audio/video desynchronisation') =>
@@ -284,6 +287,15 @@ final class NativeErrorSummary {
   final int? httpStatus;
   final String component;
   final NativeErrorDetail detail;
+
+  // The first reconnect has no delay. Let lavf resume that Range itself.
+  static final _httpReconnectBackoff = RegExp(
+    r'^https?: will reconnect at \d+ in [1-9]\d* second\(s\), error=',
+  );
+
+  bool get isTransportReadError =>
+      const {'ffmpeg', 'ffmpeg/demuxer', 'lavf'}.contains(component) &&
+      (cause == NativeErrorCause.tls || cause == NativeErrorCause.inputOutput);
 
   bool get isVideoDecodeError =>
       const {'vd', 'ffmpeg/video'}.contains(component) &&

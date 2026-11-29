@@ -4,15 +4,19 @@ import '../../../domain/app_failure.dart';
 import '../domain/playback_repository.dart';
 
 /// Selects the actual CDN line and media tracks for one resolved request.
-({ResolvedMediaSource source, int liveLineIndex}) selectPlaybackSource(
+({ResolvedMediaSource source, int liveLineIndex, bool hasVodBackup})
+selectPlaybackSource(
   PlaybackMedia resolved, {
   required bool requestedAudioOnly,
   required bool isLive,
   required int requestedLiveLine,
+  bool useVodBackup = false,
 }) {
   final policy = MediaRequestPolicy(headers: resolved.headers);
   final audio = resolved.audio;
-  final audioUri = audio?.urls.firstOrNull;
+  final audioBackup = audio?.urls.elementAtOrNull(1);
+  final audioUri =
+      (useVodBackup ? audioBackup : null) ?? audio?.urls.firstOrNull;
   final audioTrack = audio != null && audioUri != null
       ? MediaTrack(
           uri: audioUri,
@@ -30,6 +34,7 @@ import '../domain/playback_repository.dart';
     return (
       source: ProgressiveSource(audioTrack, isAudioOnly: true),
       liveLineIndex: 0,
+      hasVodBackup: audioBackup != null,
     );
   }
   if (resolved.video.urls.isEmpty) {
@@ -48,7 +53,9 @@ import '../domain/playback_repository.dart';
       ? requestedLiveLine
       : 0;
   final video = MediaTrack(
-    uri: resolved.video.urls[liveLineIndex],
+    uri: !isLive && useVodBackup && resolved.video.urls.length > 1
+        ? resolved.video.urls[1]
+        : resolved.video.urls[liveLineIndex],
     requestPolicy: policy,
     codec: resolved.video.codec,
     embeddedAudioCodec: resolved.video.embeddedAudioCodec,
@@ -66,5 +73,12 @@ import '../domain/playback_repository.dart';
     PlaybackMediaKind.liveFlv ||
     PlaybackMediaKind.progressive => ProgressiveSource(video, isLive: isLive),
   };
-  return (source: source, liveLineIndex: liveLineIndex);
+  return (
+    source: source,
+    liveLineIndex: liveLineIndex,
+    hasVodBackup:
+        !isLive &&
+        (resolved.video.urls.length > 1 ||
+            (source is DashPairSource && audioBackup != null)),
+  );
 }

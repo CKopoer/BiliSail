@@ -89,6 +89,7 @@ final class MediaKitBackend
   int _seekRevision = 0;
   NativeReadinessStage? _readinessStage;
   Timer? _colorDeadline;
+  Timer? _startupCacheCheck;
   Future<void> Function()? _sourceOptionsHook;
   bool _networkOpenError = false;
   NativeErrorSummary? _fatalLiveRead;
@@ -637,6 +638,38 @@ final class MediaKitBackend
       ),
     );
     if (generation != _generation || _disposed) throw const SourceSuperseded();
+    final bitrate = video.bandwidth ?? 0;
+    if (options.hasNetworkAlternative &&
+        source is DashPairSource &&
+        _liveCache == false &&
+        bitrate > 0) {
+      final load = _nativeLoad!.state;
+      bool waitingForInput() =>
+          generation == _generation &&
+          !operation.isCancelled &&
+          _snapshot.phase == PlaybackPhase.opening &&
+          !load.tracksReady &&
+          _readinessStage != NativeReadinessStage.videoOutput;
+      _startupCacheCheck = Timer(const Duration(seconds: 5), () async {
+        if (!waitingForInput()) return;
+        final state = await sampleNativeBufferingState(player.getPropertyAsync);
+        final speed = state.cacheSpeed;
+        if (waitingForInput() &&
+            state.cacheReading == true &&
+            state.cacheEof == false &&
+            state.cacheDurationMs == 0 &&
+            speed != null &&
+            speed * 8 < bitrate) {
+          operation.cancel(
+            PlayerFailure(
+              PlayerFailureKind.networkOpen,
+              '当前线路读取过慢，无法准备首帧',
+              generation,
+            ),
+          );
+        }
+      });
+    }
     await player
         .open(
           mk.Media(
@@ -831,6 +864,7 @@ final class MediaKitBackend
       _remaining(watch, openBudget),
       'Video frame did not restart for the current source.',
     );
+    _startupCacheCheck?.cancel();
     _enterStage(NativeReadinessStage.videoOutput);
     // Decoder metadata alone does not establish a native video output.
     // mpv renders a video frame while paused; no audio probe is needed.
@@ -1117,6 +1151,19 @@ final class MediaKitBackend
             severity: severity,
             nativeError: summary,
           );
+          // FFmpeg reports TLS and I/O read failures on the log stream even
+          // when mpv keeps the file open and emits no SDK error.
+          if (networkSource &&
+              _liveCache == false &&
+              ((severity != NativeLogSeverity.warning &&
+                      summary.isTransportReadError) ||
+                  summary.detail == NativeErrorDetail.httpReconnectBackoff)) {
+            if (_snapshot.phase == PlaybackPhase.opening) {
+              _networkOpenError = true;
+            } else if (_snapshot.isBuffering) {
+              event(const BackendEvent(BackendEventKind.networkError));
+            }
+          }
           // Individual drivers can fail before mpv succeeds with a fallback.
           // Only cplayer's final no-sound error ends playback.
           if (severity != NativeLogSeverity.warning &&
@@ -1255,8 +1302,16 @@ final class MediaKitBackend
   @override
   Duration? get buffered => _player?.state.buffer;
   @override
+  bool? get pausedForCache =>
+      switch (_player?.getProperty('paused-for-cache')) {
+        'yes' => true,
+        'no' => false,
+        _ => null,
+      };
+  @override
   void interrupt() {
     ++_generation;
+    _startupCacheCheck?.cancel();
     _dolbyOutput?.stop();
     _dolbyOutput = null;
     _appleJocOutput = null;
@@ -1292,6 +1347,7 @@ final class MediaKitBackend
 
   @override
   Future<void> resetForNextSource(PlaybackOperation operation) async {
+    _startupCacheCheck?.cancel();
     _dolbyOutput?.stop();
     _dolbyOutput = null;
     _appleJocOutput = null;

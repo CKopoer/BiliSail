@@ -13,12 +13,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+enum _Fault { temporaryGap, slowStart, brokenRead }
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-  testWidgets('repeated DASH underruns retain the selected source at 2x', (
-    tester,
-  ) async {
+  Future<void> run(WidgetTester tester, _Fault fault) async {
     initializePlayerBackend();
     final directory = Platform.environment['BILI_TEST_BUFFER_DIR'];
     expect(directory, isNotNull, reason: 'Use tool/test-windows-buffer.ps1');
@@ -43,6 +43,8 @@ void main() {
       final packets = (data['packets'] as List<Object?>)
           .cast<Map<String, Object?>>();
       stops[name] = [
+        if (fault == _Fault.slowStart)
+          int.parse(packets.first['pos'] as String),
         for (final second in [4, 8])
           packets
               .where((p) => double.parse(p['pts_time'] as String) < second)
@@ -99,6 +101,20 @@ void main() {
           socket.add(bytes.sublist(offset, first));
           await socket.flush();
           offset = first;
+          if (fault == _Fault.brokenRead) {
+            // Close before Content-Length, including on every Range reconnect.
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            return;
+          }
+          if (fault == _Fault.slowStart) {
+            // Deliver MP4 metadata, then only a trickle of the first sample.
+            while (!finish.isCompleted && offset < end) {
+              socket.add([bytes[offset++]]);
+              await socket.flush();
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+            return;
+          }
           await burst.future;
           final second = limits.last.clamp(offset, end + 1);
           socket.add(bytes.sublist(offset, second));
@@ -128,6 +144,28 @@ void main() {
     try {
       await tester.pumpWidget(MaterialApp(home: VideoSurface(engine: engine)));
       await _frames(tester, session.open(_detail, _part, rate: 2, volume: 0));
+      if (fault != _Fault.temporaryGap) {
+        await _until(
+          tester,
+          () =>
+              goodRequests > 0 &&
+              engine.currentSnapshot.position > const Duration(seconds: 6),
+        );
+        expect(repository.resolutions, 1);
+        expect(engine.inspectDiagnostics().hasDecodedVideo, true);
+        expect(engine.inspectDiagnostics().hasDecodedAudio, true);
+        expect(engine.currentSnapshot.rate, 2);
+        expect(session.error, isNull);
+        final failures = diagnostics.where(
+          (e) => e.kind == PlayerDiagnosticKind.failed,
+        );
+        expect(failures.map((e) => e.failureKind), [
+          fault == _Fault.slowStart
+              ? PlayerFailureKind.networkOpen
+              : PlayerFailureKind.networkRead,
+        ]);
+        return;
+      }
       await _until(
         tester,
         () =>
@@ -200,7 +238,14 @@ void main() {
       await serving.cancel();
       await server.close(force: true);
     }
-  });
+  }
+
+  for (final fault in _Fault.values) {
+    testWidgets(
+      'DASH route recovery: ${fault.name}',
+      (tester) => run(tester, fault),
+    );
+  }
 }
 
 const _part = VideoPart(

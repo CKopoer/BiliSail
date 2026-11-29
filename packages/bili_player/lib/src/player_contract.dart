@@ -102,6 +102,7 @@ final class OpenOptions {
     this.videoDecoding = VideoDecodingMode.automatic,
     this.androidVideoOutput = AndroidVideoOutputMode.renderedTexture,
     this.openTimeout = const Duration(seconds: 35),
+    this.hasNetworkAlternative = false,
     Duration? maxBufferAhead,
     this.androidAudioOutput = defaultAndroidAudioOutput,
     this.cacheLimits,
@@ -118,6 +119,9 @@ final class OpenOptions {
   final VideoDecodingMode videoDecoding;
   final AndroidVideoOutputMode androidVideoOutput;
   final Duration openTimeout;
+
+  /// The caller can replace a starved network input during this open.
+  final bool hasNetworkAlternative;
 
   /// Explicit media-time windows are limited to two minutes. With no override,
   /// VOD uses 16 seconds scaled by the initial rate and live uses mpv's default.

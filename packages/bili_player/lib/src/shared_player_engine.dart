@@ -707,10 +707,7 @@ class SharedPlayerEngine
               !_snapshot.desiredPlaying) {
             return;
           }
-          // The UI timeline clamps the cached endpoint to position. Only the
-          // raw SDK endpoint can indicate zero buffered seconds.
-          if (_live ||
-              (_backendBuffering && backend.buffered?.inSeconds == 0)) {
+          if (_live || _starvedForNetwork(backend)) {
             unawaited(_fail(PlayerFailureKind.networkRead));
           }
         });
@@ -722,7 +719,7 @@ class SharedPlayerEngine
         if (kind == PlayerFailureKind.nativePlayback && _networkRetry != null) {
           if (_live) {
             kind = PlayerFailureKind.liveReadTerminated;
-          } else if (_backendBuffering && backend.buffered?.inSeconds == 0) {
+          } else if (_starvedForNetwork(backend)) {
             kind = PlayerFailureKind.networkOpen;
           }
         }
@@ -733,6 +730,14 @@ class SharedPlayerEngine
   void _cancelNetworkRetry() {
     _networkRetry?.cancel();
     _networkRetry = null;
+  }
+
+  bool _starvedForNetwork(PlaybackBackend backend) {
+    if (!_backendBuffering) return false;
+    if (backend.pausedForCache case final paused?) return paused;
+    // The SDK reports an absolute endpoint, including at a resumed position.
+    final end = backend.buffered;
+    return end != null && end - _snapshot.position < const Duration(seconds: 1);
   }
 
   Future<PlayerFailure> _fail(

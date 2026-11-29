@@ -3240,34 +3240,36 @@ void main() {
     expect(session.error, isNull);
   });
 
-  test(
-    'terminal network open retries the same URL once after three seconds',
-    () async {
-      final engine = _FakeEngine()
-        ..nextOpenFailure = PlayerFailureKind.networkOpen;
-      engine.onOpenFailure = () =>
-          engine.nextOpenFailure = PlayerFailureKind.networkOpen;
-      final repository = _FakeRepository(autoResolve: true)
-        ..resolvedMedia = _backupMedia();
-      final session = PlaybackSession(
-        engine: engine,
-        repository: repository,
-        progress: _FakeProgress(),
-        accountScope: () => 'guest',
-      );
-      await session.open(_detail('one'), _part('one'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(engine.sources, hasLength(1));
-      await Future<void>.delayed(const Duration(seconds: 3));
-      expect(engine.sources, hasLength(2));
-      expect(repository.qualities, hasLength(1));
-      expect(engine.openedUris.last, engine.openedUris.first);
-      expect(session.error, isNotNull);
-      await Future<void>.delayed(const Duration(milliseconds: 3100));
-      expect(engine.sources, hasLength(2));
-      await session.close();
-    },
-  );
+  test('terminal network open tries the returned DASH backup once within the original budget', () async {
+    final engine = _FakeEngine()
+      ..nextOpenFailure = PlayerFailureKind.networkOpen;
+    engine.onOpenFailure = () =>
+        engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+    final repository = _FakeRepository(autoResolve: true)
+      ..resolvedMedia = _backupMedia();
+    final session = PlaybackSession(
+      engine: engine,
+      repository: repository,
+      progress: _FakeProgress(),
+      accountScope: () => 'guest',
+    );
+    await session.open(_detail('one'), _part('one'));
+    expect(engine.sources, hasLength(2));
+    expect(repository.qualities, hasLength(1));
+    final backup = engine.sources.last as DashPairSource;
+    expect(backup.video.uri, _backupMedia().video.urls[1]);
+    expect(backup.audio!.uri, _backupMedia().audio!.urls[1]);
+    expect(engine.openOptions.first.hasNetworkAlternative, true);
+    expect(engine.openOptions.last.hasNetworkAlternative, false);
+    expect(
+      engine.openOptions.last.openTimeout,
+      lessThanOrEqualTo(engine.openOptions.first.openTimeout),
+    );
+    expect(session.error, isNotNull);
+    await Future<void>.delayed(const Duration(milliseconds: 3100));
+    expect(engine.sources, hasLength(2));
+    await session.close();
+  });
 
   for (final action in ['stop', 'close', 'replace', 'account', 'epoch']) {
     test(

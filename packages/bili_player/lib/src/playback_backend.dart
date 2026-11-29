@@ -149,6 +149,9 @@ abstract interface class PlaybackBackend {
   Future<void> cancelSeek();
   void interrupt();
   Duration? get buffered;
+
+  /// Native cache pause, when the backend distinguishes it from core idle.
+  bool? get pausedForCache;
   Future<PlayerPlaybackInformation?> inspectPlaybackInformation(int generation);
   Future<void> dispose();
 }

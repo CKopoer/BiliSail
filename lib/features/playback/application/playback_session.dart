@@ -253,6 +253,7 @@ class PlaybackSession extends ChangeNotifier {
   RequestCancellation? _roomStatusRequest;
   final _liveReadRetries = <Duration>[];
   bool _reopening = false;
+  bool _vodRecoveryUsed = false;
   final PlaybackRepository repository;
   final PlaybackMetadataRepository? metadataRepository;
   final ContentPlaybackRepository? contentRepository;
@@ -288,6 +289,7 @@ class PlaybackSession extends ChangeNotifier {
             kind != PlayerFailureKind.networkRead &&
             kind != PlayerFailureKind.networkOpen) ||
         (_reopening && !terminalLiveRead) ||
+        (target is! LivePlaybackTarget && _vodRecoveryUsed) ||
         _disposed ||
         _closing ||
         !_desiredPlaying ||
@@ -1141,6 +1143,7 @@ class PlaybackSession extends ChangeNotifier {
     _cancelRecovery();
     if (_interruptedGeneration != null) unawaited(_releaseAudioFocus());
     _reopening = retryMedia != null;
+    _vodRecoveryUsed = retryMedia != null && target is! LivePlaybackTarget;
     if (retryMedia == null) _liveReadRetries.clear();
     final openBudget = startupBudget ?? const Duration(seconds: 35);
     _allowColorFallback = allowColorFallback;
@@ -1421,12 +1424,15 @@ class PlaybackSession extends ChangeNotifier {
                     : Duration.zero);
       if (!isCurrent()) return;
       _openingPosition = resume;
-      final (:source, :liveLineIndex) = selectPlaybackSource(
+      selectSource() => selectPlaybackSource(
         resolved,
         requestedAudioOnly: requestedAudioOnly,
         isLive: isLive,
         requestedLiveLine: requestedLiveLine,
+        useVodBackup: _vodRecoveryUsed,
       );
+      final (:source, :liveLineIndex, :hasVodBackup) = selectSource();
+      final canSwitchRoute = hasVodBackup && target is! OfflinePlaybackTarget;
       late final AndroidAudioOutput openedAudioOutput;
       late final PlaybackCacheLimits openedCacheLimits;
       Future<void> openSource() async {
@@ -1465,6 +1471,7 @@ class PlaybackSession extends ChangeNotifier {
               AndroidVideoOutputMode.directTexture,
           },
           openTimeout: budget,
+          hasNetworkAlternative: canSwitchRoute && !_vodRecoveryUsed,
           androidAudioOutput: openedAudioOutput,
           cacheLimits: openedCacheLimits,
           retainPresentation: retryMedia != null,
@@ -1529,6 +1536,17 @@ class PlaybackSession extends ChangeNotifier {
             optionsFor(openingFeatured ? remainingBudget() : openBudget),
           );
         } on PlayerFailure catch (failure) {
+          if (isCurrent() &&
+              canSwitchRoute &&
+              !_vodRecoveryUsed &&
+              failure.kind == PlayerFailureKind.networkOpen) {
+            _vodRecoveryUsed = true;
+            await engine.open(
+              selectSource().source,
+              optionsFor(remainingBudget()),
+            );
+            return;
+          }
           if (!isCurrent() ||
               _featuredPaused == null ||
               (failure.kind != PlayerFailureKind.nativePlayback &&
