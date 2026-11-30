@@ -25,8 +25,10 @@
       <DialogRef Id="OutOfDiskDlg" />
       <DialogRef Id="OutOfRbDiskDlg" />
 
-      <!-- Choose the destination on the first page instead of an extra welcome page. -->
-      <Dialog Id="BiliSailInstallDirDlg" Width="480" Height="300" Title="BiliSail 哔帆 · 安装">
+      <!-- The active PathEdit keeps its old text after the picker updates INSTALLFOLDER.
+           Alternate between identical pages to reinitialize the editor on each selection. -->
+      <?foreach InstallDirDialog in BiliSailInstallDirDlg;BiliSailInstallDirRefreshDlg ?>
+      <Dialog Id="$(InstallDirDialog)" Width="480" Height="300" Title="BiliSail 哔帆 · 安装">
         <?include InstallerBrand.wxi ?>
         <Control Id="Title" Type="Text" X="174" Y="32" Width="282" Height="32" Transparent="yes" NoPrefix="yes" Text="{\BiliSailTitle}准备好启航了吗？" />
         <Control Id="Description" Type="Text" X="176" Y="82" Width="274" Height="36" Transparent="yes" NoPrefix="yes" Text="安装 BiliSail 哔帆，在桌面畅享视频、番剧与直播。" />
@@ -35,6 +37,11 @@
         <Control Id="ChangeFolder" Type="PushButton" X="394" Y="158" Width="62" Height="22" Text="浏览(&amp;B)…">
           <Publish Event="DoAction" Value="BiliSailChooseInstallFolder" Order="1" />
           <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="2" Condition="BILISAIL_FOLDER_PICKED = &quot;1&quot;" />
+          <?if $(InstallDirDialog) = BiliSailInstallDirDlg ?>
+          <Publish Event="NewDialog" Value="BiliSailInstallDirRefreshDlg" Order="3" Condition="BILISAIL_FOLDER_PICKED = &quot;1&quot;" />
+          <?else?>
+          <Publish Event="NewDialog" Value="BiliSailInstallDirDlg" Order="3" Condition="BILISAIL_FOLDER_PICKED = &quot;1&quot;" />
+          <?endif?>
         </Control>
         <Control Id="Hint" Type="Text" X="176" Y="194" Width="278" Height="34" Transparent="yes" NoPrefix="yes" Text="{\BiliSailMuted}适用于 Windows 10 1809 及以上版本。&#13;&#10;安装时将请求管理员权限。" />
         <Control Id="Version" Type="Text" X="176" Y="238" Width="280" Height="16" Transparent="yes" NoPrefix="yes" Text="{\BiliSailMuted}版本 $(DisplayVersion)" />
@@ -47,6 +54,7 @@
         </Control>
         <?include InstallerBackground.wxi ?>
       </Dialog>
+      <?endforeach?>
 
       <Dialog Id="BiliSailVerifyReadyDlg" Width="480" Height="300" Title="BiliSail 哔帆 · 确认">
         <?include InstallerBrand.wxi ?>

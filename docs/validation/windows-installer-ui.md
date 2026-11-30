@@ -47,3 +47,9 @@ MSI 的 WiX `BrowseDlg` 与 EXE 的旧 `BrowseDirectoryAction` 均替换为共�
 EXE 进度页的 `OverallProgressPackageText` 原先复用透明的侧栏字体，状态更新时旧字没有清除，导致多条进度文字叠在一起。[WiX 6.0.2 的颜色处理](https://github.com/wixtoolset/wix/blob/b3f340393117094a75ea8ced77f2357e4aa095e7/src/libs/dutil/WixToolset.DUtil/thmutil.cpp#L1434-L1473)在字体未指定背景时使用透明模式和空画刷。现在只为该标签增加同字号、同颜色且带白色背景的字体，刷新时覆盖旧字；侧栏继续使用透明字体。普通和 passive 模式共用此进度页。
 
 按用户要求仅做安装器定向验证：复用已有 `1.2.3+1` Windows 载荷，通过生产入口重新生成 MSI／EXE，67 项产物检查、版本及发布目录边界检查通过；从实际 EXE 提取主题，确认进度标签引用白色背景字体且侧栏字体仍透明。完整界面的 `/layout` 本地副本模式成功完成，日志确认 MSI 的执行动作为 `None`，完成页显示正常。产物位于 `build/installer-progress-text-fix/`，没有重编译 Flutter 或运行全套应用测试，也没有执行真实安装／升级及其连续状态文字切换验收。
+
+## 2026-12-01 MSI 安装目录回显
+
+独立 MSI 的文件夹选择器更新了 `INSTALLFOLDER`，但当前页面的 `PathEdit` 仍保留旧文本。现在“浏览”确认并通过 `SetTargetPath` 校验后，向导切换到共用同一份定义的另一页，重新初始化路径框。再次浏览可切回第一页，取消浏览则留在当前页。两页均可直接编辑路径并进入同一确认页。参见 [Windows Installer 的 SetTargetPath 事件](https://learn.microsoft.com/en-us/windows/win32/msi/settargetpath-controlevent)和 [NewDialog 事件](https://learn.microsoft.com/en-us/windows/win32/msi/newdialog-controlevent)。
+
+WiX 6.0.2 的 x64／ARM64 源码预处理、目录控件及事件顺序检查通过，新增目录刷新断言能拒绝旧定义。安装器版本、发布目录边界及 PowerShell 语法检查通过。本轮未构建安装包或运行实机测试。

@@ -34,17 +34,27 @@ function Assert-PackageNode([xml]$Document, [string]$XPath, [string]$Message) {
 Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='WIXUI_INSTALLDIR' and @Value='INSTALLFOLDER']" 'MSI directory UI is not bound to INSTALLFOLDER.'
 Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='INSTALLFOLDER' and @Secure='yes']" 'MSI directory choice cannot cross elevation.'
 Assert-PackageNode $msiXml "//*[local-name()='StandardDirectory' and @Id='ProgramFiles64Folder']/*[local-name()='Directory' and @Id='INSTALLFOLDER' and @Name='BiliSail']" 'MSI default directory changed.'
-Assert-PackageNode $msiXml "//*[local-name()='Dialog' and @Id='BiliSailInstallDirDlg']/*[local-name()='Control' and @Type='PathEdit' and @Property='WIXUI_INSTALLDIR' and @Indirect='yes']" 'MSI directory editor is missing.'
-Assert-PackageNode $msiXml "//*[local-name()='Dialog' and @Id='BiliSailInstallDirDlg']/*[local-name()='Control' and @Id='ChangeFolder']/*[local-name()='Publish' and @Event='DoAction' and @Value='BiliSailChooseInstallFolder']" 'MSI modern folder picker is unreachable.'
 Assert-PackageNode $msiXml "//*[local-name()='CustomAction' and @Id='BiliSailChooseInstallFolder' and @BinaryRef='BsInstallerUI' and @DllEntry='ChooseInstallFolder']" 'MSI modern folder picker is not embedded.'
-Assert-PackageNode $msiXml "//*[local-name()='Dialog' and @Id='BiliSailInstallDirDlg']/*[local-name()='Control' and @Id='ChangeFolder']/*[local-name()='Publish' and @Event='SetTargetPath' and @Value='INSTALLFOLDER' and contains(@Condition, 'BILISAIL_FOLDER_PICKED')]" 'MSI does not apply folder selections only after confirmation.'
+$folderPicked = 'BILISAIL_FOLDER_PICKED = "1"'
+$directoryDialogs = @{
+  BiliSailInstallDirDlg = 'BiliSailInstallDirRefreshDlg'
+  BiliSailInstallDirRefreshDlg = 'BiliSailInstallDirDlg'
+}
+foreach ($entry in $directoryDialogs.GetEnumerator()) {
+  $dialog = "//*[local-name()='Dialog' and @Id='$($entry.Key)']"
+  $browseEvents = "$dialog/*[local-name()='Control' and @Id='ChangeFolder']/*[local-name()='Publish']"
+  Assert-PackageNode $msiXml "$dialog/*[local-name()='Control' and @Type='PathEdit' and @Property='WIXUI_INSTALLDIR' and @Indirect='yes']" "MSI directory editor is missing on $($entry.Key)."
+  Assert-PackageNode $msiXml "$browseEvents[@Event='DoAction' and @Value='BiliSailChooseInstallFolder']" "MSI folder picker is unreachable from $($entry.Key)."
+  Assert-PackageNode $msiXml "$browseEvents[@Event='SetTargetPath' and @Value='INSTALLFOLDER' and @Condition='$folderPicked']" "MSI does not apply confirmed folder selections on $($entry.Key)."
+  Assert-PackageNode $msiXml "$browseEvents[@Event='NewDialog' and @Value='$($entry.Value)' and @Condition='$folderPicked']" "MSI does not refresh $($entry.Key) after a confirmed folder selection."
+  Assert-PackageNode $msiXml "$dialog/*[local-name()='Control' and @Id='Next']/*[local-name()='Publish' and @Event='NewDialog' and @Value='BiliSailVerifyReadyDlg']" "MSI installation confirmation is unreachable from $($entry.Key)."
+}
 if ($msiXml.SelectSingleNode("//*[local-name()='Dialog' and @Id='BrowseDlg']")) { throw 'MSI still embeds the legacy folder browser.' }
 $checks++
 
 # The first page now combines welcome and directory selection; confirmation
 # must remain reachable in both directions without a placeholder license page.
 Assert-PackageNode $msiXml "//*[local-name()='InstallUISequence']/*[local-name()='Show' and @Dialog='BiliSailInstallDirDlg']" 'MSI does not start with directory selection.'
-Assert-PackageNode $msiXml "//*[local-name()='Dialog' and @Id='BiliSailInstallDirDlg']/*[local-name()='Control' and @Id='Next']/*[local-name()='Publish' and @Event='NewDialog' and @Value='BiliSailVerifyReadyDlg']" 'MSI installation confirmation is unreachable.'
 Assert-PackageNode $msiXml "//*[local-name()='Dialog' and @Id='BiliSailVerifyReadyDlg']/*[local-name()='Control' and @Id='Back']/*[local-name()='Publish' and @Event='NewDialog' and @Value='BiliSailInstallDirDlg' and @Condition='NOT Installed']" 'MSI confirmation cannot return to directory selection.'
 Assert-PackageNode $msiXml "//*[local-name()='Dialog' and @Id='BiliSailVerifyReadyDlg']/*[local-name()='Control' and @Id='Folder' and @Text='[INSTALLFOLDER]']" 'MSI confirmation does not show its actual destination.'
 Assert-PackageNode $msiXml "//*[local-name()='Package' and @Language='1033']" 'MSI product language changed and could break the existing upgrade chain.'
