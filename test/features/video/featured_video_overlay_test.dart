@@ -4,6 +4,7 @@ import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/video/application/video_actions_controller.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
 import 'package:bilisail/features/video/domain/video_author_repository.dart';
@@ -21,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/desktop_windowing.dart';
 import '../../support/follow_repository_fake.dart';
 import '../../support/material_tooltip_finder.dart';
+import '../../support/memory_settings_repository.dart';
 import 'video_actions_bar_test.dart' show FakeActions, FakeAuth;
 
 const _detail = VideoDetail(
@@ -58,6 +60,49 @@ const _other = VideoDetail(
 );
 
 void main() {
+  testWidgets(
+    'updates both backgrounds and keeps transparent actions tappable',
+    (tester) async {
+      final detail = ValueNotifier(_detail);
+      addTearDown(detail.dispose);
+      var commentsShown = 0;
+      await _pump(
+        tester,
+        detail: detail,
+        authors: _Authors(),
+        actions: FakeActions(),
+        onShowComments: () => commentsShown++,
+      );
+      final overlay = find.byType(FeaturedVideoOverlay);
+      final controller = ProviderScope.containerOf(
+        tester.element(overlay),
+        listen: false,
+      ).read(settingsControllerProvider.notifier);
+      Finder backgrounds(Color color) => find.descendant(
+        of: overlay,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Material &&
+              widget.type == MaterialType.canvas &&
+              widget.color == color,
+        ),
+      );
+      expect(backgrounds(Colors.black54), findsNWidgets(2));
+      for (final (opacity, color) in [
+        (100.0, Colors.black),
+        (35.0, const Color(0x59000000)),
+        (0.0, Colors.transparent),
+      ]) {
+        await controller.setFeaturedOverlayBackgroundOpacity(opacity);
+        await tester.pumpAndSettle();
+        expect(backgrounds(color), findsNWidgets(2));
+      }
+      expect(find.text(_detail.summary.title), findsOneWidget);
+      await tester.tap(findMaterialTooltip('评论'));
+      expect(commentsShown, 1);
+    },
+  );
+
   testWidgets('separates UP stats from manuscript counts and reuses actions', (
     tester,
   ) async {
@@ -267,6 +312,9 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        settingsRepositoryProvider.overrideWithValue(
+          MemorySettingsRepository(),
+        ),
         authRepositoryProvider.overrideWithValue(FakeAuth(signedIn)),
         videoActionsRepositoryProvider.overrideWithValue(actions),
         videoAuthorRepositoryProvider.overrideWithValue(authors),

@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 66;
+  static const _snapshotVersion = 67;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -225,6 +225,10 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['playerControlsMode'])
               .firstOrNull ??
           defaultPlayerControlsMode,
+      featuredOverlayBackgroundOpacity: number(
+        'featuredOverlayBackgroundOpacity',
+        defaults.featuredOverlayBackgroundOpacity,
+      ),
       preferredQuality: switch (decoded['preferredQuality']) {
         final int quality => quality,
         _ => 80,
@@ -456,6 +460,8 @@ class SqliteSettingsRepository implements SettingsRepository {
         'showCollapsedProgress': value.showCollapsedProgress,
         'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
         'playerControlsMode': value.playerControlsMode.name,
+        'featuredOverlayBackgroundOpacity':
+            value.featuredOverlayBackgroundOpacity,
         'preferredQuality': value.preferredQuality,
         'preferredLiveQuality': value.preferredLiveQuality,
         'liveStreamPreference': value.liveStreamPreference.toJson(),

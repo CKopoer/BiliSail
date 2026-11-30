@@ -635,7 +635,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         final toggle = find.widgetWithText(SwitchListTile, '全局音量记忆');
-        final slider = find.byType(Slider);
+        final slider = find.byWidgetPredicate(
+          (widget) => widget is Slider && widget.divisions == null,
+        );
         expect(tester.widget<Slider>(slider).onChanged, isNotNull);
         await tester.ensureVisible(toggle);
         await tester.pumpAndSettle();
@@ -2059,6 +2061,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('featured overlay background slider saves 0–100 percent', (
+    tester,
+  ) async {
+    final repository = _SettingsRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SettingsScreen(category: SettingsCategory.playback),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final slider = find.byWidgetPredicate(
+      (widget) => widget is Slider && widget.divisions == 100,
+    );
+    await tester.ensureVisible(slider);
+    final initial = tester.widget<Slider>(slider);
+    expect(initial.min, 0);
+    expect(initial.max, 100);
+    expect(initial.value, 54);
+    for (final opacity in [0.0, 100.0]) {
+      final control = tester.widget<Slider>(slider);
+      control.onChanged!(opacity);
+      await tester.pump();
+      expect(find.text('精选／上下滑背景不透明度 · ${opacity.toInt()}%'), findsOneWidget);
+      control.onChangeEnd!(opacity);
+      await tester.pumpAndSettle();
+      expect(repository.settings.featuredOverlayBackgroundOpacity, opacity);
+      expect(tester.widget<Slider>(slider).value, opacity);
+    }
+  });
+
   testWidgets('default volume saves a continuous dragged value', (
     tester,
   ) async {
@@ -2074,7 +2111,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final slider = find.byType(Slider);
+    final slider = find.byWidgetPredicate(
+      (widget) => widget is Slider && widget.divisions == null,
+    );
     await tester.ensureVisible(slider);
     await tester.pumpAndSettle();
     expect(tester.widget<Slider>(slider).divisions, isNull);

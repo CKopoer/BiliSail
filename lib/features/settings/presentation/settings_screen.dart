@@ -724,6 +724,18 @@ final class _SettingsCategoryPageState
                               ),
                             ),
                           ),
+                          _SettingSlider(
+                            title: '精选／上下滑背景不透明度',
+                            value: s.featuredOverlayBackgroundOpacity,
+                            min: 0,
+                            max: 100,
+                            suffix: '%',
+                            fractionDigits: 0,
+                            save: (value) => _save(
+                              () => controller
+                                  .setFeaturedOverlayBackgroundOpacity(value),
+                            ),
+                          ),
                           _toggle(
                             '隐藏控件时显示底部进度条',
                             s.showCollapsedProgress,
@@ -1208,6 +1220,7 @@ final class _SettingSlider extends StatefulWidget {
     this.continuous = false,
     this.enabled = true,
     this.divisions,
+    this.fractionDigits,
   });
   final String title, suffix;
   final double value, min, max;
@@ -1215,6 +1228,7 @@ final class _SettingSlider extends StatefulWidget {
   final bool continuous;
   final bool enabled;
   final int? divisions;
+  final int? fractionDigits;
   @override
   State<_SettingSlider> createState() => _SettingSliderState();
 }
@@ -1224,11 +1238,12 @@ final class _SettingSliderState extends State<_SettingSlider> {
   @override
   Widget build(BuildContext context) {
     final value = (_draft ?? widget.value).clamp(widget.min, widget.max);
+    final fractionDigits = widget.fractionDigits ?? (value < 4 ? 2 : 0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${widget.title} · ${value.toStringAsFixed(value < 4 ? 2 : 0)}${widget.suffix}',
+          '${widget.title} · ${value.toStringAsFixed(fractionDigits)}${widget.suffix}',
         ),
         Slider(
           value: value,

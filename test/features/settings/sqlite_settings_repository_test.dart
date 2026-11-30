@@ -171,7 +171,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 66);
+        expect(snapshot['schemaVersion'], 67);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1344,7 +1344,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 66,
+        'schemaVersion': 67,
         'font': 'douyinSans',
       });
 
@@ -1542,6 +1542,34 @@ void main() {
       }
     },
   );
+  test('featured overlay opacity defaults and stays within 0–100', () async {
+    for (final (fields, expected) in <(Map<String, Object?>, double)>[
+      ({}, 54),
+      ({'featuredOverlayBackgroundOpacity': '25'}, 54),
+      ({'featuredOverlayBackgroundOpacity': -1}, 0),
+      ({'featuredOverlayBackgroundOpacity': 101}, 100),
+    ]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({'schemaVersion': 66, ...fields}),
+      );
+      expect(
+        (await repository.load()).featuredOverlayBackgroundOpacity,
+        expected,
+      );
+    }
+    for (final opacity in [0.0, 35.0, 100.0]) {
+      await repository.save(
+        AppSettings(featuredOverlayBackgroundOpacity: opacity),
+      );
+      final restarted = SqliteSettingsRepository(database);
+      expect(
+        (await restarted.load()).featuredOverlayBackgroundOpacity,
+        opacity,
+      );
+    }
+  });
+
   test('all configurable fields survive a repository reload', () async {
     final settings = AppSettings(
       shortcuts: const ShortcutSettings.defaults()

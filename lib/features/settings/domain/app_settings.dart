@@ -113,6 +113,7 @@ typedef PlaybackCacheSettings = ({
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
   static const defaultSidebarStyle = SidebarStyle.compact;
+  static const defaultFeaturedOverlayBackgroundOpacity = 54.0;
 
   static const defaultPlaybackCache = (
     videoForwardMiB: defaultForwardCacheMiB,
@@ -167,6 +168,8 @@ final class AppSettings {
     this.showCollapsedProgress = true,
     this.highEnergyProgressEnabled = false,
     this.playerControlsMode = PlayerControlsMode.click,
+    this.featuredOverlayBackgroundOpacity =
+        defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
     this.playerFullscreenGestureReverse = false,
     this.playerFullscreenGesture = true,
@@ -248,6 +251,8 @@ final class AppSettings {
     this.danmakuArea = 0.75,
     this.danmakuFontScale = 1.0,
     this.playerControlsMode = PlayerControlsMode.click,
+    this.featuredOverlayBackgroundOpacity =
+        defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
     this.playerFullscreenGestureReverse = false,
     this.playerFullscreenGesture = true,
@@ -374,6 +379,7 @@ final class AppSettings {
   final bool showCollapsedProgress;
   final bool highEnergyProgressEnabled;
   final PlayerControlsMode playerControlsMode;
+  final double featuredOverlayBackgroundOpacity;
   final bool fullscreenSwipeControls;
   final bool playerFullscreenGestureReverse;
   final bool playerFullscreenGesture;
@@ -495,6 +501,7 @@ final class AppSettings {
     bool? showCollapsedProgress,
     bool? highEnergyProgressEnabled,
     PlayerControlsMode? playerControlsMode,
+    double? featuredOverlayBackgroundOpacity,
     bool? fullscreenSwipeControls,
     bool? playerFullscreenGestureReverse,
     bool? playerFullscreenGesture,
@@ -612,6 +619,9 @@ final class AppSettings {
     highEnergyProgressEnabled:
         highEnergyProgressEnabled ?? this.highEnergyProgressEnabled,
     playerControlsMode: playerControlsMode ?? this.playerControlsMode,
+    featuredOverlayBackgroundOpacity:
+        featuredOverlayBackgroundOpacity ??
+        this.featuredOverlayBackgroundOpacity,
     playerFullscreenGestureReverse:
         playerFullscreenGestureReverse ?? this.playerFullscreenGestureReverse,
     playerFullscreenGesture:
@@ -762,6 +772,12 @@ final class AppSettings {
         playbackRates,
       ),
       defaultVolume: bounded(defaultVolume, 0, 100, 100),
+      featuredOverlayBackgroundOpacity: bounded(
+        featuredOverlayBackgroundOpacity,
+        0,
+        100,
+        defaultFeaturedOverlayBackgroundOpacity,
+      ),
       danmakuOpacity: bounded(danmakuOpacity, .2, 1, .8),
       danmakuFontScale: bounded(danmakuFontScale, .2, 1.5, 1),
       danmakuSendStyle: (

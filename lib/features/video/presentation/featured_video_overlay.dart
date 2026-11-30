@@ -8,11 +8,13 @@ import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/user_follow_button.dart';
 import '../../../shared/ui/video_card.dart';
 import '../../../shared/ui/workspace_link.dart';
+import '../../settings/application/settings_controller.dart';
+import '../../settings/domain/app_settings.dart';
 import '../application/video_author_controller.dart';
 import '../domain/video_author_repository.dart';
 import 'video_actions_bar.dart';
 
-class FeaturedVideoOverlay extends StatelessWidget {
+class FeaturedVideoOverlay extends ConsumerWidget {
   const FeaturedVideoOverlay({
     super.key,
     required this.detail,
@@ -29,9 +31,20 @@ class FeaturedVideoOverlay extends StatelessWidget {
   final ValueChanged<UserId> onOpenUser;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final backgroundOpacity =
+        ref.watch(
+          settingsControllerProvider.select(
+            (settings) => settings.value?.featuredOverlayBackgroundOpacity,
+          ),
+        ) ??
+        AppSettings.defaultFeaturedOverlayBackgroundOpacity;
+    final backgroundColor = Colors.black.withAlpha(
+      (backgroundOpacity * 255 / 100).round(),
+    );
     final identity = _FeaturedVideoIdentity(
       detail: detail,
+      backgroundColor: backgroundColor,
       onLogin: onLogin,
       onOpenUser: onOpenUser,
       onShowDescription: onShowDescription,
@@ -72,6 +85,7 @@ class FeaturedVideoOverlay extends StatelessWidget {
               detail: detail,
               onLogin: onLogin,
               child: FeaturedVideoActions(
+                backgroundColor: backgroundColor,
                 onShowComments: onShowComments,
                 horizontal: horizontal,
               ),
@@ -140,12 +154,14 @@ class _FeaturedOverlayPlacement extends FlowDelegate {
 class _FeaturedVideoIdentity extends ConsumerWidget {
   const _FeaturedVideoIdentity({
     required this.detail,
+    required this.backgroundColor,
     required this.onLogin,
     required this.onOpenUser,
     required this.onShowDescription,
   });
 
   final VideoDetail detail;
+  final Color backgroundColor;
   final VoidCallback onLogin, onShowDescription;
   final ValueChanged<UserId> onOpenUser;
 
@@ -168,7 +184,7 @@ class _FeaturedVideoIdentity extends ConsumerWidget {
     final middleClick = WorkspaceLinkScope.middleClick(context, openUser);
     final theme = Theme.of(context);
     return Material(
-      color: Colors.black54,
+      color: backgroundColor,
       borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),

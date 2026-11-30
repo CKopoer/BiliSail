@@ -567,10 +567,12 @@ class VideoActionsBar extends StatelessWidget {
 class FeaturedVideoActions extends StatelessWidget {
   const FeaturedVideoActions({
     super.key,
+    required this.backgroundColor,
     required this.onShowComments,
     required this.horizontal,
   });
 
+  final Color backgroundColor;
   final VoidCallback onShowComments;
   final bool horizontal;
 
@@ -722,7 +724,7 @@ class FeaturedVideoActions extends StatelessWidget {
       ],
     );
     return Material(
-      color: Colors.black54,
+      color: backgroundColor,
       borderRadius: BorderRadius.circular(18),
       child: horizontal
           ? SingleChildScrollView(

@@ -110,6 +110,7 @@ void main() {
           danmakuFontScale: 1.5,
           danmakuFont: DanmakuFontPreference.system,
           highEnergyProgressEnabled: !defaults.highEnergyProgressEnabled,
+          featuredOverlayBackgroundOpacity: 0,
           playerControlsMode:
               defaults.playerControlsMode == PlayerControlsMode.click
               ? PlayerControlsMode.dynamic
@@ -160,6 +161,7 @@ void main() {
         expect(settings.font, AppFontPreference.douyinSans);
         expect(settings.autoCollapsePlaybackSidebar, isFalse);
         expect(settings.rememberPlaybackRate, isTrue);
+        expect(settings.featuredOverlayBackgroundOpacity, 54);
         expect(settings.defaultDynamicTab, DynamicPageTab.dynamic);
         expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.checkPrereleaseUpdates, isFalse);
