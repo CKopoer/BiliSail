@@ -32,7 +32,7 @@ jobs:
           repository: mpvkit/MPVKit
           ref: d9194243bdc68b87d8989376ab52aee7da6c8e0b
           path: kit
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: archives
           key: darwin-edr-inputs-${{ hashFiles('bilisail/dependencies.json') }}
