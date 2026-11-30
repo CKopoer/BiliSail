@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:bili_api/bili_api.dart';
+import 'package:bili_api/src/app_profile.dart';
 import 'package:test/test.dart';
 
 ApiHttpResponse response(Object? data, {int status = 200}) => ApiHttpResponse(
@@ -218,6 +219,83 @@ void main() {
       'csrf': 'fixture-csrf',
     });
     expect(transport.posts, 1);
+  });
+  test('App coin uses one signed form without Web credentials', () async {
+    final now = DateTime.utc(2026, 11, 30, 12);
+    final transport = _Transport();
+    final client = VideoActionsClient(
+      BiliApiClient(
+        transport: transport,
+        cookieJar: cookies(),
+        prepareWebRequests: true,
+        clock: () => now,
+      ),
+    );
+    await client.coinWithApp(
+      '9007199254740993',
+      2,
+      buvid: 'fixture-device-1234',
+      accessToken: 'fixture-app-access',
+      accountMid: '123',
+    );
+    expect(transport.uri, Uri.https('app.bilibili.com', '/x/v2/view/coin/add'));
+    expect(
+      transport.fields,
+      AndroidPhoneProfile.sign({
+        'aid': '9007199254740993',
+        'multiply': '2',
+        'select_like': '0',
+        'access_key': 'fixture-app-access',
+      }, now),
+    );
+    expect(
+      transport.headers,
+      allOf(
+        isNot(contains('Cookie')),
+        containsPair('buvid', 'fixture-device-1234'),
+        containsPair(
+          'User-Agent',
+          AndroidPhoneProfile.userAgentFor(const AppDeviceInfo()),
+        ),
+        containsPair('x-bili-mid', '123'),
+        containsPair('x-bili-aurora-eid', 'UFYC'),
+      ),
+    );
+    expect(transport.gets, isEmpty);
+    expect(transport.posts, 1);
+  });
+
+  test('App coin rejects an old session before it can send the form', () async {
+    final session = _Session();
+    final transport = _Transport();
+    final deviceLoad = Completer<AppDeviceInfo>();
+    final client = VideoActionsClient(
+      BiliApiClient(
+        transport: transport,
+        sessionProvider: session,
+        loadAppDevice: () => deviceLoad.future,
+      ),
+    );
+    final pending = client.coinWithApp(
+      '42',
+      1,
+      buvid: 'fixture-device-1234',
+      accessToken: 'fixture-app-access',
+      accountMid: '1',
+    );
+    session.epoch++;
+    deviceLoad.complete(const AppDeviceInfo());
+    await expectLater(
+      pending,
+      throwsA(
+        isA<ApiFailure>().having(
+          (e) => e.category,
+          'category',
+          ApiFailureCategory.cancelled,
+        ),
+      ),
+    );
+    expect(transport.posts, 0);
   });
   test(
     'coin code -401 requires verification and never replays the POST',

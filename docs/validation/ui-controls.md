@@ -98,7 +98,8 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 | 收藏状态 | GET /x/v2/fav/video/favoured | aid；data.favoured；无分页 |
 | 收藏夹选择 | GET /x/v3/fav/folder/created/list-all | up_mid、rid=aid、type=2；data.list[].id/title/fav_state；无分页，最多1000个 |
 | 点赞/取消点赞 | POST /x/web-interface/archive/like | bvid、like=1/2、csrf；JSON code=0 确认成功 |
-| 投币 | POST /x/web-interface/coin/add | Web Cookie 和 CSRF；视频详情的 aid、multiply=1/2、select_like=0、cross_domain=true、source=web_normal、ga=1；用户选择后提交 |
+| App 投币 | POST app.bilibili.com/x/v2/view/coin/add | 同账号有效 App 授权，Android 手机端签名，表单 aid、multiply=1/2、select_like=0、access_key、appkey、ts、sign；JSON code=0 确认成功 |
+| Web 投币 | POST api.bilibili.com/x/web-interface/coin/add | 仅在没有同账号有效 App 授权时选择。Web Cookie 和 CSRF；aid、multiply=1/2、select_like=0、cross_domain=true、source=web_normal、ga=1 |
 | 投币验证 | POST /x/gaia-vgate/v1/register、/x/gaia-vgate/v1/validate | Web Cookie 和 CSRF；注册传 `-401` 的 `ga_data` 作为 `json_payload`，校验传极验的 challenge／validate／seccode 与注册 token；仅在 `is_valid=1` 后提交确认过的投币 |
 | 收藏夹变更 | POST /x/v3/fav/resource/deal | rid=aid、type=2、add_media_ids/del_media_ids、csrf；只发差集 |
 | 稍后再看 | POST /x/v2/history/toview/add | bvid、csrf；成功后按钮标记已加入 |
@@ -113,6 +114,8 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 2026-11-30 在 Android 16 的现装正式版 1.3.1+2 上，用已登录账号向普通视频提交一枚硬币，界面显示业务码 `-401`，已投状态未变化。官网视频页通过安全验证码模块处理 `-401`，并用用户完成验证后取得的凭证提交。确切的服务端触发条件未取得。Android、iOS、Windows、macOS 和 Linux 共用 Web 投币接口，设备标识按安装单独保存，设备初始化携带实际操作系统。
 
 投币收到带 Gaia v1 极验挑战的 `-401` 后，哔帆复用隔离的验证码弹窗。应用 Cookie 仅随原生 API 请求发送，弹窗只接收验证码配置。验证成功后带 `token`、`gaia_vtoken` 和表单 `tk` 提交一次原稿件与枚数，按服务器确认更新已投状态。关闭弹窗、换页、账号切换、缺失或不支持的挑战均结束本次流程，写入结果不明时仍走状态核对。移除了投币专用官网跳转及返回刷新。离线测试覆盖成功、取消、旧账号、拒绝和结果不明，修复版实机验证待完成。 [官网视频页脚本](https://s1.hdslb.com/bfs/static/jinkela/video/video.1c844672f6c28a9d90567bb0d4993ae0069bda16.js) · [Gaia 验证脚本](https://s1.hdslb.com/bfs/static/jinkela/risk-captcha-sdk/CaptchaLoader.logic.d883af7c.js)
+
+2026-11-30 对照 PiliPlus `217fb54f51f6764176319bbdedab2a7522d75401` 的 `VideoHttp.coinVideo` 与账号请求拦截器，在提交前优先选择同账号有效 App 授权。端点和投币字段参考 PiliPlus，签名沿用哔帆现有的 Android 手机端 profile。请求复用 App 设备标识和账号信息，保留 Web-only 会话的应用内 Gaia 流程。App POST 单次提交，App 拒绝、风控和结果不明都结束本次操作。回读仍用现有 Web 已投币状态。离线替身覆盖签名、Web Cookie 隔离、过期／异账号凭据、切换账号取消和写入无重放，App 端点未做登录态线上写入验收。 [PiliPlus 投币接口迁移](https://github.com/bggRGjQaUbCoE/PiliPlus/commit/4aba65c90)
 
 ## 本地产物与平台范围
 

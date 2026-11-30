@@ -6,6 +6,7 @@ import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
+import 'package:bilisail/features/auth/domain/app_session_credentials.dart';
 import 'package:bilisail/features/video/data/api_video_actions_repository.dart';
 import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 const _target = (id: VideoId('BV1234567890'), aid: '42');
 const _proof = (challenge: 'solved', validate: 'result', seccode: 'proof');
 const _coin = '/x/web-interface/coin/add';
+const _appCoin = '/x/v2/view/coin/add';
 const _register = '/x/gaia-vgate/v1/register';
 const _validate = '/x/gaia-vgate/v1/validate';
 const _challenge = {
@@ -22,6 +24,91 @@ const _challenge = {
 };
 
 void main() {
+  test(
+    'matching App authorization chooses the App coin route up front',
+    () async {
+      final transport = _Transport();
+      await _repository(transport, ApiRequests(), app: _appCredential()).coin(
+        _target,
+        2,
+        RequestCancellation(),
+        solveCaptcha: (_, _, _) async => fail('Unexpected Web verification'),
+      );
+      expect(transport.paths, [_appCoin]);
+      expect(transport.posts.single.fields, containsPair('multiply', '2'));
+    },
+  );
+
+  for (final (name, app) in [
+    ('another account', _appCredential(mid: '2')),
+    ('expired authorization', _appCredential(expiresAt: _now)),
+    ('invalidated authorization', _appCredential(invalid: true)),
+  ]) {
+    test('$name keeps the Web coin route', () async {
+      final transport = _Transport()..webChallenge = false;
+      await _repository(
+        transport,
+        ApiRequests(),
+        app: app,
+      ).coin(_target, 1, RequestCancellation());
+      expect(transport.paths, [_coin]);
+    });
+  }
+
+  test('App coin business rejection ends the operation', () async {
+    final transport = _Transport()..appCode = 34002;
+    await expectLater(
+      _repository(transport, ApiRequests(), app: _appCredential()).coin(
+        _target,
+        1,
+        RequestCancellation(),
+        solveCaptcha: (_, _, _) async => fail('Unexpected Web verification'),
+      ),
+      throwsA(
+        isA<AppFailure>().having(
+          (error) => error.message,
+          'message',
+          '不能给自己的稿件投币',
+        ),
+      ),
+    );
+    expect(transport.paths, [_appCoin]);
+  });
+
+  test('App coin risk rejection ends the operation', () async {
+    final transport = _Transport()..appCode = -352;
+    await expectLater(
+      _repository(transport, ApiRequests(), app: _appCredential()).coin(
+        _target,
+        1,
+        RequestCancellation(),
+        solveCaptcha: (_, _, _) async => fail('Unexpected Web verification'),
+      ),
+      throwsA(
+        isA<AppFailure>().having(
+          (e) => e.kind,
+          'kind',
+          AppFailureKind.rateLimited,
+        ),
+      ),
+    );
+    expect(transport.paths, [_appCoin]);
+  });
+
+  test('App coin with unknown outcome never resubmits through Web', () async {
+    final transport = _Transport()..finalStatus = 503;
+    await expectLater(
+      _repository(transport, ApiRequests(), app: _appCredential()).coin(
+        _target,
+        1,
+        RequestCancellation(),
+        solveCaptcha: (_, _, _) async => fail('Unexpected Web verification'),
+      ),
+      throwsA(isA<UnknownWriteOutcome>()),
+    );
+    expect(transport.paths, [_appCoin]);
+  });
+
   test('verified coin keeps the original aid and count', () async {
     final transport = _Transport();
     final repo = _repository(transport, ApiRequests());
@@ -119,10 +206,25 @@ const _proofFields = {
   'seccode': 'proof',
 };
 
+final _now = DateTime.utc(2026, 11, 30, 12);
+
+AppSessionCredentials _appCredential({
+  String mid = '1',
+  DateTime? expiresAt,
+  bool invalid = false,
+}) => AppSessionCredentials(
+  mid: mid,
+  accessToken: 'fixture-app-access',
+  expiresAt: expiresAt ?? _now.add(const Duration(hours: 1)),
+  buvid: 'fixture-device-1234',
+  invalid: invalid,
+);
+
 ApiVideoActionsRepository _repository(
   _Transport transport,
-  ApiRequests requests,
-) => ApiVideoActionsRepository(
+  ApiRequests requests, {
+  AppSessionCredentials? app,
+}) => ApiVideoActionsRepository(
   VideoActionsClient(
     BiliApiClient(
       transport: transport,
@@ -136,12 +238,16 @@ ApiVideoActionsRepository _repository(
   ),
   requests,
   accountScope: () => 'user:1',
+  appCredentials: () => app,
+  clock: () => _now,
 );
 
 final class _Transport implements ApiTransport, ApiFormTransport {
   final posts = <({Uri uri, Map<String, String> fields})>[];
   List<String> get paths => [for (final post in posts) post.uri.path];
   bool accepted = true;
+  bool webChallenge = true;
+  int appCode = 0;
   int finalStatus = 200;
 
   @override
@@ -160,12 +266,24 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     required Duration timeout,
     ApiCancellation? cancellation,
   }) async {
+    posts.add((uri: uri, fields: Map.of(fields)));
+    if (uri.path == _appCoin) {
+      expect(uri.host, 'app.bilibili.com');
+      expect(headers, isNot(contains('Cookie')));
+      expect(fields, containsPair('access_key', 'fixture-app-access'));
+      return ApiHttpResponse(
+        finalStatus,
+        Uint8List.fromList(utf8.encode(jsonEncode({'code': appCode}))),
+        {},
+      );
+    }
     expect(uri.host, 'api.bilibili.com');
     expect(headers['Cookie'], contains('SESSDATA=fixture-session'));
     expect(fields['csrf'], 'fixture-csrf');
-    posts.add((uri: uri, fields: Map.of(fields)));
+    final challengeCoin =
+        webChallenge && uri.path == _coin && uri.query.isEmpty;
     final data = switch (uri.path) {
-      _coin when uri.query.isEmpty => {'ga_data': _challenge},
+      _coin when challengeCoin => {'ga_data': _challenge},
       _coin => null,
       _register => {
         'token': 'fixture-token',
@@ -179,10 +297,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
       uri.path == _coin && uri.hasQuery ? finalStatus : 200,
       Uint8List.fromList(
         utf8.encode(
-          jsonEncode({
-            'code': uri.path == _coin && uri.query.isEmpty ? -401 : 0,
-            'data': data,
-          }),
+          jsonEncode({'code': challengeCoin ? -401 : 0, 'data': data}),
         ),
       ),
       {},

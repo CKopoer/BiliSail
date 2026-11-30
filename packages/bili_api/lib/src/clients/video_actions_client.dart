@@ -36,7 +36,7 @@ final class ApiFavoriteFolder {
   final bool containsVideo;
 }
 
-/// Web Cookie/CSRF endpoints. No App token assumptions or mutation retries.
+/// Video interactions with Web credentials and an explicit App coin entry.
 final class VideoActionsClient {
   const VideoActionsClient(this.api, {DateTime Function() clock = DateTime.now})
     : _clock = clock;
@@ -148,13 +148,9 @@ final class VideoActionsClient {
     ApiVideoCoinToken? verification,
     ApiRequestContext? context,
   }) async {
-    _id(aid);
-    if (count < 1 || count > 2) throw ArgumentError('Invalid coin count');
     await api.submitVideoCoinForm(
       {
-        'aid': aid,
-        'multiply': '$count',
-        'select_like': '0',
+        ..._coinFields(aid, count),
         'cross_domain': 'true',
         'source': 'web_normal',
         'ga': '1',
@@ -163,6 +159,31 @@ final class VideoActionsClient {
       verifiedToken: verification?._value,
       context: context,
     );
+  }
+
+  Future<void> coinWithApp(
+    String aid,
+    int count, {
+    required String buvid,
+    required String accessToken,
+    required String accountMid,
+    ApiRequestContext? context,
+  }) async {
+    await api.requestAppJson(
+      '/x/v2/view/coin/add',
+      _coinFields(aid, count),
+      endpoint: 'video_coin_app',
+      buvid: buvid,
+      accessToken: accessToken,
+      appAccountMid: accountMid,
+      context: context,
+    );
+  }
+
+  static Map<String, String> _coinFields(String aid, int count) {
+    _id(aid);
+    if (count < 1 || count > 2) throw ArgumentError('Invalid coin count');
+    return {'aid': aid, 'multiply': '$count', 'select_like': '0'};
   }
 
   Future<ApiVideoCoinCaptcha> registerCoinCaptcha(

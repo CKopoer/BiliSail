@@ -715,6 +715,7 @@ class AppDependencies {
             VideoActionsClient(api),
             requests,
             accountScope: () => session.accountScope,
+            appCredentials: () => session.appCredentials,
           ),
         ),
         featuredPlayInfoPreparationProvider.overrideWithValue(

@@ -3,6 +3,7 @@ import 'package:bili_api/bili_api.dart';
 import '../../../core/network/api_requests.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
+import '../../auth/domain/app_session_credentials.dart';
 import '../domain/video_actions_repository.dart';
 
 final class ApiVideoActionsRepository implements VideoActionsRepository {
@@ -10,10 +11,15 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     this.client,
     this.requests, {
     required String Function() accountScope,
-  }) : _scope = accountScope;
+    this._appCredentials,
+    DateTime Function()? clock,
+  }) : _scope = accountScope,
+       _clock = clock ?? DateTime.now;
   final VideoActionsClient client;
   final ApiRequests requests;
   final String Function() _scope;
+  final AppSessionCredentials? Function()? _appCredentials;
+  final DateTime Function() _clock;
   @override
   String get accountScope => _scope();
   @override
@@ -88,6 +94,27 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
   }) async {
     final epoch = requests.sessionEpoch;
     final scope = accountScope;
+    final app = _appCredentials?.call();
+    // Choose the transport before sending the write. A rejected App write must
+    // not turn into another submission using Web credentials.
+    if (app != null &&
+        scope == 'user:${app.mid}' &&
+        app.accessToken.isNotEmpty &&
+        !app.invalid &&
+        app.expiresAt.isAfter(_clock())) {
+      await _write(
+        (ctx) => client.coinWithApp(
+          t.aid,
+          count,
+          buvid: app.buvid,
+          accessToken: app.accessToken,
+          accountMid: app.mid,
+          context: ctx,
+        ),
+        c,
+      );
+      return;
+    }
     void checkCurrent() {
       if (c.isCancelled ||
           requests.sessionEpoch != epoch ||

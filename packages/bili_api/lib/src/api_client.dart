@@ -335,14 +335,15 @@ final class BiliApiClient {
       '/x/passport-tv-login/qrcode/poll',
     };
     final passport = passportPaths.contains(path);
-    if (!passport && !feedPaths.contains(path)) {
+    final coin = path == '/x/v2/view/coin/add';
+    if (!passport && !coin && !feedPaths.contains(path)) {
       throw ArgumentError('Unsupported App destination');
     }
     if (!RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(buvid)) {
       throw ArgumentError('Invalid App device identity');
     }
     final feedback = path.startsWith('/x/feed/dislike');
-    if (feedback && (accessToken == null || accessToken.isEmpty)) {
+    if ((feedback || coin) && (accessToken == null || accessToken.isEmpty)) {
       throw ApiFailure(ApiFailureCategory.authentication, endpoint);
     }
     if (appAccountMid != null &&
@@ -375,7 +376,11 @@ final class BiliApiClient {
       'buvid': buvid,
       'app-key': 'android64',
       'env': 'prod',
-      if (path == '/x/v2/feed/index' || path == '/x/v2/feed/index/story')
+      if (coin) ...{
+        'referer': 'https://www.bilibili.com/',
+        'x-bili-aurora-zone': 'sh001',
+        if (appAccountMid != null) ...appAccountHeaders(appAccountMid),
+      } else if (path == '/x/v2/feed/index' || path == '/x/v2/feed/index/story')
         ...AndroidPhoneProfile.recommendationHeaders(
           appAccountMid,
           sessionId: _appSessionId,
@@ -388,7 +393,7 @@ final class BiliApiClient {
     );
     _riskControl.check(uri, endpoint, epoch, _clock());
     ApiHttpResponse response;
-    if (passport) {
+    if (passport || coin) {
       final transport = _transport;
       if (transport is! ApiFormTransport) {
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
@@ -448,7 +453,7 @@ final class BiliApiClient {
       }
     }
     final value = _decodeJson(response, endpoint);
-    return value == null ? const {} : _map(value, endpoint);
+    return coin || value == null ? const {} : _map(value, endpoint);
   }
 
   /// Passport login responses retain explicit captcha and verification states.

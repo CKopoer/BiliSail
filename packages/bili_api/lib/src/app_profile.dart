@@ -89,20 +89,20 @@ abstract final class AndroidPhoneProfile {
     ..._recommendationHeaders,
     'session_id': sessionId,
     'x-bili-trace-id': traceId,
-    if (accountMid != null) ...{
-      'x-bili-mid': accountMid,
-      'x-bili-aurora-eid': _auroraEid(accountMid),
-    },
+    if (accountMid != null) ...appAccountHeaders(accountMid),
   };
+}
 
-  static String _auroraEid(String accountMid) {
-    const mask = 'ad1va46a7lza';
-    final bytes = [
-      for (var index = 0; index < accountMid.length; index++)
-        accountMid.codeUnitAt(index) ^ mask.codeUnitAt(index % mask.length),
-    ];
-    return base64Encode(bytes).replaceAll('=', '');
-  }
+Map<String, String> appAccountHeaders(String accountMid) {
+  const mask = 'ad1va46a7lza';
+  final bytes = [
+    for (var index = 0; index < accountMid.length; index++)
+      accountMid.codeUnitAt(index) ^ mask.codeUnitAt(index % mask.length),
+  ];
+  return {
+    'x-bili-mid': accountMid,
+    'x-bili-aurora-eid': base64Encode(bytes).replaceAll('=', ''),
+  };
 }
 
 String _deviceToken(String value, String fallback) =>

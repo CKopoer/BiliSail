@@ -139,6 +139,7 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
       when error.requiresVerification &&
           const {
             'video_coin',
+            'video_coin_app',
             'video_coin_verification',
           }.contains(error.endpointId) =>
     const AppFailure(AppFailureKind.rateLimited, '暂时无法完成投币安全验证，请稍后重试'),
@@ -158,7 +159,8 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
     AppFailureKind.protocol,
     '服务返回了暂不支持的数据，请稍后重试',
   ),
-  ApiFailureCategory.unavailable when error.endpointId == 'video_coin' =>
+  ApiFailureCategory.unavailable
+      when const {'video_coin', 'video_coin_app'}.contains(error.endpointId) =>
     AppFailure(AppFailureKind.unknown, switch (error.businessCode) {
       -102 => '账号已被封停，无法投币',
       -104 => '硬币余额不足',
