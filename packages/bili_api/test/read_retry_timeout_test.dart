@@ -40,7 +40,7 @@ void main() {
       expect(transport.attempts, hasLength(2));
       expect(transport.attempts.map((a) => a.timeout), [
         const Duration(seconds: 2),
-        const Duration(seconds: 2),
+        const Duration(seconds: 4),
       ]);
       expect(transport.attempts.first.cancellation.isCancelled, isTrue);
       expect(transport.attempts.last.cancellation.isCancelled, isFalse);
@@ -90,12 +90,11 @@ void main() {
         throwsA(_failure(ApiFailureCategory.timeout)),
       );
       expect(transport.attempts, hasLength(3));
-      expect(
-        transport.attempts.every(
-          (a) => a.timeout == const Duration(seconds: 2),
-        ),
-        isTrue,
-      );
+      expect(transport.attempts.map((a) => a.timeout), [
+        const Duration(seconds: 2),
+        const Duration(seconds: 4),
+        const Duration(seconds: 8),
+      ]);
       expect(
         transport.attempts.every((a) => a.cancellation.isCancelled),
         isTrue,
@@ -135,8 +134,8 @@ void main() {
       final start = DateTime.utc(2026, 10, 31);
       var now = start;
       final transport = _Transport((_, index) async {
-        now = start.add(Duration(seconds: index == 0 ? 24 : 25));
-        if (index == 0) return ApiHttpResponse(503, Uint8List(0), const {});
+        now = start.add(Duration(seconds: [3, 22, 25][index]));
+        if (index < 2) return ApiHttpResponse(503, Uint8List(0), const {});
         throw const ApiFailure(ApiFailureCategory.timeout, 'transport');
       });
       final api = BiliApiClient(transport: transport, clock: () => now);
@@ -152,7 +151,8 @@ void main() {
       );
       expect(transport.attempts.map((a) => a.timeout), [
         const Duration(seconds: 2),
-        const Duration(seconds: 1),
+        const Duration(seconds: 4),
+        const Duration(seconds: 3),
       ]);
     },
   );

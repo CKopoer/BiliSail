@@ -251,6 +251,4 @@ final class _Interactions implements VideoCardOperations {
       WatchLaterResult.added;
   @override
   bool isAdded(VideoId id) => false;
-  @override
-  bool isUncertain(VideoId id) => false;
 }

@@ -207,7 +207,6 @@ class _VideoCardCoverState extends State<VideoCardCover> {
       scope?.interactions,
       scope?.hoverPlaybackEnabled,
       showAction ? scope.interactions.isAdded(widget.video.id) : null,
-      showAction ? scope.interactions.isUncertain(widget.video.id) : null,
       reduceMotion,
       Theme.of(context),
     );
@@ -288,8 +287,6 @@ class _VideoCardCoverState extends State<VideoCardCover> {
         : null;
     final busy = _busy || (toggle?.isWatchLaterBusy(widget.video.id) ?? false);
     final added = _scope?.interactions.isAdded(widget.video.id) ?? false;
-    final uncertain =
-        _scope?.interactions.isUncertain(widget.video.id) ?? false;
     return GestureDetector(
       // Disabled add actions still consume primary and middle clicks.
       onTap: () {},
@@ -300,8 +297,6 @@ class _VideoCardCoverState extends State<VideoCardCover> {
             ? toggle != null
                   ? '取消稍后再看'
                   : '已加入稍后再看'
-            : uncertain
-            ? '请在稍后再看列表核对操作结果'
             : '添加稍后再看',
         child: Material(
           color: const Color(0x99000000),
@@ -309,9 +304,7 @@ class _VideoCardCoverState extends State<VideoCardCover> {
           child: InkWell(
             key: const ValueKey('video-card-watch-later'),
             borderRadius: BorderRadius.circular(5),
-            onTap: busy || (added && toggle == null) || uncertain
-                ? null
-                : _watchLater,
+            onTap: busy || (added && toggle == null) ? null : _watchLater,
             child: SizedBox(
               width: 30,
               height: 30,

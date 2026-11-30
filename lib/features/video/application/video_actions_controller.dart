@@ -93,9 +93,7 @@ class VideoActionsController extends Notifier<VideoActionsState> {
         interaction: value,
         loading: false,
         loaded: true,
-        uncertain: Set.unmodifiable(
-          state.uncertain.where((a) => a == 'send' || a == 'watchLater'),
-        ),
+        uncertain: Set.unmodifiable(state.uncertain.where((a) => a == 'send')),
       );
     } catch (e) {
       if (!_current(generation, scope)) return;
@@ -144,12 +142,15 @@ class VideoActionsController extends Notifier<VideoActionsState> {
         state = state.copyWith(busy: false, loading: false);
         return false;
       }
+      final unknown = e is UnknownWriteOutcome;
       state = state.copyWith(
         busy: false,
-        message: e is UnknownWriteOutcome
-            ? '结果暂时无法确认，未自动重试。请核对状态后再操作。'
+        message: unknown
+            ? action == 'watchLater'
+                  ? '添加结果暂时无法确认，可刷新稍后再看列表核对或重试'
+                  : '结果暂时无法确认，未自动重试。请核对状态后再操作。'
             : _message(e),
-        uncertain: e is UnknownWriteOutcome
+        uncertain: unknown && action != 'watchLater'
             ? Set.unmodifiable({...state.uncertain, action})
             : state.uncertain,
       );

@@ -28,7 +28,6 @@ final class WatchLaterRemovalController
   final String scope;
   final _writes = <String, RequestCancellation>{};
   final _removed = <String>{};
-  final _uncertain = <String>{};
   @override
   WatchLaterRemovalState build() {
     ref.onDispose(() {
@@ -65,13 +64,12 @@ final class WatchLaterRemovalController
         _removed.contains(entry.id)) {
       return false;
     }
-    if (_uncertain.contains(entry.id)) throw const UnknownWriteOutcome();
     final repository = ref.read(homeRepositoryProvider);
     if (repository.accountScope != scope) return false;
     if (repository is! HomeWatchLaterRepository) {
       throw const AppFailure(AppFailureKind.protocol, '当前无法删除稍后再看');
     }
-    if (_writes.length >= 8 || _removed.length + _uncertain.length >= 500) {
+    if (_writes.length >= 8 || _removed.length >= 500) {
       throw const AppFailure(AppFailureKind.protocol, '本次浏览的删除操作已达上限');
     }
     final token = RequestCancellation();
@@ -92,7 +90,6 @@ final class WatchLaterRemovalController
       return true;
     } on UnknownWriteOutcome {
       if (!current()) return false;
-      _uncertain.add(entry.id);
       rethrow;
     } on AppFailure catch (failure) {
       if (!current() || failure.kind == AppFailureKind.cancelled) return false;

@@ -741,8 +741,6 @@ class _Interactions implements VideoCardOperations {
 
   @override
   bool isAdded(VideoId id) => added;
-  @override
-  bool isUncertain(VideoId id) => false;
 }
 
 class _CountingScrollController extends ScrollController {

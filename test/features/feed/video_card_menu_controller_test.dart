@@ -346,22 +346,28 @@ void main() {
     ]);
   });
   test(
-    'delete failure keeps both subtabs and unknown results are not replayed',
+    'unknown deletion keeps both subtabs and allows a manual retry',
     () async {
       final (container, repo, removals) = await _home();
       final write = removals.remove(_entry);
       final check = expectLater(write, throwsA(isA<UnknownWriteOutcome>()));
       repo.writes.single.completeError(const UnknownWriteOutcome());
       await check;
-      await expectLater(
-        removals.remove(_entry),
-        throwsA(isA<UnknownWriteOutcome>()),
-      );
       expect(repo.writes, hasLength(1));
       for (final query in [_all, _unfinished]) {
         expect(
           container.read(homeControllerProvider(query)).items.requireValue,
           [_entry],
+        );
+      }
+      final retry = removals.remove(_entry);
+      expect(repo.writes, hasLength(2));
+      repo.writes.last.complete();
+      expect(await retry, true);
+      for (final query in [_all, _unfinished]) {
+        expect(
+          container.read(homeControllerProvider(query)).items.requireValue,
+          isEmpty,
         );
       }
     },

@@ -95,6 +95,18 @@ void main() {
     expect(await controller.send('8', '测试', Duration.zero, 1, 0xffffff), false);
     expect(repo.writes, 1);
   });
+  test('watch later allows another click after an unknown outcome', () async {
+    repo.failure = const UnknownWriteOutcome();
+    expect(await controller.watchLater(), false);
+    expect(state().watchLaterAdded, false);
+    expect(state().uncertain, isNot(contains('watchLater')));
+    expect(repo.writes, 1);
+
+    repo.failure = null;
+    expect(await controller.watchLater(), true);
+    expect(state().watchLaterAdded, true);
+    expect(repo.writes, 2);
+  });
   test('account change rejects late successful write', () async {
     repo.pending = Completer<void>();
     final first = controller.toggleLike();

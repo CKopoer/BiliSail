@@ -756,8 +756,6 @@ final class _Operations implements VideoCardOperations {
   @override
   bool isAdded(VideoId id) => writes > 0;
   @override
-  bool isUncertain(VideoId id) => false;
-  @override
   Future<WatchLaterResult> addWatchLater(VideoId id) async {
     writes++;
     return pending?.future ?? WatchLaterResult.added;
@@ -777,8 +775,6 @@ final class _ToggleOperations
   Future<bool> refreshWatchLater() async => loaded;
   @override
   bool isAdded(VideoId id) => added;
-  @override
-  bool isUncertain(VideoId id) => false;
   @override
   Future<WatchLaterResult> addWatchLater(VideoId id) async {
     writes++;

@@ -127,7 +127,7 @@ final class BiliApiClient {
 
   static final _api = Uri.https('api.bilibili.com', '/');
   static final _passport = Uri.https('passport.bilibili.com', '/');
-  static const _readAttemptTimeout = Duration(seconds: 2);
+  static const _initialReadAttemptTimeout = Duration(seconds: 2);
   static const _messageSendPath = '/web_im/v1/web_im/send_msg';
   // Reuse one Web IM device ID for all sends from this client.
   late final String _messageDeviceId = [
@@ -192,9 +192,9 @@ final class BiliApiClient {
     if (_transport is! ApiHeadTransport) return null;
     final uri = Uri.https('www.bilibili.com', '/read/cv$id/');
     final remaining = deadline.difference(_clock());
-    final limit = remaining < _readAttemptTimeout
+    final limit = remaining < _initialReadAttemptTimeout
         ? remaining
-        : _readAttemptTimeout;
+        : _initialReadAttemptTimeout;
     try {
       final response = await _readAttempt(
         uri,
@@ -3755,10 +3755,10 @@ final class BiliApiClient {
           ? attempt
           : attemptBudget.used - 1;
       try {
-        // A stalled read must leave room for another attempt in the same budget.
-        final attemptTimeout = readOnly && remaining > _readAttemptTimeout
-            ? _readAttemptTimeout
+        final limit = readOnly
+            ? _initialReadAttemptTimeout * (1 << retryIndex)
             : remaining;
+        final attemptTimeout = limit < remaining ? limit : remaining;
         final response = await _readAttempt(
           uri,
           endpoint,

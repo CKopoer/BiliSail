@@ -29,7 +29,6 @@ abstract interface class VideoCardWatchLaterToggle
 abstract interface class VideoCardInteractions {
   Future<WatchLaterResult> addWatchLater(VideoId id);
   bool isAdded(VideoId id);
-  bool isUncertain(VideoId id);
 }
 
 /// Optional synchronization port for explicit deletion from the watch-later list.

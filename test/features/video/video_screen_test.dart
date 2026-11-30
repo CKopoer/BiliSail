@@ -1757,8 +1757,14 @@ void main() {
           );
           if (outcome == 'uncertain') {
             await tester.tap(targetDelete);
+            await tester.pump();
+            expect(home.writes, hasLength(2));
+            expect(tester.widget<TextButton>(targetDelete).onPressed, isNull);
+            home.writes.last.complete();
             await tester.pumpAndSettle();
-            expect(home.writes, hasLength(1));
+            expect(targetRow, findsNothing);
+            expect(tester.state(find.byType(_TrackedPlayer)), same(player));
+            expect(opened, isEmpty);
           }
         } else {
           expect(find.text('已从稍后再看删除'), findsNothing);
@@ -3258,8 +3264,6 @@ final class _RelatedCardOperations implements VideoCardOperations {
 
   @override
   bool isAdded(VideoId id) => writtenIds.contains(id);
-  @override
-  bool isUncertain(VideoId id) => false;
 }
 
 final class _ProfilePagingRepository extends Fake implements ProfileRepository {

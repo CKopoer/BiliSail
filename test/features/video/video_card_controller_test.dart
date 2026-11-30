@@ -116,7 +116,7 @@ void main() {
   );
 
   test(
-    'unknown removal clears certainty and never replays either direction',
+    'unknown removal keeps the last membership and allows a manual retry',
     () async {
       await controller.addWatchLater(id);
       watchLater.write = Completer<bool>();
@@ -124,12 +124,13 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       watchLater.write?.completeError(const UnknownWriteOutcome());
       expect(await remove, WatchLaterResult.uncertain);
-      expect(controller.isAdded(id), false);
-      expect(controller.isUncertain(id), true);
-      expect(await controller.removeWatchLater(id), WatchLaterResult.uncertain);
-      expect(await controller.addWatchLater(id), WatchLaterResult.uncertain);
-      expect(controller.beginWatchLaterRemoval(id), false);
+      expect(controller.isAdded(id), true);
+      expect(controller.isWatchLaterBusy(id), false);
       expect(watchLater.removed.length, 1);
+      watchLater.write = null;
+      expect(await controller.removeWatchLater(id), WatchLaterResult.removed);
+      expect(watchLater.removed.length, 2);
+      expect(controller.isAdded(id), false);
     },
   );
 
@@ -301,24 +302,24 @@ void main() {
     expect(await synchronized.addWatchLater(id), WatchLaterResult.busy);
     synchronized.finishWatchLaterRemoval(id, removed: true);
     expect(synchronized.isAdded(id), false);
-    expect(synchronized.isUncertain(id), false);
     expect(await synchronized.addWatchLater(id), WatchLaterResult.added);
     expect(added, [id, id]);
     expect(actions.writes, 2);
   });
 
-  test(
-    'an unknown deletion drops stale added certainty and blocks another add',
-    () async {
-      expect(await controller.addWatchLater(id), WatchLaterResult.added);
-      expect(controller.beginWatchLaterRemoval(id), true);
-      controller.finishWatchLaterRemoval(id, uncertain: true);
-      expect(controller.isAdded(id), false);
-      expect(controller.isUncertain(id), true);
-      expect(await controller.addWatchLater(id), WatchLaterResult.uncertain);
-      expect(actions.writes, 1);
-    },
-  );
+  test('an unknown list deletion invalidates the membership cache', () async {
+    watchLater.read = Completer<Map<VideoId, String>>()..complete({id: '42'});
+    expect(await controller.refreshWatchLater(), true);
+    expect(controller.beginWatchLaterRemoval(id), true);
+    controller.finishWatchLaterRemoval(id, uncertain: true);
+    expect(controller.isAdded(id), true);
+    watchLater.read = null;
+    expect(await controller.refreshWatchLater(), true);
+    expect(watchLater.reads, 2);
+    expect(controller.isAdded(id), false);
+    expect(await controller.addWatchLater(id), WatchLaterResult.added);
+    expect(actions.writes, 1);
+  });
 
   test('pending add and explicit delete cannot overlap', () async {
     actions.pending = Completer<void>();
@@ -333,18 +334,35 @@ void main() {
   });
 
   test(
-    'busy and unknown results prevent duplicate or automatic writes',
+    'add only blocks while pending and never retries automatically',
     () async {
       actions.pending = Completer<void>();
       final write = controller.addWatchLater(id);
       expect(await controller.addWatchLater(id), WatchLaterResult.busy);
       actions.pending!.completeError(const UnknownWriteOutcome());
       expect(await write, WatchLaterResult.uncertain);
-      expect(await controller.addWatchLater(id), WatchLaterResult.uncertain);
+      expect(controller.isWatchLaterBusy(id), false);
       expect(actions.writes, 1);
-      expect(controller.isUncertain(id), true);
+      actions.pending = null;
+      expect(await controller.addWatchLater(id), WatchLaterResult.added);
+      expect(actions.writes, 2);
     },
   );
+
+  test('a refreshed list confirms an add whose response was lost', () async {
+    expect(await controller.refreshWatchLater(), true);
+    actions.pending = Completer<void>();
+    final write = controller.addWatchLater(id);
+    actions.pending!.completeError(const UnknownWriteOutcome());
+    expect(await write, WatchLaterResult.uncertain);
+    expect(controller.isAdded(id), false);
+    watchLater.read = Completer<Map<VideoId, String>>()..complete({id: '42'});
+    expect(await controller.refreshWatchLater(), true);
+    expect(watchLater.reads, 2);
+    expect(controller.isAdded(id), true);
+    expect(await controller.addWatchLater(id), WatchLaterResult.alreadyAdded);
+    expect(actions.writes, 1);
+  });
 
   test(
     'account transition disposes reads and writes and resets added state',

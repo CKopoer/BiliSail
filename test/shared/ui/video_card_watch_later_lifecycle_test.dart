@@ -110,8 +110,6 @@ class _Operations implements VideoCardOperations, VideoCardWatchLaterToggle {
   @override
   bool isAdded(VideoId id) => added;
   @override
-  bool isUncertain(VideoId id) => false;
-  @override
   bool isWatchLaterBusy(VideoId id) => false;
   @override
   Future<bool> refreshWatchLater() async => true;

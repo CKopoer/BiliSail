@@ -408,8 +408,6 @@ final class _Operations implements VideoCardOperations {
   @override
   bool isAdded(VideoId id) => false;
   @override
-  bool isUncertain(VideoId id) => false;
-  @override
   Future<WatchLaterResult> addWatchLater(VideoId id) async =>
       WatchLaterResult.added;
 }

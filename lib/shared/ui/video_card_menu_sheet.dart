@@ -102,7 +102,7 @@ String? watchLaterResultMessage(
   WatchLaterResult.added || WatchLaterResult.alreadyAdded => '已加入稍后再看',
   WatchLaterResult.removed => '已取消稍后再看',
   WatchLaterResult.signIn => '请先登录后再操作稍后再看',
-  WatchLaterResult.uncertain => '操作结果暂时无法确认，请在稍后再看列表核对',
+  WatchLaterResult.uncertain => '操作结果暂时无法确认，可刷新稍后再看列表核对或重试',
   WatchLaterResult.failed => removing ? '取消失败，请稍后重试' : '添加失败，请稍后重试',
   WatchLaterResult.busy || WatchLaterResult.cancelled => null,
 };

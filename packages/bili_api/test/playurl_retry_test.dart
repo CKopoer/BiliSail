@@ -256,7 +256,10 @@ void main() {
         '80',
         '80',
       ]);
-      expect(transport.timeouts, everyElement(const Duration(seconds: 2)));
+      expect(transport.timeouts, [
+        const Duration(seconds: 2),
+        const Duration(seconds: 4),
+      ]);
     });
   }
 
@@ -354,6 +357,11 @@ void main() {
     expect(info.dashVideo, hasLength(1));
     expect(transport.plays, hasLength(3));
     expect(transport.navs, 2);
+    expect(transport.timeouts, [
+      const Duration(seconds: 2),
+      const Duration(seconds: 4),
+      const Duration(seconds: 8),
+    ]);
   });
 
   test('WBI cannot issue a fourth playurl request after exhaustion', () async {
