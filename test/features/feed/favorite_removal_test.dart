@@ -231,7 +231,7 @@ void main() {
     );
 
     test(
-      'uncertain folder=$deleteFolder waits for refresh before another write',
+      'uncertain folder=$deleteFolder keeps the item and allows a manual retry',
       () async {
         final repo = _Repository();
         final query = _query(folders: deleteFolder);
@@ -254,17 +254,11 @@ void main() {
         );
         repo.pendingWrite.completeError(const UnknownWriteOutcome());
         await assertion;
-        await expectLater(remove(), throwsA(isA<UnknownWriteOutcome>()));
         expect(repo.writes, 1);
         expect(
           container.read(homeControllerProvider(query)).items.requireValue,
           contains(deleteFolder ? _folder : _video),
         );
-        final refresh = controller.refresh();
-        repo.pendingRead!.complete(
-          HomePage([deleteFolder ? _folder : _video], hasMore: false),
-        );
-        await refresh;
         repo.pendingWrite = Completer<void>();
         final retry = remove();
         repo.pendingWrite.complete();

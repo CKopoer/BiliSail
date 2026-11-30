@@ -112,9 +112,12 @@ class _VideoDanmakuComposerState extends ConsumerState<VideoDanmakuComposer> {
   Widget build(BuildContext context) {
     final aid = widget.detail.aid;
     if (aid == null) return const SizedBox.shrink();
-    final state = ref.watch(
-      videoActionsControllerProvider((id: widget.detail.summary.id, aid: aid)),
-    );
+    final provider = videoActionsControllerProvider((
+      id: widget.detail.summary.id,
+      aid: aid,
+    ));
+    final state = ref.watch(provider);
+    final uncertain = state.uncertain.contains('send');
     final session = ref.watch(playbackSessionProvider);
     return Container(
       height: (MediaQuery.textScalerOf(context).scale(12) + 20).clamp(
@@ -163,15 +166,24 @@ class _VideoDanmakuComposerState extends ConsumerState<VideoDanmakuComposer> {
               ),
             ),
           ),
-          TextButton(
-            onPressed: state.busy || state.uncertain.contains('send')
-                ? null
-                : _send,
-            child: Text(
-              state.busy ? '发送中' : '发送',
-              style: const TextStyle(fontSize: 12),
+          if (uncertain)
+            Tooltip(
+              message: '核对上一条弹幕的发送结果后恢复发送',
+              child: TextButton(
+                onPressed: state.busy
+                    ? null
+                    : ref.read(provider.notifier).acknowledgeDanmaku,
+                child: const Text('已核对', style: TextStyle(fontSize: 12)),
+              ),
+            )
+          else
+            TextButton(
+              onPressed: state.busy ? null : _send,
+              child: Text(
+                state.busy ? '发送中' : '发送',
+                style: const TextStyle(fontSize: 12),
+              ),
             ),
-          ),
         ],
       ),
     );

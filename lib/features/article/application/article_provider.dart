@@ -66,12 +66,7 @@ int _watchAccount(Ref ref) {
       .$3;
 }
 
-typedef ArticleFavoriteState = ({
-  bool busy,
-  bool? favorite,
-  int? count,
-  bool uncertain,
-});
+typedef ArticleFavoriteState = ({bool busy, bool? favorite, int? count});
 final articleFavoriteProvider = NotifierProvider.autoDispose
     .family<ArticleFavoriteController, ArticleFavoriteState, ArticleAddress>(
       ArticleFavoriteController.new,
@@ -88,14 +83,13 @@ class ArticleFavoriteController extends Notifier<ArticleFavoriteState> {
     _epoch = _watchAccount(ref);
     _cancellation = RequestCancellation();
     ref.onDispose(_cancellation.cancel);
-    return (busy: false, favorite: null, count: null, uncertain: false);
+    return (busy: false, favorite: null, count: null);
   }
 
   Future<String?> toggle(bool initialFavorite, int? initialCount) async {
     final repository = ref.read(articleRepositoryProvider);
     if (repository == null ||
         state.busy ||
-        state.uncertain ||
         !ref.read(authControllerProvider).isSignedIn) {
       return null;
     }
@@ -107,12 +101,7 @@ class ArticleFavoriteController extends Notifier<ArticleFavoriteState> {
     final previous = state;
     final current = previous.favorite ?? initialFavorite;
     final count = previous.count ?? initialCount;
-    state = (
-      busy: true,
-      favorite: previous.favorite,
-      count: previous.count,
-      uncertain: false,
-    );
+    state = (busy: true, favorite: previous.favorite, count: previous.count);
     try {
       await repository.setFavorite(address, !current, cancellation);
       if (!active()) return null;
@@ -122,7 +111,6 @@ class ArticleFavoriteController extends Notifier<ArticleFavoriteState> {
         count: count == null
             ? null
             : (count + (current ? -1 : 1)).clamp(0, 0x7fffffffffffffff),
-        uncertain: false,
       );
       return null;
     } catch (error) {
@@ -134,13 +122,8 @@ class ArticleFavoriteController extends Notifier<ArticleFavoriteState> {
             AppFailureKind.timeout,
             AppFailureKind.protocol,
           }.contains(error.kind);
-      state = (
-        busy: false,
-        favorite: previous.favorite,
-        count: previous.count,
-        uncertain: uncertain,
-      );
-      if (uncertain) return '收藏结果未确认，请刷新后核对';
+      state = (busy: false, favorite: previous.favorite, count: previous.count);
+      if (uncertain) return '收藏结果暂未确认，可刷新核对或手动重试';
       return error.kind == AppFailureKind.cancelled ? null : error.message;
     }
   }

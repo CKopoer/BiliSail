@@ -123,7 +123,7 @@ class DynamicManagementController extends Notifier<DynamicManagementState> {
       return true;
     } catch (e) {
       if (!current()) return false;
-      if (write && e is DynamicWriteUncertain) {
+      if (write && action != 'remove' && e is DynamicWriteUncertain) {
         ref.read(dynamicContentProvider.notifier).lock(id, action);
       }
       state = DynamicManagementState(
@@ -278,8 +278,16 @@ class DynamicManagementController extends Notifier<DynamicManagementState> {
     return ok ? result : null;
   }
 
-  Future<bool> shareMessage(DynamicPost post, UserId receiver) => _run(
-    'share:${receiver.value}',
-    (_, m, c) => m.shareMessage(post, receiver, c),
-  );
+  Future<bool> shareMessage(
+    DynamicPost post,
+    UserId receiver, {
+    bool confirmedUnsent = false,
+  }) {
+    if (state.busy || post.id != id) return Future.value(false);
+    final action = 'share:${receiver.value}';
+    if (confirmedUnsent) {
+      ref.read(dynamicContentProvider.notifier).unlock(id, {action});
+    }
+    return _run(action, (_, m, c) => m.shareMessage(post, receiver, c));
+  }
 }

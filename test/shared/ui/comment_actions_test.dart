@@ -88,7 +88,7 @@ void main() {
     },
   );
 
-  test('uncertain delete blocks replay and a late response cannot update another session', () async {
+  test('uncertain delete can be retried and ignores a late response after a session change', () async {
     final repo = _Comments(upper: const UserId('7'));
     final provider = videoCommentsControllerProvider('42');
     final container = ProviderContainer(
@@ -106,11 +106,10 @@ void main() {
     final first = controller.deleteComment('10');
     repo.pending!.completeError(const CommentWriteUncertain());
     expect(await first, isFalse);
-    expect(await controller.deleteComment('10'), isFalse);
     expect(repo.writes, ['delete:10']);
-    await controller.load(refresh: true);
     repo.pending = Completer<void>();
     final second = controller.deleteComment('10');
+    expect(repo.writes, ['delete:10', 'delete:10']);
     repo.sessionEpoch++;
     repo.pending!.complete();
     expect(await second, isFalse);

@@ -141,12 +141,25 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
   Future<void> _coin() async {
     final target = _target;
     if (target == null) return;
-    final state = ref.read(videoActionsControllerProvider(target));
+    final provider = videoActionsControllerProvider(target);
+    final state = ref.read(provider);
     if (!state.signedIn) {
       widget.onLogin();
       return;
     }
     final current = _currentOperation();
+    if (state.uncertain.contains('coin')) {
+      await ref.read(provider.notifier).refresh();
+      if (current()) {
+        final refreshed = ref.read(provider);
+        _notice(
+          refreshed.uncertain.contains('coin')
+              ? refreshed.message ?? '暂时无法核对投币状态，请重试'
+              : '已刷新投币状态，请核对后再投币',
+        );
+      }
+      return;
+    }
     final available = state.remainingCoins(widget.detail.coinLimit);
     if (available == 0) {
       _notice('已为这个视频投币');
@@ -264,9 +277,9 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     final state = ref.read(videoActionsControllerProvider(target));
     if (_interaction != null || state.busy) return CommandOutcome.busy;
     final allowed = switch (action) {
-      ShortcutAction.likeVideo => _enabled(state, 'like', needsState: true),
-      ShortcutAction.coinVideo => _enabled(state, 'coin', needsState: true),
-      ShortcutAction.favoriteVideo => _enabled(state, 'favorite'),
+      ShortcutAction.likeVideo ||
+      ShortcutAction.coinVideo => _enabled(state, needsState: true),
+      ShortcutAction.favoriteVideo => _enabled(state),
       _ => false,
     };
     if (!allowed) return CommandOutcome.noOp;
@@ -286,15 +299,10 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     }
   }
 
-  bool _enabled(
-    VideoActionsState state,
-    String action, {
-    bool needsState = false,
-  }) =>
+  bool _enabled(VideoActionsState state, {bool needsState = false}) =>
       _target != null &&
       _interaction == null &&
       !state.busy &&
-      !state.uncertain.contains(action) &&
       (!state.signedIn || !needsState || state.loaded && !state.loading);
 
   void _refresh() {
@@ -401,8 +409,8 @@ class VideoActionsBar extends StatelessWidget {
     if (view == null) return const SizedBox.shrink();
     final owner = view.owner;
     final state = view.state;
-    bool enabled(String action, {bool needsState = false}) =>
-        owner._enabled(state, action, needsState: needsState);
+    bool enabled({bool needsState = false}) =>
+        owner._enabled(state, needsState: needsState);
     if (menuOnly) {
       return PopupMenuButton<String>(
         tooltip: '更多',
@@ -425,7 +433,7 @@ class VideoActionsBar extends StatelessWidget {
             const PopupMenuItem(value: 'download', child: Text('下载视频')),
           PopupMenuItem(
             value: 'watchLater',
-            enabled: enabled('watchLater') && !state.watchLaterAdded,
+            enabled: enabled() && !state.watchLaterAdded,
             child: Text(state.watchLaterAdded ? '已加入稍后再看' : '稍后再看'),
           ),
           const PopupMenuItem(value: 'reload', child: Text('重新加载')),
@@ -469,6 +477,7 @@ class VideoActionsBar extends StatelessWidget {
     final selectionKey = ValueKey((detail.summary.id, state.loaded));
     final likes = compactCount(detail.likeCount ?? detail.summary.likeCount);
     final coins = compactCount(detail.coinCount);
+    final coinUncertain = state.uncertain.contains('coin');
     final favorites = compactCount(detail.favoriteCount);
     return SizedBox(
       height: heightFor(context),
@@ -484,7 +493,7 @@ class VideoActionsBar extends StatelessWidget {
               ),
               state.interaction.liked ? '已点赞' : '点赞 $likes',
               likes,
-              enabled('like', needsState: true)
+              enabled(needsState: true)
                   ? () => owner._invoke(ShortcutAction.likeVideo)
                   : null,
               selected: state.interaction.liked,
@@ -495,11 +504,13 @@ class VideoActionsBar extends StatelessWidget {
                 key: selectionKey,
                 selected: state.interaction.coins > 0,
               ),
-              state.interaction.coins > 0
+              coinUncertain
+                  ? '核对投币状态'
+                  : state.interaction.coins > 0
                   ? '已投 ${state.interaction.coins} 枚'
                   : '投币 $coins',
-              coins,
-              enabled('coin', needsState: true)
+              coinUncertain ? '核对' : coins,
+              enabled(needsState: true)
                   ? () => owner._invoke(ShortcutAction.coinVideo)
                   : null,
               selected: state.interaction.coins > 0,
@@ -512,7 +523,7 @@ class VideoActionsBar extends StatelessWidget {
               ),
               state.interaction.favorited ? '已收藏' : '收藏 $favorites',
               favorites,
-              enabled('favorite')
+              enabled()
                   ? () => owner._invoke(ShortcutAction.favoriteVideo)
                   : null,
               selected: state.interaction.favorited,
@@ -584,17 +595,15 @@ class FeaturedVideoActions extends StatelessWidget {
         .dependOnInheritedWidgetOfExactType<_VideoActionsView>();
     if (view == null) return const SizedBox.shrink();
     final interaction = view.state.interaction;
+    final coinUncertain = view.state.uncertain.contains('coin');
     final detail = view.detail;
     final selectionKey = ValueKey((detail.summary.id, view.state.loaded));
     final owner = view.owner;
     final height = actionHeight(context);
     final buttonWidth = horizontal ? _horizontalButtonWidth : width;
 
-    VoidCallback? onAction(
-      ShortcutAction action,
-      String name, {
-      bool needsState = false,
-    }) => owner._enabled(view.state, name, needsState: needsState)
+    VoidCallback? onAction(ShortcutAction action, {bool needsState = false}) =>
+        owner._enabled(view.state, needsState: needsState)
         ? () => owner._invoke(action)
         : null;
 
@@ -603,6 +612,7 @@ class FeaturedVideoActions extends StatelessWidget {
       required String label,
       required int? count,
       required VoidCallback? onPressed,
+      String? caption,
       bool selected = false,
     }) => SizedBox(
       width: buttonWidth,
@@ -635,7 +645,7 @@ class FeaturedVideoActions extends StatelessWidget {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      compactCount(count),
+                      caption ?? compactCount(count),
                       style: const TextStyle(fontSize: 11, height: 1),
                     ),
                   ),
@@ -659,11 +669,7 @@ class FeaturedVideoActions extends StatelessWidget {
           ),
           label: interaction.liked ? '已点赞' : '点赞',
           count: detail.likeCount ?? detail.summary.likeCount,
-          onPressed: onAction(
-            ShortcutAction.likeVideo,
-            'like',
-            needsState: true,
-          ),
+          onPressed: onAction(ShortcutAction.likeVideo, needsState: true),
           selected: interaction.liked,
         ),
         action(
@@ -672,13 +678,14 @@ class FeaturedVideoActions extends StatelessWidget {
             key: selectionKey,
             selected: interaction.coins > 0,
           ),
-          label: interaction.coins > 0 ? '已投 ${interaction.coins} 枚' : '投币',
+          label: coinUncertain
+              ? '核对投币状态'
+              : interaction.coins > 0
+              ? '已投 ${interaction.coins} 枚'
+              : '投币',
           count: detail.coinCount,
-          onPressed: onAction(
-            ShortcutAction.coinVideo,
-            'coin',
-            needsState: true,
-          ),
+          caption: coinUncertain ? '核对' : null,
+          onPressed: onAction(ShortcutAction.coinVideo, needsState: true),
           selected: interaction.coins > 0,
         ),
         action(
@@ -689,7 +696,7 @@ class FeaturedVideoActions extends StatelessWidget {
           ),
           label: interaction.favorited ? '已收藏' : '收藏',
           count: detail.favoriteCount,
-          onPressed: onAction(ShortcutAction.favoriteVideo, 'favorite'),
+          onPressed: onAction(ShortcutAction.favoriteVideo),
           selected: interaction.favorited,
         ),
         action(

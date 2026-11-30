@@ -129,22 +129,22 @@ void main() {
     },
   );
   test(
-    'unknown recommendation outcome blocks repeated explicit submission',
+    'unknown recommendation outcome allows another explicit submission',
     () async {
       final (container, repo, controller) = await _feed();
       final write = controller.rejectRecommendation(_video);
       final check = expectLater(write, throwsA(isA<UnknownWriteOutcome>()));
       repo.writes.single.completeError(const UnknownWriteOutcome());
       await check;
-      await expectLater(
-        controller.rejectRecommendation(_video),
-        throwsA(isA<UnknownWriteOutcome>()),
-      );
       expect(repo.writes, hasLength(1));
       expect(container.read(feedControllerProvider).items.requireValue, [
         _video,
       ]);
       expect(container.read(feedControllerProvider).rejected, isEmpty);
+      final retry = controller.rejectRecommendation(_video);
+      expect(repo.writes, hasLength(2));
+      repo.writes.last.complete();
+      expect(await retry, true);
     },
   );
   test(
@@ -230,7 +230,7 @@ void main() {
   );
   for (final unknown in [false, true]) {
     test(
-      'undo failure keeps feedback and unknown outcome prevents replay: $unknown',
+      'undo failure keeps feedback until a manual retry succeeds: $unknown',
       () async {
         final (container, repo, controller) = await _feed();
         final reject = controller.rejectRecommendation(_video);
@@ -245,20 +245,11 @@ void main() {
         await check;
         expect(container.read(feedControllerProvider).rejected, {_video.id});
         expect(container.read(feedControllerProvider).rejecting, isEmpty);
-        if (unknown) {
-          expect(container.read(feedControllerProvider).uncertainRestorations, {
-            _video.id,
-          });
-          await expectLater(
-            controller.undoRecommendationFeedback(_video.id),
-            throwsA(isA<UnknownWriteOutcome>()),
-          );
-          expect(repo.writes, hasLength(2));
-        } else {
-          final retry = controller.undoRecommendationFeedback(_video.id);
-          repo.writes.last.complete();
-          expect(await retry, true);
-        }
+        expect(repo.writes, hasLength(2));
+        final retry = controller.undoRecommendationFeedback(_video.id);
+        expect(repo.writes, hasLength(3));
+        repo.writes.last.complete();
+        expect(await retry, true);
       },
     );
   }

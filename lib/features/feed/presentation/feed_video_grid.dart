@@ -98,7 +98,7 @@ final class FeedVideoGrid extends ConsumerWidget {
   }
 }
 
-typedef _FeedbackState = ({bool rejected, bool busy, bool uncertain});
+typedef _FeedbackState = ({bool rejected, bool busy});
 
 final class _FeedVideoCard extends ConsumerStatefulWidget {
   const _FeedVideoCard({
@@ -258,7 +258,7 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
         _card = null;
       }
     }
-    var feedback = (rejected: false, busy: false, uncertain: false);
+    var feedback = (rejected: false, busy: false);
     if (widget.recommended) {
       final controller = ref.watch(feedControllerProvider.notifier);
       feedback = ref.watch(
@@ -270,7 +270,6 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
           return (
             rejected: state.rejected.contains(widget.video.id),
             busy: state.rejecting.contains(widget.video.id),
-            uncertain: state.uncertainRestorations.contains(widget.video.id),
           );
         }),
       );
@@ -292,9 +291,7 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
       feedback: feedback.rejected
           ? VideoCardFeedback(
               busy: feedback.busy,
-              onUndo: feedback.uncertain
-                  ? null
-                  : () => widget.onUndo(widget.video.id),
+              onUndo: () => widget.onUndo(widget.video.id),
             )
           : null,
       menu: widget.recommended

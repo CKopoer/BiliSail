@@ -163,8 +163,7 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           history.hasMore &&
           !history.loadingMore &&
           history.pageError == null &&
-          !history.writeBusy &&
-          !history.writeUncertain,
+          !history.writeBusy,
       contentVersion: history.items,
       onLoadMore: controller.loadMore,
       onRefresh: controller.refresh,
@@ -254,7 +253,7 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                           : controller.selectCategory,
                                     ),
                                     if (history.writeUncertain)
-                                      const Text('操作结果待确认，请刷新核对'),
+                                      const Text('清空结果待确认，请刷新核对'),
                                   ],
                                 ),
                               ),
@@ -471,9 +470,7 @@ final class _HistoryEntriesSliver extends ConsumerWidget {
     );
     final controller = ref.read(historyProvider.notifier);
     final writeBlocked = ref.watch(
-      historyProvider.select(
-        (state) => state.writeBusy || state.writeUncertain,
-      ),
+      historyProvider.select((state) => state.writeBusy),
     );
     return items.when(
       loading: () => const SliverToBoxAdapter(

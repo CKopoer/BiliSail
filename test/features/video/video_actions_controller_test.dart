@@ -70,30 +70,60 @@ void main() {
     },
   );
   test(
-    'unknown result blocks replay until a successful read reconciles',
+    'uncertain coin write requires a successful read before another submission',
     () async {
       repo.failure = const UnknownWriteOutcome();
-      expect(await controller.toggleLike(), false);
-      expect(state().uncertain, contains('like'));
-      expect(await controller.toggleLike(), false);
+      expect(await controller.coin(1, limit: 2), false);
+      expect(state().uncertain, contains('coin'));
+      expect(await controller.coin(1, limit: 2), false);
       expect(repo.writes, 1);
       repo.failure = null;
-      repo.value = const VideoInteraction(liked: true);
+      repo.value = const VideoInteraction(coins: 1);
       await controller.refresh();
-      expect(state().interaction.liked, true);
+      expect(state().interaction.coins, 1);
       expect(state().uncertain, isEmpty);
-      expect(await controller.toggleLike(), true);
+      expect(await controller.coin(1, limit: 2), true);
       expect(repo.writes, 2);
     },
   );
-  test('sending cannot be reconciled by video interaction reads', () async {
-    repo.failure = const UnknownWriteOutcome();
-    expect(await controller.send('8', '测试', Duration.zero, 1, 0xffffff), false);
-    repo.failure = null;
-    await controller.refresh();
-    expect(state().uncertain, contains('send'));
-    expect(await controller.send('8', '测试', Duration.zero, 1, 0xffffff), false);
-    expect(repo.writes, 1);
+  test(
+    'danmaku retries need explicit acknowledgement and a new send',
+    () async {
+      repo.failure = const UnknownWriteOutcome();
+      expect(
+        await controller.send('8', '测试', Duration.zero, 1, 0xffffff),
+        false,
+      );
+      repo.failure = null;
+      await controller.refresh();
+      expect(state().uncertain, contains('send'));
+      expect(
+        await controller.send('8', '测试', Duration.zero, 1, 0xffffff),
+        false,
+      );
+      expect(repo.writes, 1);
+      controller.acknowledgeDanmaku();
+      expect(state().uncertain, isEmpty);
+      expect(repo.writes, 1);
+      expect(
+        await controller.send('8', '测试', Duration.zero, 1, 0xffffff),
+        true,
+      );
+      expect(repo.writes, 2);
+    },
+  );
+  test('unknown like and favorite writes allow a new user action', () async {
+    for (final write in [
+      controller.toggleLike,
+      () => controller.favorite(const [], {'42'}),
+    ]) {
+      repo.failure = const UnknownWriteOutcome();
+      expect(await write(), false);
+      expect(state().uncertain, isEmpty);
+      repo.failure = null;
+      expect(await write(), true);
+    }
+    expect(repo.writes, 4);
   });
   test('watch later allows another click after an unknown outcome', () async {
     repo.failure = const UnknownWriteOutcome();

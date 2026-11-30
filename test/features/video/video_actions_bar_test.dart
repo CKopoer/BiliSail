@@ -227,6 +227,27 @@ void main() {
       expect(findMaterialTooltip('已投 2 枚'), findsOneWidget);
     },
   );
+  testWidgets('an uncertain coin action becomes a read-only status check', (
+    tester,
+  ) async {
+    enableDesktopWindowing(tester);
+    final repo = FakeActions()..pending = Completer<void>();
+    await pumpActions(tester, repo, signedIn: true);
+    await tester.tap(findMaterialTooltip('投币 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 枚'));
+    await tester.pumpAndSettle();
+    repo.pending!.completeError(const UnknownWriteOutcome());
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'coin:1']);
+
+    await tester.tap(findMaterialTooltip('核对投币状态'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'coin:1', 'load']);
+    expect(find.text('为视频投币'), findsNothing);
+    expect(findMaterialTooltip('投币 0'), findsOneWidget);
+  });
+
   testWidgets('Android reposts only allow one coin', (tester) async {
     final repo = FakeActions();
     await pumpActions(

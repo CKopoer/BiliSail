@@ -189,23 +189,35 @@ void main() {
     expect(harness.state.message, isNull);
   });
 
-  test('unknown write outcome never retries or claims success', () async {
-    final harness = _Harness();
-    addTearDown(harness.dispose);
-    harness.repository.failure = const PgcDanmakuWriteUncertain();
-    expect(
-      await harness.controller.send('maybe sent', mode: 1, color: 0xffffff),
-      false,
-    );
-    expect(harness.state.uncertain, true);
-    expect(harness.state.message, contains('未自动重试'));
-    expect(
-      await harness.controller.send('maybe sent', mode: 1, color: 0xffffff),
-      false,
-    );
-    expect(harness.repository.calls, 1);
-    expect(harness.session.sent, isEmpty);
-  });
+  test(
+    'unknown write needs acknowledgement before the next explicit send',
+    () async {
+      final harness = _Harness();
+      addTearDown(harness.dispose);
+      harness.repository.failure = const PgcDanmakuWriteUncertain();
+      expect(
+        await harness.controller.send('maybe sent', mode: 1, color: 0xffffff),
+        false,
+      );
+      expect(harness.state.uncertain, true);
+      expect(harness.state.message, contains('未自动重试'));
+      expect(
+        await harness.controller.send('maybe sent', mode: 1, color: 0xffffff),
+        false,
+      );
+      expect(harness.repository.calls, 1);
+      expect(harness.session.sent, isEmpty);
+      harness.repository.failure = null;
+      harness.controller.acknowledgeUncertain();
+      expect(harness.repository.calls, 1);
+      expect(harness.state.uncertain, false);
+      expect(
+        await harness.controller.send('retry', mode: 1, color: 0xffffff),
+        true,
+      );
+      expect(harness.repository.calls, 2);
+    },
+  );
 
   testWidgets('PGC style survives composer replacement before sending', (
     tester,
@@ -237,6 +249,29 @@ void main() {
     expect(harness.session.sent.single.mode, 4);
     expect(harness.session.sent.single.color, 0x00a1d6);
   });
+
+  testWidgets(
+    'PGC result check keeps the draft and sends only on a new click',
+    (tester) async {
+      final harness = _Harness();
+      addTearDown(harness.dispose);
+      await _pumpComposer(tester, harness);
+      harness.repository.failure = const PgcDanmakuWriteUncertain();
+      await tester.enterText(find.byType(TextField), '保留草稿');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(harness.repository.calls, 1);
+      expect(find.text('保留草稿'), findsOneWidget);
+      harness.repository.failure = null;
+      await tester.tap(find.text('已核对'));
+      await tester.pumpAndSettle();
+      expect(harness.repository.calls, 1);
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(harness.repository.calls, 2);
+      expect(find.text('弹幕已发送'), findsOneWidget);
+    },
+  );
 
   testWidgets('guest composer requests login without writing', (tester) async {
     final harness = _Harness(signedIn: false);

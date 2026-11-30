@@ -1356,11 +1356,7 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
 
   bool _busy(WidgetRef ref) => ref.watch(
     widget.provider.select(
-      (state) =>
-          state.busy ||
-          state.loading ||
-          state.replyLoading ||
-          state.uncertain.contains('like:${widget.comment.id}'),
+      (state) => state.busy || state.loading || state.replyLoading,
     ),
   );
 

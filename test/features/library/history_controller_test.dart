@@ -430,7 +430,9 @@ void main() {
       },
     );
     test(
-      '${clear ? 'clear' : 'delete'} uncertain outcome requires a successful refresh',
+      clear
+          ? 'uncertain clear only blocks another clear until a successful refresh'
+          : 'uncertain delete allows a manual retry without a refresh',
       () async {
         await loaded();
         final pending = write();
@@ -446,9 +448,32 @@ void main() {
           container.read(historyProvider).items.requireValue,
           hasLength(3),
         );
+        final controller = container.read(historyProvider.notifier);
+        if (!clear) {
+          expect(container.read(historyProvider).writeUncertain, false);
+          expect(repository.writes, hasLength(1));
+          final retry = write();
+          expect(repository.writes, hasLength(2));
+          repository.writes.last.result.complete();
+          expect(await retry, true);
+          return;
+        }
         await expectLater(write(), throwsA(isA<HistoryWriteUncertain>()));
         expect(repository.writes, hasLength(1));
-        final controller = container.read(historyProvider.notifier);
+        final delete = controller.delete(
+          container.read(historyProvider).items.requireValue.first,
+        );
+        expect(repository.writes, hasLength(2));
+        repository.writes.last.result.complete();
+        expect(await delete, true);
+        expect(container.read(historyProvider).writeUncertain, true);
+        final page = controller.loadMore();
+        expect(repository.calls.last.cursor, 'first');
+        repository.calls.last.result.complete(
+          WatchHistoryPage([entry('4')], hasMore: false),
+        );
+        await page;
+        expect(container.read(historyProvider).writeUncertain, true);
         final failed = controller.refresh();
         repository.calls.last.result.completeError(
           const AppFailure(AppFailureKind.network, '网络错误'),

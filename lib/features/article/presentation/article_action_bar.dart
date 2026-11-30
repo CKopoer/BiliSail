@@ -115,10 +115,7 @@ class ArticleActionBar extends ConsumerWidget {
                     saved == true ? '取消收藏' : '收藏',
                     saved == true ? Icons.star : Icons.star_border,
                     savedCount,
-                    saved == null ||
-                            address == null ||
-                            favorite?.busy == true ||
-                            favorite?.uncertain == true
+                    saved == null || address == null || favorite?.busy == true
                         ? null
                         : () async {
                             if (!signedIn) return onLogin();

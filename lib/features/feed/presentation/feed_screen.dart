@@ -409,7 +409,7 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
       if (mounted &&
           widget.channel == HomeChannel.recommended &&
           WorkspaceActivity.isActive(context)) {
-        showAppNotice(context, '反馈结果暂时无法确认，请刷新列表核对');
+        showAppNotice(context, '反馈结果暂时无法确认，可手动重试');
       }
     } on AppFailure catch (failure) {
       if (mounted &&
@@ -429,7 +429,7 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
       if (mounted &&
           widget.channel == HomeChannel.recommended &&
           WorkspaceActivity.isActive(context)) {
-        showAppNotice(context, '撤销结果暂时无法确认，请稍后刷新核对');
+        showAppNotice(context, '撤销结果暂时无法确认，可手动重试');
       }
     } on AppFailure catch (failure) {
       if (mounted &&

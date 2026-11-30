@@ -278,12 +278,6 @@ class CommentsController extends Notifier<CommentsState> {
     return changed == null ? entries : List.unmodifiable(changed);
   }
 
-  static bool _confirmsAction(CommentEntry comment, String key) =>
-      key == 'like:${comment.id}' ||
-      key == 'pin:${comment.id}' ||
-      key == 'delete:${comment.id}' ||
-      comment.replies.any((reply) => _confirmsAction(reply, key));
-
   static String? _error(Object e) => e is AppFailure
       ? e.kind == AppFailureKind.cancelled
             ? null
@@ -343,11 +337,6 @@ class CommentsController extends Notifier<CommentsState> {
         hasMore:
             p.hasMore && items.length > previousCount && items.length < 500,
         loading: false,
-        uncertain: Set.unmodifiable(
-          state.uncertain.where(
-            (v) => !p.items.any((c) => _confirmsAction(c, v)),
-          ),
-        ),
       );
     } catch (e) {
       if (_current(generation, scope, epoch)) {
@@ -481,11 +470,6 @@ class CommentsController extends Notifier<CommentsState> {
             items.length > state.replyItems.length &&
             items.length < 500,
         replyLoading: false,
-        uncertain: Set.unmodifiable(
-          state.uncertain.where(
-            (v) => !p.items.any((c) => _confirmsAction(c, v)),
-          ),
-        ),
       );
     } catch (e) {
       if (_current(generation, scope, epoch) &&
@@ -568,7 +552,9 @@ class CommentsController extends Notifier<CommentsState> {
         message: e is CommentWriteUncertain
             ? '结果暂时无法确认，请核对评论后再操作，未自动重试。'
             : _error(e),
-        uncertain: e is CommentWriteUncertain
+        uncertain:
+            e is CommentWriteUncertain &&
+                (key == 'send' || key.startsWith('report:'))
             ? Set.unmodifiable({...state.uncertain, key})
             : null,
       );

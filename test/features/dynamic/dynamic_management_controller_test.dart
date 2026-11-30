@@ -124,6 +124,34 @@ void main() {
     expect(await controller.report(other, 4, '说明'), false);
     expect(repo.writes, ['report:100:4:说明']);
   });
+  test('unknown deletion allows a new explicit delete', () async {
+    repo.writeError = const DynamicWriteUncertain();
+    expect(await controller.remove(own()), false);
+    expect(repo.writes, ['remove:100']);
+    expect(container.read(dynamicContentProvider).removed, isEmpty);
+    repo.writeError = null;
+    expect(await controller.remove(own()), true);
+    expect(repo.writes, ['remove:100', 'remove:100']);
+    expect(container.read(dynamicContentProvider).removed, contains('100'));
+  });
+  test(
+    'unknown share needs confirmation for the same recipient only',
+    () async {
+      const receiver = UserId('8');
+      repo.writeError = const DynamicWriteUncertain();
+      expect(await controller.shareMessage(own(), receiver), false);
+      final before = repo.writes.length;
+      repo.writeError = null;
+      expect(await controller.shareMessage(own(), receiver), false);
+      expect(repo.writes, hasLength(before));
+      expect(await controller.shareMessage(own(), const UserId('9')), true);
+      expect(
+        await controller.shareMessage(own(), receiver, confirmedUnsent: true),
+        true,
+      );
+      expect(repo.writes, hasLength(before + 2));
+    },
+  );
   test('interaction mutations require current server permission and use the comment identity', () async {
     final post = DynamicPost(
       id: '100',

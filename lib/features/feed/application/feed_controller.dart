@@ -59,7 +59,6 @@ final class FeedState {
     this.pageError,
     this.rejecting = const {},
     this.rejected = const {},
-    this.uncertainRestorations = const {},
   });
 
   final AsyncValue<List<VideoSummary>> items;
@@ -76,7 +75,6 @@ final class FeedState {
   final Object? pageError;
   final Set<VideoId> rejecting;
   final Set<VideoId> rejected;
-  final Set<VideoId> uncertainRestorations;
 
   FeedState copyWith({
     AsyncValue<List<VideoSummary>>? items,
@@ -96,7 +94,6 @@ final class FeedState {
     bool clearPageError = false,
     Set<VideoId>? rejecting,
     Set<VideoId>? rejected,
-    Set<VideoId>? uncertainRestorations,
   }) => FeedState(
     items: items ?? this.items,
     categoryId: clearCategory ? null : categoryId ?? this.categoryId,
@@ -113,7 +110,6 @@ final class FeedState {
     pageError: clearPageError ? null : pageError ?? this.pageError,
     rejecting: rejecting ?? this.rejecting,
     rejected: rejected ?? this.rejected,
-    uncertainRestorations: uncertainRestorations ?? this.uncertainRestorations,
   );
 }
 
@@ -136,8 +132,6 @@ final class FeedController extends Notifier<FeedState> {
   final _rejectWrites = <VideoId, RequestCancellation>{};
   // Undo uses the exact context that was accepted, even after a refresh.
   final _rejected = <VideoId, RecommendationFeedback>{};
-  final _uncertainRejections = <VideoId>{};
-  final _uncertainRestorations = <VideoId>{};
   late ({
     RecommendationSource source,
     int identity,
@@ -167,12 +161,7 @@ final class FeedController extends Notifier<FeedState> {
         saved.$1.rejecting.length == _rejectWrites.length &&
             saved.$1.rejecting.containsAll(_rejectWrites.keys) &&
             saved.$1.rejected.length == _rejected.length &&
-            saved.$1.rejected.containsAll(_rejected.keys) &&
-            saved.$1.uncertainRestorations.length ==
-                _uncertainRestorations.length &&
-            saved.$1.uncertainRestorations.containsAll(
-              _uncertainRestorations,
-            )) {
+            saved.$1.rejected.containsAll(_rejected.keys)) {
       return saved.$1;
     }
     final updated = _withFeedback(saved.$1);
@@ -231,9 +220,6 @@ final class FeedController extends Notifier<FeedState> {
     rejected: value.channel == HomeChannel.recommended
         ? Set.unmodifiable(_rejected.keys)
         : const {},
-    uncertainRestorations: value.channel == HomeChannel.recommended
-        ? Set.unmodifiable(_uncertainRestorations)
-        : const {},
   );
 
   @override
@@ -256,8 +242,6 @@ final class FeedController extends Notifier<FeedState> {
         }
         _rejectWrites.clear();
         _rejected.clear();
-        _uncertainRejections.clear();
-        _uncertainRestorations.clear();
       }
       if (state.channel == HomeChannel.recommended) {
         _generation++;
@@ -296,8 +280,6 @@ final class FeedController extends Notifier<FeedState> {
       _popularWeeks = const [];
       _rejectWrites.clear();
       _rejected.clear();
-      _uncertainRejections.clear();
-      _uncertainRestorations.clear();
       _page = 0;
       _pagesWithoutNewItems = 0;
       _cancellation = null;
@@ -371,15 +353,12 @@ final class FeedController extends Notifier<FeedState> {
         _rejected.containsKey(video.id)) {
       return false;
     }
-    if (_uncertainRejections.contains(video.id)) {
-      throw const UnknownWriteOutcome();
-    }
     final repository = ref.read(feedRepositoryProvider);
     final feedback = video.recommendationFeedback;
     if (repository is! RecommendationFeedbackRepository || feedback == null) {
       throw const AppFailure(AppFailureKind.protocol, '此推荐暂不支持反馈，请刷新后重试');
     }
-    if (_rejected.length + _uncertainRejections.length >= 500) {
+    if (_rejected.length >= 500) {
       throw const AppFailure(AppFailureKind.protocol, '本次浏览的反馈操作已达上限');
     }
     if (feedback.source != ref.read(recommendationQueryKeyProvider).source) {
@@ -403,9 +382,6 @@ final class FeedController extends Notifier<FeedState> {
     }
     final feedback = _rejected[id];
     if (feedback == null) return false;
-    if (_uncertainRestorations.contains(id)) {
-      throw const UnknownWriteOutcome();
-    }
     return _submitFeedback(id, feedback, undo: true);
   }
 
@@ -447,7 +423,6 @@ final class FeedController extends Notifier<FeedState> {
       return true;
     } on UnknownWriteOutcome {
       if (!current()) return false;
-      (undo ? _uncertainRestorations : _uncertainRejections).add(id);
       rethrow;
     } on AppFailure catch (failure) {
       if (!current() || failure.kind == AppFailureKind.cancelled) return false;

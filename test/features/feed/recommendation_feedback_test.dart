@@ -116,41 +116,43 @@ void main() {
   );
 
   for (final unknown in [false, true]) {
-    testWidgets(
-      'undo failure keeps overlay and disables only uncertain retries: $unknown',
-      (tester) async {
-        final repository = _Repository();
-        await tester.pumpWidget(_feed(repository));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('video-card-title-menu')).first,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('不感兴趣'));
-        await tester.pump(const Duration(milliseconds: 300));
-        repository.writes.single.complete();
-        await tester.pumpAndSettle();
-        await tester.tap(_undo);
-        await tester.pump();
-        repository.writes.last.completeError(
-          unknown
-              ? const UnknownWriteOutcome()
-              : const AppFailure(AppFailureKind.rateLimited, '撤销暂时失败'),
-        );
-        await tester.pump();
-        expect(find.text('内容不感兴趣'), findsOneWidget);
-        expect(
-          tester.widget<TextButton>(_undo).onPressed,
-          unknown ? isNull : isNotNull,
-        );
-        expect(
-          find.text(unknown ? '撤销结果暂时无法确认，请稍后刷新核对' : '撤销暂时失败'),
-          findsOneWidget,
-        );
-        await tester.pump(const Duration(seconds: 2));
-        expect(tester.takeException(), isNull);
-      },
-    );
+    testWidgets('undo failure keeps overlay and allows a new click: $unknown', (
+      tester,
+    ) async {
+      final repository = _Repository();
+      await tester.pumpWidget(_feed(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('video-card-title-menu')).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('不感兴趣'));
+      await tester.pump(const Duration(milliseconds: 300));
+      repository.writes.single.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(_undo);
+      await tester.pump();
+      repository.writes.last.completeError(
+        unknown
+            ? const UnknownWriteOutcome()
+            : const AppFailure(AppFailureKind.rateLimited, '撤销暂时失败'),
+      );
+      await tester.pump();
+      expect(find.text('内容不感兴趣'), findsOneWidget);
+      expect(tester.widget<TextButton>(_undo).onPressed, isNotNull);
+      expect(
+        find.text(unknown ? '撤销结果暂时无法确认，可手动重试' : '撤销暂时失败'),
+        findsOneWidget,
+      );
+      expect(repository.writes, hasLength(2));
+      await tester.tap(_undo);
+      await tester.pump();
+      expect(repository.writes, hasLength(3));
+      repository.writes.last.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('内容不感兴趣'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('retained recommendation actions use the latest login state', (

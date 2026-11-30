@@ -100,8 +100,9 @@ final class HistoryController extends Notifier<HistoryState> {
   void _accept(
     WatchHistoryPage page,
     List<WatchHistoryEntry> items,
-    int beforeCount,
-  ) {
+    int beforeCount, {
+    bool refreshed = false,
+  }) {
     _cursor = page.nextCursor;
     if (_cursor case final cursor?) _seenCursors.add(cursor);
     _emptyPages = items.length == beforeCount ? _emptyPages + 1 : 0;
@@ -112,6 +113,7 @@ final class HistoryController extends Notifier<HistoryState> {
       items: AsyncData(items),
       hasMore: page.hasMore && !limit,
       limitReached: limit,
+      writeUncertain: !refreshed && state.writeUncertain,
       pageError: page.hasMore && !limit && _emptyPages >= 3
           ? const AppFailure(AppFailureKind.protocol, '连续多页没有新增记录，可重试继续加载')
           : null,
@@ -156,7 +158,7 @@ final class HistoryController extends Notifier<HistoryState> {
           );
       if (!_current(generation, cancellation)) return;
       _validateCursor(page);
-      _accept(page, _merge(const [], page.items), 0);
+      _accept(page, _merge(const [], page.items), 0, refreshed: true);
     } catch (error, stack) {
       if (!_current(generation, cancellation) ||
           error is AppFailure && error.kind == AppFailureKind.cancelled) {
@@ -180,7 +182,7 @@ final class HistoryController extends Notifier<HistoryState> {
         state.loadingMore) {
       return;
     }
-    if (state.writeBusy || state.writeUncertain) return;
+    if (state.writeBusy) return;
     final generation = _generation;
     if (!_current(generation, cancellation)) return;
     _emptyPages = state.pageError == null ? _emptyPages : 0;
@@ -190,6 +192,7 @@ final class HistoryController extends Notifier<HistoryState> {
       items: AsyncData(items),
       hasMore: true,
       loadingMore: true,
+      writeUncertain: state.writeUncertain,
     );
     try {
       final page = await ref
@@ -214,6 +217,7 @@ final class HistoryController extends Notifier<HistoryState> {
         items: AsyncData(items),
         hasMore: true,
         pageError: error,
+        writeUncertain: state.writeUncertain,
       );
     }
   }
@@ -235,7 +239,9 @@ final class HistoryController extends Notifier<HistoryState> {
     if (!ref.mounted || state.writeBusy || state.items.asData == null) {
       return false;
     }
-    if (state.writeUncertain) throw const HistoryWriteUncertain();
+    if (deletionKey == null && state.writeUncertain) {
+      throw const HistoryWriteUncertain();
+    }
     final repository = ref.read(libraryRepositoryProvider);
     if (repository is! WatchHistoryMutations) {
       throw const AppFailure(AppFailureKind.protocol, '历史操作暂不可用');
@@ -278,12 +284,15 @@ final class HistoryController extends Notifier<HistoryState> {
           hasMore: state.hasMore,
           pageError: state.pageError,
           limitReached: state.limitReached,
+          writeUncertain: state.writeUncertain,
         );
       }
       return true;
     } on HistoryWriteUncertain {
       if (!_current(generation, cancellation)) return false;
-      state = state.withWrite(busy: false, uncertain: true);
+      if (deletionKey == null) {
+        state = state.withWrite(busy: false, uncertain: true);
+      }
       rethrow;
     } on AppFailure catch (failure) {
       if (!_current(generation, cancellation) ||

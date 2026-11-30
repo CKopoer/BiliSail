@@ -148,6 +148,14 @@ void main() {
           await tester.testTextInput.receiveAction(TextInputAction.done);
           await tester.pumpAndSettle();
           expect(transport.posts, hasLength(1));
+          transport.status = 200;
+          await tester.tap(find.text('已核对'));
+          await tester.pumpAndSettle();
+          expect(transport.posts, hasLength(1));
+          await tester.tap(find.text('发送'));
+          await tester.pumpAndSettle();
+          expect(transport.posts, hasLength(2));
+          expect(session.sent.single.text, 'keep blue draft');
         }
       },
     );

@@ -34,8 +34,6 @@ Future<void> showCommentMoreMenu({
       isCurrent() &&
       controller.isCurrentAccount(state.accountScope, state.sessionEpoch);
   final writable = !state.busy && !state.loading && !state.replyLoading;
-  bool enabled(String operation) =>
-      writable && !state.uncertain.contains('$operation:$id');
   final pinLabel = comment.isUpPinned ? '取消置顶' : '置顶';
   PopupMenuItem<_Action> item(
     _Action value,
@@ -83,22 +81,17 @@ Future<void> showCommentMoreMenu({
           _Action.report,
           Icons.flag_outlined,
           '举报',
-          enabled: enabled('report'),
+          enabled: writable && !state.uncertain.contains('report:$id'),
         ),
       if (state.isUpper && target.rootId == null)
         item(
           _Action.pin,
           Icons.vertical_align_top,
           pinLabel,
-          enabled: enabled('pin'),
+          enabled: writable,
         ),
       if (state.canDelete(comment))
-        item(
-          _Action.delete,
-          Icons.delete_outline,
-          '删除',
-          enabled: enabled('delete'),
-        ),
+        item(_Action.delete, Icons.delete_outline, '删除', enabled: writable),
     ],
   );
   if (!context.mounted || selected == null || !current()) return;

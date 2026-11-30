@@ -87,7 +87,8 @@ final class _PgcDanmakuComposerState extends ConsumerState<PgcDanmakuComposer> {
   @override
   Widget build(BuildContext context) {
     if (!widget.episode.playable) return const SizedBox.shrink();
-    final state = ref.watch(pgcDanmakuControllerProvider(_target));
+    final provider = pgcDanmakuControllerProvider(_target);
+    final state = ref.watch(provider);
     final session = ref.watch(playbackSessionProvider);
     return Container(
       height: (MediaQuery.textScalerOf(context).scale(12) + 20).clamp(
@@ -136,13 +137,24 @@ final class _PgcDanmakuComposerState extends ConsumerState<PgcDanmakuComposer> {
               ),
             ),
           ),
-          TextButton(
-            onPressed: state.busy || state.uncertain ? null : _send,
-            child: Text(
-              state.busy ? '发送中' : '发送',
-              style: const TextStyle(fontSize: 12),
+          if (state.uncertain)
+            Tooltip(
+              message: '核对上一条弹幕的发送结果后恢复发送',
+              child: TextButton(
+                onPressed: state.busy
+                    ? null
+                    : ref.read(provider.notifier).acknowledgeUncertain,
+                child: const Text('已核对', style: TextStyle(fontSize: 12)),
+              ),
+            )
+          else
+            TextButton(
+              onPressed: state.busy ? null : _send,
+              child: Text(
+                state.busy ? '发送中' : '发送',
+                style: const TextStyle(fontSize: 12),
+              ),
             ),
-          ),
         ],
       ),
     );

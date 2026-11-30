@@ -822,7 +822,7 @@ void main() {
     },
   );
 
-  test('favorite locks uncertain writes and discards a previous session completion', () async {
+  test('favorite can be retried after an unknown result and ignores an old session response', () async {
     final auth = DynamicAuthFake();
     addTearDown(auth.stream.close);
     final articles = _Repository((_, _) async => _longArticle());
@@ -843,13 +843,12 @@ void main() {
       const AppFailure(AppFailureKind.timeout, '超时'),
     );
     expect(await result, contains('未确认'));
-    expect(container.read(provider).uncertain, isTrue);
-    await controller.toggle(false, 4);
     expect(articles.writes, hasLength(1));
+    expect(container.read(provider).favorite, isNull);
 
-    container.invalidate(provider);
     articles.pending = Completer<void>();
-    final retry = container.read(provider.notifier).toggle(false, 4);
+    final retry = controller.toggle(false, 4);
+    expect(articles.writes, hasLength(2));
     epoch++;
     auth.change(const AuthState(status: AuthStatus.guest));
     expect(container.read(provider).favorite, isNull);

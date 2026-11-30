@@ -88,7 +88,7 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     try {
       final value = await repo.load(target, _cancellation);
       if (!_current(generation, scope)) return;
-      // Reads reconcile like/coin/favorites; sending cannot be reconciled by these reads.
+      // This read can confirm the coin count but cannot confirm a sent danmaku.
       state = state.copyWith(
         interaction: value,
         loading: false,
@@ -150,7 +150,7 @@ class VideoActionsController extends Notifier<VideoActionsState> {
                   ? '添加结果暂时无法确认，可刷新稍后再看列表核对或重试'
                   : '结果暂时无法确认，未自动重试。请核对状态后再操作。'
             : _message(e),
-        uncertain: unknown && action != 'watchLater'
+        uncertain: unknown && (action == 'coin' || action == 'send')
             ? Set.unmodifiable({...state.uncertain, action})
             : state.uncertain,
       );
@@ -213,6 +213,14 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     (r, c) => r.watchLater(target, c),
     (s) => s.copyWith(watchLaterAdded: true),
   );
+
+  void acknowledgeDanmaku() {
+    if (state.busy || !state.uncertain.contains('send')) return;
+    state = state.copyWith(
+      uncertain: Set.unmodifiable(state.uncertain.where((a) => a != 'send')),
+    );
+  }
+
   Future<bool> send(
     String cid,
     String message,
