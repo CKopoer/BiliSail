@@ -2048,6 +2048,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(container.exists(videoTagsProvider(id)), isFalse);
           final description = find.text('测试简介');
+          final bvid = find.text(id.value);
+          expect(bvid, findsNothing);
           final transition = find
               .ancestor(of: description, matching: find.byType(SizeTransition))
               .first;
@@ -2065,6 +2067,10 @@ void main() {
             reducedMotion ? expandedHeight : lessThan(expandedHeight),
           );
           expect(playerBuilds, builds);
+          expect(
+            find.descendant(of: transition, matching: bvid),
+            findsOneWidget,
+          );
           expect(find.widgetWithText(ActionChip, 'Flutter'), findsOneWidget);
 
           await tester.tap(find.text('收起'));
@@ -2102,6 +2108,7 @@ void main() {
           }
           await tester.pumpAndSettle();
           expect(description, findsNothing);
+          expect(bvid, findsNothing);
           expect(find.widgetWithText(ActionChip, 'Flutter'), findsNothing);
           expect(container.exists(videoTagsProvider(id)), isTrue);
           expect(created, 1);
