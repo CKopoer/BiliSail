@@ -838,10 +838,12 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: _descriptionTopGap),
-                  Text(
-                    video.summary.id.value,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  SelectionArea(
+                    child: Text(
+                      video.summary.id.value,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),

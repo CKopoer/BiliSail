@@ -1222,13 +1222,14 @@ void main() {
     });
   }
 
-  testWidgets('video title and expanded description support drag copy', (
+  testWidgets('video title, BV ID, and expanded description support copying', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1100, 800);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    const id = VideoId('BV1abc123456');
     var created = 0;
     await tester.pumpWidget(
       ProviderScope(
@@ -1241,7 +1242,7 @@ void main() {
           theme: BiliTheme.light().copyWith(platform: TargetPlatform.windows),
           home: Scaffold(
             body: VideoScreen(
-              id: const VideoId('BV1abc123456'),
+              id: id,
               playerBuilder: (_, _, _) =>
                   _TrackedPlayer(onCreate: () => created++, onDispose: () {}),
             ),
@@ -1253,7 +1254,10 @@ void main() {
     expect(await selectAndCopyText(tester, find.text('测试视频')), '测试视频');
     await tester.tap(find.text('展开'));
     await tester.pumpAndSettle();
+    final bvid = find.text(id.value);
+    expect(await selectAndCopyText(tester, bvid), id.value);
     expect(await selectAndCopyText(tester, find.text('测试简介')), '测试简介');
+    expect(await selectAndCopyText(tester, bvid, touch: true), id.value);
     await tester.tap(find.text('收起'));
     await tester.pumpAndSettle();
     expect(find.text('测试简介'), findsNothing);
