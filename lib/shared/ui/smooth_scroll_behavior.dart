@@ -4,7 +4,6 @@ import 'dart:collection';
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:scroll_animator/scroll_animator.dart';
@@ -14,6 +13,7 @@ import '../../core/presentation/input_scope.dart';
 import '../../core/presentation/workspace_activity.dart';
 import '../../domain/wheel_scroll_animation.dart';
 import 'scroll_collapsing_header.dart';
+import 'scrollable_wheel_listener.dart';
 
 /// Keeps local ScrollConfiguration overrides on the same wheel preference.
 final class SmoothScrollScope extends InheritedWidget {
@@ -325,7 +325,7 @@ final class _SmoothWheelScrollState extends State<_SmoothWheelScroll> {
 
   @override
   Widget build(BuildContext context) =>
-      _WheelSignalListener(onEvent: _onEvent, child: widget.child);
+      ScrollableWheelListener(onEvent: _onEvent, child: widget.child);
 
   @override
   void dispose() {
@@ -680,72 +680,5 @@ final class _WheelScrollActivity extends ScrollActivity {
     _pendingInputs.clear();
     _ticker.dispose();
     super.dispose();
-  }
-}
-
-/// Register just before this Scrollable's native wheel listener. A normal outer
-/// Listener runs too late, while an overlay would steal events from inner lists
-/// and controls. Keep descendant hit targets and their transforms in order.
-final class _WheelSignalListener extends SingleChildRenderObjectWidget {
-  const _WheelSignalListener({required this.onEvent, required super.child});
-  final void Function(PointerEvent) onEvent;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderWheelSignalListener(onEvent);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderWheelSignalListener renderObject,
-  ) {
-    renderObject.target.onEvent = onEvent;
-  }
-}
-
-final class _WheelSignalTarget implements HitTestTarget {
-  _WheelSignalTarget(this.onEvent);
-  void Function(PointerEvent) onEvent;
-
-  @override
-  void handleEvent(PointerEvent event, HitTestEntry entry) => onEvent(event);
-}
-
-final class _RenderWheelSignalListener extends RenderProxyBox {
-  _RenderWheelSignalListener(void Function(PointerEvent) onEvent)
-    : target = _WheelSignalTarget(onEvent);
-  final _WheelSignalTarget target;
-
-  RenderPointerListener? _findListener(RenderObject node) {
-    if (node is RenderPointerListener && node.onPointerSignal != null) {
-      return node;
-    }
-    RenderPointerListener? listener;
-    node.visitChildren((child) {
-      listener ??= _findListener(child);
-    });
-    return listener;
-  }
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    final content = child;
-    final listener = content == null ? null : _findListener(content);
-    return super.hitTestChildren(
-      listener == null ? result : _WheelHitTestResult(result, listener, target),
-      position: position,
-    );
-  }
-}
-
-final class _WheelHitTestResult extends BoxHitTestResult {
-  _WheelHitTestResult(super.result, this.listener, this.target) : super.wrap();
-  final RenderPointerListener listener;
-  final _WheelSignalTarget target;
-
-  @override
-  void add(HitTestEntry entry) {
-    if (identical(entry.target, listener)) super.add(HitTestEntry(target));
-    super.add(entry);
   }
 }

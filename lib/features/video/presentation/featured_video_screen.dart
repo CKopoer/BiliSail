@@ -24,8 +24,9 @@ import '../../../shared/ui/featured_navigation_scope.dart';
 import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/featured_selection_scope.dart';
 import '../../../shared/ui/playback_page_commands.dart';
-import '../../../shared/ui/player_picture.dart';
 import '../../../shared/ui/playback_split_layout.dart';
+import '../../../shared/ui/player_picture.dart';
+import '../../../shared/ui/scrollable_wheel_listener.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../feed/application/featured_feed_controller.dart';
 import '../../playback/application/playback_manager.dart';
@@ -173,6 +174,8 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
       if (!position.hasViewportDimension) pages.jumpToPage(feed.selected);
     },
   );
+  late final _scrollBehavior = _FeaturedScrollBehavior(_wheel)
+      .copyWith(scrollbars: false);
   final _visitedParts = <(VideoId, String?)>{};
   bool _showVideoOverlays = true;
   _FeaturedTouchDrag? _touchDrag;
@@ -336,17 +339,23 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
     if (notification is ScrollUpdateNotification) _syncSwipePreview();
     if (notification is ScrollEndNotification && pages.hasClients) {
       _touchDrag = null;
+      final position = pages.position;
       final page = pages.page;
-      if (page == null || page != page.roundToDouble()) return false;
-      final index = page.round();
+      if (page == null) return false;
       scheduleMicrotask(() {
         if (!mounted ||
+            !_canPage ||
             !pages.hasClients ||
-            pages.position.isScrollingNotifier.value ||
-            pages.page != index) {
+            !identical(pages.position, position) ||
+            position.isScrollingNotifier.value ||
+            pages.page != page) {
           return;
         }
-        if (index == feed.selected) {
+        final index = page.round();
+        if (page != index) {
+          // An interrupted scroll must not strand the viewport between clips.
+          pages.jumpToPage(feed.selected);
+        } else if (index == feed.selected) {
           _clearSwipePreview();
         } else {
           _settle(index);
@@ -461,6 +470,7 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
                             onNotification: _onPaging,
                             child: PageView.builder(
                               controller: pages,
+                              scrollBehavior: _scrollBehavior,
                               scrollDirection: Axis.vertical,
                               // Our physics selects the page for finger drags
                               // and delegates other input to PageScrollPhysics.
@@ -568,7 +578,6 @@ class _FeaturedVideoScreenState extends ConsumerState<FeaturedVideoScreen>
     final part = _partFor(item, detail, seed: seed);
     final pictureCid = item.previewCid ?? part?.cid;
     return Listener(
-      onPointerSignal: _wheel,
       onPointerCancel: (event) {
         if (event.kind == PointerDeviceKind.touch) {
           _touchDrag?.targetPage = feed.selected;
@@ -776,6 +785,25 @@ final class _FeaturedSlotState extends State<_FeaturedSlot> {
       context,
       layers: [widget.picture(_inline), ?widget.foreground?.call(_inline)],
     ),
+  );
+}
+
+class _FeaturedScrollBehavior extends MaterialScrollBehavior {
+  const _FeaturedScrollBehavior(this.onWheel);
+
+  final void Function(PointerSignalEvent) onWheel;
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => ScrollableWheelListener(
+    // Driven page animations temporarily ignore pointer hits on the cards.
+    onEvent: (event) {
+      if (event is PointerSignalEvent) onWheel(event);
+    },
+    child: super.buildOverscrollIndicator(context, child, details),
   );
 }
 

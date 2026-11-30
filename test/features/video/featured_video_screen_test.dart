@@ -3,6 +3,7 @@ import 'package:bilisail/domain/page_result.dart';
 import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
+import 'package:bilisail/domain/wheel_scroll_animation.dart';
 import 'package:bilisail/features/feed/application/featured_feed_controller.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
@@ -11,7 +12,9 @@ import 'package:bilisail/features/video/presentation/featured_video_overlay.dart
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/shared/ui/featured_paging_scope.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:bilisail/shared/ui/smooth_scroll_behavior.dart';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -67,6 +70,7 @@ Future<PageController> _pumpFeaturedPager(
   WidgetTester tester, {
   double pixelRatio = 1,
   double height = 800,
+  WheelScrollAnimation? wheelAnimation,
 }) async {
   tester.view.devicePixelRatio = pixelRatio;
   tester.view.physicalSize = Size(390, height) * pixelRatio;
@@ -77,6 +81,16 @@ Future<PageController> _pumpFeaturedPager(
     ProviderScope(
       overrides: [videoRepositoryProvider.overrideWithValue(videos)],
       child: InputTestApp(
+        builder: wheelAnimation == null
+            ? null
+            : (context, child) => SmoothScrollScope(
+                dampingRatio: 1.3,
+                animation: wheelAnimation,
+                child: ScrollConfiguration(
+                  behavior: const SmoothScrollBehavior(),
+                  child: child!,
+                ),
+              ),
         home: Scaffold(
           body: FeaturedVideoScreen(
             createController: () => FeaturedFeedController(
@@ -161,6 +175,70 @@ Future<void> _pumpTouchLanding(WidgetTester tester) async {
 }
 
 void main() {
+  for (final animation in WheelScrollAnimation.values) {
+    testWidgets(
+      'rapid wheel reversals keep the page target with ${animation.name} scrolling',
+      (tester) async {
+        final controller = await _pumpFeaturedPager(
+          tester,
+          wheelAnimation: animation,
+        );
+        final viewport = tester.getRect(find.byType(PageView));
+
+        for (final fraction in [.01, .5, .99]) {
+          final point = Offset(
+            viewport.center.dx,
+            viewport.top + fraction * viewport.height,
+          );
+          for (final target in [1, 0]) {
+            await tester.pump(const Duration(milliseconds: 181));
+            final delta = target == 1 ? 120.0 : -120.0;
+            await _wheel(tester, point, delta);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 80));
+            expect(controller.page, inExclusiveRange(0, 1));
+            expect(
+              find.byKey(ValueKey('playing-${1 - target}')),
+              findsOneWidget,
+            );
+
+            for (final multiplier in [-1, 1, -1]) {
+              await _wheel(tester, point, multiplier * delta);
+              await tester.pump(const Duration(milliseconds: 12));
+            }
+            await tester.pumpAndSettle();
+            expect(controller.page, target);
+            expect(find.byKey(ValueKey('playing-$target')), findsOneWidget);
+          }
+        }
+      },
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    );
+  }
+
+  testWidgets('an idle partial page returns to the current clip', (
+    tester,
+  ) async {
+    final controller = await _pumpFeaturedPager(tester);
+    final point = tester.getCenter(find.byType(PageView));
+    await _wheel(tester, point, 120);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(controller.page, inExclusiveRange(.5, 1));
+
+    // End the activity without letting the animation or page physics settle.
+    (controller.position as ScrollActivityDelegate).goIdle();
+    await tester.pumpAndSettle();
+    expect(controller.page, 0);
+    expect(find.byKey(const ValueKey('playing-0')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 181));
+    await _wheel(tester, point, 120);
+    await tester.pumpAndSettle();
+    expect(controller.page, 1);
+    expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
+  });
+
   for (final direction in <int>[1, -1]) {
     testWidgets(
       '120 px slow drag lands on the ${direction == 1 ? 'next' : 'previous'} clip within 220 ms',
@@ -441,3 +519,12 @@ void main() {
     },
   );
 }
+
+Future<void> _wheel(WidgetTester tester, Offset point, double delta) =>
+    tester.sendEventToBinding(
+      PointerScrollEvent(
+        kind: PointerDeviceKind.mouse,
+        position: point,
+        scrollDelta: Offset(0, delta),
+      ),
+    );
