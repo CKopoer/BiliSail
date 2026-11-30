@@ -792,7 +792,7 @@ void main() {
             final navigationHeight = compact
                 ? tester.getSize(navigation).height
                 : 0.0;
-            // Exercise keyboard geometry independently of the compact search route.
+            // Exercise keyboard geometry independently of the search route.
             tester.widget<TextField>(search).controller!.text = '测试草稿';
             await tester.showKeyboard(search);
             await tester.pumpAndSettle();
@@ -917,7 +917,7 @@ void main() {
   }
 
   for (final (location, scale) in [('/', 1.0), ('/search?q=cat', 1.25)]) {
-    testWidgets('wide search at $location fits above the keyboard', (
+    testWidgets('wide desktop search at $location fits above the keyboard', (
       tester,
     ) async {
       tester.view.devicePixelRatio = 2;
@@ -987,7 +987,74 @@ void main() {
       expect(panel.hitTestable(), findsOneWidget);
       expect(focus.hasFocus, isTrue);
       expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }
+
+  for (final location in ['/', '/search?q=cat']) {
+    testWidgets(
+      'wide mobile search at $location opens a dedicated page',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(900, 320);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: BiliAppShell(
+                location: location,
+                pageBuilder: (context, tab) {
+                  const page = SizedBox.expand(key: ValueKey('workspace-page'));
+                  return tab.location.path == '/search'
+                      ? WorkspacePageHeader.wrap(context, page)
+                      : page;
+                },
+                child: const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final workspacePage = find.byKey(const ValueKey('workspace-page'));
+        final originalPage = tester.element(workspacePage);
+        final search = find.byKey(const ValueKey('workspace-search'));
+        final entry = tester.widget<TextField>(search);
+        await tester.tap(search);
+        await tester.pumpAndSettle();
+
+        final input = find.byKey(const ValueKey('search-page-input'));
+        final editor = tester.widget<EditableText>(
+          find.descendant(of: input, matching: find.byType(EditableText)),
+        );
+        expect(
+          editor.controller.text,
+          Uri.parse(location).queryParameters['q'] ?? '',
+        );
+        expect(editor.focusNode.hasFocus, isTrue);
+        expect(entry.focusNode!.hasFocus, isFalse);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 210);
+        await tester.pumpAndSettle();
+        final panel = find.byKey(const ValueKey('search-discovery-panel'));
+        expect(tester.getRect(panel).bottom, lessThanOrEqualTo(110));
+        expect(editor.focusNode.hasFocus, isTrue);
+        tester.testTextInput.enterText('继续输入');
+        await tester.pumpAndSettle();
+        expect(editor.controller.text, '继续输入');
+
+        tester.view.resetViewInsets();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(input, findsNothing);
+        expect(tester.element(workspacePage), same(originalPage));
+        expect(tester.widget<TextField>(search).controller!.text, '继续输入');
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
   }
 
   testWidgets('keyboard height changes retain active and hidden page widgets', (

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  final desktop = TargetPlatformVariant.only(TargetPlatform.windows);
   for (final width in [390.0, 700.0, 1200.0]) {
     testWidgets('opening search preserves page scroll at width $width', (
       tester,
@@ -105,7 +106,7 @@ void main() {
       expect(tester.getRect(row), rowRect);
       expect(tester.getTopLeft(field).dy, fieldTop);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: desktop);
   }
 
   testWidgets(
@@ -158,6 +159,7 @@ void main() {
       expect(tester.getRect(field), initial);
       expect(tester.getRect(account), initialAccount);
     },
+    variant: desktop,
   );
 
   for (final width in [760.0, 1600.0]) {
@@ -188,6 +190,7 @@ void main() {
         expect(tester.getRect(account), initialAccount);
         expect(tester.takeException(), isNull);
       },
+      variant: desktop,
     );
   }
 
@@ -223,13 +226,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('搜索历史'), findsNothing);
     },
+    variant: desktop,
   );
 
   testWidgets(
-    'mobile retains the submitted query for editing and searching again',
+    'wide mobile search retains the submitted query for editing and searching again',
     (tester) async {
       final calls = <String>[];
-      await _mount(tester, width: 390, inline: false, calls: calls);
+      await _mount(tester, width: 900, inline: true, calls: calls);
       await tester.tap(find.byKey(const ValueKey('workspace-search')));
       await tester.pumpAndSettle();
       expect(
@@ -252,7 +256,7 @@ void main() {
             .text,
         '手机搜索',
       );
-      await tester.tap(find.byKey(const ValueKey('workspace-search')));
+      await tester.tap(findMaterialTooltip('搜索'));
       await tester.pumpAndSettle();
       final input = find.byKey(const ValueKey('search-page-input'));
       expect(tester.widget<TextField>(input).controller!.text, '手机搜索');
@@ -276,6 +280,10 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   testWidgets(
@@ -299,6 +307,7 @@ void main() {
       expect(panel.right, lessThanOrEqualTo(800));
       expect(tester.takeException(), isNull);
     },
+    variant: desktop,
   );
   testWidgets(
     'cancelled mobile input remains a draft and does not create history',
@@ -365,6 +374,7 @@ void main() {
       expect(find.text('搜索历史'), findsOneWidget);
       expect(find.byType(SearchHistoryChip), findsNWidgets(10));
     },
+    variant: desktop,
   );
 
   testWidgets(
@@ -410,6 +420,7 @@ void main() {
         '历史2',
       );
     },
+    variant: desktop,
   );
 
   testWidgets(
@@ -439,6 +450,7 @@ void main() {
       expect(calls, ['键盘搜索', '键盘搜索 教程']);
       expect(find.text('搜索历史'), findsOneWidget);
     },
+    variant: desktop,
   );
 }
 
