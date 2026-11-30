@@ -4053,6 +4053,63 @@ void main() {
     });
   }
 
+  testWidgets('subtitle fonts update in normal and fullscreen playback', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final engine = _FakeEngine();
+    final session = _session(engine, repository: _MenuRepository());
+    addTearDown(session.close);
+    final window = _FakeWindowService();
+    final repository = _Settings();
+    const defaults = AppSettings.defaults();
+    final theme = BiliTheme.light(font: AppFontPreference.douyinSans);
+
+    Future<void> updateFont(SubtitleFontPreference font) async {
+      await tester.pumpWidget(
+        _app(
+          session,
+          window,
+          defaults.copyWith(subtitleFont: font),
+          width: 1280,
+          theme: theme,
+          settingsRepository: repository,
+        ),
+      );
+      await _pumpFrames(tester);
+    }
+
+    String? renderedFont() => tester
+        .renderObject<RenderParagraph>(find.text('字幕回归'))
+        .text
+        .style
+        ?.fontFamily;
+
+    await updateFont(SubtitleFontPreference.interface);
+    await session.pause();
+    await session.selectSubtitle(0);
+    await _pumpFrames(tester);
+    final generation = session.sourceGeneration;
+    expect(renderedFont(), 'Douyin Sans');
+
+    await updateFont(SubtitleFontPreference.harmonyOsSans);
+    expect(renderedFont(), 'HarmonyOS Sans');
+    await _showControls(tester);
+    await tester.tap(findMaterialTooltip('全屏（F）'));
+    await _pumpFrames(tester);
+    expect(renderedFont(), 'HarmonyOS Sans');
+
+    await updateFont(SubtitleFontPreference.system);
+    expect(renderedFont(), isNull);
+    await updateFont(SubtitleFontPreference.interface);
+    expect(renderedFont(), 'Douyin Sans');
+    expect(session.sourceGeneration, generation);
+    expect(engine.opens, 1);
+  });
+
   testWidgets('large subtitle distance stays fixed and within the player', (
     tester,
   ) async {

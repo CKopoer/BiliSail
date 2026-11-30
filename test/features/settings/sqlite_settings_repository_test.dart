@@ -171,7 +171,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 65);
+        expect(snapshot['schemaVersion'], 66);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1344,7 +1344,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 65,
+        'schemaVersion': 66,
         'font': 'douyinSans',
       });
 
@@ -1481,6 +1481,67 @@ void main() {
     expect(loaded.danmakuFontFamily, isNull);
     expect(loaded.theme, AppThemePreference.dark);
   });
+  test('subtitle font choices persist independently of other fonts', () async {
+    final settings = AppSettings(
+      font: AppFontPreference.installed,
+      systemFontFamily: 'Microsoft YaHei',
+      danmakuFont: DanmakuFontPreference.installed,
+      danmakuSystemFontFamily: 'Arial',
+    );
+    for (final (font, family) in [
+      (SubtitleFontPreference.interface, null),
+      (SubtitleFontPreference.system, null),
+      (SubtitleFontPreference.harmonyOsSans, 'HarmonyOS Sans'),
+      (SubtitleFontPreference.douyinSans, 'Douyin Sans'),
+      (SubtitleFontPreference.installed, 'Segoe UI'),
+    ]) {
+      await repository.save(
+        settings.copyWith(
+          subtitleFont: font,
+          subtitleSystemFontFamily: ' Segoe UI ',
+        ),
+      );
+      final loaded = await SqliteSettingsRepository(database).load();
+      expect(loaded.subtitleFont, font);
+      expect(loaded.subtitleFontFamily, family);
+      expect(loaded.subtitleSystemFontFamily, 'Segoe UI');
+      expect(loaded.fontFamily, 'Microsoft YaHei');
+      expect(loaded.danmakuFontFamily, 'Arial');
+    }
+  });
+  test(
+    'missing and malformed subtitle font settings follow the interface',
+    () async {
+      expect(
+        (await repository.load()).subtitleFont,
+        SubtitleFontPreference.interface,
+      );
+      for (final fields in <Map<String, Object?>>[
+        {},
+        {'subtitleFont': 'future'},
+        {'subtitleFont': false},
+        {'subtitleFont': 'installed'},
+        {'subtitleFont': 'installed', 'subtitleSystemFontFamily': 123},
+        {
+          'subtitleFont': 'installed',
+          'subtitleSystemFontFamily': 'bad\u0000name',
+        },
+      ]) {
+        final snapshot = jsonEncode({
+          'schemaVersion': 65,
+          'font': 'harmonyOsSans',
+          'subtitleFontScale': 1.25,
+          ...fields,
+        });
+        await database.writeSetting('preferences.v1', snapshot);
+        final loaded = await repository.load();
+        expect(loaded.subtitleFont, SubtitleFontPreference.interface);
+        expect(loaded.font, AppFontPreference.harmonyOsSans);
+        expect(loaded.subtitleFontScale, 1.25);
+        expect(await database.readSetting('preferences.v1'), snapshot);
+      }
+    },
+  );
   test('all configurable fields survive a repository reload', () async {
     final settings = AppSettings(
       shortcuts: const ShortcutSettings.defaults()

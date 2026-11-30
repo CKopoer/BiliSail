@@ -2671,6 +2671,12 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                                 cue.text,
                                                 textAlign: TextAlign.center,
                                                 style: TextStyle(
+                                                  inherit:
+                                                      settings.subtitleFont ==
+                                                      SubtitleFontPreference
+                                                          .interface,
+                                                  fontFamily: settings
+                                                      .subtitleFontFamily,
                                                   color: Colors.white,
                                                   fontSize:
                                                       22 *

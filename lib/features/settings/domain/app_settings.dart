@@ -65,6 +65,17 @@ enum InterfaceScalePreference {
 
 enum DanmakuFontPreference { system, harmonyOsSans, installed, douyinSans }
 
+enum SubtitleFontPreference {
+  interface(null),
+  system(AppFontPreference.system),
+  harmonyOsSans(AppFontPreference.harmonyOsSans),
+  douyinSans(AppFontPreference.douyinSans),
+  installed(AppFontPreference.installed);
+
+  const SubtitleFontPreference(this.preference);
+  final AppFontPreference? preference;
+}
+
 extension AppFontFamily on AppFontPreference {
   String? resolveFamily(String installedFamily) => switch (this) {
     AppFontPreference.douyinSans => 'Douyin Sans',
@@ -196,6 +207,8 @@ final class AppSettings {
     this.danmakuOffset = Duration.zero,
     List<String> danmakuBlockedWords = const [],
     this.subtitlesEnabled = false,
+    this.subtitleFont = SubtitleFontPreference.interface,
+    this.subtitleSystemFontFamily = '',
     this.subtitleFontScale = 1.0,
     this.subtitleBackgroundOpacity = 0.45,
     this.subtitleBottomPadding = 24.0,
@@ -299,6 +312,8 @@ final class AppSettings {
        danmakuMinimumWeight = 0,
        danmakuOffset = Duration.zero,
        subtitlesEnabled = false,
+       subtitleFont = SubtitleFontPreference.interface,
+       subtitleSystemFontFamily = '',
        subtitleFontScale = 1.0,
        subtitleBackgroundOpacity = 0.45,
        subtitleBottomPadding = 24.0,
@@ -421,6 +436,10 @@ final class AppSettings {
   final List<String> _danmakuBlockedWords;
   List<String> get danmakuBlockedWords => _danmakuBlockedWords;
   final bool subtitlesEnabled;
+  final SubtitleFontPreference subtitleFont;
+  final String subtitleSystemFontFamily;
+  String? get subtitleFontFamily =>
+      subtitleFont.preference?.resolveFamily(subtitleSystemFontFamily);
   final double subtitleFontScale;
   final double subtitleBackgroundOpacity;
   final double subtitleBottomPadding;
@@ -516,6 +535,8 @@ final class AppSettings {
     Duration? danmakuOffset,
     List<String>? danmakuBlockedWords,
     bool? subtitlesEnabled,
+    SubtitleFontPreference? subtitleFont,
+    String? subtitleSystemFontFamily,
     double? subtitleFontScale,
     double? subtitleBackgroundOpacity,
     double? subtitleBottomPadding,
@@ -639,6 +660,9 @@ final class AppSettings {
       danmakuBlockedWords ?? this.danmakuBlockedWords,
     ),
     subtitlesEnabled: subtitlesEnabled ?? this.subtitlesEnabled,
+    subtitleFont: subtitleFont ?? this.subtitleFont,
+    subtitleSystemFontFamily:
+        subtitleSystemFontFamily ?? this.subtitleSystemFontFamily,
     subtitleFontScale: subtitleFontScale ?? this.subtitleFontScale,
     subtitleBackgroundOpacity:
         subtitleBackgroundOpacity ?? this.subtitleBackgroundOpacity,
@@ -690,6 +714,7 @@ final class AppSettings {
         value.isFinite ? value.clamp(min, max) : fallback;
     int cacheMiB(int value, int min, int fallback) =>
         value >= min && value <= maximumPlaybackCacheMiB ? value : fallback;
+    final subtitleFamily = family(subtitleSystemFontFamily);
     return copyWith(
       playbackCache: (
         videoForwardMiB: cacheMiB(
@@ -765,6 +790,12 @@ final class AppSettings {
           .toSet()
           .take(200)
           .toList(),
+      subtitleFont:
+          subtitleFont == SubtitleFontPreference.installed &&
+              subtitleFamily.isEmpty
+          ? SubtitleFontPreference.interface
+          : subtitleFont,
+      subtitleSystemFontFamily: subtitleFamily,
       subtitleFontScale: bounded(subtitleFontScale, .5, 2, 1),
       subtitleBackgroundOpacity: bounded(subtitleBackgroundOpacity, 0, 1, .45),
       subtitleBottomPadding: bounded(subtitleBottomPadding, 0, 240, 24),

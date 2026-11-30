@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 65;
+  static const _snapshotVersion = 66;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -346,6 +346,14 @@ class SqliteSettingsRepository implements SettingsRepository {
       ),
       danmakuBlockedWords: strings('danmakuBlockedWords', const []),
       subtitlesEnabled: boolean('subtitlesEnabled', false),
+      subtitleFont:
+          SubtitleFontPreference.values
+              .where((font) => font.name == decoded['subtitleFont'])
+              .firstOrNull ??
+          defaults.subtitleFont,
+      subtitleSystemFontFamily: decoded['subtitleSystemFontFamily'] is String
+          ? decoded['subtitleSystemFontFamily'] as String
+          : '',
       subtitleFontScale: number('subtitleFontScale', 1.0),
       subtitleBackgroundOpacity: number('subtitleBackgroundOpacity', 0.45),
       subtitleBottomPadding: number('subtitleBottomPadding', 24.0),
@@ -486,6 +494,8 @@ class SqliteSettingsRepository implements SettingsRepository {
         'danmakuOffsetMs': value.danmakuOffset.inMilliseconds,
         'danmakuBlockedWords': value.danmakuBlockedWords,
         'subtitlesEnabled': value.subtitlesEnabled,
+        'subtitleFont': value.subtitleFont.name,
+        'subtitleSystemFontFamily': value.subtitleSystemFontFamily,
         'subtitleFontScale': value.subtitleFontScale,
         'subtitleBackgroundOpacity': value.subtitleBackgroundOpacity,
         'subtitleBottomPadding': value.subtitleBottomPadding,

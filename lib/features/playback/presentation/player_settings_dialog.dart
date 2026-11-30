@@ -9,6 +9,7 @@ import '../../../shared/ui/playback_rate_options_setting.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/player_controls_mode_setting.dart';
+import '../../../shared/ui/system_font_picker.dart';
 import '../../settings/application/settings_controller.dart';
 import '../../settings/domain/app_settings.dart';
 import '../application/playback_session.dart';
@@ -453,6 +454,54 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           '默认开启字幕',
                           s.subtitlesEnabled,
                           (c, v) => c.copyWith(subtitlesEnabled: v),
+                        ),
+                        ListTile(
+                          title: const Text('字幕字体'),
+                          subtitle: DropdownButton<SubtitleFontPreference>(
+                            isExpanded: true,
+                            value: s.subtitleFont,
+                            items: [
+                              for (final entry in {
+                                SubtitleFontPreference.interface: '跟随界面字体',
+                                SubtitleFontPreference.system: '系统默认',
+                                SubtitleFontPreference.harmonyOsSans:
+                                    'HarmonyOS Sans',
+                                SubtitleFontPreference.douyinSans: '抖音美好体',
+                                if (s.subtitleFont ==
+                                    SubtitleFontPreference.installed)
+                                  SubtitleFontPreference.installed: '已安装字体',
+                              }.entries)
+                                DropdownMenuItem(
+                                  value: entry.key,
+                                  child: Text(entry.value),
+                                ),
+                            ],
+                            onChanged: (font) {
+                              if (font == null) return;
+                              unawaited(
+                                _update((c) => c.copyWith(subtitleFont: font)),
+                              );
+                            },
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: SystemFontPicker(
+                            family:
+                                s.subtitleFont ==
+                                    SubtitleFontPreference.installed
+                                ? s.subtitleSystemFontFamily
+                                : null,
+                            onSelected: (family) => unawaited(
+                              _update(
+                                (c) => c.copyWith(
+                                  subtitleFont:
+                                      SubtitleFontPreference.installed,
+                                  subtitleSystemFontFamily: family,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                         _slider(
                           '字幕字号',
