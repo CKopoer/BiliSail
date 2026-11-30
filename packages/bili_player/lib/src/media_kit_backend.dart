@@ -620,6 +620,7 @@ final class MediaKitBackend
               ? options.requestedBufferAhead
               : options.maxBufferAhead,
           rate: options.requestedBufferAhead == null ? options.rate : 1,
+          preview: source is DashVideoSource,
           limits: options.cacheLimits,
         ),
     };

@@ -45,7 +45,7 @@ void main() {
       stops[name] = [
         if (fault == _Fault.slowStart)
           int.parse(packets.first['pos'] as String),
-        for (final second in [4, 8])
+        for (final second in [4, 7, 14])
           packets
               .where((p) => double.parse(p['pts_time'] as String) < second)
               .map(
@@ -56,6 +56,7 @@ void main() {
               .reduce((a, b) => a > b ? a : b),
       ];
     }
+    final shortBurst = Completer<void>();
     final burst = Completer<void>(), finish = Completer<void>();
     final sockets = <Socket>{};
     var badRequests = 0, goodRequests = 0;
@@ -115,11 +116,16 @@ void main() {
             }
             return;
           }
-          await burst.future;
-          final second = limits.last.clamp(offset, end + 1);
-          socket.add(bytes.sublist(offset, second));
-          await socket.flush();
-          offset = second;
+          for (final (gate, limit) in [
+            (shortBurst, limits[1]),
+            (burst, limits[2]),
+          ]) {
+            await gate.future;
+            final next = limit.clamp(offset, end + 1);
+            socket.add(bytes.sublist(offset, next));
+            await socket.flush();
+            offset = next;
+          }
           await finish.future;
         }
         socket.add(bytes.sublist(offset, end + 1));
@@ -180,6 +186,16 @@ void main() {
         diagnostics.any((e) => e.nativeState?.pausedForCache == true),
         true,
       );
+      shortBurst.complete();
+      await _until(
+        tester,
+        () =>
+            engine.currentSnapshot.buffered >
+            firstPosition + const Duration(seconds: 2),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(engine.currentSnapshot.isBuffering, true);
+      expect(engine.currentSnapshot.position, firstPosition);
       burst.complete();
       await _until(
         tester,
@@ -228,6 +244,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     } finally {
+      if (!shortBurst.isCompleted) shortBurst.complete();
       if (!burst.isCompleted) burst.complete();
       if (!finish.isCompleted) finish.complete();
       await _frames(tester, session.close());

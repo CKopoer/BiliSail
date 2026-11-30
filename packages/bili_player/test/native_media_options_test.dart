@@ -30,13 +30,24 @@ void main() {
     );
     expect(vod['cache-secs'], '32.000');
     expect(vod['demuxer-hysteresis-secs'], '21.333');
+    expect(vod['cache-pause-wait'], '5');
     expect(vod['demuxer-max-bytes'], '16777216');
     expect(vod['demuxer-max-back-bytes'], '8388608');
     final live = nativeCacheOptions(live: true, window: null, rate: 1);
+    expect(live.containsKey('cache-pause-wait'), false);
     expect(live.containsKey('cache-secs'), false);
     expect(live.containsKey('demuxer-hysteresis-secs'), false);
     expect(live['demuxer-max-bytes'], '16777216');
     expect(live['demuxer-max-back-bytes'], '0');
+  });
+  test('card previews use the native default rebuffer threshold', () {
+    final preview = nativeCacheOptions(
+      live: false,
+      window: const Duration(seconds: 5),
+      rate: 1,
+      preview: true,
+    );
+    expect(preview.containsKey('cache-pause-wait'), false);
   });
   test('per-source limits use MiB and live discards backward data', () {
     const limits = (forwardMiB: 24, backwardMiB: 9);

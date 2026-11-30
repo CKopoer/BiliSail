@@ -42,6 +42,7 @@ Map<String, String> nativeCacheOptions({
   required bool live,
   required Duration? window,
   required double rate,
+  bool preview = false,
   PlaybackCacheLimits? limits,
 }) {
   final seconds = window == null ? null : window.inMicroseconds / 1e6 * rate;
@@ -50,6 +51,7 @@ Map<String, String> nativeCacheOptions({
   return {
     'cache': 'yes',
     'cache-on-disk': 'no',
+    if (!live && !preview) 'cache-pause-wait': '5',
     ...nativeCacheByteOptions(budget, live: live),
     if (seconds != null) ...{
       'cache-secs': seconds.toStringAsFixed(3),
