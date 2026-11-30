@@ -83,6 +83,8 @@ class CommentMoreButton extends StatelessWidget {
       style: IconButton.styleFrom(
         minimumSize: Size(32, compact ? 24 : 32),
         padding: EdgeInsets.zero,
+        // A padded tap target would set the height of the entire preview row.
+        tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
       ),
       onPressed: open,
       onLongPress: open,

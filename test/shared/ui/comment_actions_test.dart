@@ -273,11 +273,16 @@ void main() {
     }
   }
 
-  for (final touch in [false, true]) {
+  for (final (touch, multiline) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
     testWidgets(
-      'short reply preview starts at the top on ${touch ? 'touch' : 'desktop'}',
+      '${multiline ? 'two-line' : 'single-line'} reply preview stays compact '
+      'on ${touch ? 'touch' : 'desktop'}',
       (tester) async {
-        const comment = CommentEntry(
+        final comment = CommentEntry(
           id: '10',
           author: '读者',
           message: '页面放大后，能不能用鼠标拖动？',
@@ -288,7 +293,7 @@ void main() {
             CommentEntry(
               id: '11',
               author: '作者',
-              message: '鼠标中键平移？',
+              message: multiline ? '鼠标中键平移？\n我也想知道。' : '鼠标中键平移？',
               isUpAuthor: true,
             ),
           ],
@@ -314,14 +319,23 @@ void main() {
         expect(card.top - replyButton.bottom, closeTo(2, .01));
         expect(content.top - card.top, closeTo(10, .01));
         expect(previewMenu.top, closeTo(content.top, .01));
+        expect(previewMenu.size, const Size(32, 24));
         if (touch) {
-          expect(previewMenu.height, greaterThanOrEqualTo(48));
-        } else {
-          expect(
-            tester.getTopLeft(replyCount).dy - content.bottom,
-            lessThanOrEqualTo(8),
-          );
+          expect(tester.getSize(menuButtons.first).height, 48);
         }
+        final gapAfterContent =
+            tester.getTopLeft(replyCount).dy - content.bottom;
+        if (multiline) {
+          expect(content.height, greaterThan(previewMenu.height));
+          expect(gapAfterContent, closeTo(4, .01));
+        } else {
+          expect(content.height, lessThanOrEqualTo(previewMenu.height));
+          expect(gapAfterContent, inInclusiveRange(4, 8));
+        }
+
+        await tester.tap(menuButtons.last);
+        await tester.pumpAndSettle();
+        expect(find.text('复制全部'), findsOneWidget);
       },
     );
   }
