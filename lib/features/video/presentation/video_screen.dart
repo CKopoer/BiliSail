@@ -16,6 +16,7 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../core/network/api_requests.dart';
 
+import '../../../shared/ui/playback_disclosure.dart';
 import '../../../shared/ui/playback_page_commands.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
 import '../../../shared/ui/playback_split_layout.dart';
@@ -66,7 +67,6 @@ typedef VideoPlayerBuilder = Widget Function(
   VideoPart part,
 );
 
-const _descriptionTransitionDuration = Duration(milliseconds: 220);
 const _descriptionLineHeight = 1.6;
 const _descriptionTopGap = 4.0;
 
@@ -775,8 +775,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                       turns: expanded ? .5 : 0,
                       duration: shouldReduceMotion(context)
                           ? Duration.zero
-                          : _descriptionTransitionDuration,
-                      curve: Curves.easeInOutCubic,
+                          : playbackDisclosureDuration,
+                      curve: playbackDisclosureCurve,
                       child: const Icon(Icons.expand_more, size: 16),
                     ),
                   ],
@@ -831,7 +831,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
             actionBar,
           ],
           if (!measuring)
-            _VideoDescriptionTransition(
+            PlaybackDisclosure(
               key: ValueKey(('description', widget.id)),
               expanded: expanded,
               child: Column(
@@ -1445,81 +1445,6 @@ final class _VideoAuthorRow extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-final class _VideoDescriptionTransition extends StatefulWidget {
-  const _VideoDescriptionTransition({
-    super.key,
-    required this.expanded,
-    required this.child,
-  });
-
-  final bool expanded;
-  final Widget child;
-
-  @override
-  State<_VideoDescriptionTransition> createState() =>
-      _VideoDescriptionTransitionState();
-}
-
-final class _VideoDescriptionTransitionState
-    extends State<_VideoDescriptionTransition>
-    with SingleTickerProviderStateMixin {
-  late final _controller =
-      AnimationController(vsync: this, value: widget.expanded ? 1 : 0)
-        ..addStatusListener((status) {
-          if (status == AnimationStatus.dismissed) setState(() {});
-        });
-  late final _animation = _controller.drive(
-    CurveTween(curve: Curves.easeInOutCubic),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _controller.duration = shouldReduceMotion(context)
-        ? Duration.zero
-        : _descriptionTransitionDuration;
-    if (_controller.duration == Duration.zero) {
-      _controller.value = widget.expanded ? 1 : 0;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _VideoDescriptionTransition oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.expanded != widget.expanded) {
-      widget.expanded ? _controller.forward() : _controller.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Unmount hidden content after exit; the page retains its tag subscription.
-    if (!widget.expanded && _controller.isDismissed) {
-      return const SizedBox.shrink();
-    }
-    return ExcludeFocus(
-      excluding: !widget.expanded,
-      child: ExcludeSemantics(
-        excluding: !widget.expanded,
-        child: IgnorePointer(
-          ignoring: !widget.expanded,
-          child: SizeTransition(
-            sizeFactor: _animation,
-            alignment: Alignment.topCenter,
-            child: FadeTransition(opacity: _animation, child: widget.child),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../domain/user.dart';
+import '../../../shared/ui/playback_disclosure.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
@@ -327,7 +328,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                     onOpenUser: widget.onOpenUser,
                   ),
             builder: (context, maxSummaryHeight, bottomSummary) {
-              final playerWidth = _infoVisible && wide
+              final showInfo = _infoVisible;
+              final playerWidth = showInfo && wide
                   ? math.max(0.0, constraints.maxWidth - sidebarWidth)
                   : constraints.maxWidth;
               final compactAreaHeight = math.min(
@@ -337,65 +339,87 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
               final infoHeight = wide
                   ? constraints.maxHeight
                   : math.max(0.0, constraints.maxHeight - compactAreaHeight);
-              return Stack(
+              final animateInfo =
+                  !wide && active && !shouldReduceMotion(context);
+              final target = showInfo ? 1.0 : 0.0;
+              final playerColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    width: playerWidth,
-                    height: wide || !_infoVisible
-                        ? constraints.maxHeight
-                        : compactAreaHeight,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: PlaybackInfoScope.player(
-                            wide: wide,
-                            showInfo: _infoVisible,
-                            tooltip: _infoVisible ? '收起直播信息' : '展开直播信息',
-                            onToggle: () => setState(
-                              () => _infoVisibilityOverride = !_infoVisible,
-                            ),
-                            player: player,
-                          ),
-                        ),
-                        if (bottomSummary != null)
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: maxSummaryHeight,
-                            ),
-                            child: bottomSummary,
-                          ),
-                      ],
+                  Expanded(
+                    child: PlaybackInfoScope.player(
+                      wide: wide,
+                      showInfo: showInfo,
+                      tooltip: showInfo ? '收起直播信息' : '展开直播信息',
+                      onToggle: () => setState(
+                        () => _infoVisibilityOverride = !_infoVisible,
+                      ),
+                      player: player,
                     ),
                   ),
-                  Positioned(
-                    right: 0,
-                    top: wide ? 0 : compactAreaHeight,
-                    width: wide ? sidebarWidth : constraints.maxWidth,
-                    height: infoHeight,
-                    child: ExcludeFocus(
-                      excluding: !_infoVisible,
-                      child: Offstage(
-                        offstage: !_infoVisible,
-                        child: Builder(
-                          builder: (context) => room != null
-                              ? _sidebar(context, room, controller)
-                              : switch (page.message) {
-                                  final message? => StateView.error(
-                                    message: message,
-                                    onAction: controller.load,
-                                  ),
-                                  null => const StateView.loading(
-                                    message: '正在加载直播间…',
-                                  ),
-                                },
-                        ),
+                  if (bottomSummary != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxSummaryHeight),
+                      child: bottomSummary,
+                    ),
+                ],
+              );
+              return TweenAnimationBuilder<double>(
+                tween: Tween(end: target),
+                duration: animateInfo
+                    ? playbackDisclosureDuration
+                    : Duration.zero,
+                curve: playbackDisclosureCurve,
+                child: ExcludeFocus(
+                  excluding: !showInfo,
+                  child: ExcludeSemantics(
+                    excluding: !showInfo,
+                    child: IgnorePointer(
+                      ignoring: !showInfo,
+                      child: Builder(
+                        builder: (context) => room != null
+                            ? _sidebar(context, room, controller)
+                            : switch (page.message) {
+                                final message? => StateView.error(
+                                  message: message,
+                                  onAction: controller.load,
+                                ),
+                                null => const StateView.loading(
+                                  message: '正在加载直播间…',
+                                ),
+                              },
                       ),
                     ),
                   ),
-                ],
+                ),
+                builder: (context, progress, info) {
+                  final fraction = animateInfo ? progress : target;
+                  final playerHeight = wide
+                      ? constraints.maxHeight
+                      : compactAreaHeight + infoHeight * (1 - fraction);
+                  return Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        width: playerWidth,
+                        height: playerHeight,
+                        child: playerColumn,
+                      ),
+                      Positioned(
+                        right: 0,
+                        top: wide ? 0 : playerHeight,
+                        width: wide ? sidebarWidth : constraints.maxWidth,
+                        // The page clips the moving panel while its chat
+                        // viewport keeps the same height and scroll extent.
+                        height: infoHeight,
+                        child: Offstage(
+                          offstage: !showInfo && fraction == 0,
+                          child: Opacity(opacity: fraction, child: info),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               );
             },
           ),
