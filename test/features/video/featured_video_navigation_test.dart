@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bili_player/bili_player.dart' show PlaybackPhase;
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/workspace_root_page.dart';
@@ -22,6 +24,7 @@ import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
 import 'package:bilisail/features/video/presentation/video_screen.dart';
+import 'package:bilisail/shared/ui/comments_panel.dart';
 import 'package:bilisail/shared/ui/featured_navigation_scope.dart';
 import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/measured_list_view.dart';
@@ -454,9 +457,9 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets(
-    'arrows page without picture focus and yield to editors and overlays',
+    'arrows page without picture focus and yield to editors and narrow overlays',
     (tester) async {
-      _size(tester, 1200);
+      _size(tester, 390);
       final videos = _Videos();
       await tester.pumpWidget(
         _withVideos(
@@ -531,6 +534,130 @@ void main() {
       expect(onSecond, findsOneWidget);
     },
   );
+
+  for (final (comments, seeded) in [(true, false), (false, true)]) {
+    testWidgets(
+      'wide ${seeded ? 'Story' : 'featured'} paging retains the ${comments ? 'comments' : 'description'} sidebar',
+      (tester) async {
+        _size(tester, 1200);
+        final videos = _Videos(withPanelContent: true);
+        final nextDetail = videos.delayedDetail = Completer<void>();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authControllerProvider.overrideWith(_GuestAuth.new),
+              videoRepositoryProvider.overrideWithValue(videos),
+              videoCommentsRepositoryProvider.overrideWithValue(_Comments()),
+            ],
+            child: InputTestApp(
+              home: Scaffold(body: _screen(videos, seeded: seeded)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          comments
+              ? find.descendant(
+                  of: find.byType(FeaturedVideoActions),
+                  matching: findMaterialTooltip('评论'),
+                )
+              : find.text('片段 1'),
+        );
+        await tester.pumpAndSettle();
+
+        final close = find.byType(CloseButton);
+        final pager = find.byType(PageView);
+        final header = tester.getRect(close);
+        final viewport = tester.getRect(pager);
+        final controller = tester.widget<PageView>(pager).controller!;
+        final list = find.byType(comments ? MeasuredListView : ListView);
+        ScrollPosition position() => tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: list, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+
+        void wheel(Offset point) {
+          tester.binding.handlePointerEvent(
+            PointerScrollEvent(
+              kind: PointerDeviceKind.mouse,
+              position: point,
+              scrollDelta: const Offset(0, 130),
+            ),
+          );
+        }
+
+        void expectSidebarFor(int clip) {
+          expect(tester.getRect(close), header);
+          expect(tester.getRect(pager), viewport);
+          if (comments) {
+            expect(
+              tester
+                  .widget<CommentsPanel>(find.byType(CommentsPanel))
+                  .target
+                  .oid,
+              '$clip',
+            );
+          } else {
+            expect(
+              tester.widget<ListView>(list).key,
+              ValueKey(videos.items[clip - 1].id),
+            );
+          }
+        }
+
+        expectSidebarFor(1);
+        wheel(tester.getCenter(list));
+        await tester.pumpAndSettle();
+        expect(position().pixels, greaterThan(0));
+        expect(controller.page, 0);
+
+        wheel(viewport.center);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(controller.page, inExclusiveRange(0, 1));
+        expectSidebarFor(1);
+
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pump();
+        expect(controller.page, 1);
+        expect(tester.getRect(close), header);
+        expect(tester.getRect(pager), viewport);
+        expect(list, findsNothing);
+
+        nextDetail.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('playing-2')), findsOneWidget);
+        expectSidebarFor(2);
+        expect(position().pixels, 0);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
+        expectSidebarFor(1);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('playing-2')), findsOneWidget);
+        expectSidebarFor(2);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(controller.page, inExclusiveRange(1, 2));
+        tester.view.physicalSize = const Size(390, 800);
+        await tester.pumpAndSettle();
+        expect(controller.page, 1);
+        expect(tester.getTopLeft(close).dy, greaterThan(header.top));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(controller.page, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
   for (final (seeded, hasReturn) in [
     (false, false),
@@ -787,6 +914,7 @@ class _Videos implements FeaturedFeedRepository, VideoRepository {
   final refreshes = <bool>[];
   bool failNext = false;
   String? unavailableCid;
+  Completer<void>? delayedDetail;
 
   @override
   Future<PageResult<VideoSummary>> loadFeatured({
@@ -810,6 +938,7 @@ class _Videos implements FeaturedFeedRepository, VideoRepository {
     required RequestCancellation cancellation,
   }) async {
     final item = items.singleWhere((video) => video.id == id);
+    if (item.previewCid == '2') await delayedDetail?.future;
     return VideoDetail(
       summary: item,
       aid: withPanelContent ? item.previewCid : null,
