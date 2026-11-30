@@ -2056,6 +2056,13 @@ void main() {
           await _pumpFrames(tester);
           await _showControls(tester);
           final generation = session.sourceGeneration;
+          if (!session.isLive) {
+            engine._emit(
+              engine.currentSnapshot.copyWith(
+                duration: const Duration(hours: 1),
+              ),
+            );
+          }
           await session.seek(const Duration(seconds: 35));
           await _pumpFrames(tester);
           var position = session.snapshots.value.position;
@@ -2122,7 +2129,7 @@ void main() {
             }
             final time = session.isLive
                 ? find.text('直播中')
-                : find.textContaining(' / 03:00');
+                : find.textContaining(' / 1:00:00');
             expect(time, findsOneWidget);
             expect(
               tester.renderObject<RenderParagraph>(time).didExceedMaxLines,
@@ -2195,6 +2202,16 @@ void main() {
           await tester.tap(findMaterialTooltip('全屏（F）'));
           await _pumpFrames(tester);
           expect(window.fullScreen, isTrue);
+          if (!session.isLive) {
+            expect(
+              tester
+                  .renderObject<RenderParagraph>(
+                    find.textContaining(' / 1:00:00'),
+                  )
+                  .didExceedMaxLines,
+              isFalse,
+            );
+          }
           expect(findMaterialTooltip('音量'), findsOneWidget);
           expect(find.byKey(const Key('small-editor')), findsOneWidget);
           expect(session.snapshots.value.desiredPlaying, isFalse);
@@ -4305,18 +4322,27 @@ void main() {
     await _pumpFrames(tester);
     await _showControls(tester);
     await session.pause();
-    await _pumpFrames(tester);
-    final initialWidth = tester.getSize(find.text('00:00 / 03:00')).width;
     engine._emit(
       engine.currentSnapshot.copyWith(
-        duration: const Duration(minutes: 600),
+        duration: const Duration(minutes: 59, seconds: 59),
+      ),
+    );
+    await _pumpFrames(tester);
+    final initialWidth = tester.getSize(find.text('00:00 / 59:59')).width;
+    engine._emit(
+      engine.currentSnapshot.copyWith(
+        duration: const Duration(hours: 10),
         rate: 3,
       ),
     );
     await _pumpFrames(tester);
-    final longWidth = tester.getSize(find.text('00:00 / 600:00')).width;
+    final longWidth = tester.getSize(find.text('00:00 / 10:00:00')).width;
     expect(longWidth, greaterThan(initialWidth));
     expect(find.text('3.0x'), findsOneWidget);
+    await session.seek(const Duration(hours: 1));
+    await _pumpFrames(tester);
+    final elapsed = find.text('1:00:00 / 10:00:00');
+    expect(tester.getSize(elapsed).width, longWidth);
     await tester.pumpWidget(
       _app(
         session,
@@ -4327,9 +4353,10 @@ void main() {
       ),
     );
     await _pumpFrames(tester);
+    expect(tester.getSize(elapsed).width, greaterThan(longWidth));
     expect(
-      tester.getSize(find.text('00:00 / 600:00')).width,
-      greaterThan(longWidth),
+      tester.renderObject<RenderParagraph>(elapsed).didExceedMaxLines,
+      isFalse,
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

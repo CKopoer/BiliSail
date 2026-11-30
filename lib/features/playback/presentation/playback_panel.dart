@@ -1890,11 +1890,10 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   }) {
     final session = widget.session;
     final media = session.media;
+    final durationLabel = formatPlaybackTime(snapshot.duration);
     final inputs = (
       width: width,
-      timeLabel: session.isLive
-          ? '直播中'
-          : '${_time(snapshot.duration)} / ${_time(snapshot.duration)}',
+      timeLabel: session.isLive ? '直播中' : '$durationLabel / $durationLabel',
       qualityLabel:
           media != null && (session.isLive || media.qualities.length > 1)
           ? session.isLive
@@ -3256,7 +3255,7 @@ class _ControlBar extends StatelessWidget {
           child: Text(
             session.isLive
                 ? '直播中'
-                : '${_time(snapshot._displayedProgressPosition)} / ${_time(snapshot.duration)}',
+                : '${formatPlaybackTime(snapshot._displayedProgressPosition)} / ${formatPlaybackTime(snapshot.duration)}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white70, fontSize: 11),
@@ -4036,12 +4035,6 @@ extension on PlaybackSnapshot {
       phase == PlaybackPhase.ended && duration > Duration.zero
       ? duration
       : position;
-}
-
-String _time(Duration value) {
-  final seconds = value.inSeconds.clamp(0, 999999);
-  final minutes = seconds ~/ 60;
-  return '${minutes.toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 }
 
 class _PlayerFullScreenRoute<T> extends RawDialogRoute<T> {

@@ -708,7 +708,7 @@ class ChapterSliderTrackShape extends SliderTrackShape {
 }
 
 String formatPlaybackTime(Duration position) {
-  final seconds = position.inSeconds;
+  final seconds = position.isNegative ? 0 : position.inSeconds;
   final hours = seconds ~/ 3600;
   final minutes = (seconds ~/ 60 % 60).toString().padLeft(2, '0');
   final remainder = (seconds % 60).toString().padLeft(2, '0');
