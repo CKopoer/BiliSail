@@ -7,6 +7,7 @@ import '../../../shared/ui/season_card.dart';
 import '../../../shared/ui/sliver_dynamic_post_list.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/app_cover_image.dart';
+import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -239,7 +240,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         contentVersion: feed,
         onLoadMore: controller.loadMore,
         onRefresh: refresh,
-        builder: (scrollController) => RefreshIndicator(
+        builder: (scrollController) => AppRefreshIndicator(
           onRefresh: refresh,
           child: CustomScrollView(
             key: _dynamicAuthor != null

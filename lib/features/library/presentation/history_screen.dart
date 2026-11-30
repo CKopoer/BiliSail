@@ -7,6 +7,7 @@ import '../../../core/network/api_requests.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
@@ -168,7 +169,7 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       onLoadMore: controller.loadMore,
       onRefresh: controller.refresh,
       refreshTooltip: '刷新云端观看历史',
-      builder: (scrollController) => RefreshIndicator(
+      builder: (scrollController) => AppRefreshIndicator(
         onRefresh: controller.refresh,
         child: CustomScrollView(
           controller: scrollController,

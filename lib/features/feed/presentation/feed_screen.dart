@@ -6,6 +6,7 @@ import '../../../domain/video.dart';
 import '../../../domain/recommendation_source.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../video/domain/video_actions_repository.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
@@ -567,7 +568,7 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
                   },
                   onRefresh: _refreshFeed,
                   refreshTooltip: '刷新视频',
-                  builder: (scrollController) => RefreshIndicator(
+                  builder: (scrollController) => AppRefreshIndicator(
                     onRefresh: _refreshFeed,
                     child: CustomScrollView(
                       key: PageStorageKey('feed-${channel.name}'),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/video.dart';
+import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
@@ -302,7 +303,7 @@ class _PopularPaneState extends ConsumerState<_PopularPane> {
             },
             onRefresh: controller.refresh,
             refreshTooltip: '刷新视频',
-            builder: (scrollController) => RefreshIndicator(
+            builder: (scrollController) => AppRefreshIndicator(
               onRefresh: controller.refresh,
               child: CustomScrollView(
                 key: PageStorageKey(

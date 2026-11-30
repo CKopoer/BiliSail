@@ -1,5 +1,6 @@
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/wheel_scroll_animation.dart';
+import 'package:bilisail/shared/ui/app_refresh_indicator.dart';
 import 'package:bilisail/shared/ui/paged_scroll_viewport.dart';
 import 'package:bilisail/shared/ui/scroll_collapsing_header.dart';
 import 'package:bilisail/shared/ui/smooth_scroll_behavior.dart';
@@ -86,7 +87,7 @@ void main() {
                           );
                           return onRefresh == null
                               ? list
-                              : RefreshIndicator(
+                              : AppRefreshIndicator(
                                   onRefresh: onRefresh,
                                   child: list,
                                 );
@@ -306,7 +307,7 @@ void main() {
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets(
-      '$platform pull-to-refresh still works after returning to the full header',
+      '$platform pull-to-refresh uses half the drag distance at the full header',
       (tester) async {
         var refreshes = 0;
         await mount(
@@ -318,13 +319,63 @@ void main() {
         await tester.pumpAndSettle();
         controller.jumpTo(0);
         await tester.pumpAndSettle();
-        await tester.drag(find.byKey(_list), const Offset(0, 400));
-        await tester.pumpAndSettle();
-        expect(refreshes, 1);
+        final viewport = controller.position.viewportDimension;
+        for (final (fraction, expectedRefreshes) in [(0.12, 0), (0.13, 1)]) {
+          await tester.drag(find.byKey(_list), Offset(0, viewport * fraction));
+          await tester.pumpAndSettle();
+          expect(refreshes, expectedRefreshes);
+        }
         expect(tester.getTopLeft(find.byKey(_tabs)).dy, 80);
       },
     );
   }
+
+  testWidgets('iOS bounce refreshes sooner and reports the real scroll delta', (
+    tester,
+  ) async {
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+    var refreshes = 0;
+    var reportedDelta = 0.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        home: Scaffold(
+          body: NotificationListener<ScrollUpdateNotification>(
+            onNotification: (notification) {
+              reportedDelta += notification.scrollDelta ?? 0;
+              return false;
+            },
+            child: AppRefreshIndicator(
+              onRefresh: () async => refreshes++,
+              child: ListView(
+                key: _list,
+                controller: scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [Text('item 0')],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final viewport = scrollController.position.viewportDimension;
+    // On a bouncing list, the indicator refreshes as soon as an armed drag
+    // starts to bounce back. Flutter arms at 1/6 of the viewport by default.
+    for (final (fraction, expectedRefreshes) in [(0.08, 0), (0.09, 1)]) {
+      reportedDelta = 0;
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(_list)),
+      );
+      await gesture.moveBy(const Offset(0, 24));
+      await gesture.moveBy(Offset(0, viewport * fraction));
+      expect(scrollController.offset, closeTo(-viewport * fraction, .1));
+      expect(reportedDelta, closeTo(scrollController.offset, .1));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(refreshes, expectedRefreshes);
+    }
+  });
 
   testWidgets('changing width policy preserves the list position', (
     tester,

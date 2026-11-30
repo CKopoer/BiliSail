@@ -10,6 +10,7 @@ import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/dynamic_compose_dialog.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../auth/application/auth_controller.dart';
 import '../domain/dynamic_composer_repository.dart';
@@ -170,7 +171,7 @@ class DynamicTopicScreen extends ConsumerWidget {
                 !state.foldLoading &&
                 state.error == null,
             onLoadMore: controller.loadMore,
-            builder: (scrollController) => RefreshIndicator(
+            builder: (scrollController) => AppRefreshIndicator(
               onRefresh: controller.refresh,
               child: CustomScrollView(
                 key: PageStorageKey('dynamic-topic-$id'),
