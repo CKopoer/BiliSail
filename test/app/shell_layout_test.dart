@@ -1,8 +1,12 @@
 import '../support/material_tooltip_finder.dart';
+import '../support/memory_settings_repository.dart';
 
+import 'package:bilisail/app/interface_scale.dart';
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/workspace_navigation.dart';
 import 'package:bilisail/app/theme.dart';
+import 'package:bilisail/features/search/application/search_discovery_controller.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -910,6 +914,80 @@ void main() {
         variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
+  }
+
+  for (final (location, scale) in [('/', 1.0), ('/search?q=cat', 1.25)]) {
+    testWidgets('wide search at $location fits above the keyboard', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1800, 640);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(
+              MemorySettingsRepository(),
+            ),
+          ],
+          child: InterfaceScale(
+            automaticFactor: scale,
+            child: MaterialApp(
+              home: BiliAppShell(
+                location: location,
+                pageBuilder: (context, tab) => tab.location.path == '/search'
+                    ? WorkspacePageHeader.wrap(context, const SizedBox.expand())
+                    : const SizedBox.expand(),
+                child: const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final search = find.byKey(const ValueKey('workspace-search'));
+      final panel = find.byKey(const ValueKey('search-discovery-panel'));
+      final discovery = ProviderScope.containerOf(tester.element(search))
+          .read(searchDiscoveryControllerProvider.notifier);
+      for (var index = 0; index < 10; index++) {
+        await discovery.remember('历史搜索 $index');
+      }
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      final focus = tester.widget<TextField>(search).focusNode!;
+      final keyboardTop = tester.getRect(search).bottom + 76;
+
+      tester.view.viewInsets = FakeViewPadding(bottom: (320 - keyboardTop) * 2);
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+      expect(
+        tester.getRect(panel).top,
+        greaterThan(tester.getRect(search).bottom),
+      );
+      expect(tester.getRect(panel).bottom, lessThanOrEqualTo(keyboardTop));
+      expect(panel.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final shortKeyboardTop = tester.getRect(search).bottom + 16 * scale;
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: (320 - shortKeyboardTop) * 2,
+      );
+      await tester.pumpAndSettle();
+      expect(panel.hitTestable(), findsNothing);
+      expect(search.hitTestable(), findsOneWidget);
+      expect(focus.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.takeException(), isNull);
+      tester.testTextInput.enterText('继续输入');
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).controller?.text, '继续输入');
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(panel.hitTestable(), findsOneWidget);
+      expect(focus.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
   testWidgets('keyboard height changes retain active and hidden page widgets', (

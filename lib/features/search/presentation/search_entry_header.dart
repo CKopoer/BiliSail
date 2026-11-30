@@ -300,37 +300,47 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       info.childPaintTransform,
       Offset.zero & info.childSize,
     );
+    // Scaffold consumes the keyboard inset for its body. The portal still
+    // paints in the Navigator's overlay, which retains the scaled view inset.
+    final overlayMedia = Overlay.of(context).context
+        .getElementForInheritedWidgetOfExactType<MediaQuery>();
+    final keyboardInset = overlayMedia == null
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : (context.dependOnInheritedElement(
+            overlayMedia,
+          ) as MediaQuery).data.viewInsets.bottom;
     final height = math.max(
       0.0,
       math.min(
         520.0,
-        info.overlaySize.height -
-            MediaQuery.viewInsetsOf(context).bottom -
-            rect.bottom -
-            16,
+        info.overlaySize.height - keyboardInset - rect.bottom - 16,
       ),
     );
     return Positioned(
       left: rect.left,
       top: rect.bottom + 6,
       width: rect.width,
-      child: TapRegion(
-        groupId: _tapGroup,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: height),
-          child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.escape): _close,
-            },
-            child: Material(
-              elevation: 8,
-              shadowColor: Colors.black26,
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: SearchDiscoveryPanel(
-                controller: widget.controller,
-                onSearch: _submit,
+      child: Visibility(
+        visible: height > 0,
+        maintainState: true,
+        child: TapRegion(
+          groupId: _tapGroup,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: height),
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): _close,
+              },
+              child: Material(
+                elevation: 8,
+                shadowColor: Colors.black26,
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: SearchDiscoveryPanel(
+                  controller: widget.controller,
+                  onSearch: _submit,
+                ),
               ),
             ),
           ),

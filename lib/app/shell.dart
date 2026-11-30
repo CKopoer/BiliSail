@@ -5,6 +5,7 @@ import 'dart:ui' show ViewFocusEvent, ViewFocusState;
 import 'package:bili_player/bili_player.dart' show PlaybackPhase;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
@@ -125,15 +126,29 @@ final class WorkspacePageHeader extends InheritedWidget {
   static Widget wrap(BuildContext context, Widget page) {
     final header = context
         .dependOnInheritedWidgetOfExactType<WorkspacePageHeader>();
-    return header == null
-        ? page
-        : Column(
-            children: [
-              header.builder(context),
-              Expanded(child: page),
-            ],
-          );
+    return header == null ? page : _withHeader(header.builder(context), page);
   }
+
+  static Widget _withHeader(Widget header, Widget page) => LayoutBuilder(
+    builder: (context, constraints) => Column(
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+          child: ClipRect(
+            child: OverflowBox(
+              // Keep the search field laid out when the keyboard leaves less
+              // room than the header and its category bar normally need.
+              alignment: Alignment.topCenter,
+              maxHeight: double.infinity,
+              fit: OverflowBoxFit.deferToChild,
+              child: header,
+            ),
+          ),
+        ),
+        Expanded(child: page),
+      ],
+    ),
+  );
 
   @override
   bool updateShouldNotify(WorkspacePageHeader oldWidget) =>
@@ -1119,40 +1134,38 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                             WorkspaceSection.home
                                     ? _tools(context)
                                     : const SizedBox.shrink(),
-                                child: Column(
-                                  children: [
-                                    if (tab.location.path != '/search' &&
-                                        !tab.isPlayback &&
-                                        !tab.isProfile &&
-                                        !tab.hasOwnNavigation &&
-                                        !tab.isMessages &&
-                                        !tab.isFeatured)
-                                      LayoutBuilder(
-                                        builder: (context, bounds) =>
-                                            _navigationHeader(
-                                              context,
-                                              bounds,
-                                              _channelBar(
+                                child: WorkspacePageHeader._withHeader(
+                                  tab.location.path != '/search' &&
+                                          !tab.isPlayback &&
+                                          !tab.isProfile &&
+                                          !tab.hasOwnNavigation &&
+                                          !tab.isMessages &&
+                                          !tab.isFeatured
+                                      ? LayoutBuilder(
+                                          builder: (context, bounds) =>
+                                              _navigationHeader(
                                                 context,
+                                                bounds,
+                                                _channelBar(
+                                                  context,
+                                                  compact: compact,
+                                                ),
+                                                showTools: compact
+                                                    ? false
+                                                    : null,
                                                 compact: compact,
                                               ),
-                                              showTools: compact ? false : null,
-                                              compact: compact,
-                                            ),
-                                      ),
-                                    Expanded(
-                                      child: PageToolbarLeading(
-                                        leading:
-                                            tab.isMessages &&
-                                                _frameShowsBack(context) &&
-                                                widget.windowControlsBuilder ==
-                                                    null
-                                            ? _backButton()
-                                            : null,
-                                        child: pages,
-                                      ),
-                                    ),
-                                  ],
+                                        )
+                                      : const SizedBox.shrink(),
+                                  PageToolbarLeading(
+                                    leading:
+                                        tab.isMessages &&
+                                            _frameShowsBack(context) &&
+                                            widget.windowControlsBuilder == null
+                                        ? _backButton()
+                                        : null,
+                                    child: pages,
+                                  ),
                                 ),
                               ),
                             ),
