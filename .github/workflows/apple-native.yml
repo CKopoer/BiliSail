@@ -18,16 +18,16 @@ jobs:
       matrix:
         target: [mac-arm, mac-intel, iphone, sim-arm, sim-intel]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: CKopoer/libmpv-darwin-build
           ref: a66ec5b1adb5b13c73626fb101c63913db5d027f
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: mpv-player/mpv
           ref: 41f6a645068483470267271e1d09966ca3b9f413
           path: mpv
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: mpvkit/MPVKit
           ref: d9194243bdc68b87d8989376ab52aee7da6c8e0b
@@ -73,11 +73,11 @@ jobs:
     needs: slice
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: CKopoer/libmpv-darwin-build
           ref: a66ec5b1adb5b13c73626fb101c63913db5d027f
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: mpv-player/mpv
           ref: 41f6a645068483470267271e1d09966ca3b9f413
