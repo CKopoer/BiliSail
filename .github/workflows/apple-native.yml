@@ -59,11 +59,11 @@ jobs:
           install_name_tool -change @rpath/Mpv.framework/Mpv "$PWD/slices/mac-arm/Mpv" joc-route-probe
           codesign --force --sign - joc-route-probe
           ./joc-route-probe sample-prefix.mp4
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: slice-${{ matrix.target }}
           path: slices/${{ matrix.target }}/Mpv
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: configure-${{ matrix.target }}
@@ -93,7 +93,7 @@ jobs:
           python3 bilisail/build.py package macos
           python3 bilisail/build.py package ios
           shasum -a 256 bilisail-edr-*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: darwin-edr
           path: bilisail-edr-*.tar.gz
