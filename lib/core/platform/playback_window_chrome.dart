@@ -3,76 +3,26 @@ import 'package:material_ui/material_ui.dart';
 import 'window_caption.dart';
 import 'window_service.dart';
 
-class PlaybackWindowChrome extends StatelessWidget {
-  const PlaybackWindowChrome({
-    super.key,
-    required this.window,
-    required this.onBack,
-    required this.onHome,
-    required this.onClose,
-  });
+/// Window actions for the borderless detached playback window.
+///
+/// The native caption is hidden for this window and the player owns the top
+/// edge. These buttons follow the page's own "more" menu so minimizing,
+/// maximizing and closing stay reachable without a dedicated title bar.
+class PlaybackWindowCaptionActions extends StatelessWidget {
+  const PlaybackWindowCaptionActions({super.key, required this.window});
 
   final WindowService window;
-  final VoidCallback onBack;
-  final VoidCallback onHome;
-  final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) {
-      // The page keeps laying out behind the mini player at its smaller size.
-      if (bounds.maxWidth < 7 * desktopCaptionButtonWidth) {
-        return const SizedBox.shrink();
-      }
-      return _buildCaption();
-    },
-  );
-
-  Widget _buildCaption() => SizedBox(
-    key: const ValueKey('playback-window-caption'),
-    height: desktopCaptionHeight,
-    child: Row(
+  Widget build(BuildContext context) {
+    // The mini player can shrink below 420 logical pixels. Its own controls
+    // already expose restore and close there, so the page row stays hidden.
+    if (MediaQuery.sizeOf(context).width < 420) {
+      return const SizedBox.shrink();
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        DesktopCaptionButton(
-          tooltip: '返回上一视频',
-          icon: Icons.arrow_back_rounded,
-          onPressed: onBack,
-        ),
-        DesktopCaptionButton(
-          tooltip: '回到主页',
-          icon: Icons.home_outlined,
-          onPressed: onHome,
-        ),
-        Expanded(
-          child: GestureDetector(
-            key: const ValueKey('playback-window-drag-region'),
-            behavior: HitTestBehavior.opaque,
-            onPanStart: (_) => window.startDraggingPlaybackWindow(),
-            onDoubleTap: window.togglePlaybackWindowMaximized,
-            child: const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '哔帆 · 播放',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: desktopCaptionTextStyle,
-              ),
-            ),
-          ),
-        ),
-        ValueListenableBuilder<bool>(
-          valueListenable: window.alwaysOnTop,
-          builder: (context, pinned, _) => DesktopCaptionButton(
-            tooltip: pinned ? '取消置顶' : '置顶',
-            icon: pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-            onPressed: () => window.setAlwaysOnTop(!pinned),
-          ),
-        ),
-        DesktopCaptionButton(
-          tooltip: '迷你小窗',
-          icon: Icons.picture_in_picture_alt_rounded,
-          onPressed: () => window.onMiniPlayerRequested?.call(),
-        ),
         DesktopCaptionButton(
           tooltip: '最小化',
           icon: Icons.remove_rounded,
@@ -91,10 +41,33 @@ class PlaybackWindowChrome extends StatelessWidget {
         DesktopCaptionButton(
           tooltip: '关闭播放',
           icon: Icons.close_rounded,
-          onPressed: onClose,
+          onPressed: window.onPlaybackWindowClose,
           close: true,
         ),
       ],
+    );
+  }
+}
+
+/// Always-available grip along the borderless playback window's top edge.
+///
+/// The player controls auto-hide, so relying only on the in-player toolbar
+/// would leave the window unmovable while controls are hidden. A narrow strip
+/// at the very edge keeps dragging and double-click maximize predictable
+/// without covering the back/home or window buttons.
+class PlaybackWindowDragHandle extends StatelessWidget {
+  const PlaybackWindowDragHandle({super.key, required this.window});
+
+  final WindowService window;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.move,
+    child: GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => window.startDraggingPlaybackWindow(),
+      onDoubleTap: window.togglePlaybackWindowMaximized,
+      child: const SizedBox.expand(),
     ),
   );
 }

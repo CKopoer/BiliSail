@@ -145,7 +145,10 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
     _captionTimer?.cancel();
     final previous = _window;
     _window = window;
-    if (window != null) window.onMiniPlayerClose = widget.onClose;
+    if (window != null) {
+      window.onMiniPlayerClose = widget.onClose;
+      window.onPlaybackWindowClose = widget.onClose;
+    }
     _scheduleWindowTheme();
     if (previous != null) _unbindBack(previous);
     if (window == null) return;
@@ -182,7 +185,12 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
     _captionTimer?.cancel();
     _themeTimer?.cancel();
     final window = _window;
-    if (window != null) _unbindBack(window);
+    if (window != null) {
+      _unbindBack(window);
+      if (identical(window.onPlaybackWindowClose, widget.onClose)) {
+        window.onPlaybackWindowClose = null;
+      }
+    }
     _input.dispose();
     super.dispose();
   }
@@ -267,20 +275,22 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
                 child: content,
               );
       },
+      // The detached playback window is borderless: the player itself owns the
+      // top edge, so there is no caption row above the page.
       home: Scaffold(
-        body: SafeArea(
-          child: Column(
-            children: [
-              if (window != null && window.hasCustomPlaybackTitleBar)
-                PlaybackWindowChrome(
-                  window: window,
-                  onBack: _nativeBack,
-                  onHome: _nativeHome,
-                  onClose: widget.onClose,
-                ),
-              Expanded(child: widget.child),
-            ],
-          ),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            SafeArea(child: widget.child),
+            if (window != null && window.hasCustomPlaybackTitleBar)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 8,
+                child: PlaybackWindowDragHandle(window: window),
+              ),
+          ],
         ),
       ),
     );

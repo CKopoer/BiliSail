@@ -1,5 +1,3 @@
-import '../support/material_tooltip_finder.dart';
-
 import 'dart:async';
 import 'dart:io';
 
@@ -221,13 +219,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('playback-window-back')), findsNothing);
       expect(find.text('浏览窗口'), findsNothing);
-      final captionHeight = Platform.isWindows ? 44.0 : 0.0;
+      expect(find.byKey(const ValueKey('playback-window-caption')), findsNothing);
       expect(
         tester.getSize(find.byKey(const ValueKey('playback-content'))),
         Size(
           tester.view.physicalSize.width / tester.view.devicePixelRatio,
-          tester.view.physicalSize.height / tester.view.devicePixelRatio -
-              captionHeight,
+          tester.view.physicalSize.height / tester.view.devicePixelRatio,
         ),
       );
       expect(calls.any((call) => call.method == 'setBackButton'), isTrue);
@@ -254,24 +251,12 @@ void main() {
       await tester.pumpAndSettle();
       await sendNativeWindowBack(tester, 42);
       expect(backs, 2);
-      if (Platform.isWindows) {
-        expect(
-          tester
-              .getSize(find.byKey(const ValueKey('playback-window-caption')))
-              .height,
-          44,
-        );
-        await tester.tap(findMaterialTooltip('返回上一视频'));
-        expect(backs, 3);
-        await tester.tap(findMaterialTooltip('回到主页'));
-        expect(homes, 2);
-      }
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
       await sendNativeWindowBack(tester, 42);
       await sendNativeWindowHome(tester, 42);
-      expect(backs, Platform.isWindows ? 3 : 2);
-      expect(homes, Platform.isWindows ? 2 : 1);
+      expect(backs, 2);
+      expect(homes, 1);
       expect(calls.any((call) => call.method == 'removeBackButton'), isTrue);
       expect(tester.takeException(), isNull);
     },

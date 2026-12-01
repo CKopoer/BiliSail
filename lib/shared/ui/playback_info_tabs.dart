@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/playback_window_chrome.dart';
+import '../../core/platform/window_service.dart';
 import 'paging_tab_strip.dart';
 import 'retained_tab_view.dart';
 
@@ -42,6 +44,10 @@ final class _PlaybackInfoTabsState extends State<PlaybackInfoTabs> {
   @override
   Widget build(BuildContext context) {
     final tabs = List<int>.generate(widget.labels.length, (index) => index);
+    final window = WindowServiceScope.maybeOf(context);
+    final windowActions = window != null && window.hasCustomPlaybackTitleBar
+        ? PlaybackWindowCaptionActions(window: window)
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -79,6 +85,7 @@ final class _PlaybackInfoTabsState extends State<PlaybackInfoTabs> {
                 ),
               ),
               ?widget.trailing,
+              ?windowActions,
             ],
           ),
         if (widget.showNavigation) const Divider(height: 1),

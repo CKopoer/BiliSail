@@ -10,6 +10,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [Windows 播放页无标题栏与侧栏滚动性能](validation/windows-playback-chrome-2026-12-01.md) | 播放器内返回／主页、窗口按钮迁移、分栏信息滚动复用与上游高刷限制 |
 | [精选视频流接入提案](ui-redesign/featured-video-feed-2026-11-28.md) | Windows 精选与移动 Story 请求、游客抽样、宽窄屏样式稿及播放手势设计 |
 | [互动视频](validation/interactive-video.md) | 剧情节点与片尾选项、同 CID 分支、公开只读验证 |
 | [macOS 评论选图与窗口归属](validation/macos-comment-image-picker-2026-11-18.md) | 显式调用视图、异步 sheet、重入／关闭保护和平台验证边界 |

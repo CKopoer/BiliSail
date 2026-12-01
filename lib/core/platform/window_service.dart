@@ -108,6 +108,10 @@ class WindowService {
   final alwaysOnTop = ValueNotifier(false);
   VoidCallback? onMiniPlayerRequested;
   VoidCallback? onMiniPlayerClose;
+
+  /// Closes the detached playback page and returns to the browser window.
+  /// The borderless playback window has no native close button.
+  VoidCallback? onPlaybackWindowClose;
   bool _beforeMiniPlayerTopmost = false;
   Future<void> Function(bool mini)? configureMiniPlayerConstraints;
   Future<void> _presentationCommands = Future.value();

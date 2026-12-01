@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bili_player/bili_player.dart';
-import 'package:bilisail/core/platform/playback_window_chrome.dart';
 import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
@@ -146,7 +145,6 @@ void main() {
                           ? PlaybackMode.listLoop
                           : PlaybackMode.continuous,
                       danmakuEnabled: false,
-                      playerControlsMode: PlayerControlsMode.dynamic,
                     ),
                     window: window,
                     onToggleComments: () {},
@@ -781,6 +779,7 @@ void main() {
       final settings = AppSettings(
         playbackMode: PlaybackMode.listLoop,
         danmakuEnabled: false,
+        playerControlsMode: PlayerControlsMode.dynamic,
       );
       await tester.pumpWidget(
         ProviderScope(
@@ -798,12 +797,6 @@ void main() {
             home: Scaffold(
               body: Column(
                 children: [
-                  PlaybackWindowChrome(
-                    window: window,
-                    onBack: () {},
-                    onHome: () {},
-                    onClose: () {},
-                  ),
                   Expanded(
                     child: StatefulBuilder(
                       builder: (_, update) => VideoScreen(
@@ -831,6 +824,10 @@ void main() {
       expect(session.detail?.summary.id, _a);
       expect(engine.options?.startPosition, const Duration(seconds: 8));
 
+      await tester.tap(
+        find.byKey(const ValueKey('player-surface-tap-target')),
+      );
+      await _frames(tester);
       await tester.tap(findMaterialTooltip('迷你小窗'));
       await _frames(tester);
       tester.view.physicalSize = const Size(320, 180);

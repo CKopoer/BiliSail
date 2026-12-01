@@ -402,6 +402,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
     TargetPlatform.android => _singlePage || _dualTabs,
     // Single/dual mode already has a persistent playback header on iOS.
     TargetPlatform.iOS => !_singlePage && !_dualTabs,
+    // The Windows detached playback window is borderless and the player carries
+    // back/home instead of a caption row.
+    TargetPlatform.windows => _desktopDual,
     _ => false,
   };
 

@@ -61,6 +61,11 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
   final _scroll = ScrollController();
   // Keep the action label stable while the toolbar fades out after a tap.
   CollapsedPlaybackAction _lastAction = CollapsedPlaybackAction.play;
+  // The wide sidebar does not move the player while it scrolls. Reuse the
+  // already-built page so scroll ticks do not rebuild the player and info
+  // subtree on the UI thread.
+  Widget? _wideContent;
+  Object? _wideContentKey;
 
   @override
   void didUpdateWidget(PlaybackPageLayout oldWidget) {
@@ -172,6 +177,28 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
         animation: _scroll,
         builder: (context, _) {
           final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+          final wideContentKey = (
+            widget.contentKey,
+            widget.player,
+            widget.info,
+            widget.showInfo,
+            widget.listening,
+            widget.dimensions,
+            bounds.maxWidth,
+            bounds.maxHeight,
+            pageHeight,
+            playerWidth,
+            infoWidth,
+            infoTop,
+            bottomHeight,
+            bottomSummary,
+          );
+          final cacheWide = widget.wide && widget.showInfo && !widget.listening;
+          if (cacheWide &&
+              _wideContent != null &&
+              _wideContentKey == wideContentKey) {
+            return _wideContent!;
+          }
           final playerAreaHeight = widget.wide || !widget.showInfo
               ? bounds.maxHeight - bottomHeight
               : expanded - offset.clamp(0.0, scrollRange);
@@ -252,7 +279,7 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
               ),
             ),
           );
-          return Stack(
+          final page = Stack(
             fit: StackFit.expand,
             children: [
               content,
@@ -266,6 +293,11 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
                 ),
             ],
           );
+          if (cacheWide) {
+            _wideContentKey = wideContentKey;
+            _wideContent = page;
+          }
+          return page;
         },
       ),
     );

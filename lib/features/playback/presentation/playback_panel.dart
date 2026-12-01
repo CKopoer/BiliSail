@@ -4338,23 +4338,26 @@ class _PlayerTopBar extends StatelessWidget {
                   ...leading,
                   if (viewers != null)
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          '$viewers 人正在看',
-                          key: const ValueKey('player-online-viewers'),
-                          textAlign: TextAlign.end,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
+                      child: _PlayerTopBarDragRegion(
+                        enabled: !fullScreen,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            '$viewers 人正在看',
+                            key: const ValueKey('player-online-viewers'),
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
                       ),
                     )
                   else
-                    const Spacer(),
+                    const Expanded(child: _PlayerTopBarDragRegion()),
                   SizedBox(
                     width: toolsWidth,
                     child: _ScrollablePlayerTools(children: buttons),
@@ -4367,4 +4370,26 @@ class _PlayerTopBar extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Empty part of the player's top bar. The borderless detached playback window
+/// has no native caption, so this area also moves the window.
+class _PlayerTopBarDragRegion extends StatelessWidget {
+  const _PlayerTopBarDragRegion({this.child, this.enabled = true});
+
+  final Widget? child;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MiniPlayerActions.maybeOf(context)?.window;
+    final canDrag =
+        enabled && window != null && window.hasCustomPlaybackTitleBar;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: canDrag ? (_) => window.startDraggingPlaybackWindow() : null,
+      onDoubleTap: canDrag ? window.togglePlaybackWindowMaximized : null,
+      child: SizedBox(height: 40, child: child),
+    );
+  }
 }
