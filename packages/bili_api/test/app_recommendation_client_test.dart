@@ -532,6 +532,55 @@ void main() {
     },
   );
 
+  test('live cards read the uploader and only accept room links', () async {
+    const cases = [
+      ('live', 'bilibili://live/777', ' 主播 ', '备用主播', '777', '主播'),
+      (
+        'live',
+        'https://live.bilibili.com/778/?trackid=test',
+        '  ',
+        '备用主播',
+        '778',
+        '备用主播',
+      ),
+      (
+        'web',
+        'https://live.bilibili.com/blanc/779?liteVersion=true',
+        null,
+        '备用主播',
+        '779',
+        '备用主播',
+      ),
+      ('live', 'https://live.bilibili.com/0', null, null, null, ''),
+      ('live', 'https://live.bilibili.com/777/extra', null, null, null, ''),
+      ('live', 'https://live.bilibili.com:444/777', null, null, null, ''),
+      ('live', 'https://name@live.bilibili.com/777', null, null, null, ''),
+      ('live', 'https://live.bilibili.com.example/777', null, null, null, ''),
+    ];
+    final transport = _Transport()
+      ..entries = [
+        for (final (cardGoto, uri, primary, fallback, _, _) in cases)
+          _entry(
+            extra: {
+              'card_goto': cardGoto,
+              'uri': uri,
+              'args': {'up_name': ?primary},
+              'up_args': {'up_name': ?fallback},
+              'desc_button': {'text': '进入直播间'},
+            },
+          ),
+      ];
+    final api = BiliApiClient(transport: transport);
+    addTearDown(api.close);
+    final page = await AppRecommendationClient(api).load(buvid: _device);
+
+    expect(page.items.map((item) => item.liveRoomId), cases.map((c) => c.$5));
+    expect(
+      page.items.map((item) => item.video.ownerName),
+      cases.map((c) => c.$6),
+    );
+  });
+
   test(
     'playable non-ad cards retain their type and original identity',
     () async {

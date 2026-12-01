@@ -33,6 +33,7 @@ final class ApiAppRecommendation {
     required this.cardGoto,
     required this.param,
     this.navigationUri,
+    this.liveRoomId,
     this.trackId,
     this.responsePosition,
     this.cardTrackId,
@@ -44,6 +45,7 @@ final class ApiAppRecommendation {
   final String? aid;
   final String cardGoto, param;
   final Uri? navigationUri;
+  final String? liveRoomId;
   final String? trackId, goto, cardType, cardTrackId, clickTrackId;
   final int? responsePosition;
   final List<ApiAppFeedbackReason> reasons;

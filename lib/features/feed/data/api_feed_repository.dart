@@ -405,6 +405,12 @@ class ApiFeedRepository
         id: item.param,
       );
     }
+    if (item.liveRoomId case final roomId?) {
+      return RecommendationTarget(
+        kind: RecommendationTargetKind.live,
+        id: roomId,
+      );
+    }
     final uri = item.navigationUri;
     if (uri != null && uri.userInfo.isEmpty) {
       final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
@@ -450,12 +456,6 @@ class ApiFeedRepository
         }
         if (parts.length == 1) {
           final id = positiveId(parts.single);
-          if (id != null && uri.host == 'live') {
-            return RecommendationTarget(
-              kind: RecommendationTargetKind.live,
-              id: id,
-            );
-          }
           if (id != null &&
               const {'following', 'opus', 'dynamic'}.contains(uri.host)) {
             return RecommendationTarget(

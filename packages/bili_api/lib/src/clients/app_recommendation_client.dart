@@ -203,6 +203,9 @@ final class AppRecommendationClient {
     final navigation = entry['uri'] is String
         ? Uri.tryParse(entry['uri'] as String)
         : null;
+    final liveRoomId = isVideo ? null : _liveRoomId(navigation);
+    final isLive =
+        cardGoto == 'live' || entry['goto'] == 'live' || liveRoomId != null;
     String? track(Object? value) =>
         value is String &&
             value.isNotEmpty &&
@@ -226,6 +229,7 @@ final class AppRecommendationClient {
       clickTrackId: track(args['track_id']),
       param: param,
       navigationUri: navigation,
+      liveRoomId: liveRoomId,
       trackId:
           (trackValues?.length == 1 ? track(trackValues?.single) : null) ??
           track(entry['track_id']),
@@ -235,7 +239,7 @@ final class AppRecommendationClient {
         title: title,
         coverUrl: cover,
         cover43Url: _image(entry['cover43']) ?? (smallCover ? cover : null),
-        ownerName: isVideo
+        ownerName: isVideo || isLive
             ? _text(args['up_name']) ??
                   _text(_map(entry['up_args'])['up_name']) ??
                   ''
@@ -257,6 +261,23 @@ final class AppRecommendationClient {
         recommendationReason: followReason || reason == '竖屏' ? null : reason,
       ),
     );
+  }
+
+  static String? _liveRoomId(Uri? uri) {
+    if (uri == null || uri.userInfo.isNotEmpty) return null;
+    final path = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    if (uri.scheme == 'bilibili' && uri.host == 'live' && !uri.hasPort) {
+      return path.length == 1 ? _id(path.single) : null;
+    }
+    if (uri.scheme == 'https' &&
+        uri.host == 'live.bilibili.com' &&
+        uri.port == 443) {
+      return switch (path) {
+        [final id] || ['blanc', final id] => _id(id),
+        _ => null,
+      };
+    }
+    return null;
   }
 
   static Map<String, Object?> _map(Object? value) =>

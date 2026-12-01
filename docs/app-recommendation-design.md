@@ -30,6 +30,8 @@ API 卡片保留原始 `card_goto`、`param` 和可解析 URI。稿件卡（`av`
 
 其他卡型使用 `app:<type>:<param>` 列表标识。番剧按 `param` 打开剧集，已识别的视频、影视和直播 URI 使用对应路由，动态和允许的 Bilibili HTTPS 链接交给外链端口。未知或非法跳转保留卡片并提示暂不支持。所有卡型的 App 反馈及撤销均携带原始 `param` 和 `card_goto`，沿用服务端原因、同账号 token、epoch 和单次写入规则。
 
+直播推荐卡优先从 `args.up_name` 读取主播名，缺失时读取 `up_args.up_name`。应用从 `bilibili://live/<roomId>`、`https://live.bilibili.com/<roomId>` 或 `https://live.bilibili.com/blanc/<roomId>` 的路径提取房间号，使用现有房间页面打开。`args.up_name` 的字段语义参考 [biliuwp-lite 的推荐模型](https://github.com/xiaoyaocz/biliuwp-lite/blob/cbf1572d0177353d73f73781b17308bcfe5a109f/src/BiliLite.UWP/Modules/Home/RecommendVM.cs#L341-L353)，解析逻辑独立实现。
+
 本轮验证结果见文末“响应接纳范围对齐验证”；前面的请求身份对齐验证记录为同日较早一轮。
 
 本次验证：36 项定向测试通过，覆盖实际请求头/签名、账号 mid 传递、游客隔离、非法账号头拒绝、新设备生成/并发读取/重新加载和旧设备/凭据保留。`tool/check.ps1 -SkipPub` 全部检查通过，日志 `build/app-recommendation-profile-check-2026-10-31.log`：根应用 3749、bili_api 499、bili_player 105、bili_danmaku 145、bili_mux 5，共 4503 项通过；根应用 13 项 Windows 符号链接用例及未设置 `BILI_MUX_LIBRARY` 的 10 项 mux 原生用例跳过，不计为原生验证。文档相对链接与 `git diff --check` 通过。

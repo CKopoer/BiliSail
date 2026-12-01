@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/core/storage/credential_store.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
@@ -13,10 +14,16 @@ import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/domain/recommendation_source.dart';
 import 'package:bilisail/features/auth/domain/app_session_credentials.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
+import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/data/api_feed_repository.dart';
 import 'package:bilisail/features/feed/data/app_recommendation_identity_store.dart';
+import 'package:bilisail/features/feed/domain/home_channel.dart';
+import 'package:bilisail/features/feed/presentation/feed_video_grid.dart';
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _device = 'fixture_device_0123456789';
 Map<String, Object?> _entry(String type, {String param = '42', String? uri}) =>
@@ -66,6 +73,68 @@ void main() {
     await identity.close();
     await changes.close();
     await database.close();
+  });
+
+  testWidgets('App live recommendation shows the anchor and opens its room', (
+    tester,
+  ) async {
+    transport.entries = [
+      {
+        ..._entry('live', uri: 'https://live.bilibili.com/777?trackid=test'),
+        'title': '直播推荐',
+        'args': {'up_id': 7, 'up_name': '测试主播'},
+        'desc_button': {'text': '进入直播间'},
+      },
+    ];
+    final page = await tester.runAsync(
+      () => repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(),
+        cancellation: RequestCancellation(),
+      ),
+    );
+    final opened = <Uri>[];
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                FeedVideoGrid(
+                  items: page!.items,
+                  channel: HomeChannel.recommended,
+                  onReject: (_) {},
+                  onUndo: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/live/:roomId',
+          builder: (_, state) => Text('房间 ${state.pathParameters['roomId']}'),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          feedRepositoryProvider.overrideWithValue(repository),
+          externalLinkOpenerProvider.overrideWithValue((uri) async {
+            opened.add(uri);
+            return true;
+          }),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('测试主播'), findsOneWidget);
+    await tester.tap(find.text('直播推荐'));
+    await tester.pumpAndSettle();
+    expect(find.text('房间 777'), findsOneWidget);
+    expect(opened, isEmpty);
   });
 
   test(
