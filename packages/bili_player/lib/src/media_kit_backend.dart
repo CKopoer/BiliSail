@@ -85,6 +85,7 @@ final class MediaKitBackend
   String? _appleCodecHint;
   OpenOptions? _lastOptions;
   bool? _liveCache;
+  Map<String, String>? _foregroundCacheWindow;
   int _generation = 0;
   int _seekRevision = 0;
   NativeReadinessStage? _readinessStage;
@@ -606,6 +607,23 @@ final class MediaKitBackend
             },
           )
         : null;
+    final window = plan.live
+        ? options.requestedBufferAhead
+        : options.maxBufferAhead;
+    final windowRate = options.requestedBufferAhead == null
+        ? options.rate
+        : 1.0;
+    const standbyWindow = Duration(seconds: 5);
+    final limitStandby =
+        options.preload &&
+        !plan.audioOnly &&
+        !options.play &&
+        _liveCache == false &&
+        window != null &&
+        window > standbyWindow;
+    _foregroundCacheWindow = limitStandby
+        ? nativeCacheWindowOptions(window, windowRate)
+        : null;
     final fileOptions = {
       if (appleJoc != null) 'audio-spdif': appleJoc.option,
       'force-media-title': 'BiliSail',
@@ -616,10 +634,8 @@ final class MediaKitBackend
       else
         ...nativeCacheOptions(
           live: plan.live,
-          window: plan.live
-              ? options.requestedBufferAhead
-              : options.maxBufferAhead,
-          rate: options.requestedBufferAhead == null ? options.rate : 1,
+          window: limitStandby ? standbyWindow : window,
+          rate: windowRate,
           preview: source is DashVideoSource,
           limits: options.cacheLimits,
         ),
@@ -947,6 +963,15 @@ final class MediaKitBackend
   Future<void> confirmPresentation(PlaybackOperation operation) async {
     await operation.wait(_videoOutput.videoFramePresented);
     await operation.wait(_videoOutput.presentHdrIfSupported());
+    operation.check();
+    // The first visible preview or foreground handoff can now use the full
+    // readahead window on the same demuxer, including its buffered packets.
+    if (_foregroundCacheWindow case final options?) {
+      for (final entry in options.entries) {
+        _player!.setProperty('file-local-options/${entry.key}', entry.value);
+      }
+      _foregroundCacheWindow = null;
+    }
   }
 
   Future<void> _waitForDecodedAudio(

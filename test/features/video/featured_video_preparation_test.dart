@@ -511,6 +511,11 @@ void main() {
       );
       await frames();
       expect(await checkDanmaku('initial card'), '1');
+      expect(spares, isEmpty);
+      primary.publish(
+        primary.currentSnapshot.copyWith(buffered: const Duration(seconds: 6)),
+      );
+      await frames();
       expect(repo.commentReads.where((cid) => cid == '2'), ['2']);
       await tester.pump(const Duration(seconds: 1));
       expect(await checkDanmaku('neighbor data arrives'), '1');

@@ -41,6 +41,55 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/video_card_fake_engine.dart';
 
 void main() {
+  for (final swipe in [false, true]) {
+    test(
+      'featured standby waits for foreground buffer or an actual swipe (swipe=$swipe)',
+      () async {
+        final primary = _FakeEngine(openBufferAhead: Duration.zero);
+        final spare = _FakeEngine();
+        final repository = _FakeRepository(autoResolve: true);
+        final session = PlaybackSession(
+          engine: primary,
+          repository: repository,
+          progress: _FakeProgress(),
+          accountScope: () => 'guest',
+          featuredStandby: FeaturedPreparedEngine(createEngine: () => spare),
+          resolveFeatured: repository.resolve,
+        );
+        addTearDown(session.close);
+        final owner = Object();
+        final a = _detail('11'), b = _detail('22');
+        final next = (b.summary.id, '22');
+        session.setFeaturedNeighbor(owner, (a.summary.id, '11'), next);
+        await session.open(a, a.parts.single, desiredPlaying: true, rate: 2);
+        primary.emit(
+          primary.currentSnapshot.copyWith(
+            position: const Duration(seconds: 3),
+            buffered: const Duration(seconds: 12),
+          ),
+        );
+        await _flush();
+        expect(spare.sources, isEmpty);
+        if (swipe) {
+          session.setFeaturedSwipePreview(owner, next);
+        } else {
+          primary.emit(
+            primary.currentSnapshot.copyWith(
+              buffered: const Duration(seconds: 13),
+              isBuffering: true,
+            ),
+          );
+          await _flush();
+          expect(spare.sources, isEmpty);
+          primary.emit(primary.currentSnapshot.copyWith(isBuffering: false));
+        }
+        await _flush();
+        expect(spare.sources, hasLength(1));
+        expect(spare.currentSnapshot.volume, 0);
+      },
+    );
+  }
+
   test('featured slots use the target engine while foreground resolution is pending', () async {
     final primary = _FakeEngine();
     final spare = _FakeEngine();
@@ -8615,8 +8664,12 @@ final class _FakeEngine
         PlaybackCacheControl,
         AndroidAudioOutputControl,
         PlaybackPresentationControl {
-  _FakeEngine({this.openDuration = const Duration(minutes: 2)});
+  _FakeEngine({
+    this.openDuration = const Duration(minutes: 2),
+    this.openBufferAhead = const Duration(seconds: 16),
+  });
   final Duration openDuration;
+  final Duration openBufferAhead;
   final _snapshots = StreamController<PlaybackSnapshot>.broadcast(sync: true);
   final _failures = StreamController<PlayerFailure>.broadcast(sync: true);
   PlaybackSnapshot _current = const PlaybackSnapshot(
@@ -8752,6 +8805,9 @@ final class _FakeEngine
         generation: _current.generation + 1,
         position: options.startPosition,
         duration: openDuration,
+        buffered: options.startPosition + openBufferAhead < openDuration
+            ? options.startPosition + openBufferAhead
+            : openDuration,
         rate: options.rate,
         volume: options.volume,
         desiredPlaying: options.play,

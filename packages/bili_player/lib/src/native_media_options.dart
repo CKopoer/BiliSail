@@ -45,7 +45,6 @@ Map<String, String> nativeCacheOptions({
   bool preview = false,
   PlaybackCacheLimits? limits,
 }) {
-  final seconds = window == null ? null : window.inMicroseconds / 1e6 * rate;
   final budget =
       limits ?? (live ? defaultLiveCacheLimits : defaultVodCacheLimits);
   return {
@@ -53,10 +52,15 @@ Map<String, String> nativeCacheOptions({
     'cache-on-disk': 'no',
     if (!live && !preview) 'cache-pause-wait': '5',
     ...nativeCacheByteOptions(budget, live: live),
-    if (seconds != null) ...{
-      'cache-secs': seconds.toStringAsFixed(3),
-      'demuxer-hysteresis-secs': (seconds / 1.5).toStringAsFixed(3),
-    },
+    if (window != null) ...nativeCacheWindowOptions(window, rate),
+  };
+}
+
+Map<String, String> nativeCacheWindowOptions(Duration window, double rate) {
+  final seconds = window.inMicroseconds / 1e6 * rate;
+  return {
+    'cache-secs': seconds.toStringAsFixed(3),
+    'demuxer-hysteresis-secs': (seconds / 1.5).toStringAsFixed(3),
   };
 }
 

@@ -109,6 +109,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
 
   void leaveFeatured(Object owner) {
     if (!identical(owner, _featuredOwner)) return;
+    _featuredWaitingForBuffer = false;
     _featuredOwner = null;
     _featuredCurrent = null;
     _featuredNeighbor = null;
@@ -121,6 +122,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
 
   void clearFeaturedVisits(Object owner) {
     if (!identical(owner, _featuredHistoryOwner)) return;
+    _featuredWaitingForBuffer = false;
     _featuredHistoryOwner = null;
     _featuredVisits.clear();
     _featuredPlaying = null;
@@ -399,7 +401,28 @@ extension FeaturedSessionPreparation on PlaybackSession {
     return paused.engine;
   }
 
+  bool _canStartFeaturedPreparation(PlaybackSnapshot snapshot) {
+    if (!_desiredPlaying || snapshot.phase == PlaybackPhase.ended) return true;
+    if (_featuredSwipePreview case final clip? when !_isFeaturedCurrent(clip)) {
+      return true;
+    }
+    if (snapshot.phase != PlaybackPhase.playing ||
+        snapshot.isBuffering ||
+        snapshot.isSeeking) {
+      return false;
+    }
+    final ahead = snapshot.buffered - snapshot.position;
+    // Keep five seconds of wall-clock playback for the foreground DASH pair.
+    // At EOF the last decoded packet can precede the container duration.
+    return ahead >= const Duration(seconds: 5) * snapshot.rate ||
+        (ahead > Duration.zero &&
+            snapshot.duration > Duration.zero &&
+            snapshot.duration - snapshot.buffered <
+                const Duration(milliseconds: 250));
+  }
+
   void _prepareFeaturedNeighbor() {
+    _featuredWaitingForBuffer = false;
     final selected = _featuredCurrent;
     final standby = featuredStandby;
     final resolve = resolveFeatured;
@@ -429,6 +452,11 @@ extension FeaturedSessionPreparation on PlaybackSession {
     final settings = _settings;
     final epoch = sessionEpoch();
     final generation = _generation;
+    if (!_canStartFeaturedPreparation(engine.currentSnapshot)) {
+      _featuredWaitingForBuffer = true;
+      unawaited(standby.clear(owner: this, exceptKey: (scope, epoch, id, cid)));
+      return;
+    }
     final visit = _featuredVisits[neighbor];
     final cached = _usableFeaturedVisit(visit, _featuredProfile)
         ? visit?.media

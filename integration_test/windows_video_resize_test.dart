@@ -25,7 +25,15 @@ void main() {
       isNotNull,
       reason: 'Set BILI_TEST_MEDIA_DIR to local fixtures',
     );
-    final engine = MediaKitEngine();
+    var targetErrors = 0;
+    final engine = MediaKitEngine(
+      onDiagnostic: (event) {
+        if (event.nativeError?.detail ==
+            NativeErrorDetail.renderTargetNotWritable) {
+          targetErrors++;
+        }
+      },
+    );
     final showInfo = ValueNotifier(true);
     final boundaryKey = GlobalKey();
     final surfaceKey = GlobalKey();
@@ -159,6 +167,7 @@ void main() {
         greaterThan(1),
         reason: 'Exercise native resize',
       );
+      expect(targetErrors, 0, reason: 'Every mailbox must accept GPU clears');
       debugPrint(
         'VIDEO_RESIZE sameSurface=true sameTexture=true pixels=true '
         'pausedAndPlaying=true outputWidths=$outputWidths',

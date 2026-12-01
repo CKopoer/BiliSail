@@ -19,6 +19,13 @@ void main() {
       );
       expect(output.cause, NativeErrorCause.videoOutput);
       expect(output.component, 'vo');
+      final mailbox = NativeErrorSummary.classify(
+        'Validation failed: dst->params.blit_dst (../src/gpu.c:318)',
+        prefix: 'libmpv_render/libplacebo',
+      );
+      expect(mailbox.detail, NativeErrorDetail.renderTargetNotWritable);
+      expect(mailbox.cause, NativeErrorCause.videoOutput);
+      expect(mailbox.isVideoDecodeError, isFalse);
       final event = PlayerDiagnosticEvent(
         kind: PlayerDiagnosticKind.nativeLog,
         snapshot: const PlaybackSnapshot(

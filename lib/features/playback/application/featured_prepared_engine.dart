@@ -212,9 +212,12 @@ final class FeaturedPreparedEngine {
     return engine;
   }
 
-  Future<void> clear({Object? owner}) {
+  Future<void> clear({Object? owner, Object? exceptKey}) {
     for (final entry in [?_candidate, ?_claim]) {
-      if (owner == null || identical(entry.owner, owner)) _discard(entry);
+      if ((owner == null || identical(entry.owner, owner)) &&
+          entry.key != exceptKey) {
+        _discard(entry);
+      }
     }
     return _releasing;
   }

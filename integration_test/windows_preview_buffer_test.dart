@@ -137,15 +137,32 @@ void main() {
       await checkWindow('seek');
       expect(rangeRequests, greaterThan(0));
 
-      // A regular open restores PiliPlus's 16-second window on the same player.
-      await engine.open(
-        DashPairSource(
-          video: source.video,
-          audio: null,
-          isIntentionallySilent: true,
-        ),
-        const OpenOptions(volume: 0),
+      final pair = DashPairSource(
+        video: source.video,
+        audio: null,
+        isIntentionallySilent: true,
       );
+      await engine.open(pair, const OpenOptions(preload: true, volume: 0));
+      await checkWindow('standby');
+      final preparedGeneration = engine.currentSnapshot.generation;
+      await (engine as PlaybackPresentationControl).confirmPreparedPresentation(
+        const Duration(seconds: 2),
+      );
+      expect(engine.currentSnapshot.desiredPlaying, isFalse);
+      await engine.play();
+      await _until(
+        tester,
+        () =>
+            engine.currentSnapshot.buffered - engine.currentSnapshot.position >=
+            const Duration(seconds: 15),
+      );
+      expect(engine.currentSnapshot.generation, preparedGeneration);
+      debugPrint(
+        'PREVIEW_BUFFER promoted aheadMs=${(engine.currentSnapshot.buffered - engine.currentSnapshot.position).inMilliseconds}',
+      );
+
+      // A regular open restores PiliPlus's 16-second window on the same player.
+      await engine.open(pair, const OpenOptions(volume: 0));
       await engine.pause();
       await _until(
         tester,

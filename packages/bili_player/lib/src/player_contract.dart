@@ -140,6 +140,7 @@ final class OpenOptions {
 
   /// For paused on-demand sources, confirm both decoded tracks and defer
   /// confirming the first presented video frame until the surface is visible.
+  /// Network video can use a shorter readahead window until presentation.
   final bool preload;
 }
 

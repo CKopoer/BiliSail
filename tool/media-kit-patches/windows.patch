@@ -115,6 +115,21 @@
  
    // This runs one full render-cycle after the *previous* Signal was enqueued.
    // By then the D3D11 runtime has had ample opportunity to submit the prior
+@@ -160,6 +191,14 @@ HRESULT MailboxSwapChain::AllocateSlots() {
+   desc.SampleDesc.Quality = 0;
+   desc.Usage = D3D11_USAGE_DEFAULT;
+   desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
++  // libplacebo clears wrapped targets via unordered access on FL11+.
++  // Flutter's ANGLE shared surface expects the existing BGRA8 format.
++  UINT support = 0;
++  if (device_->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0 &&
++      SUCCEEDED(device_->CheckFormatSupport(desc.Format, &support)) &&
++      (support & D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW)) {
++    desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
++  }
+   desc.CPUAccessFlags = 0;
+   desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+ 
 --- a/windows/mailbox_swap_chain.h
 +++ b/windows/mailbox_swap_chain.h
 @@ -62,13 +62,14 @@ class MailboxSwapChain final {
@@ -373,7 +388,7 @@
        width_(configuration.width),
        height_(configuration.height),
        configuration_(configuration),
-@@ -51,17 +51,22 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -51,17 +51,30 @@ VideoOutput::VideoOutput(int64_t handle,
          // per frame through MPV_RENDER_PARAM_D3D11_FBO in Render().
          mpv_d3d11_init_params init_params = {d3d11_renderer_->device()};
  
@@ -391,7 +406,15 @@
 -        
 -        // Create render context.
 -        if (mpv_render_context_create(&render_context_, handle_, params) == 0) {
-+        int result = mpv_render_context_create(&render_context_, handle_, params);
++        // Below FL11 libplacebo clears via a render pass. On FL11+ use the
++        // legacy D3D11 renderer if this adapter lacks BGRA8 storage images.
++        D3D11_TEXTURE2D_DESC target{};
++        d3d11_renderer_->render_target()->GetDesc(&target);
++        const bool can_blit =
++            d3d11_renderer_->device()->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0 ||
++            (target.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0;
++        int result = can_blit ? mpv_render_context_create(&render_context_, handle_, params)
++                              : MPV_ERROR_UNSUPPORTED;
 +        if (result == 0) {
 +          mpv_set_property_string(handle_, "user-data/bilisail-renderer", "gpu-next");
 +        } else {

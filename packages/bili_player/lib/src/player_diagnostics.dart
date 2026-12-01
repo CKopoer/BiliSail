@@ -109,6 +109,7 @@ enum NativeErrorDetail {
   httpReconnectBackoff,
   avDesync,
   hardwareAdvice,
+  renderTargetNotWritable,
   decoderFailure,
   unknown,
 }
@@ -139,6 +140,7 @@ final class NativeErrorSummary {
     final normalizedPrefix = switch (prefix) {
       _ when prefix.startsWith('ao/') => 'ao',
       _ when prefix.startsWith('vo/') => 'vo',
+      'libmpv_render/libplacebo' => 'vo',
       _ => prefix,
     };
     final component =
@@ -165,6 +167,10 @@ final class NativeErrorSummary {
     ).firstMatch(value);
     final status = match == null ? null : int.tryParse(match.group(1) ?? '');
     final detail = switch (value) {
+      _
+          when component == 'vo' &&
+              value.startsWith('validation failed: dst->params.blit_dst') =>
+        NativeErrorDetail.renderTargetNotWritable,
       'could not open/initialize audio device -> no sound.'
           when component == 'cplayer' || prefix == 'other' =>
         NativeErrorDetail.audioDeviceUnavailable,
