@@ -111,7 +111,10 @@ test('Windows compiler installation follows validated mux restore and skips warm
     }
   }
   const lock = JSON.parse(readFileSync('tool/windows-mux-toolchains.json', 'utf8'));
-  assert.equal(workflow.split(`uses: msys2/setup-msys2@${lock.setupAction}`).length - 1, 2);
+  const setupActions = [...workflow.matchAll(/^\s*uses: msys2\/setup-msys2@(\S+)/gm)]
+    .map(([, revision]) => revision);
+  assert.deepEqual(setupActions, [lock.setupAction, lock.setupAction],
+    'Both MSYS2 setup steps must match setupAction in tool/windows-mux-toolchains.json.');
   assert.match(compiler, /install: \$\{\{ steps.mux-cache.outputs.install \}\}/);
   assert.doesNotMatch(workflow, /libarchive|setup-windows-native-tar/);
   assert.match(workflow, /-MsysRoot \$absentCompiler/);
