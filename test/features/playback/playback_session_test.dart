@@ -272,6 +272,58 @@ void main() {
     },
   );
 
+  for (final enabled in [false, true]) {
+    test(
+      'featured autoplay=$enabled controls new clips and swipe previews',
+      () async {
+        final spare = _FakeEngine();
+        final repository = _FakeRepository(autoResolve: true);
+        final session = PlaybackSession(
+          engine: _FakeEngine(),
+          repository: repository,
+          progress: _FakeProgress(),
+          accountScope: () => 'guest',
+          featuredStandby: FeaturedPreparedEngine(createEngine: () => spare),
+          resolveFeatured: repository.resolve,
+        );
+        addTearDown(session.close);
+        session.configureSettings(
+          AppSettings(autoPlay: !enabled, featuredAutoPlay: enabled),
+        );
+        final screen = Object(), panel = Object();
+        final a = _detail('11'), b = _detail('22');
+        final first = (a.summary.id, '11'), second = (b.summary.id, '22');
+        session.attach(panel);
+        session.setFeaturedNeighbor(screen, first, second);
+        await session.activate(panel, a, a.parts.single, featured: true);
+        await _flush();
+        expect(session.snapshots.value.desiredPlaying, enabled);
+
+        // The next clip uses its mode's setting even after a manual command.
+        if (enabled) {
+          await session.pause();
+        } else {
+          await session.play();
+        }
+        session.setFeaturedSwipePreview(screen, second);
+        await _flush();
+        expect(
+          spare.currentSnapshot.phase,
+          enabled ? PlaybackPhase.playing : PlaybackPhase.paused,
+        );
+        expect(spare.currentSnapshot.volume, 0);
+        session.setFeaturedNeighbor(screen, second, first);
+        session.setFeaturedSwipePreview(screen, null, keepSelected: true);
+        await session.activate(panel, b, b.parts.single, featured: true);
+        expect(session.snapshots.value.desiredPlaying, enabled);
+
+        session.setFeaturedNeighbor(screen, first, second);
+        await session.activate(panel, a, a.parts.single, featured: true);
+        expect(session.snapshots.value.desiredPlaying, !enabled);
+      },
+    );
+  }
+
   for (final muteDuringHandoff in [false, true]) {
     test(
       'featured swipe rewinds on cancellation and keeps the moving preview through the audio handoff (mute=$muteDuringHandoff)',

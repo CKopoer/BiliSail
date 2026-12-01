@@ -87,6 +87,7 @@ void main() {
           wheelScrollDistanceMultiplier: 4,
           wheelScrollDurationMultiplier: 3,
           autoPlay: false,
+          featuredAutoPlay: false,
           androidAudioOutput: (
             driver: AndroidAudioDriver.audiotrack,
             mode: OpenSlPerformanceMode.none,
@@ -162,6 +163,7 @@ void main() {
         expect(settings.autoCollapsePlaybackSidebar, isFalse);
         expect(settings.rememberPlaybackRate, isTrue);
         expect(settings.featuredOverlayBackgroundOpacity, 54);
+        expect(settings.featuredAutoPlay, isTrue);
         expect(settings.defaultDynamicTab, DynamicPageTab.dynamic);
         expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.checkPrereleaseUpdates, isFalse);

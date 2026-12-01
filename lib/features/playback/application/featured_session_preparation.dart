@@ -104,7 +104,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
             saved.scope == accountScope() &&
             saved.epoch == sessionEpoch()
         ? saved.desiredPlaying
-        : _settings.autoPlay;
+        : _settings.featuredAutoPlay;
   }
 
   void leaveFeatured(Object owner) {

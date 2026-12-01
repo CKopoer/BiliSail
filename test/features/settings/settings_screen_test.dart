@@ -2061,6 +2061,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('featured autoplay saves independently of regular autoplay', (
+    tester,
+  ) async {
+    final repository = _SettingsRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SettingsScreen(category: SettingsCategory.playback),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final featured = find.widgetWithText(SwitchListTile, '精选／上下滑自动播放');
+    await tester.ensureVisible(featured);
+    await tester.pumpAndSettle();
+    await tester.tap(featured);
+    await tester.pumpAndSettle();
+    expect(repository.settings.featuredAutoPlay, isFalse);
+    expect(repository.settings.autoPlay, isTrue);
+    expect(tester.widget<SwitchListTile>(featured).value, isFalse);
+  });
+
   testWidgets('featured overlay background slider saves 0–100 percent', (
     tester,
   ) async {

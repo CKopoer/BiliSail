@@ -160,6 +160,11 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           s.autoPlay,
                           (c, v) => c.copyWith(autoPlay: v),
                         ),
+                        _switch(
+                          '精选／上下滑自动播放',
+                          s.featuredAutoPlay,
+                          (c, v) => c.copyWith(featuredAutoPlay: v),
+                        ),
                         SwitchListTile(
                           title: const Text('自动跳过官方片头／片尾'),
                           subtitle: const Text(
@@ -430,7 +435,7 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                         const Padding(
                           padding: EdgeInsets.all(16),
                           child: Text(
-                            '默认清晰度、自动播放和续播用于新打开的点播内容。进入新直播间时会自动起播。播放页调整的倍速和音量由本次运行中的后续播放继承，重启后使用默认值。未在播放页调整时，修改默认值也会应用到当前播放。',
+                            '默认清晰度和续播用于新打开的点播内容。「自动播放」适用于普通点播。进入新直播间时会自动起播。播放页调整的倍速和音量由本次运行中的后续播放继承，重启后使用默认值。未在播放页调整时，修改默认值也会应用到当前播放。',
                           ),
                         ),
                       ],

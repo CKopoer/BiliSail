@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 67;
+  static const _snapshotVersion = 68;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -196,6 +196,7 @@ class SqliteSettingsRepository implements SettingsRepository {
           ? danmakuFontScale
           : defaultDanmakuFontScale,
       autoPlay: boolean('autoPlay', true),
+      featuredAutoPlay: boolean('featuredAutoPlay', true),
       backgroundPlayback: boolean('backgroundPlayback', true),
       defaultShowComments: boolean('defaultShowComments', false),
       autoCollapsePlaybackSidebar: boolean(
@@ -449,6 +450,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'danmakuShowVip': value.danmakuShowVip,
         'danmakuFontScale': value.danmakuFontScale,
         'autoPlay': value.autoPlay,
+        'featuredAutoPlay': value.featuredAutoPlay,
         'backgroundPlayback': value.backgroundPlayback,
         'defaultShowComments': value.defaultShowComments,
         'autoCollapsePlaybackSidebar': value.autoCollapsePlaybackSidebar,

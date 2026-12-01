@@ -172,7 +172,7 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        67,
+        68,
       );
     },
   );

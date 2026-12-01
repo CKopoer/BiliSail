@@ -829,6 +829,7 @@ class PlaybackSession extends ChangeNotifier {
     ContentPlaybackTarget? target,
     String? title,
     bool visible = true,
+    bool featured = false,
     Duration? position,
     RecommendationPlaybackContext? recommendation,
   }) async {
@@ -923,6 +924,12 @@ class PlaybackSession extends ChangeNotifier {
         ? nextIntent.playing
         : null;
     if (nextPlaying != null) _nextSourceIntent = null;
+    final defaultPlaying = switch (target) {
+      LivePlaybackTarget() => true,
+      _ when featured => _settings.featuredAutoPlay,
+      _ when sameOwner => _desiredPlaying,
+      _ => _settings.autoPlay,
+    };
     await _open(
       video,
       selected,
@@ -946,8 +953,7 @@ class PlaybackSession extends ChangeNotifier {
       desiredPlaying:
           (switchingInteractiveNode ? true : nextPlaying) ??
           restored?.desiredPlaying ??
-          (target is LivePlaybackTarget ||
-              (sameOwner ? _desiredPlaying : _settings.autoPlay)),
+          defaultPlaying,
       rate:
           restored?.rate ?? _rateMemory.rateFor(_settings.defaultPlaybackRate),
       volume:

@@ -171,7 +171,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 67);
+        expect(snapshot['schemaVersion'], 68);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1344,7 +1344,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 67,
+        'schemaVersion': 68,
         'font': 'douyinSans',
       });
 
@@ -1542,6 +1542,33 @@ void main() {
       }
     },
   );
+  test('featured autoplay defaults on and persists independently', () async {
+    expect((await repository.load()).featuredAutoPlay, isTrue);
+    for (final fields in <Map<String, Object?>>[
+      {},
+      {'featuredAutoPlay': 'invalid'},
+    ]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({'schemaVersion': 67, 'autoPlay': false, ...fields}),
+      );
+      final legacy = await repository.load();
+      expect(legacy.autoPlay, isFalse);
+      expect(legacy.featuredAutoPlay, isTrue);
+
+      await repository.save(legacy.copyWith(featuredAutoPlay: false));
+      final restarted = SqliteSettingsRepository(database);
+      final saved = await restarted.load();
+      expect(saved.autoPlay, isFalse);
+      expect(saved.featuredAutoPlay, isFalse);
+
+      await restarted.save(saved.copyWith(autoPlay: true));
+      final regularOnly = await repository.load();
+      expect(regularOnly.autoPlay, isTrue);
+      expect(regularOnly.featuredAutoPlay, isFalse);
+    }
+  });
+
   test('featured overlay opacity defaults and stays within 0–100', () async {
     for (final (fields, expected) in <(Map<String, Object?>, double)>[
       ({}, 54),

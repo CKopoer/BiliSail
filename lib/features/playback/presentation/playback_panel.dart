@@ -230,6 +230,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                 recommendation: _recommendation,
                 target: widget.target,
                 title: widget.title,
+                featured: _isFeatured,
                 position: _takeLinkPosition(),
               ),
             );
@@ -261,6 +262,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             target: widget.target,
             title: widget.title,
             visible: _active,
+            featured: _isFeatured,
             position: _takeLinkPosition(),
           ),
         );
@@ -377,6 +379,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             target: widget.target,
             title: widget.title,
             visible: _active,
+            featured: _isFeatured,
             position: _takeLinkPosition(),
           ),
         );

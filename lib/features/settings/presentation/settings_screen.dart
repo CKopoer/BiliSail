@@ -758,7 +758,13 @@ final class _SettingsCategoryPageState
                             '自动播放',
                             s.autoPlay,
                             controller.setAutoPlay,
-                            '打开点播内容后开始播放；进入新直播间时会自动起播',
+                            '打开普通点播内容后开始播放。进入新直播间时会自动起播',
+                          ),
+                          _toggle(
+                            '精选／上下滑自动播放',
+                            s.featuredAutoPlay,
+                            controller.setFeaturedAutoPlay,
+                            '在精选和上下滑观看中，打开或切换到新视频时自动播放',
                           ),
                           _toggle(
                             '自动跳过官方片头／片尾',

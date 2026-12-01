@@ -77,6 +77,31 @@ import 'package:flutter_test/flutter_test.dart';
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
+  for (final featured in [false, true]) {
+    testWidgets('chooses autoplay for the player mode (featured=$featured)', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        _app(
+          session,
+          _FakeWindowService(),
+          AppSettings(autoPlay: true, featuredAutoPlay: false),
+          featured: featured,
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(engine.opens, 1);
+      expect(session.snapshots.value.desiredPlaying, !featured);
+      expect(
+        engine.currentSnapshot.phase,
+        featured ? PlaybackPhase.ready : PlaybackPhase.playing,
+      );
+    });
+  }
+
   for (final mobileNavigation in [true, false]) {
     testWidgets(
       'narrow video collapses and resumes the same player, navigation=$mobileNavigation',
@@ -2323,28 +2348,36 @@ void main() {
                 index,
               );
               if (index == 0) {
-                final autoPlay = find.widgetWithText(SwitchListTile, '自动播放');
-                await tester.scrollUntilVisible(
-                  autoPlay,
-                  150,
-                  scrollable: find.descendant(
-                    of: find.byType(Dialog),
-                    matching: find.byWidgetPredicate(
-                      (widget) =>
-                          widget is Scrollable &&
-                          widget.axisDirection == AxisDirection.down,
+                final previous = settings.value;
+                for (final label in ['自动播放', '精选／上下滑自动播放']) {
+                  final toggle = find.widgetWithText(SwitchListTile, label);
+                  await tester.scrollUntilVisible(
+                    toggle,
+                    150,
+                    scrollable: find.descendant(
+                      of: find.byType(Dialog),
+                      matching: find.byWidgetPredicate(
+                        (widget) =>
+                            widget is Scrollable &&
+                            widget.axisDirection == AxisDirection.down,
+                      ),
                     ),
-                  ),
-                );
-                await Scrollable.ensureVisible(
-                  tester.element(autoPlay),
-                  alignment: .5,
-                );
-                await tester.pumpAndSettle();
-                final previous = settings.value.autoPlay;
-                await tester.tap(autoPlay);
-                await tester.pumpAndSettle();
-                expect(settings.value.autoPlay, !previous);
+                  );
+                  await Scrollable.ensureVisible(
+                    tester.element(toggle),
+                    alignment: .5,
+                  );
+                  await tester.pumpAndSettle();
+                  await tester.tap(toggle);
+                  await tester.pumpAndSettle();
+                  expect(settings.value.autoPlay, !previous.autoPlay);
+                  expect(
+                    settings.value.featuredAutoPlay,
+                    label == '自动播放'
+                        ? previous.featuredAutoPlay
+                        : !previous.featuredAutoPlay,
+                  );
+                }
               }
               await tester.tap(findMaterialTooltip('关闭'));
               await tester.pumpAndSettle();
