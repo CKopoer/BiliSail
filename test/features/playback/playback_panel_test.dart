@@ -4362,6 +4362,76 @@ void main() {
     );
   }
 
+  testWidgets('playback time fits with proportional digits in both layouts', (
+    tester,
+  ) async {
+    const fontFamily = 'Playback time test font';
+    await tester.runAsync(
+      () =>
+          (FontLoader(fontFamily)..addFont(
+                rootBundle.load('assets/fonts/douyin_sans/DouyinSansBold.ttf'),
+              ))
+              .load(),
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final engine = _FakeEngine();
+    final session = _session(engine);
+    final window = _FakeWindowService();
+    final theme = BiliTheme.light(
+      font: AppFontPreference.installed,
+      systemFontFamily: fontFamily,
+    );
+    addTearDown(session.close);
+
+    for (final (width, textScale, row) in [
+      (1200.0, 1.0, 'standard-control-row'),
+      (320.0, 2.0, 'small-window-control-row'),
+    ]) {
+      await tester.pumpWidget(
+        _app(
+          session,
+          window,
+          const AppSettings.defaults(),
+          width: width,
+          textScale: textScale,
+          theme: theme,
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      await session.pause();
+      engine._emit(
+        engine.currentSnapshot.copyWith(
+          duration: const Duration(milliseconds: 690105), // BV1jEyZzHEUY
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(find.byKey(ValueKey(row)), findsOneWidget);
+
+      for (final (seconds, label) in [(209, '03:29'), (488, '08:08')]) {
+        await session.seek(Duration(seconds: seconds));
+        await _pumpFrames(tester);
+        final time = find.text('$label / 11:30');
+        expect(
+          tester.renderObject<RenderParagraph>(time).didExceedMaxLines,
+          isFalse,
+          reason: '$row at $label',
+        );
+        expect(
+          tester.getRect(time).width,
+          closeTo(tester.getSize(time).width, 0.01),
+          reason: '$row should fit $label at the configured text scale',
+        );
+      }
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await _pumpFrames(tester);
+  });
+
   testWidgets('cached controls sizing follows duration, rate and text scale', (
     tester,
   ) async {
@@ -4385,7 +4455,9 @@ void main() {
       ),
     );
     await _pumpFrames(tester);
-    final initialWidth = tester.getSize(find.text('00:00 / 59:59')).width;
+    final timeSlot = find.byKey(const ValueKey('player-time-label'));
+    expect(find.text('00:00 / 59:59'), findsOneWidget);
+    final initialWidth = tester.getSize(timeSlot).width;
     engine._emit(
       engine.currentSnapshot.copyWith(
         duration: const Duration(hours: 10),
@@ -4393,13 +4465,14 @@ void main() {
       ),
     );
     await _pumpFrames(tester);
-    final longWidth = tester.getSize(find.text('00:00 / 10:00:00')).width;
+    expect(find.text('00:00 / 10:00:00'), findsOneWidget);
+    final longWidth = tester.getSize(timeSlot).width;
     expect(longWidth, greaterThan(initialWidth));
     expect(find.text('3.0x'), findsOneWidget);
     await session.seek(const Duration(hours: 1));
     await _pumpFrames(tester);
     final elapsed = find.text('1:00:00 / 10:00:00');
-    expect(tester.getSize(elapsed).width, longWidth);
+    expect(tester.getSize(timeSlot).width, longWidth);
     await tester.pumpWidget(
       _app(
         session,
@@ -4410,7 +4483,7 @@ void main() {
       ),
     );
     await _pumpFrames(tester);
-    expect(tester.getSize(elapsed).width, greaterThan(longWidth));
+    expect(tester.getSize(timeSlot).width, greaterThan(longWidth));
     expect(
       tester.renderObject<RenderParagraph>(elapsed).didExceedMaxLines,
       isFalse,

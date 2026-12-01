@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../../../shared/ui/recommendation_playback_scope.dart';
 import '../../../domain/recommendation_playback_context.dart';
@@ -1890,10 +1891,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   }) {
     final session = widget.session;
     final media = session.media;
-    final durationLabel = formatPlaybackTime(snapshot.duration);
     final inputs = (
       width: width,
-      timeLabel: session.isLive ? '直播中' : '$durationLabel / $durationLabel',
+      durationLabel: formatPlaybackTime(snapshot.duration),
       qualityLabel:
           media != null && (session.isLive || media.qualities.length > 1)
           ? session.isLive
@@ -1910,6 +1910,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
           !session.isLive && session.contentTarget is! OfflinePlaybackTarget,
       isLive: session.isLive,
       textStyle: DefaultTextStyle.of(context).style,
+      boldText: MediaQuery.boldTextOf(context),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     );
@@ -3196,6 +3197,8 @@ class _FadingPlayerControlsState extends State<_FadingPlayerControls>
   );
 }
 
+const _playerTimeStyle = TextStyle(color: Colors.white70, fontSize: 11);
+
 class _ControlBar extends StatelessWidget {
   const _ControlBar({
     required this.trackTime,
@@ -3247,24 +3250,25 @@ class _ControlBar extends StatelessWidget {
       onFocus: onFocus,
       shortcuts: settings.shortcuts,
     );
-    final time = SizedBox(
-      width: layout.timeWidth,
-      height: layout.timeHeight,
-      child: PlaybackSnapshotBuilder(
-        enabled: trackTime,
-        snapshots: session.snapshots,
-        select: (snapshot) => (
-          snapshot._displayedProgressPosition.inSeconds,
-          snapshot.duration.inSeconds,
-        ),
-        builder: (context, snapshot) => RepaintBoundary(
-          child: Text(
+    final time = RepaintBoundary(
+      key: const ValueKey('player-time-label'),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: PlaybackSnapshotBuilder(
+          enabled: trackTime,
+          snapshots: session.snapshots,
+          select: (snapshot) => (
+            snapshot._displayedProgressPosition.inSeconds,
+            snapshot.duration.inSeconds,
+          ),
+          builder: (context, snapshot) => Text(
             session.isLive
                 ? '直播中'
                 : '${formatPlaybackTime(snapshot._displayedProgressPosition)} / ${formatPlaybackTime(snapshot.duration)}',
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            softWrap: false,
+            style: _playerTimeStyle,
           ),
         ),
       ),
@@ -3480,15 +3484,7 @@ class _ControlBar extends StatelessWidget {
               ...transport,
               if (showNext)
                 slot(_NextButton(session: session, commands: pageCommands)),
-              SizedBox(
-                width: timeWidth,
-                height: 40,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: time,
-                ),
-              ),
+              SizedBox(width: timeWidth, height: 40, child: time),
               Expanded(
                 child: Align(
                   alignment: Alignment.centerRight,
@@ -3533,6 +3529,11 @@ class _ControlBar extends StatelessWidget {
         layout.compact &&
         layout.inputs.width <
             compactButtonCount * _ControlsLayout.buttonWidth + layout.timeWidth;
+    final timeSlot = SizedBox(
+      width: layout.timeWidth,
+      height: layout.timeHeight,
+      child: time,
+    );
     final row = Row(
       key: ValueKey(
         layout.compact ? 'compact-control-row' : 'standard-control-row',
@@ -3542,7 +3543,7 @@ class _ControlBar extends StatelessWidget {
               if (showPlayInBar) ...transport,
               if (showNext)
                 slot(_NextButton(session: session, commands: pageCommands)),
-              if (!timeAboveRow) SizedBox(width: layout.timeWidth, child: time),
+              if (!timeAboveRow) timeSlot,
               Expanded(child: _ScrollablePlayerTools(children: qualityAndRate)),
               slot(danmakuButton),
               if (composer != null)
@@ -3565,7 +3566,7 @@ class _ControlBar extends StatelessWidget {
               ...transport,
               if (showNext)
                 slot(_NextButton(session: session, commands: pageCommands)),
-              SizedBox(width: layout.timeWidth, child: time),
+              timeSlot,
               const SizedBox(width: 12),
               if (composer != null)
                 Expanded(
@@ -3602,7 +3603,8 @@ class _ControlBar extends StatelessWidget {
               ),
             ),
           ),
-        if (timeAboveRow) Align(alignment: Alignment.centerLeft, child: time),
+        if (timeAboveRow)
+          Align(alignment: Alignment.centerLeft, child: timeSlot),
         row,
       ],
     );
@@ -3868,7 +3870,7 @@ class _VolumeSliderEntryState<T> extends State<_VolumeSliderEntry<T>> {
 
 typedef _ControlsLayoutInputs = ({
   double width,
-  String timeLabel,
+  String durationLabel,
   String? qualityLabel,
   bool hasComposer,
   bool hasInfoToggle,
@@ -3878,6 +3880,7 @@ typedef _ControlsLayoutInputs = ({
   bool hasNextButton,
   bool isLive,
   TextStyle textStyle,
+  bool boldText,
   TextDirection textDirection,
   TextScaler textScaler,
 });
@@ -3886,12 +3889,9 @@ typedef _ControlsLayoutInputs = ({
 // layouts, including long videos and optional quality/subtitle controls.
 class _ControlsLayout {
   _ControlsLayout(this.inputs) {
-    Size textSize(String text, double size) {
+    Size textSize(String text, TextStyle style) {
       final painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: inputs.textStyle.copyWith(fontSize: size),
-        ),
+        text: TextSpan(text: text, style: inputs.textStyle.merge(style)),
         textDirection: inputs.textDirection,
         textScaler: inputs.textScaler,
       )..layout();
@@ -3901,8 +3901,28 @@ class _ControlsLayout {
     }
 
     double textWidth(String text, double size) =>
-        textSize(text, size).width.ceilToDouble() + 2;
-    final timeSize = textSize(inputs.timeLabel, 11);
+        textSize(text, TextStyle(fontSize: size)).width.ceilToDouble() + 2;
+    final duration = inputs.durationLabel;
+    final timeStyle = inputs.boldText
+        ? _playerTimeStyle.copyWith(fontWeight: FontWeight.bold)
+        : _playerTimeStyle;
+    var timeSize = textSize(
+      inputs.isLive ? '直播中' : '$duration / $duration',
+      timeStyle,
+    );
+    if (!inputs.isLive) {
+      // Digits can have different advances. Reserve room for wide elapsed
+      // digits while keeping the duration and time format fixed.
+      final digitPattern = RegExp('[0-9]');
+      for (final digit in '0123456789'.split('')) {
+        final elapsed = duration.replaceAll(digitPattern, digit);
+        final size = textSize('$elapsed / $duration', timeStyle);
+        timeSize = Size(
+          math.max(timeSize.width, size.width),
+          math.max(timeSize.height, size.height),
+        );
+      }
+    }
     timeWidth = timeSize.width.ceilToDouble() + 2;
     timeHeight = timeSize.height.ceilToDouble();
     qualityWidth = switch (inputs.qualityLabel) {
