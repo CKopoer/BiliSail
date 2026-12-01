@@ -21,6 +21,7 @@ import '../domain/high_energy_trend.dart';
 import '../domain/subtitle_cue_index.dart';
 import '../domain/content_playback.dart';
 import '../domain/comment_window.dart';
+import '../domain/featured_playback_limits.dart';
 import '../domain/sponsor_repository.dart';
 import '../domain/playback_history_repository.dart';
 import 'card_preview_playback.dart';
@@ -426,6 +427,7 @@ class PlaybackSession extends ChangeNotifier {
   final _sentComments = <TimedComment>[];
   int _sentCommentSequence = 0;
   final _segments = <int, CommentSegment>{};
+  _FeaturedCommentPreparation? _featuredComments;
   bool _commentsConfigured = false;
   Object? _commentRefreshRequest;
   final _segmentRequests = <int, RequestCancellation>{};
@@ -1121,6 +1123,7 @@ class PlaybackSession extends ChangeNotifier {
     final nextFeaturedClip = openingFeatured
         ? (video!.summary.id, selected!.cid)
         : null;
+    if (_featuredComments?.clip != nextFeaturedClip) _cancelFeaturedComments();
     if (nextFeaturedClip == null) {
       _featuredPresentation = null;
       _featuredSwipePreview = null;
@@ -1426,6 +1429,12 @@ class PlaybackSession extends ChangeNotifier {
                     : Duration.zero);
       if (!isCurrent()) return;
       _openingPosition = resume;
+      if (nextFeaturedClip != null &&
+          !requestedAudioOnly &&
+          _ownerVisible &&
+          commentsEnabled) {
+        _loadFeaturedOpeningComments(nextFeaturedClip, resume);
+      }
       selectSource() => selectPlaybackSource(
         resolved,
         requestedAudioOnly: requestedAudioOnly,
@@ -1603,6 +1612,12 @@ class PlaybackSession extends ChangeNotifier {
       }
       _mediaGeneration = generation;
       _resolving = false;
+      if (openingFeatured) {
+        final snapshot = engine.currentSnapshot;
+        danmaku.seekConfirmed(snapshot.position);
+        _syncDanmaku(snapshot);
+        _ensureComments(snapshot.position);
+      }
       _finishFeaturedSwipePreview(nextFeaturedClip);
       _prepareFeaturedNeighbor();
       final cacheLimits = _settings.playbackCacheLimits(live: isLive);
@@ -1618,7 +1633,9 @@ class PlaybackSession extends ChangeNotifier {
       // Apply the latest mode before restoring the user's play intent.
       await _applyAudioGain();
       if (!isCurrent()) return;
-      danmaku.seekConfirmed(engine.currentSnapshot.position);
+      if (!openingFeatured) {
+        danmaku.seekConfirmed(engine.currentSnapshot.position);
+      }
       await startupDiagnostics.measure(
         generation,
         PlaybackStartupStage.playAndAudioReady,
@@ -2379,6 +2396,7 @@ class PlaybackSession extends ChangeNotifier {
     if (changed) {
       _lastCommentWindow = null;
       if (!enabled) {
+        _cancelFeaturedComments();
         _suspendCommentPresentation();
       } else if (!wasEnabled) {
         _resumeCommentPresentation();
@@ -2443,22 +2461,32 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadComments(int generation, String cid, int segment) async {
-    final token = RequestCancellation();
+  Future<void> _loadComments(
+    int generation,
+    String cid,
+    int segment, {
+    _FeaturedCommentPreparation? prepared,
+  }) async {
+    final token = prepared?.cancellation ?? RequestCancellation();
     _segmentRequests[segment] = token;
+    bool isCurrent() =>
+        generation == _generation && !token.isCancelled && sourceMatchesAccount;
     try {
-      final events = await repository.comments(
-        cid,
-        segment,
-        cancellation: token,
+      var comments = prepared == null ? null : await prepared.result;
+      if (!isCurrent()) return;
+      comments ??= CommentSegment(
+        await repository.comments(cid, segment, cancellation: token),
       );
-      if (generation != _generation || token.isCancelled) return;
-      _segments[segment] = CommentSegment(events);
+      if (!isCurrent()) return;
+      _segments[segment] = comments;
       _prefetchFailedSegments.remove(segment);
-      _scheduleCommentRefresh();
+      if (!_resolving && media != null) _scheduleCommentRefresh();
     } catch (failure) {
-      if (generation == _generation && !token.isCancelled) {
-        final current = _commentSegmentAt(snapshots.value.position);
+      if (isCurrent() && (_resolving || media != null)) {
+        final position = _resolving
+            ? _openingPosition
+            : snapshots.value.position;
+        final current = _commentSegmentAt(position ?? Duration.zero);
         if (segment == current) {
           _failedSegments.add(segment);
           auxiliaryMessage = '弹幕暂时不可用，视频播放不受影响';
@@ -2901,6 +2929,7 @@ class PlaybackSession extends ChangeNotifier {
     if (allowed) {
       _prepareFeaturedNeighbor();
     } else {
+      _cancelFeaturedComments();
       unawaited(featuredStandby?.clear(owner: this));
       _featuredSwipePreview = null;
       _discardFeaturedPaused();
@@ -3486,6 +3515,7 @@ class PlaybackSession extends ChangeNotifier {
     // delayed details arrive. Retain its prepared engine through that gap.
     if (clearCheckpoints || _featuredOwner == null) {
       _featuredSwipePreview = null;
+      _cancelFeaturedComments();
       unawaited(featuredStandby?.clear(owner: this));
       _discardFeaturedPaused();
     }

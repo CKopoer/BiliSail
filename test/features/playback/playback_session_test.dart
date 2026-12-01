@@ -196,6 +196,7 @@ void main() {
     expect(spare.sources, isEmpty);
     await session.open(a, a.parts.single);
     await _flush();
+    final pendingComments = foreground.pendingComments['22:1']!;
     expect(spare.openOptions.single.play, isFalse);
     expect(spare.openOptions.single.volume, 0);
     expect(
@@ -210,6 +211,7 @@ void main() {
     session.setFeaturedNeighbor(owner, (b.summary.id, '22'), null);
     await session.open(b, b.parts.single, desiredPlaying: false, volume: 37);
     expect(session.engine, same(spare));
+    expect(foreground.pendingComments['22:1'], same(pendingComments));
     expect(session.snapshots.value.desiredPlaying, isFalse);
     expect(spare.currentSnapshot.volume, 37);
     expect(spare.sources, hasLength(1));
@@ -217,6 +219,58 @@ void main() {
     expect(primary.disposed, isTrue);
     session.leaveFeatured(owner);
   });
+
+  test(
+    'a cold featured switch loads the resume segment during native open',
+    () async {
+      const resume = Duration(minutes: 7);
+      final engine = _FakeEngine();
+      final repository = _FakeRepository(
+        autoResolve: true,
+        mediaDuration: const Duration(minutes: 10),
+      );
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        featuredStandby: FeaturedPreparedEngine(createEngine: _FakeEngine.new),
+        resolveFeatured: repository.resolve,
+        danmakuNow: () => Duration.zero,
+      );
+      addTearDown(session.close);
+      final screen = Object();
+      final a = _detail('11'), b = _detail('22');
+      session.setFeaturedNeighbor(screen, (a.summary.id, '11'), null);
+      await session.open(a, a.parts.single);
+      session.danmaku.setViewport(width: 800, height: 450);
+      await session.stop(clearCheckpoints: false);
+
+      session.setFeaturedNeighbor(screen, (b.summary.id, '22'), null);
+      final nativeOpen = engine.nextOpen = Completer<void>();
+      final opening = session.open(b, b.parts.single, position: resume);
+      await _flush();
+      expect(session.isResolving, isTrue);
+      expect(engine.openOptions.last.startPosition, resume);
+      expect(repository.pendingComments.keys, contains('22:2'));
+      expect(repository.pendingComments.keys, isNot(contains('22:1')));
+      repository.pendingComments['22:2']!.complete([
+        const TimedComment(
+          id: 'target',
+          position: resume,
+          text: 'target',
+          mode: 5,
+          color: 0xffffff,
+          fontSize: 24,
+        ),
+      ]);
+      await _flush();
+      expect(session.danmaku.frame(), isEmpty);
+      nativeOpen.complete();
+      await opening;
+      expect(session.danmaku.frame().single.event.id, 'target');
+    },
+  );
 
   for (final muteDuringHandoff in [false, true]) {
     test(

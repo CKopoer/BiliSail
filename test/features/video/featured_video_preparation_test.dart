@@ -80,21 +80,28 @@ class _Videos implements VideoRepository, FeaturedFeedRepository {
 }
 
 class _PagingRepository extends SystemMediaFixtureRepository {
+  final commentReads = <String>[];
+
   @override
   Future<List<TimedComment>> comments(
     String cid,
     int segment, {
     required RequestCancellation cancellation,
-  }) async => [
-    TimedComment(
-      id: cid,
-      position: Duration.zero,
-      text: 'MMMM',
-      mode: 5,
-      color: cid == '1' ? 0x00ff00 : 0xff00ff,
-      fontSize: 24,
-    ),
-  ];
+  }) async {
+    final delayed = cid == '2' && !commentReads.contains(cid);
+    commentReads.add(cid);
+    if (delayed) await Future<void>.delayed(const Duration(seconds: 1));
+    return [
+      TimedComment(
+        id: cid,
+        position: Duration.zero,
+        text: 'MMMM',
+        mode: 5,
+        color: cid == '1' ? 0x00ff00 : 0xff00ff,
+        fontSize: 24,
+      ),
+    ];
+  }
 }
 
 class _PagingEngine extends CardFakeEngine {
@@ -435,6 +442,9 @@ void main() {
         final targetCid = direction == 1 ? '2' : '1';
         var paintedTarget = false;
         for (var frame = 0; frame < 90 && playingSurfaceFrames < 4; frame++) {
+          // The session can finish handoff after a frame has already painted.
+          final selectedBeforePaint =
+              identical(session.engine, target) && !session.isResolving;
           await tester.pump(const Duration(milliseconds: 16));
           await checkPixel(target, 'direction $direction, frame $frame');
           final painted = await checkDanmaku(
@@ -450,7 +460,8 @@ void main() {
             pause.complete();
             leaving.pauseBarrier = null;
           }
-          if (identical(session.engine, target) && !session.isResolving) {
+          if (selectedBeforePaint) {
+            expect(painted, targetCid, reason: 'selected frame $frame');
             playingSurfaceFrames++;
           }
         }
@@ -500,6 +511,9 @@ void main() {
       );
       await frames();
       expect(await checkDanmaku('initial card'), '1');
+      expect(repo.commentReads.where((cid) => cid == '2'), ['2']);
+      await tester.pump(const Duration(seconds: 1));
+      expect(await checkDanmaku('neighbor data arrives'), '1');
       expect(primary.opens, 1);
       expect(spares.single.currentSnapshot.volume, 0);
       expect(spares.single.currentSnapshot.desiredPlaying, isFalse);
@@ -550,6 +564,7 @@ void main() {
       expect(prepared.opens, 1);
 
       await swipe(1, prepared);
+      expect(repo.commentReads.where((cid) => cid == '2'), ['2']);
       expect(session.detail?.summary.id, videos.items[1].id);
       expect(session.engine, same(prepared));
       expect(prepared.opens, 1);
