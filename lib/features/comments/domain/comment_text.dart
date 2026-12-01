@@ -1,5 +1,6 @@
 import '../../../domain/user.dart';
-import 'comment_video_link.dart';
+import '../../../domain/bilibili_link.dart';
+import '../../../domain/bilibili_video_reference.dart';
 
 enum CommentTextKind { plain, emote, link, videoLink, timestamp, mention }
 
@@ -76,7 +77,9 @@ List<CommentTextPart> parseCommentText(
       // Other schemes also own their entire token, preventing a BV inside an
       // unsupported URL from becoming a separate clickable video reference.
       r'''[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"'，。！？；：、（）【】「」『』《》]+''',
-      r'''(?<![0-9A-Za-z_@./:?=&%#-])(?://)?(?:(?:(?:[wW]{3}|[mM])\.)?[bB][iI][lL][iI][bB][iI][lL][iI]\.[cC][oO][mM]|[bB]23\.[tT][vV])/[^\s<>"'，。！？；：、（）【】「」『』《》]+''',
+      r'''(?<![0-9A-Za-z_@./:?=&%#-])(?://)?(?:''' +
+          _caseInsensitiveHostPattern +
+          r''')/[^\s<>"'，。！？；：、（）【】「」『』《》]+''',
       if (mentionTokens.isNotEmpty)
         '(?<![0-9A-Za-z_@])(?:${mentionTokens.map(RegExp.escape).join('|')})'
             r'(?=$|[\s:：,，.。!?！？;；、()（）\[\]【】「」『』《》@])',
@@ -107,9 +110,9 @@ List<CommentTextPart> parseCommentText(
       );
       cursor = match.end;
     } else if (!RegExp(r'^[0-9]').hasMatch(token)) {
-      final link = _trimLinkPunctuation(token);
+      final link = trimPublicLinkPunctuation(token);
       final uri = parseCommentLinkUri(link);
-      final video = uri != null && parseCommentVideoLink(uri) != null;
+      final video = uri != null && parseBilibiliVideoReference(uri) != null;
       final title = linkTitles[link];
       parts.add(
         CommentTextPart(
@@ -122,9 +125,11 @@ List<CommentTextPart> parseCommentText(
           url: uri,
           linkTitle:
               uri != null &&
-                  (video || isBilibiliShortLink(uri)) &&
                   title != null &&
-                  title.trim().isNotEmpty
+                  title.trim().isNotEmpty &&
+                  (video ||
+                      isBilibiliShortLink(uri) ||
+                      bilibiliWorkspaceLocation(uri) != null)
               ? decodeCommentEntities(title.trim())
               : null,
         ),
@@ -156,24 +161,25 @@ List<CommentTextPart> parseCommentText(
   return List.unmodifiable(parts);
 }
 
-String _trimLinkPunctuation(String text) {
-  var end = text.length;
-  while (end > 0) {
-    final last = text[end - 1];
-    if ('.,!?;:'.contains(last)) {
-      end--;
-      continue;
-    }
-    final opening = const {')': '(', ']': '[', '}': '{'}[last];
-    if (opening != null) {
-      final candidate = text.substring(0, end);
-      if (opening.allMatches(candidate).length <
-          last.allMatches(candidate).length) {
-        end--;
-        continue;
-      }
-    }
-    break;
+Uri? parseCommentLinkUri(String text) {
+  final uri = bareBilibiliVideoUri(text) ?? parsePublicLinkText(text);
+  if (uri == null || uri.scheme != 'bilibili' || uri.host != 'video') {
+    return uri;
   }
-  return text.substring(0, end);
+  final reference = parseBilibiliVideoReference(uri);
+  if (reference == null) return null;
+  return Uri.https(
+    'www.bilibili.com',
+    '/video/${reference.video?.value ?? 'av${reference.aid}'}',
+  ).replace(
+    query: uri.hasQuery ? uri.query : null,
+    fragment: uri.hasFragment ? uri.fragment : null,
+  );
 }
+
+// Keep mention and emote tokens case-sensitive in the combined expression.
+final _caseInsensitiveHostPattern = bareBilibiliLinkHostPattern
+    .replaceAllMapped(
+      RegExp(r'[a-z]'),
+      (match) => '[${match[0]}${match[0]?.toUpperCase()}]',
+    );

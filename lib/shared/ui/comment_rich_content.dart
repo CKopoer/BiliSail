@@ -13,6 +13,7 @@ import 'comment_text_styles.dart';
 import 'user_decoration_image.dart';
 import 'comment_badge.dart';
 import 'network_avatar.dart';
+import 'workspace_link.dart';
 
 TextEditingValue insertCommentEmote(TextEditingValue value, String token) {
   final selection = value.selection;
@@ -130,6 +131,10 @@ class _CommentRichContentState extends State<CommentRichContent> {
             ? () => openUser(userId)
             : null;
         final recognizer = _recognizer(i + 1, widget.layoutOnly ? null : onTap);
+        final middleClick = url == null || widget.layoutOnly
+            ? null
+            : WorkspaceLinkScope.middleClick(context, onTap);
+        recognizer?.onTertiaryTapUp = middleClick;
         final video = part.kind == CommentTextKind.videoLink;
         if (video || part.linkTitle != null) {
           final icon = Icon(
@@ -149,7 +154,11 @@ class _CommentRichContentState extends State<CommentRichContent> {
                       ? icon
                       : MouseRegion(
                           cursor: SystemMouseCursors.click,
-                          child: GestureDetector(onTap: onTap, child: icon),
+                          child: GestureDetector(
+                            onTap: onTap,
+                            onTertiaryTapUp: middleClick,
+                            child: icon,
+                          ),
                         ),
                 ),
               ),

@@ -8,12 +8,12 @@
 
 - 裸 `BV117BkBsEWw`、`av170001`，BV／AV 前缀不区分大小写，BV 正文保持原有大小写。
 - `bilibili.com/video/…`、`www.bilibili.com/video/…`、`m.bilibili.com/video/….html` 和带 `//` 的无协议地址，补为 HTTPS。
-- `bilibili://video/<aid|av号|BV号>`，转换为同一视频的 HTTPS 目标，保留 query。
+- `bilibili://video/<aid|av号|BV号>`，转换为同一视频的 HTTPS 目标，保留 query 和评论定位片段。
 - 原有完整 Web、移动端及 `b23.tv/<BV|av号>` 地址，并兼容大小写前缀。
 
 HTTP(S) 外链仍保留自己的整个路径和 query；其中的 BV、@用户或时间戳不会被拆成其他链接。未知 scheme、带凭据地址、伪装域名、过长／不完整 BV 和非法 AV 不会被误识别为视频；普通外链保持原来的打开行为。
 
-[视频身份解析](../../lib/features/comments/domain/comment_video_link.dart)继续供原有链接 resolver 使用，BV 直接导航，AV 经既有只读接口解析。`b23.tv` 随机短码在点击时使用原有无凭据、有取消／超时及跳转上限的链路解析；显示评论不会额外请求短链或视频详情。未知短码可能指向其他内容，解析前仍作为普通链接，不冒充已确认的视频。
+[视频身份解析](../../lib/domain/bilibili_video_reference.dart)由共享链接解析器使用，BV 直接导航，AV 经既有只读接口解析。`b23.tv` 随机短码在点击时使用原有无凭据、有取消／超时及跳转上限的链路解析；显示评论不会额外请求短链或视频详情。短链解析前显示为普通链接，解析后按目标内容进入工作区。
 
 `bili_api` 保留 Web 评论 `content.jump_url` 各 token 对应的 `title`，最多 100 项、key 最多 2048 字符、标题最多 300 字符，忽略格式异常的可选元数据。Repository 映射为领域 `linkTitles`；主评论、预览、楼中楼、点赞复制和回复列表替换均保留标题。
 

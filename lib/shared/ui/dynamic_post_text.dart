@@ -7,6 +7,7 @@ import '../../features/dynamic/domain/dynamic_link.dart';
 import 'app_network_image.dart';
 import 'image_viewer.dart';
 import 'post_card_surface.dart';
+import 'workspace_link.dart';
 
 /// Expansion belongs to the retained list, rather than to an evictable row.
 class DynamicPostExpansionState {
@@ -128,17 +129,22 @@ class _DynamicPostTextState extends State<DynamicPostText> {
       } else if ((!widget.layoutOnly && pictures.isNotEmpty) ||
           (part.userId != null && widget.onOpenUser != null) ||
           (link != null && widget.onOpenLink != null)) {
+        void open() {
+          final userId = part.userId;
+          if (pictures.isNotEmpty) {
+            showImageViewer(context, pictures, 0);
+          } else if (userId != null && widget.onOpenUser != null) {
+            widget.onOpenUser!(userId);
+          } else if (link != null) {
+            widget.onOpenLink?.call(link);
+          }
+        }
+
         final recognizer = TapGestureRecognizer()
-          ..onTap = () {
-            final userId = part.userId;
-            if (pictures.isNotEmpty) {
-              showImageViewer(context, pictures, 0);
-            } else if (userId != null && widget.onOpenUser != null) {
-              widget.onOpenUser!(userId);
-            } else if (link != null) {
-              widget.onOpenLink?.call(link);
-            }
-          };
+          ..onTap = open
+          ..onTertiaryTapUp = link == null || pictures.isNotEmpty
+              ? null
+              : WorkspaceLinkScope.middleClick(context, open);
         _recognizers.add(recognizer);
         children.add(
           TextSpan(

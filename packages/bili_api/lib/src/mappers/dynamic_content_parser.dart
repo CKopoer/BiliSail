@@ -33,8 +33,28 @@ Uri? _richNodeUrl(Map<String, Object?> node, String dynamicId) {
   if (node['type'] == 'RICH_TEXT_NODE_TYPE_VOTE' && numericId != null) {
     return _voteUrl(numericId, dynamicId);
   }
-  final direct = _uri(node['jump_url']);
+  final jump = node['jump_url'];
+  final direct = _uri(jump);
   if (direct != null) return direct;
+  if (jump is String && jump.length <= 8192) {
+    final app = Uri.tryParse(jump);
+    if (app case Uri(scheme: 'bilibili', hasPort: false, userInfo: '')
+        when const {
+          'space',
+          'live',
+          'article',
+          'opus',
+          'dynamic',
+          'following',
+          'pgc',
+          'topic',
+          'topic-detail',
+          'cheese',
+          'video',
+        }.contains(app.host)) {
+      return app;
+    }
+  }
   return switch (node['type']) {
     'RICH_TEXT_NODE_TYPE_BV'
         when rid is String && RegExp(r'^BV[0-9A-Za-z]{10}$').hasMatch(rid) =>

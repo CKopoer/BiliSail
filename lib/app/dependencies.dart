@@ -93,8 +93,8 @@ import '../features/video/data/api_collection_subscription_repository.dart';
 import '../features/video/application/video_comments_controller.dart';
 import '../features/comments/data/api_comments_repository.dart';
 import '../features/comments/application/comments_controller.dart';
-import '../features/comments/application/comment_link_resolver.dart';
-import '../features/comments/data/public_comment_video_link_repository.dart';
+import '../shared/application/bilibili_link_resolver.dart';
+import '../shared/data/public_bilibili_link_repository.dart';
 import '../features/article/application/article_provider.dart';
 import '../features/article/data/api_article_repository.dart';
 import '../features/dynamic/application/dynamic_actions_controller.dart';
@@ -539,8 +539,8 @@ class AppDependencies {
     return ProviderScope(
       overrides: [
         logExportRepositoryProvider.overrideWithValue(logExports),
-        commentVideoLinkRepositoryProvider.overrideWithValue(
-          PublicCommentVideoLinkRepository(api, requests),
+        bilibiliLinkRepositoryProvider.overrideWithValue(
+          PublicBilibiliLinkRepository(api, requests),
         ),
         downloadRepositoryProvider.overrideWithValue(downloads),
         publicDownloadStorageProvider.overrideWithValue(

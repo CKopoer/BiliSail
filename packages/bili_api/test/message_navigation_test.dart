@@ -4,6 +4,26 @@ import 'package:bili_api/bili_api.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'native space target in a message reply uses its public profile URL',
+    () async {
+      final transport = _Transport(
+        _page(ApiInboxSection.replies, {
+          'native_uri': 'bilibili://space/9007199254740993',
+        }),
+      );
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final entry = (await MessageClient(
+        api,
+      ).notifications(ApiInboxSection.replies)).items.single;
+      expect(
+        entry.targetUrl,
+        Uri.https('space.bilibili.com', '/9007199254740993'),
+      );
+    },
+  );
+
   for (final type in ['reply', 'video']) {
     test('liked $type uses a comment address only for reply items', () async {
       final transport = _Transport(

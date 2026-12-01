@@ -1,3 +1,4 @@
+import 'package:bilisail/shared/ui/workspace_link.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
 
 import '../../support/follow_repository_fake.dart';
@@ -80,7 +81,12 @@ void main() {
           container: container,
           child: ProviderScope(
             overrides: [
-              externalLinkOpenerProvider.overrideWithValue((uri) async {
+              workspaceContentLinksProvider.overrideWithValue(
+                WorkspaceContentLinks((location) {
+                  opened.add(RoomId(Uri.parse(location).pathSegments.last));
+                }),
+              ),
+              webLinkOpenerProvider.overrideWithValue((uri) async {
                 browser.add(uri);
                 return true;
               }),
@@ -90,7 +96,6 @@ void main() {
                 body: ProfileScreen(
                   id: id,
                   initialSection: ProfileSection.dynamics,
-                  onOpenLiveRoom: opened.add,
                 ),
               ),
             ),

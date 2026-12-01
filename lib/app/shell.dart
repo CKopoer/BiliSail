@@ -54,9 +54,9 @@ typedef WorkspacePageBuilder = Widget Function(
   WorkspaceTab tab,
 );
 typedef WorkspacePageScopeBuilder = Widget Function(
-  BuildContext context,
   WorkspaceTab tab,
   Widget child,
+  ValueChanged<String> openContentLink,
 );
 typedef DragRegionBuilder = Widget Function(BuildContext context, Widget child);
 typedef WorkspaceWindowBuilder = Widget Function(
@@ -573,6 +573,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
     }
     setState(_workspace.addBrowseTab);
     _commitWorkspace();
+  }
+
+  void _openContentLink(WorkspaceTab source, String location) {
+    context.openWorkspaceLink(location);
+    if (!_desktopDual || !source.isPlayback) return;
+    final target = WorkspaceTab(id: source.id, location: Uri.parse(location));
+    if (target.isPlayback) return;
+    // Commit the browse route before transferring focus out of the player.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _desktopDual && !_workspace.active.isPlayback) {
+        widget.onActivateBrowser?.call();
+      }
+    });
   }
 
   void _openBackgroundTab(Uri location) {
@@ -1398,7 +1411,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 ? _workspace.playbackId
                 : null,
             child:
-                widget.pageScopeBuilder?.call(context, tab, content) ?? content,
+                widget.pageScopeBuilder?.call(
+                  tab,
+                  content,
+                  (location) => _openContentLink(tab, location),
+                ) ??
+                content,
           ),
         ),
       ),

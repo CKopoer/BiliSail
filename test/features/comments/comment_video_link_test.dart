@@ -1,7 +1,8 @@
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
-import 'package:bilisail/features/comments/application/comment_link_resolver.dart';
-import 'package:bilisail/features/comments/domain/comment_video_link.dart';
+import 'package:bilisail/shared/application/bilibili_link_resolver.dart';
+import 'package:bilisail/domain/bilibili_video_reference.dart';
+import 'package:bilisail/features/comments/domain/comment_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -16,7 +17,10 @@ void main() {
     'bilibili://video/$bvid',
   ]) {
     test('recognizes complete BV path: $url', () {
-      expect(parseCommentVideoLink(Uri.parse(url))?.video, const VideoId(bvid));
+      expect(
+        parseBilibiliVideoReference(Uri.parse(url))?.video,
+        const VideoId(bvid),
+      );
     });
   }
   for (final url in [
@@ -28,7 +32,7 @@ void main() {
     'bilibili://video/av170001',
   ]) {
     test('keeps AV identity as a decimal string: $url', () {
-      expect(parseCommentVideoLink(Uri.parse(url))?.aid, '170001');
+      expect(parseBilibiliVideoReference(Uri.parse(url))?.aid, '170001');
     });
   }
   for (final url in [
@@ -53,7 +57,7 @@ void main() {
     'bilibili://live/170001',
   ]) {
     test('does not misidentify a video: $url', () {
-      expect(parseCommentVideoLink(Uri.parse(url)), isNull);
+      expect(parseBilibiliVideoReference(Uri.parse(url)), isNull);
     });
   }
   for (final reference in [
@@ -68,10 +72,30 @@ void main() {
       final uri = parseCommentLinkUri(reference);
       expect(uri, isNotNull);
       expect(uri?.scheme, 'https');
-      expect(parseCommentVideoLink(uri!)?.video, const VideoId(bvid));
+      expect(parseBilibiliVideoReference(uri!)?.video, const VideoId(bvid));
       if (reference.contains('p=2')) expect(uri.queryParameters['p'], '2');
     });
   }
+  test('bare profile and live links stay clickable beside punctuation', () {
+    final spans = parseCommentText(
+      '空间：Space.Bilibili.com/42，直播 //live.bilibili.com/23。'
+      ' 专栏 bilibili://article/56#reply12',
+    );
+    expect(
+      spans.map((part) => part.url).nonNulls.map((uri) => uri.toString()),
+      [
+        'https://space.bilibili.com/42',
+        'https://live.bilibili.com/23',
+        'bilibili://article/56#reply12',
+      ],
+    );
+    expect(
+      spans.map((part) => part.text).join(),
+      '空间：Space.Bilibili.com/42，直播 //live.bilibili.com/23。'
+      ' 专栏 bilibili://article/56#reply12',
+    );
+  });
+
   test('app references normalize without adding an empty query', () {
     expect(
       parseCommentLinkUri('bilibili://video/170001').toString(),
@@ -79,13 +103,13 @@ void main() {
     );
   });
   test('direct BV links need no repository or network', () async {
-    final resolver = CommentLinkResolver(() => throw StateError('network'));
+    final resolver = BilibiliLinkResolver(() => throw StateError('network'));
     expect(
       await resolver.resolve(
         Uri.parse('https://b23.tv/$bvid'),
         RequestCancellation(),
       ),
-      const VideoId(bvid),
+      '/video/$bvid',
     );
     expect(
       await resolver.resolve(

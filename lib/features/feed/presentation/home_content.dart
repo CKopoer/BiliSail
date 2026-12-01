@@ -46,7 +46,6 @@ import '../application/favorite_playback_queue.dart';
 import '../application/watch_later_removal_controller.dart';
 import '../domain/home_channel.dart';
 import '../domain/home_repository.dart';
-import '../../dynamic/domain/dynamic_link.dart';
 
 final class HomeContent extends ConsumerStatefulWidget {
   const HomeContent({
@@ -907,44 +906,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     if (!WorkspaceLinkScope.openingInBackground) await _openLink(uri);
   }
 
-  Future<void> _openDynamicLink(Uri uri) async {
-    if (context.openArticleOrCourseLink(uri)) return;
-    final query = dynamicSearchQuery(uri);
-    if (query != null) {
-      context.openWorkspaceLink(
-        Uri(path: '/search', queryParameters: {'q': query}).toString(),
-      );
-      return;
-    }
-    final topic = dynamicTopicId(uri);
-    if (topic != null) {
-      context.openWorkspaceLink('/topic/$topic');
-      return;
-    }
-    final video = dynamicVideo(uri);
-    if (video != null) {
-      context.openWorkspaceLink('/video/${video.value}');
-      return;
-    }
-    final pgc = dynamicPgcRoute(uri);
-    if (pgc != null) {
-      context.openWorkspaceLink(pgc);
-      return;
-    }
-    final room = dynamicLiveRoom(uri);
-    if (room != null) {
-      context.openWorkspaceLink('/live/${room.value}');
-      return;
-    }
-    if (WorkspaceLinkScope.openingInBackground) return;
-    var opened = false;
-    try {
-      opened = await ref.read(webLinkOpenerProvider)(uri);
-    } on PlatformException {
-      opened = false;
-    }
-    if (mounted && !opened) showAppNotice(context, '无法打开链接，请稍后重试');
-  }
+  Future<void> _openDynamicLink(Uri uri) => context.openBilibiliLink(uri);
 
   Future<void> _openLink(Uri uri) async {
     var opened = false;

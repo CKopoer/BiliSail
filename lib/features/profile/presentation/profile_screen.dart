@@ -18,7 +18,6 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/image_viewer.dart';
 import '../../live/domain/live_room.dart';
-import '../../dynamic/domain/dynamic_link.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/favorite_content_toolbar.dart';
 import '../../../domain/favorite_content_filter.dart';
@@ -52,9 +51,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
     this.onOpenPlaylist,
     this.onOpenLiveRoom,
     this.onOpenSeason,
-    this.onOpenEpisode,
-    this.onOpenTopic,
-    this.onSearchQuery,
     this.onMessage,
     this.onLogin,
     this.isSelf = false,
@@ -66,9 +62,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
   final void Function(VideoSummary, String queueId)? onOpenPlaylist;
   final void Function(RoomId)? onOpenLiveRoom;
   final ValueChanged<String>? onOpenSeason;
-  final ValueChanged<String>? onOpenEpisode;
-  final ValueChanged<String>? onOpenTopic;
-  final ValueChanged<String>? onSearchQuery;
   final ValueChanged<UserProfile>? onMessage;
   final VoidCallback? onLogin;
   final bool isSelf;
@@ -455,11 +448,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onOpenVideo: widget.onOpenVideo,
                 onOpenUser: widget.onOpenUser,
                 onOpenPlaylist: widget.onOpenPlaylist,
-                onOpenLiveRoom: widget.onOpenLiveRoom,
                 onOpenSeason: widget.onOpenSeason,
-                onOpenEpisode: widget.onOpenEpisode,
-                onOpenTopic: widget.onOpenTopic,
-                onSearchQuery: widget.onSearchQuery,
               ),
             ),
           ),
@@ -479,11 +468,7 @@ class _ProfileSectionPage extends ConsumerStatefulWidget {
     this.onOpenVideo,
     this.onOpenUser,
     this.onOpenPlaylist,
-    this.onOpenLiveRoom,
     this.onOpenSeason,
-    this.onOpenEpisode,
-    this.onOpenTopic,
-    this.onSearchQuery,
   });
 
   final UserId id;
@@ -492,11 +477,7 @@ class _ProfileSectionPage extends ConsumerStatefulWidget {
   final ValueChanged<VideoSummary>? onOpenVideo;
   final ValueChanged<UserId>? onOpenUser;
   final void Function(VideoSummary, String queueId)? onOpenPlaylist;
-  final ValueChanged<RoomId>? onOpenLiveRoom;
   final ValueChanged<String>? onOpenSeason;
-  final ValueChanged<String>? onOpenEpisode;
-  final ValueChanged<String>? onOpenTopic;
-  final ValueChanged<String>? onSearchQuery;
 
   @override
   ConsumerState<_ProfileSectionPage> createState() =>
@@ -557,54 +538,7 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
     widget.onOpenPlaylist?.call(queue.items[index].video, queue.id);
   }
 
-  Future<void> _openLink(Uri uri) async {
-    if (context.openArticleOrCourseLink(uri)) return;
-    final query = dynamicSearchQuery(uri);
-    if (query != null && widget.onSearchQuery != null) {
-      widget.onSearchQuery!(query);
-      return;
-    }
-    final topic = dynamicTopicId(uri);
-    if (topic != null && widget.onOpenTopic != null) {
-      widget.onOpenTopic!(topic);
-      return;
-    }
-    final video = dynamicVideo(uri);
-    if (video != null && widget.onOpenVideo != null) {
-      widget.onOpenVideo!(
-        VideoSummary(
-          id: video,
-          title: '',
-          coverUrl: '',
-          author: '',
-          duration: Duration.zero,
-        ),
-      );
-      return;
-    }
-    final pgc = dynamicPgcRoute(uri);
-    if (pgc != null) {
-      final episode = pgc.startsWith('/pgc/episode/');
-      final callback = episode ? widget.onOpenEpisode : widget.onOpenSeason;
-      if (callback != null) {
-        callback(pgc.split('/').last);
-        return;
-      }
-    }
-    final room = dynamicLiveRoom(uri);
-    if (room != null && widget.onOpenLiveRoom != null) {
-      widget.onOpenLiveRoom!(room);
-      return;
-    }
-    if (WorkspaceLinkScope.openingInBackground) return;
-    var opened = false;
-    try {
-      opened = await ref.read(webLinkOpenerProvider)(uri);
-    } on PlatformException {
-      opened = false;
-    }
-    if (mounted && !opened) showAppNotice(context, '无法打开链接，请稍后重试');
-  }
+  Future<void> _openLink(Uri uri) => context.openBilibiliLink(uri);
 
   Future<void> _playAll() async {
     final queue = await ref

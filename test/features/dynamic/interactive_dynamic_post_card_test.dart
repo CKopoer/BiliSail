@@ -4,8 +4,7 @@ import 'dart:async';
 
 import 'package:bilisail/domain/comment_target.dart';
 import 'package:bilisail/domain/dynamic_post.dart';
-import 'package:bilisail/domain/video.dart';
-import 'package:bilisail/features/comments/application/comment_link_resolver.dart';
+import 'package:bilisail/shared/ui/workspace_link.dart';
 import 'package:bilisail/features/comments/domain/comments_repository.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
@@ -56,15 +55,17 @@ void main() {
     double keyboardInset = 0,
     double scale = 1,
     DynamicPost? value,
-    void Function(VideoId)? onOpenCommentVideo,
+    void Function(String)? onOpenCommentLink,
   }) async {
     await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          if (onOpenCommentVideo != null)
-            commentVideoNavigatorProvider.overrideWithValue(onOpenCommentVideo),
+          if (onOpenCommentLink != null)
+            workspaceContentLinksProvider.overrideWithValue(
+              WorkspaceContentLinks(onOpenCommentLink),
+            ),
           authRepositoryProvider.overrideWithValue(auth),
           dynamicRepositoryProvider.overrideWithValue(repository),
           commentsRepositoryProvider.overrideWith((ref, type) {
@@ -154,25 +155,29 @@ void main() {
     expect(findMaterialTooltip('查看评论'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('video link in dynamic comments closes dialog and navigates', (
-    tester,
-  ) async {
-    const url = 'https://b23.tv/BV117BkBsEWw';
-    comments.items = const [
-      CommentEntry(id: '50', author: '评论作者', message: url),
-    ];
-    final videos = <VideoId>[];
-    await show(tester, onOpenCommentVideo: videos.add);
-    await tester.tap(findMaterialTooltip('查看评论'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CommentsPanel), findsOneWidget);
-    await tester.tapOnText(find.textRange.ofSubstring(url));
-    await tester.pumpAndSettle();
-    expect(videos, [const VideoId('BV117BkBsEWw')]);
-    expect(find.byType(CommentsPanel), findsNothing);
-    expect(find.byType(Dialog), findsNothing);
-    expect(comments.writes, isEmpty);
-  });
+  for (final (url, location) in [
+    ('https://b23.tv/BV117BkBsEWw', '/video/BV117BkBsEWw'),
+    ('https://space.bilibili.com/123', '/user/123'),
+    ('https://www.bilibili.com/read/cv123', '/article/123'),
+    ('https://live.bilibili.com/blanc/12', '/live/12'),
+  ]) {
+    testWidgets('dynamic comment link opens $location and closes its dialog', (
+      tester,
+    ) async {
+      comments.items = [CommentEntry(id: '50', author: '评论作者', message: url)];
+      final opened = <String>[];
+      await show(tester, onOpenCommentLink: opened.add);
+      await tester.tap(findMaterialTooltip('查看评论'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CommentsPanel), findsOneWidget);
+      await tester.tapOnText(find.textRange.ofSubstring(url));
+      await tester.pumpAndSettle();
+      expect(opened, [location]);
+      expect(find.byType(CommentsPanel), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      expect(comments.writes, isEmpty);
+    });
+  }
 
   testWidgets(
     'card likes and cancels, opens typed comments, and sends directed replies',

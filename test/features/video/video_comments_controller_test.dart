@@ -7,8 +7,8 @@ import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/app_failure.dart';
-import 'package:bilisail/features/comments/application/comment_link_resolver.dart';
-import 'package:bilisail/features/comments/domain/comment_video_link.dart';
+import 'package:bilisail/shared/application/bilibili_link_resolver.dart';
+import 'package:bilisail/shared/ui/workspace_link.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
 import 'package:bilisail/features/video/presentation/comment_rich_content.dart';
@@ -96,7 +96,12 @@ void main() {
           overrides: [
             authRepositoryProvider.overrideWithValue(auth),
             videoCommentsRepositoryProvider.overrideWithValue(repo),
-            commentVideoNavigatorProvider.overrideWithValue(videos.add),
+            workspaceContentLinksProvider.overrideWithValue(
+              WorkspaceContentLinks(
+                (location) =>
+                    videos.add(VideoId(Uri.parse(location).pathSegments.last)),
+              ),
+            ),
             webLinkOpenerProvider.overrideWithValue((uri) async {
               opened.add(uri);
               return true;
@@ -171,7 +176,12 @@ void main() {
             authRepositoryProvider.overrideWithValue(auth),
             videoCommentsRepositoryProvider.overrideWithValue(repo),
             playbackSessionProvider.overrideWithValue(session),
-            commentVideoNavigatorProvider.overrideWithValue(videos.add),
+            workspaceContentLinksProvider.overrideWithValue(
+              WorkspaceContentLinks(
+                (location) =>
+                    videos.add(VideoId(Uri.parse(location).pathSegments.last)),
+              ),
+            ),
             webLinkOpenerProvider.overrideWithValue((uri) async {
               opened.add(uri);
               return true;
@@ -247,8 +257,13 @@ void main() {
         overrides: [
           authRepositoryProvider.overrideWithValue(auth),
           videoCommentsRepositoryProvider.overrideWithValue(repo),
-          commentVideoLinkRepositoryProvider.overrideWithValue(links),
-          commentVideoNavigatorProvider.overrideWithValue(videos.add),
+          bilibiliLinkRepositoryProvider.overrideWithValue(links),
+          workspaceContentLinksProvider.overrideWithValue(
+            WorkspaceContentLinks(
+              (location) =>
+                  videos.add(VideoId(Uri.parse(location).pathSegments.last)),
+            ),
+          ),
           webLinkOpenerProvider.overrideWithValue((uri) async {
             external.add(uri);
             return true;
@@ -267,7 +282,7 @@ void main() {
     await tester.tapOnText(find.textRange.ofSubstring(direct));
     await tester.pump();
     expect(links.cancellation?.isCancelled, isTrue);
-    links.pending.complete(const VideoId('BV1234567890'));
+    links.pending.complete('/video/BV1234567890');
     await tester.pump();
     expect(videos, [const VideoId('BV117BkBsEWw')]);
     expect(external, isEmpty);
@@ -290,8 +305,13 @@ void main() {
           overrides: [
             authRepositoryProvider.overrideWithValue(auth),
             videoCommentsRepositoryProvider.overrideWithValue(repo),
-            commentVideoLinkRepositoryProvider.overrideWithValue(links),
-            commentVideoNavigatorProvider.overrideWithValue(videos.add),
+            bilibiliLinkRepositoryProvider.overrideWithValue(links),
+            workspaceContentLinksProvider.overrideWithValue(
+              WorkspaceContentLinks(
+                (location) =>
+                    videos.add(VideoId(Uri.parse(location).pathSegments.last)),
+              ),
+            ),
             webLinkOpenerProvider.overrideWithValue((_) async {
               externalCalls++;
               return true;
@@ -327,7 +347,7 @@ void main() {
       if (transition != 'new account epoch') {
         expect(links.cancellation?.isCancelled, isTrue);
       }
-      links.pending.complete(const VideoId('BV117BkBsEWw'));
+      links.pending.complete('/video/BV117BkBsEWw');
       await tester.pump();
       expect(videos, isEmpty);
       expect(externalCalls, 0);
@@ -351,8 +371,14 @@ void main() {
             overrides: [
               authRepositoryProvider.overrideWithValue(auth),
               videoCommentsRepositoryProvider.overrideWithValue(repo),
-              commentVideoLinkRepositoryProvider.overrideWithValue(links),
-              commentVideoNavigatorProvider.overrideWithValue(videos.add),
+              bilibiliLinkRepositoryProvider.overrideWithValue(links),
+              workspaceContentLinksProvider.overrideWithValue(
+                WorkspaceContentLinks(
+                  (location) => videos.add(
+                    VideoId(Uri.parse(location).pathSegments.last),
+                  ),
+                ),
+              ),
               webLinkOpenerProvider.overrideWithValue((uri) async {
                 external.add(uri);
                 return true;
@@ -1630,11 +1656,11 @@ const _detail = VideoDetail(
   aid: '42',
 );
 
-class _LinkRepository implements CommentVideoLinkRepository {
-  final pending = Completer<VideoId?>();
+class _LinkRepository implements BilibiliLinkRepository {
+  final pending = Completer<String?>();
   RequestCancellation? cancellation;
   @override
-  Future<VideoId?> resolve(
+  Future<String?> resolve(
     Uri uri, {
     required RequestCancellation cancellation,
   }) {

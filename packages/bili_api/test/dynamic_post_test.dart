@@ -438,6 +438,11 @@ void main() {
                 'text': '链接',
                 'jump_url': 'file:///secret',
               },
+              {
+                'type': 'RICH_TEXT_NODE_TYPE_WEB',
+                'text': 'UP主空间',
+                'jump_url': 'bilibili://space/9007199254740993',
+              },
             ],
             major: {
               'draw': {
@@ -461,7 +466,7 @@ void main() {
               ).loadDynamics('2')).items.single.dynamicPost!;
         expect(p.id, '900719925474099312345');
         expect(p.authorId, '900719925474099312346');
-        expect(p.text, '前[大][坏]未知@用户#话题#链接');
+        expect(p.text, '前[大][坏]未知@用户#话题#链接UP主空间');
         expect(p.spans[1].kind, ApiDynamicTextKind.emoji);
         expect(p.spans[1].emojiSize, 2);
         expect(p.spans[1].imageUrl?.scheme, 'https');
@@ -469,6 +474,10 @@ void main() {
         expect(p.spans[4].userId, '123');
         expect(p.spans[5].userId, isNull);
         expect(p.spans[6].linkUrl, isNull);
+        expect(
+          p.spans[7].linkUrl,
+          Uri.parse('bilibili://space/9007199254740993'),
+        );
         expect(p.imageUrls.length, 18);
         expect(p.likeCount, isNull);
         expect(p.commentCount, 4);

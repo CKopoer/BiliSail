@@ -8,7 +8,7 @@ import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
-import 'package:bilisail/features/comments/data/public_comment_video_link_repository.dart';
+import 'package:bilisail/shared/data/public_bilibili_link_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -26,7 +26,7 @@ void main() {
 
   test('expands a random short link then resolves its BV path', () async {
     final visited = <Uri>[];
-    final repository = PublicCommentVideoLinkRepository(
+    final repository = PublicBilibiliLinkRepository(
       api,
       requests,
       expand: (uri, _, _) async {
@@ -39,34 +39,62 @@ void main() {
     final short = Uri.parse('https://b23.tv/randomToken');
     expect(
       await repository.resolve(short, cancellation: RequestCancellation()),
-      id,
+      '/video/${id.value}',
     );
     expect(visited, [short]);
     expect(transport.calls, isEmpty);
   });
 
   test('AV links use aid on the API and return BV identity', () async {
-    final repository = PublicCommentVideoLinkRepository(api, requests);
+    final repository = PublicBilibiliLinkRepository(api, requests);
     expect(
       await repository.resolve(
-        Uri.parse('https://m.bilibili.com/video/av170001.html'),
+        Uri.parse(
+          'https://m.bilibili.com/video/av170001.html?p=2&t=12#reply10',
+        ),
         cancellation: RequestCancellation(),
       ),
-      id,
+      '/video/${id.value}?p=2&comment_root_id=10&start_progress=12000',
     );
     expect(transport.calls.single.path, '/x/web-interface/view');
     expect(transport.calls.single.queryParameters, {'aid': '170001'});
   });
 
+  test(
+    'short links resolve to supported nonvideo content without an API call',
+    () async {
+      final urls = {
+        'https://space.bilibili.com/123': '/user/123',
+        'https://www.bilibili.com/read/cv123#reply10':
+            '/article/123?comment_root_id=10',
+        'https://live.bilibili.com/blanc/123': '/live/123',
+      };
+      for (final entry in urls.entries) {
+        final repository = PublicBilibiliLinkRepository(
+          api,
+          requests,
+          expand: (_, _, _) async => Uri.parse(entry.key),
+        );
+        expect(
+          await repository.resolve(
+            Uri.parse('https://b23.tv/randomToken'),
+            cancellation: RequestCancellation(),
+          ),
+          entry.value,
+        );
+      }
+      expect(transport.calls, isEmpty);
+    },
+  );
+
   for (final location in [
     'https://example.com/video/${id.value}',
     'https://b23.tv.example.com/${id.value}',
-    'https://www.bilibili.com/read/cv123',
     'https://user:password@b23.tv/${id.value}',
   ]) {
     test('unsupported redirect returns browser fallback: $location', () async {
       var calls = 0;
-      final repository = PublicCommentVideoLinkRepository(
+      final repository = PublicBilibiliLinkRepository(
         api,
         requests,
         expand: (_, _, _) async {
@@ -88,7 +116,7 @@ void main() {
 
   test('caps redirect chains and rejects cycles', () async {
     var calls = 0;
-    final repository = PublicCommentVideoLinkRepository(
+    final repository = PublicBilibiliLinkRepository(
       api,
       requests,
       expand: (_, _, _) async => Uri.parse('https://b23.tv/token${++calls}'),
@@ -102,7 +130,7 @@ void main() {
     );
     expect(calls, 3);
     calls = 0;
-    final cycle = PublicCommentVideoLinkRepository(
+    final cycle = PublicBilibiliLinkRepository(
       api,
       requests,
       expand: (uri, _, _) async {
@@ -122,7 +150,7 @@ void main() {
 
   test('account transition cancels an unfinished short-link request', () async {
     final pending = Completer<Uri?>();
-    final repository = PublicCommentVideoLinkRepository(
+    final repository = PublicBilibiliLinkRepository(
       api,
       requests,
       expand: (_, _, _) => pending.future,
@@ -146,11 +174,13 @@ void main() {
     var calls = 0;
     final pending = Completer<Uri?>();
     final cancellation = RequestCancellation();
-    final repository = PublicCommentVideoLinkRepository(
+    RequestCancellation? transportCancellation;
+    final repository = PublicBilibiliLinkRepository(
       api,
       requests,
       timeout: const Duration(milliseconds: 5),
-      expand: (_, _, _) {
+      expand: (_, operation, _) {
+        transportCancellation = operation;
         calls++;
         return pending.future;
       },
@@ -162,7 +192,8 @@ void main() {
       ),
       throwsA(failure(AppFailureKind.timeout)),
     );
-    expect(cancellation.isCancelled, isTrue);
+    expect(cancellation.isCancelled, isFalse);
+    expect(transportCancellation?.isCancelled, isTrue);
     expect(calls, 1);
     pending.complete(null);
   });

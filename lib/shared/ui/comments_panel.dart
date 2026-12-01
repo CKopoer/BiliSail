@@ -4,15 +4,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
-import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_dialog.dart';
+import 'workspace_link.dart';
 import 'content_link_scope.dart';
 import '../../domain/content_link.dart';
-import '../../domain/course_address.dart';
-import '../../core/platform/external_links.dart';
 import '../../core/presentation/workspace_activity.dart';
 import '../../core/presentation/page_back_scope.dart';
 import '../../domain/app_failure.dart';
@@ -32,7 +29,6 @@ import 'comment_more_menu.dart';
 import 'comment_mention_dialog.dart';
 import '../../features/comments/domain/comment_composer.dart';
 import '../../features/comments/application/comments_controller.dart';
-import '../../features/comments/application/comment_link_resolver.dart';
 import '../../features/comments/domain/comments_repository.dart';
 
 class CommentsPanel extends ConsumerStatefulWidget {
@@ -162,50 +158,18 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     final target = widget.target;
     final controller = ref.read(_provider.notifier);
     final state = ref.read(_provider);
-    bool isCurrent() =>
-        mounted &&
-        !cancellation.isCancelled &&
-        widget.target == target &&
-        WorkspaceActivity.isActive(context) &&
-        (ModalRoute.of(context)?.isCurrent ?? true) &&
-        controller.isCurrentAccount(state.accountScope, state.sessionEpoch);
-    var opened = false;
     try {
-      final course = CourseAddress.parse(uri);
-      if (course != null && isCurrent()) {
-        final router = GoRouter.maybeOf(context);
-        if (router != null) {
-          if (ModalRoute.of(context) is PopupRoute) Navigator.of(context).pop();
-          router.go(course.location);
-          return;
-        }
-      }
-      final navigate = ref.read(commentVideoNavigatorProvider);
-      if (navigate != null) {
-        final video = await ref
-            .read(commentLinkResolverProvider)
-            .resolve(uri, cancellation);
-        if (!mounted || !isCurrent()) return;
-        if (video != null) {
-          if (ModalRoute.of(context) is PopupRoute) Navigator.of(context).pop();
-          navigate(video);
-          return;
-        }
-      }
-      if (!isCurrent()) return;
-      opened = await ref.read(webLinkOpenerProvider)(uri);
-    } on AppFailure catch (error) {
-      if (mounted && isCurrent() && error.kind != AppFailureKind.cancelled) {
-        showAppNotice(context, error.message);
-      }
-      return;
-    } on PlatformException {
-      opened = false;
+      await context.openBilibiliLink(
+        uri,
+        cancellation: cancellation,
+        dismissPopup: true,
+        isCurrent: () =>
+            widget.target == target &&
+            controller.isCurrentAccount(state.accountScope, state.sessionEpoch),
+        failureMessage: '无法打开浏览器，请稍后重试',
+      );
     } finally {
       if (identical(_linkCancellation, cancellation)) _linkCancellation = null;
-    }
-    if (mounted && isCurrent() && !opened) {
-      showAppNotice(context, '无法打开浏览器，请稍后重试');
     }
   }
 

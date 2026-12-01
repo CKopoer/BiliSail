@@ -1003,6 +1003,10 @@ final class MessageClient {
           'album' when parts.length == 1 && decimal == id => withContext(
             Uri.https('t.bilibili.com', '/$decimal'),
           ).replace(queryParameters: {...parsed.queryParameters, 'type': '2'}),
+          'space' when parts.length == 1 && decimal == id => Uri.https(
+            'space.bilibili.com',
+            '/$decimal',
+          ),
           'live' => Uri.https('live.bilibili.com', '/$decimal'),
           _ => null,
         };

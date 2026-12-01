@@ -1,3 +1,5 @@
+import '../../../shared/ui/workspace_link.dart';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -347,6 +349,13 @@ final class _TextBlockState extends State<_TextBlock> {
     _recognizers.clear();
   }
 
+  TapGestureRecognizer _linkRecognizer(BuildContext context, Uri target) {
+    void open() => widget.onOpenLink?.call(target);
+    return (_recognizers[target] ??= TapGestureRecognizer())
+      ..onTap = open
+      ..onTertiaryTapUp = WorkspaceLinkScope.middleClick(context, open);
+  }
+
   @override
   Widget build(BuildContext context) {
     final block = widget.block;
@@ -384,11 +393,10 @@ final class _TextBlockState extends State<_TextBlock> {
                 ]),
               ),
               recognizer: switch (run.link) {
-                final target? when widget.onOpenLink != null =>
-                  _recognizers.putIfAbsent(target, () {
-                    return TapGestureRecognizer()
-                      ..onTap = () => widget.onOpenLink?.call(target);
-                  }),
+                final target? when widget.onOpenLink != null => _linkRecognizer(
+                  context,
+                  target,
+                ),
                 _ => null,
               },
             ),

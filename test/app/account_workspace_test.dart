@@ -50,11 +50,13 @@ import 'package:bilisail/features/settings/presentation/settings_screen.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/settings_repository.dart';
+import 'package:bilisail/shared/application/bilibili_link_resolver.dart';
 import 'package:bilisail/shared/ui/comments_panel.dart';
 import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/shared/ui/image_viewer.dart';
 import 'package:bilisail/shared/ui/paging_tab_strip.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +96,7 @@ void main() {
     AppImageCache? imageCache,
     (CommentTargetType, CommentsRepository)? articleComments,
     Future<bool> Function(Uri)? externalOpener,
+    BilibiliLinkRepository? links,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 820);
@@ -141,6 +144,8 @@ void main() {
             commentsRepositoryProvider(type).overrideWithValue(repository),
           if (externalOpener != null)
             externalLinkOpenerProvider.overrideWithValue(externalOpener),
+          if (links != null)
+            bilibiliLinkRepositoryProvider.overrideWithValue(links),
         ],
         child: InputTestApp.router(
           routerConfig: router,
@@ -390,6 +395,84 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final mode in WorkspaceNavigationMode.values) {
+    testWidgets('opens an inline reply short link in ${mode.name}', (
+      tester,
+    ) async {
+      const url = 'b23.tv/ArticleToken';
+      const address = ArticleAddress(ArticleKind.column, '100');
+      const target = CommentTarget('100', CommentTargetType.article);
+      messages.entries = const [
+        InboxEntry(id: '999', title: '含链接的回复', text: '专栏见 $url。'),
+      ];
+      final external = <Uri>[];
+      final links = _ReplyContentLinks();
+      final articles = _NotificationArticles(target);
+      final router = await mount(
+        tester,
+        mode: mode,
+        initialLocation: '/messages',
+        articles: articles,
+        articleComments: (target.type, _NotificationComments()),
+        links: links,
+        externalOpener: (uri) async {
+          external.add(uri);
+          return true;
+        },
+      );
+      await tester.tap(find.byKey(const ValueKey('message-section-replies')));
+      await tester.pumpAndSettle();
+      final inbox = tester.state(find.byType(MessagesScreen));
+      final link = find.textRange.ofSubstring(url);
+      final inboxLocation = router.routeInformationProvider.value.uri;
+
+      final range = link.evaluate().single;
+      final paragraph = range.renderObject;
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(
+          baseOffset: range.textRange.start,
+          extentOffset: range.textRange.end,
+        ),
+      );
+      await tester.tapAt(
+        paragraph.localToGlobal(boxes.first.toRect().center),
+        kind: PointerDeviceKind.mouse,
+        buttons: kMiddleMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri, inboxLocation);
+      expect(articles.reads, isEmpty);
+
+      if (mode == WorkspaceNavigationMode.multipleTabs) {
+        expect(links.reads, [Uri.parse('https://$url')]);
+        await tester.tap(find.text('专栏 · 100').hitTestable());
+      } else {
+        expect(links.reads, isEmpty);
+        await tester.tapOnText(link);
+      }
+      await tester.pumpAndSettle();
+      expect(links.reads, [Uri.parse('https://$url')]);
+      expect(router.routeInformationProvider.value.uri.path, address.location);
+      expect(articles.reads, [address]);
+      expect(external, isEmpty);
+
+      if (mode == WorkspaceNavigationMode.multipleTabs) {
+        await tester.tap(find.text('我的消息').hitTestable().first);
+      } else {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(ArticleScreen),
+            matching: findMaterialTooltip('返回'),
+          ),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/messages');
+      expect(tester.state(find.byType(MessagesScreen)), same(inbox));
+      expect(tester.takeException(), isNull);
+    });
   }
 
   Future<void> select(WidgetTester tester, String label) async {
@@ -987,6 +1070,19 @@ final class _NotificationDynamics extends DynamicRepositoryFake {
 }
 
 final class _OriginalImages extends Fake implements OriginalImageRepository {}
+
+final class _ReplyContentLinks implements BilibiliLinkRepository {
+  final reads = <Uri>[];
+
+  @override
+  Future<String?> resolve(
+    Uri uri, {
+    required RequestCancellation cancellation,
+  }) async {
+    reads.add(uri);
+    return '/article/100';
+  }
+}
 
 final class _NotificationArticles extends Fake implements ArticleRepository {
   static final photos = [
