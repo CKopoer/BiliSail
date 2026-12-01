@@ -17,6 +17,8 @@ final class WatchLaterQueuePanel extends StatefulWidget {
     required this.expanded,
     required this.onToggle,
     required this.onSelect,
+    this.reversed = false,
+    this.onToggleOrder,
     this.onClose,
     this.onOpenUser,
     this.onRemove,
@@ -35,6 +37,8 @@ final class WatchLaterQueuePanel extends StatefulWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final ValueChanged<VideoId> onSelect;
+  final bool reversed;
+  final VoidCallback? onToggleOrder;
   final VoidCallback? onClose;
   final ValueChanged<UserId>? onOpenUser;
   final ValueChanged<WatchLaterQueueItem>? onRemove;
@@ -63,6 +67,11 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
       widget.loadingPrevious ||
       widget.loadPreviousMessage != null;
 
+  int _orderedIndex(WatchLaterQueuePanel panel, int index) =>
+      panel.reversed && index >= 0
+      ? panel.queue.items.length - 1 - index
+      : index;
+
   void _jumpTo(double pixels) {
     _adjustingScroll = true;
     try {
@@ -76,7 +85,8 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
   void didUpdateWidget(covariant WatchLaterQueuePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.queue.id != widget.queue.id ||
-        oldWidget.expanded != widget.expanded) {
+        oldWidget.expanded != widget.expanded ||
+        oldWidget.reversed != widget.reversed) {
       _positionedCurrent = null;
     } else if (!identical(oldWidget.queue.items, widget.queue.items) &&
         _scroll.hasClients &&
@@ -90,8 +100,11 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
           : 0;
       final oldIndex = (_scroll.offset / _rowHeight!).floor() - oldLeading;
       final anchorIndex = oldIndex.clamp(0, oldWidget.queue.items.length - 1);
-      final newIndex = widget.queue.indexOf(
-        oldWidget.queue.items[anchorIndex].video.id,
+      final anchor =
+          oldWidget.queue.items[_orderedIndex(oldWidget, anchorIndex)];
+      final newIndex = _orderedIndex(
+        widget,
+        widget.queue.indexOf(anchor.video.id),
       );
       if (newIndex >= 0) {
         final target =
@@ -136,7 +149,7 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final index = widget.queue.indexOf(widget.current);
+    final index = _orderedIndex(widget, widget.queue.indexOf(widget.current));
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -192,6 +205,13 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
                         ],
                       ),
                     ),
+                    if (widget.onToggleOrder != null)
+                      IconButton(
+                        tooltip: widget.reversed ? '顺序播放' : '倒序播放',
+                        isSelected: widget.reversed,
+                        onPressed: widget.onToggleOrder,
+                        icon: const Icon(Icons.swap_vert, size: 20),
+                      ),
                     if (widget.onClose != null) ...[
                       const SizedBox(width: 4),
                       IconButton(
@@ -344,21 +364,19 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
             if (contentIndex == widget.queue.items.length) {
               return _edge(previous: false);
             }
+            final item =
+                widget.queue.items[_orderedIndex(widget, contentIndex)];
             return _QueueRow(
-              key: ValueKey(widget.queue.items[contentIndex].removalId),
-              item: widget.queue.items[contentIndex],
+              key: ValueKey(item.removalId),
+              item: item,
               selected: contentIndex == index,
               onOpenUser: widget.onOpenUser,
               showWatchLaterActions: !widget.queue.isWatchLater,
-              onTap: () =>
-                  widget.onSelect(widget.queue.items[contentIndex].video.id),
+              onTap: () => widget.onSelect(item.video.id),
               onRemove: contentIndex == index || widget.onRemove == null
                   ? null
-                  : () =>
-                        widget.onRemove?.call(widget.queue.items[contentIndex]),
-              removing: widget.pendingRemovals.contains(
-                widget.queue.items[contentIndex].removalId,
-              ),
+                  : () => widget.onRemove?.call(item),
+              removing: widget.pendingRemovals.contains(item.removalId),
             );
           },
         ),

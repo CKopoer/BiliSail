@@ -13,6 +13,19 @@
 - 部分订阅 UGC 合集端点忽略 `ps`，一次返回整张合集：数据层将其转换为每页 99 条的本地分页快照，后续同一游标前后翻页无需重复下载整张合集。快照按账号 scope／session epoch 隔离，账号变化立即清除；最多保留 16 份 LRU 快照、每份最多 5000 条资源。浏览刷新不会重定向已有队列的快照；游标失效或不属于当前收藏夹时明确拒绝，不改读另一份数据。
 - 稍后再看按用户后续要求保留原有完整列表快照、条目顺序、删除和同步行为，不接入本轮收藏分页流程；其现有容量规则不变。
 
+## 播放顺序切换（2026-12-01）
+
+播放列表标题栏在关闭按钮左侧提供“倒序播放／顺序播放”，作用于当前播放页的队列。队列默认沿用打开时的顺序，切换后保留当前视频、进度和分 P 顺序，当前项在已加载窗口内时会滚动到可见位置。列表显示、跨视频的上一／下一项、连续播放和列表循环共用所选方向。
+
+分页队列继续读原来捕获的收藏夹、投稿、筛选条件和页码。倒序时列表向下读取原顺序中更前的页，向上读取更后的页，仍使用有界窗口。倒序循环需要回到原顺序末端时，沿已有查询读取到末页，再更新播放列表。暂时读取失败时可从失败页重试，切换顺序会取消待完成的循环跳转。
+
+- PiliPlus `217fb54f51f6764176319bbdedab2a7522d75401` 的播单按钮在关闭左侧；切换后对 `GET /x/v2/medialist/resource/list` 翻转 `desc`、重置锚点并从返回的首个有效条目继续。 [按钮实现](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/video/medialist/view.dart) · [接口实现](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/http/user.dart#L351)
+- 本机 B 站 Windows 客户端 `1.13.0.3194` 的 `app.asar` 中，`render/assets/index.e69ae269.js` 通过 `/x/v2/history/toview/web` 一次读取稍后再看，再在本地反转。收藏播单通过 `/x/v2/medialist/resource/list` 传入 `desc`，切换时清理已加载列表并重取。对公开收藏夹发送 `type=3`、`desc=true/false` 游客只读请求，两次均返回 `code=0` 且首批条目不同。 [官方客户端下载](https://app.bilibili.com/) · [公开收藏夹](https://www.bilibili.com/list/ml47438371?bvid=BV1R5fGBqEFZ)
+
+哔帆在原队列上切换播放方向，保留收藏夹搜索、筛选及所选排序，并复用现有分页接口。实现独立编写。回归覆盖按钮位置、当前源和进度保留、显示反转、倒序跨页、分 P、连续播放到尾停止、列表循环以及末页读取失败和取消。
+
+`tool/check.ps1 -SkipPub` 通过。格式、静态分析及打包边界均通过，根应用与四个子包共 7,837 项测试通过、37 项跳过，其中 14 项 mux 原生测试需要 `BILI_MUX_LIBRARY`。构建、真实账号播放及实机测试留待后续。
+
 ## 参考来源与采用边界
 
 只读核对本地 PiliPlus 提交 `936072449e82e3d90c28c728c0087bf5136fa441` 的 `lib/pages/fav_detail/view.dart`、`controller.dart` 与 `lib/pages/video/controller.dart`：参考“播放全部”选取首个有效视频、传递收藏夹身份/标题、播放页持有列表的职责。PiliPlus 按资源身份增量获取媒体列表；本项目采用已有 Web 收藏分页并生成有界内存快照，接入现有播放会话。独立编写 Dart/Flutter，没有复制 GPLv3 应用代码或资源、修改相邻仓库，也未采用其依赖或新增运行时依赖。许可边界见[参考文档](../references.md)。

@@ -532,6 +532,7 @@ void main() {
                         current: _firstId,
                         expanded: expanded,
                         onToggle: () {},
+                        onToggleOrder: () {},
                         onClose: () {},
                         onSelect: (_) {},
                         onRemove: (_) {},

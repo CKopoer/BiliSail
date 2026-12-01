@@ -754,6 +754,141 @@ void main() {
     }
   }
 
+  for (final mode in [PlaybackMode.continuous, PlaybackMode.listLoop]) {
+    testWidgets('queue reversal keeps the source and follows $mode', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1400, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final engine = _Engine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      final a = _video(_a, _parts), b = _video(_b, [_third]);
+      final paged = mode == PlaybackMode.listLoop;
+      final registry = WatchLaterQueueRegistry();
+      final repository = _ProfileQueueRepo()..failure = false;
+      final queue = paged
+          ? registry.capture(
+              scope: 'guest',
+              sessionEpoch: 0,
+              items: [WatchLaterQueueItem(video: b.summary)],
+              profileSource: const ProfileVideoQueueSource(
+                userId: UserId('7'),
+                name: 'UP',
+                order: 'click',
+              ),
+              nextPage: 3,
+            )!
+          : WatchLaterQueue(
+              id: 'reverse-queue',
+              scope: 'guest',
+              sessionEpoch: 0,
+              items: [
+                WatchLaterQueueItem(video: a.summary),
+                WatchLaterQueueItem(video: b.summary),
+              ],
+            );
+      final settings = AppSettings(playbackMode: mode, danmakuEnabled: false);
+      final window = _Window();
+      var current = _b;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playbackSessionProvider.overrideWithValue(session),
+            authControllerProvider.overrideWith(_Auth.new),
+            watchLaterQueueRegistryProvider.overrideWithValue(registry),
+            profileRepositoryProvider.overrideWithValue(repository),
+            for (final video in [a, b]) ...[
+              videoDetailProvider(video.summary.id).overrideWith((_) => video),
+              relatedVideosProvider(video.summary.id).overrideWith((_) => []),
+              videoTagsProvider(video.summary.id).overrideWith((_) => []),
+            ],
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (_, update) => VideoScreen(
+                  id: current,
+                  queue: queue,
+                  onCloseQueue: (_) {},
+                  onOpenQueueVideo: (id) => update(() => current = id),
+                  playerBuilder: (_, detail, part) => PlaybackPanel(
+                    detail: detail,
+                    part: part,
+                    settings: settings,
+                    window: window,
+                    onToggleComments: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _frames(tester);
+      final panel = find.byType(WatchLaterQueuePanel);
+      Finder row(VideoId id) =>
+          find.descendant(of: panel, matching: find.byKey(ValueKey(id.value)));
+      final reverse = findMaterialTooltip('倒序播放');
+      final close = findMaterialTooltip('关闭播放列表');
+      expect(
+        tester.getCenter(reverse).dx,
+        lessThan(tester.getCenter(close).dx),
+      );
+      if (!paged) {
+        expect(
+          tester.getCenter(row(_a)).dy,
+          lessThan(tester.getCenter(row(_b)).dy),
+        );
+      }
+      final initialPosition = session.snapshots.value.position;
+      final initialGeneration = session.sourceGeneration;
+      await tester.tap(reverse);
+      await _frames(tester);
+      expect(findMaterialTooltip('顺序播放'), findsOneWidget);
+      if (paged) {
+        final reversed = tester.widget<WatchLaterQueuePanel>(panel);
+        expect(reversed.onLoadPrevious, isNull);
+        expect(reversed.onLoadMore, isNotNull);
+        expect(repository.calls, 0);
+      } else {
+        expect(
+          tester.getCenter(row(_b)).dy,
+          lessThan(tester.getCenter(row(_a)).dy),
+        );
+      }
+      expect(session.detail?.summary.id, _b);
+      expect(session.sourceGeneration, initialGeneration);
+      expect(session.snapshots.value.position, initialPosition);
+      expect(engine.opens, 1);
+
+      for (final (id, cid) in [(_a, '101'), (_a, '102')]) {
+        engine.end();
+        await _frames(tester);
+        expect(session.detail?.summary.id, id);
+        expect(session.part?.cid, cid);
+        expect(findMaterialTooltip('顺序播放'), findsOneWidget);
+      }
+      engine.end();
+      await _frames(tester);
+      expect(
+        session.detail?.summary.id,
+        mode == PlaybackMode.listLoop ? _b : _a,
+      );
+      expect(engine.opens, mode == PlaybackMode.listLoop ? 4 : 3);
+      expect(repository.calls, paged ? 1 : 0);
+      await tester.tap(findMaterialTooltip('顺序播放'));
+      await _frames(tester);
+      expect(findMaterialTooltip('倒序播放'), findsOneWidget);
+      expect(
+        tester.getCenter(row(_a)).dy,
+        lessThan(tester.getCenter(row(_b)).dy),
+      );
+    });
+  }
+
   testWidgets(
     'watch later advances and wraps while the mini player stays open',
     (tester) async {

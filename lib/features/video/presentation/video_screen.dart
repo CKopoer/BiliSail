@@ -127,6 +127,9 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   bool? _descriptionExpandedOverride;
   ProviderSubscription<AsyncValue<List<String>>>? _tagSubscription;
   bool _queueExpanded = true;
+  bool _queueReversed = false;
+  int _queueOrderRevision = 0;
+  int get _queueDirection => _queueReversed ? -1 : 1;
   String? _reversedCollectionId;
   String? _reversedDisplayCollectionId;
   VideoDetail? _lastVideo;
@@ -209,6 +212,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     if (oldWidget.queue?.id != widget.queue?.id) {
       _completionWaiting = null;
       _queueExpanded = true;
+      _queueReversed = false;
+      _queueOrderRevision++;
       _queuePlayback.reset();
       _lastVideo = null;
       _lastCid = null;
@@ -239,7 +244,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       _tab = defaultShowComments ? 1 : 0;
     }
     final tab = _tab ?? 0;
-    final profileQueue = switch (widget.queue) {
+    final queueState = switch (widget.queue) {
       final original? when original.isPaged => ref.watch(
         playbackQueueProvider(original.id),
       ),
@@ -581,6 +586,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                               queue: queue,
                               current: widget.id,
                               expanded: _queueExpanded,
+                              reversed: _queueReversed,
+                              onToggleOrder: _toggleQueueOrder,
                               onToggle: () => setState(
                                 () => _queueExpanded = !_queueExpanded,
                               ),
@@ -594,24 +601,26 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                   : null,
                               pendingRemovals: removals?.pending ?? const {},
                               onLoadMore:
-                                  queue.hasMore ||
-                                      profileQueue?.restartPending == true
+                                  queue.hasPageInDirection(_queueDirection) ||
+                                      queueState?.restartPending == true
                                   ? _loadMoreQueue
                                   : null,
-                              onLoadPrevious: queue.hasPrevious
+                              onLoadPrevious:
+                                  queue.hasPageInDirection(-_queueDirection)
                                   ? () => _loadMoreQueue(previous: true)
                                   : null,
                               loadingMore:
-                                  profileQueue != null &&
-                                  profileQueue.loading &&
-                                  profileQueue.direction > 0,
+                                  queueState?.loading == true &&
+                                  queueState?.direction == _queueDirection,
                               loadingPrevious:
-                                  profileQueue != null &&
-                                  profileQueue.loading &&
-                                  profileQueue.direction < 0,
-                              loadMoreMessage: profileQueue?.nextMessage,
-                              loadPreviousMessage:
-                                  profileQueue?.previousMessage,
+                                  queueState?.loading == true &&
+                                  queueState?.direction == -_queueDirection,
+                              loadMoreMessage: queueState?.messageFor(
+                                _queueDirection,
+                              ),
+                              loadPreviousMessage: queueState?.messageFor(
+                                -_queueDirection,
+                              ),
                               collapsedChild: infoTabs,
                             ),
                     );
@@ -1033,6 +1042,19 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       _reversedCollectionId != null &&
       _reversedCollectionId == video.collection?.id;
 
+  void _toggleQueueOrder() {
+    final queue = _validQueue;
+    if (queue == null) return;
+    setState(() {
+      _queueReversed = !_queueReversed;
+      _queueOrderRevision++;
+      _completionWaiting = null;
+    });
+    if (queue.isPaged) {
+      ref.read(playbackQueueProvider(queue.id).notifier).cancelRestart();
+    }
+  }
+
   VideoSequenceTarget? _adjacentSource(
     VideoDetail video,
     VideoPart selected,
@@ -1047,6 +1069,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       selected.cid,
       direction,
       queue: queue,
+      reverseQueue: _queueReversed,
       reverseCollection: _collectionReversed(video),
     );
     if (next != null &&
@@ -1067,6 +1090,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     bool loop = false,
   }) async {
     if (widget.id != video.summary.id) return;
+    final queueOrderRevision = _queueOrderRevision;
+    final queueDirection = _queueDirection;
     // The fullscreen route retains these callbacks across page rebuilds.
     final current =
         video.parts
@@ -1095,13 +1120,14 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       try {
         await ref
             .read(playbackQueueProvider(queue.id).notifier)
-            .prepareAdjacent(widget.id, direction);
+            .prepareAdjacent(widget.id, direction * queueDirection);
       } finally {
         _loadingNextQueue = false;
       }
       if (!mounted ||
           widget.id != video.summary.id ||
           _validQueue?.id != queue.id ||
+          _queueOrderRevision != queueOrderRevision ||
           session?.sourceGeneration != generation ||
           (completed && session?.playbackModeRevision != modeRevision)) {
         return;
@@ -1111,8 +1137,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     if (next == null && loop) {
       var queue = _effectiveQueue;
       if (widget.queue != null) {
-        if (queue == null || queue.hasMore) return;
-        if (queue.hasPrevious) {
+        if (queue == null || queue.hasPageInDirection(queueDirection)) return;
+        if (queue.hasPageInDirection(-queueDirection)) {
           final session = _queueSession;
           final generation = session?.sourceGeneration;
           final modeRevision = session?.playbackModeRevision;
@@ -1130,24 +1156,29 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
           try {
             await ref
                 .read(playbackQueueProvider(queue.id).notifier)
-                .prepareFirst(widget.id);
+                .prepareFirst(widget.id, reversed: queueDirection < 0);
           } finally {
             _loadingNextQueue = false;
           }
           if (!mounted ||
+              widget.id != video.summary.id ||
               session?.sourceGeneration != generation ||
               session?.playbackMode != PlaybackMode.listLoop ||
               session?.playbackModeRevision != modeRevision ||
-              _validQueue?.id != queue.id) {
+              _validQueue?.id != queue.id ||
+              _queueOrderRevision != queueOrderRevision) {
             return;
           }
           queue = _effectiveQueue;
-          if (queue == null || queue.hasPrevious) return;
+          if (queue == null || queue.hasPageInDirection(-queueDirection)) {
+            return;
+          }
         }
       }
       next = firstVideoSource(
         video,
         queue: queue,
+        reverseQueue: _queueReversed,
         reverseCollection: _collectionReversed(video),
       );
     }
@@ -1247,7 +1278,9 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       epoch: session.sessionEpoch(),
     );
     if (queue.isPaged) {
-      ref.read(playbackQueueProvider(queue.id).notifier).rememberCurrent(id);
+      ref.read(playbackQueueProvider(queue.id).notifier)
+        ..cancelRestart()
+        ..rememberCurrent(id);
     }
     widget.onOpenQueueVideo?.call(id);
   }
@@ -1256,7 +1289,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     final queue = _effectiveQueue;
     if (queue == null || !queue.isPaged) return false;
     if (queue.indexOf(widget.id) < 0) return queue.pageOf(widget.id) != null;
-    return direction > 0 ? queue.hasMore : queue.hasPrevious;
+    return queue.hasPageInDirection(direction * _queueDirection);
   }
 
   WatchLaterQueue? get _validQueue {
@@ -1285,6 +1318,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   Future<void> _loadMoreQueue({bool previous = false}) async {
     final queue = _validQueue;
     if (queue == null || !queue.isPaged) return;
+    final queueDirection = _queueDirection;
+    final queueOrderRevision = _queueOrderRevision;
     final controller = ref.read(playbackQueueProvider(queue.id).notifier);
     if (!previous && ref.read(playbackQueueProvider(queue.id)).restartPending) {
       final video = _lastVideo;
@@ -1302,20 +1337,26 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         await _changePart(video, selected, 1, completed: true, loop: true);
       } else {
         _completionWaiting = null;
-        await controller.prepareFirst(widget.id);
+        await controller.prepareFirst(widget.id, reversed: queueDirection < 0);
       }
       return;
     }
-    await (previous
+    final pageDirection = previous ? -queueDirection : queueDirection;
+    await (pageDirection < 0
         ? controller.loadPrevious(widget.id)
         : controller.loadMore(widget.id));
-    if (!mounted || _validQueue?.id != queue.id) return;
+    if (!mounted ||
+        _validQueue?.id != queue.id ||
+        _queueOrderRevision != queueOrderRevision) {
+      return;
+    }
     final video = _lastVideo;
     final selected = video?.parts
         .where((part) => part.cid == _lastCid)
         .firstOrNull;
     if (!_loadingNextQueue &&
-        ref.read(playbackQueueProvider(queue.id)).nextMessage == null &&
+        ref.read(playbackQueueProvider(queue.id)).messageFor(queueDirection) ==
+            null &&
         _completionWaiting?.id == widget.id &&
         _completionWaiting?.generation == _queueSession?.sourceGeneration &&
         _completionWaiting?.mode == _queueSession?.playbackMode &&

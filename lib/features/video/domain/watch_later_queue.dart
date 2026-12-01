@@ -195,6 +195,9 @@ final class WatchLaterQueue {
   }
 
   int indexOf(VideoId id) => items.indexWhere((item) => item.video.id == id);
+  bool hasPageInDirection(int direction) =>
+      direction > 0 ? hasMore : hasPrevious;
+
   WatchLaterQueueItem? adjacent(VideoId id, int direction) {
     final current = indexOf(id);
     if (current < 0) return null;

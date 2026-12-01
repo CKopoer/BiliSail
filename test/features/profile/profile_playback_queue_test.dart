@@ -293,6 +293,85 @@ void main() {
     },
   );
 
+  test(
+    'reversed looping follows the captured query to the true tail',
+    () async {
+      final queue = capture();
+      final controller = paging(queue);
+      final current = queue.items.first.video.id;
+      final pageTwo = repository.pending = Completer<ProfilePage>();
+      final restart = controller.prepareFirst(current, reversed: true);
+      expect(repository.calls.single.page, 2);
+      expect(
+        container.read(playbackQueueProvider(queue.id)).queue,
+        same(queue),
+      );
+
+      repository.pending = null;
+      repository.hasMore = false;
+      repository.items = [];
+      pageTwo.complete(
+        ProfilePage(items: [_entry(2), _entry(3)], hasMore: true),
+      );
+      await restart;
+
+      final state = container.read(playbackQueueProvider(queue.id));
+      expect(state.queue?.items.last.video.id, _entry(3).video?.id);
+      expect(state.queue?.hasMore, isFalse);
+      expect(state.queue?.pageOf(current), 1);
+      expect(state.message, isNull);
+      expect(repository.calls.map((call) => (call.page, call.order)), [
+        (2, 'click'),
+        (3, 'click'),
+      ]);
+    },
+  );
+
+  test('cancelling a reversed loop discards its late result', () async {
+    final queue = capture();
+    final controller = paging(queue);
+    final current = queue.items.first.video.id;
+    final pending = repository.pending = Completer<ProfilePage>();
+    final restart = controller.prepareFirst(current, reversed: true);
+    expect(
+      container.read(playbackQueueProvider(queue.id)).restartPending,
+      true,
+    );
+    controller.cancelRestart();
+    expect(repository.read?.isCancelled, true);
+    pending.complete(ProfilePage(items: [_entry(2)], hasMore: true));
+    await restart;
+    expect(container.read(playbackQueueProvider(queue.id)).queue, same(queue));
+    expect(repository.calls.single.page, 2);
+  });
+
+  test('retrying a reversed loop resumes from its failed page', () async {
+    final queue = capture();
+    final controller = paging(queue);
+    final current = queue.items.first.video.id;
+    final pageTwo = repository.pending = Completer<ProfilePage>();
+    final restart = controller.prepareFirst(current, reversed: true);
+    repository.pending = null;
+    repository.failure = const AppFailure(AppFailureKind.network, '加载失败');
+    pageTwo.complete(ProfilePage(items: [_entry(2)], hasMore: true));
+    await restart;
+    expect(
+      container.read(playbackQueueProvider(queue.id)).messageFor(-1),
+      '加载失败',
+    );
+
+    repository.failure = null;
+    repository.items = [_entry(3)];
+    repository.hasMore = false;
+    await controller.prepareFirst(current, reversed: true);
+    expect(repository.calls.map((call) => call.page), [2, 3, 3]);
+    final updated = container.read(playbackQueueProvider(queue.id)).queue!;
+    expect(updated.items.map((item) => item.video.id), [
+      for (var i = 0; i < 4; i++) _entry(i).video?.id,
+    ]);
+    expect(updated.hasMore, isFalse);
+  });
+
   test('repeated duplicate pages stop automatic paging with an explicit retry message', () async {
     final queue = capture();
     final controller = paging(queue);
