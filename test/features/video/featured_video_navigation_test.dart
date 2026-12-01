@@ -139,6 +139,130 @@ void main() {
   }
 
   testWidgets(
+    'swiping to the next featured video hides the bottom bar until Back',
+    (tester) async {
+      _size(tester, 390);
+      final videos = _Videos();
+      final session = PlaybackSession(
+        engine: _PlaybackEngine(),
+        repository: SystemMediaFixtureRepository(),
+        progress: SystemMediaFixtureProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      final settings = const AppSettings.defaults().copyWith(
+        playerControlsMode: PlayerControlsMode.click,
+      );
+      final window = FakePlaybackWindowService(
+        viewId: tester.view.viewId,
+        setFullScreen: (_) async {},
+        activate: () async {},
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            videoRepositoryProvider.overrideWithValue(videos),
+            playbackSessionProvider.overrideWithValue(session),
+          ],
+          child: InputTestApp(
+            home: BiliAppShell(
+              location: '/featured',
+              navigationMode: WorkspaceNavigationMode.singlePage,
+              pageBuilder: (_, _) => _screen(
+                videos,
+                onOpenDetails: (_, _, _) {},
+                playerBuilder: (_, detail, part) => PlaybackPanel(
+                  detail: detail,
+                  part: part,
+                  settings: settings,
+                  window: window,
+                  onToggleComments: () {},
+                ),
+              ),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bar = find.byKey(const ValueKey('workspace-bottom-navigation'));
+      final back = find.byKey(const ValueKey('player-back'));
+      final topBar = find.byKey(const ValueKey('player-control-title-layer'));
+      final pager = find.byType(PageView);
+      final details = findMaterialTooltip('进入视频详情').hitTestable();
+      expect(bar.hitTestable(), findsOneWidget);
+      expect(back, findsNothing);
+
+      await tester.timedDrag(
+        pager,
+        const Offset(0, -45),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '1');
+      expect(bar.hitTestable(), findsOneWidget);
+
+      await tester.drag(pager, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '2');
+      expect(bar, findsNothing);
+      expect(
+        find.descendant(of: topBar, matching: back.hitTestable()),
+        findsOneWidget,
+      );
+      expect(details, findsNothing);
+
+      await tester.tap(pager);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(details, findsOneWidget);
+      expect(
+        tester.getRect(back).right,
+        lessThanOrEqualTo(tester.getRect(details).left),
+      );
+
+      final player = tester.element(find.byType(PlaybackPanel));
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(bar.hitTestable(), findsOneWidget);
+      expect(back, findsNothing);
+      expect(tester.element(find.byType(PlaybackPanel)), same(player));
+      expect(session.part?.cid, '2');
+
+      await tester.drag(pager, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '1');
+      expect(bar.hitTestable(), findsOneWidget);
+      expect(back, findsNothing);
+
+      await tester.drag(pager, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '2');
+      expect(bar, findsNothing);
+      expect(back.hitTestable(), findsOneWidget);
+      await session.setAudioOnly(true);
+      await tester.pumpAndSettle();
+      expect(details, findsOneWidget);
+      expect(
+        tester.getRect(back).right,
+        lessThanOrEqualTo(tester.getRect(details).left),
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(bar.hitTestable(), findsOneWidget);
+      expect(back, findsNothing);
+      expect(videos.refreshes, [false]);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
     'featured shares the workspace sidebar controls and saved state',
     (tester) async {
       _size(tester, 1200);
@@ -218,6 +342,12 @@ void main() {
       expect(toggle('收起侧栏').hitTestable(), findsOneWidget);
       expect(tester.element(player), same(playerElement));
       expect(videos.refreshes, [false]);
+
+      await tester.drag(find.byType(PageView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('playing-2')), findsOneWidget);
+      expect(tester.getSize(sidebar).width, 76);
+      expect(find.byKey(const ValueKey('player-back')), findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
@@ -448,9 +578,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('找不到此视频分 P'), findsOneWidget);
     expect(bar, findsNothing);
+    final back = find.byKey(const ValueKey('player-back'));
+    expect(back.hitTestable(), findsOneWidget);
     final restore = find.byTooltip('展开底栏');
     expect(restore.hitTestable(), findsOneWidget);
-    await tester.tap(restore);
+    await tester.tap(back);
     await tester.pumpAndSettle();
     expect(bar.hitTestable(), findsOneWidget);
     expect(restore, findsNothing);

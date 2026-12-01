@@ -23,6 +23,7 @@ import '../../../shared/ui/content_link_scope.dart';
 import '../../../shared/ui/featured_navigation_scope.dart';
 import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/featured_selection_scope.dart';
+import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/playback_page_commands.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/player_picture.dart';
@@ -307,7 +308,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   bool get _canStep =>
       _canPage && !moving && (!pages.hasClients || pages.page == feed.selected);
 
-  void _settle(int index) {
+  void _settle(int index, {bool fromTouchDrag = false}) {
     final selected = feed.at(index);
     if (!_canPage || index == feed.selected || selected == null) return;
     final detail = videoDetailProvider(selected.id);
@@ -317,6 +318,16 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     _clearSwipePreview(keepSelected: true);
     seedPositionPending = false;
     feed.select(index);
+    if (fromTouchDrag && _direction > 0) {
+      final navigation = FeaturedNavigationScope.maybeOf(context);
+      if (navigation case (
+        placement: FeaturedNavigationPlacement.bottom,
+        visible: true,
+        :final onToggle,
+      )) {
+        onToggle();
+      }
+    }
   }
 
   void _wheel(PointerSignalEvent event) {
@@ -364,6 +375,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     }
     if (notification is ScrollUpdateNotification) _syncSwipePreview();
     if (notification is ScrollEndNotification && pages.hasClients) {
+      final fromTouchDrag = _touchDrag != null;
       _touchDrag = null;
       final position = pages.position;
       final page = pages.page;
@@ -384,7 +396,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         } else if (index == feed.selected) {
           _clearSwipePreview();
         } else {
-          _settle(index);
+          _settle(index, fromTouchDrag: fromTouchDrag);
         }
       });
     }
@@ -454,13 +466,19 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     final restoreBottomNavigation =
         navigation != null &&
             navigation.placement == FeaturedNavigationPlacement.bottom &&
-            !navigation.visible &&
-            WindowSizePolicy.isMobile(Theme.of(context).platform)
+            !navigation.visible
         ? navigation.onToggle
         : null;
-    final backAction = screen.onReturnToVideo ?? restoreBottomNavigation;
+    final backAction =
+        screen.onReturnToVideo ??
+        (WindowSizePolicy.isMobile(Theme.of(context).platform)
+            ? restoreBottomNavigation
+            : null);
     final wide = widget.wide;
     final openPanel = panel;
+    final needsNavigationFallback =
+        current == null ||
+        _partFor(current, detail?.value, seed: false) == null;
     return PageBackHandler(
       enabled: active && (panel != null || backAction != null),
       onBack: () {
@@ -551,10 +569,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                 ),
               ),
             ),
-          if (navigation?.placement == FeaturedNavigationPlacement.bottom &&
-              navigation?.visible == false &&
-              (current == null ||
-                  _partFor(current, detail?.value, seed: false) == null))
+          if (restoreBottomNavigation != null && needsNavigationFallback) ...[
             const PositionedDirectional(
               end: 8,
               bottom: 8,
@@ -563,6 +578,19 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                 child: FeaturedNavigationToggle(color: Colors.white),
               ),
             ),
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              child: Material(
+                color: Colors.black54,
+                child: PlaybackBackButton(
+                  color: Colors.white,
+                  iconSize: 20,
+                  onPressed: restoreBottomNavigation,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

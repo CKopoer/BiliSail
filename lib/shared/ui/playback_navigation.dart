@@ -1,4 +1,26 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
+
+class PlaybackBackButton extends StatelessWidget {
+  const PlaybackBackButton({
+    super.key,
+    required this.onPressed,
+    this.color,
+    this.iconSize,
+  });
+
+  final VoidCallback? onPressed;
+  final Color? color;
+  final double? iconSize;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: const ValueKey('player-back'),
+    tooltip: '返回',
+    color: color,
+    onPressed: onPressed,
+    icon: Icon(Icons.arrow_back_rounded, size: iconSize),
+  );
+}
 
 /// Workspace actions travel with the player into its fullscreen route.
 class PlaybackNavigation extends InheritedWidget {

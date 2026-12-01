@@ -5454,17 +5454,23 @@ void main() {
         );
         await tester.tap(hide);
         await _pumpFrames(tester);
+        final backWhenCollapsed =
+            placement == FeaturedNavigationPlacement.bottom
+            ? findsOneWidget
+            : findsNothing;
+        expect(back.hitTestable(), backWhenCollapsed);
         expect(icon(show, Icons.zoom_in_map_rounded), findsOneWidget);
         expect(hideOverlays.hitTestable(), findsOneWidget);
         expect(find.byType(FeaturedVideoOverlay), findsOneWidget);
 
         await session.setAudioOnly(true);
         await _pumpFrames(tester);
-        expect(back.hitTestable(), findsNothing);
+        expect(back.hitTestable(), backWhenCollapsed);
         expect(home.hitTestable(), findsNothing);
         expect(show.hitTestable(), findsOneWidget);
         await tester.tap(show);
         await _pumpFrames(tester);
+        expect(back.hitTestable(), findsNothing);
         expect(icon(hide, Icons.zoom_out_map_rounded), findsOneWidget);
         expect(hideOverlays.hitTestable(), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
