@@ -287,6 +287,68 @@ void main() {
   );
 
   testWidgets(
+    'wide Android search keeps its layout during keyboard inset changes',
+    (tester) async {
+      const closedPadding = FakeViewPadding(left: 12, top: 24, right: 48);
+      tester.view.viewPadding = closedPadding;
+      tester.view.padding = closedPadding;
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetPadding);
+
+      await _mount(tester, width: 900, height: 500, inline: true, calls: []);
+      await tester.tap(find.byKey(const ValueKey('workspace-search')));
+      await tester.pumpAndSettle();
+
+      final input = find.byKey(const ValueKey('search-page-input'));
+      final panel = find.byKey(const ValueKey('search-discovery-panel'));
+      final submit = find.widgetWithText(TextButton, '搜索');
+      final editor = tester.widget<EditableText>(
+        find.descendant(of: input, matching: find.byType(EditableText)),
+      );
+      final inputRect = tester.getRect(input);
+      final panelRect = tester.getRect(panel);
+      final submitRect = tester.getRect(submit);
+      expect(panelRect.left, 12);
+      expect(panelRect.right, 852);
+
+      for (final bottom in [100.0, 300.0, 150.0, 0.0, 300.0]) {
+        // Some Android devices move the side navigation inset when the IME
+        // appears, so viewPadding can change along with viewInsets.
+        final padding = bottom == 0
+            ? closedPadding
+            : const FakeViewPadding(left: 12, top: 24);
+        tester.view.viewPadding = padding;
+        tester.view.padding = padding;
+        tester.view.viewInsets = FakeViewPadding(bottom: bottom);
+        await tester.pump();
+
+        expect(tester.getRect(input), inputRect);
+        expect(tester.getRect(submit), submitRect);
+        final visiblePanel = tester.getRect(panel);
+        expect(visiblePanel.topLeft, panelRect.topLeft);
+        expect(visiblePanel.width, panelRect.width);
+        expect(visiblePanel.bottom, lessThanOrEqualTo(500 - bottom));
+        expect(editor.focusNode.hasFocus, isTrue);
+      }
+
+      // A real window resize still picks up the new safe area while editing.
+      tester.view.physicalSize = const Size(780, 500);
+      const resizedPadding = FakeViewPadding(left: 30, top: 24, right: 16);
+      tester.view.viewPadding = resizedPadding;
+      tester.view.padding = resizedPadding;
+      await tester.pump();
+
+      expect(tester.getRect(input).left, inputRect.left + 18);
+      expect(tester.getRect(panel).left, 30);
+      expect(tester.getRect(panel).right, 764);
+      await tester.enterText(input, '继续输入');
+      expect(editor.controller.text, '继续输入');
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'short desktop viewport and large text keep panel within window',
     (tester) async {
       await _mount(

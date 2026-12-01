@@ -406,6 +406,9 @@ final class _SearchPage extends StatefulWidget {
 
 final class _SearchPageState extends State<_SearchPage> {
   late final _text = TextEditingController(text: widget.initialQuery);
+  (Size, double)? _safeAreaViewport;
+  late EdgeInsets _safeAreaPadding;
+
   @override
   void initState() {
     super.initState();
@@ -423,7 +426,27 @@ final class _SearchPageState extends State<_SearchPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final viewport = (media.size, media.devicePixelRatio);
+    // Android can change side system-bar insets with the IME. Keep the
+    // resting safe area for this viewport and let Scaffold avoid the keyboard.
+    if (_safeAreaViewport != viewport || media.viewInsets.bottom == 0) {
+      _safeAreaViewport = viewport;
+      _safeAreaPadding = media.viewPadding;
+    }
+    return MediaQuery(
+      data: media.copyWith(
+        padding: _safeAreaPadding.copyWith(bottom: media.padding.bottom),
+        viewPadding: _safeAreaPadding.copyWith(
+          bottom: media.viewPadding.bottom,
+        ),
+      ),
+      child: _buildScaffold(context),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context) => Scaffold(
     key: const ValueKey('search-discovery-page'),
     appBar: AppBar(
       leading: BackButton(onPressed: () => Navigator.of(context).pop()),
