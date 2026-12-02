@@ -2,15 +2,19 @@
 
 ## 视频
 
-macOS 和 iOS 共用 BiliSail 的 media_kit 播放会话、分轨请求、缓冲、seek 和音频时钟。选中的视频轨为 Dolby Vision Profile 5、Profile 8、HDR10 或 HLG 时，Flutter 平台视图承载独立的 CAMetalLayer。mpv 的 gpu-next 和 libplacebo 通过 MoltenVK 向该层提交画面。普通 SDR 源沿用原有纹理。Apple 原生依赖包含可重建配方、源码版本、补丁和许可。[应用显示面](../../apple/AppleVideoSurface.swift) · [macOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/macos-coreaudio-route-2026-11-29) · [iOS 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/ios-audiounit-route-2026-11-29)
+macOS 和 iOS 共用 BiliSail 的 media_kit 播放会话、分轨请求、缓冲、seek 和音频时钟。选中的视频轨为 Dolby Vision Profile 5、Profile 8、HDR10 或 HLG 时，Flutter 平台视图承载独立的 CAMetalLayer。mpv 的 gpu-next 和 libplacebo 通过 MoltenVK 向该层提交画面。普通 SDR 源沿用原有纹理。Apple 原生依赖包含可重建配方、源码版本、补丁和许可。[应用显示面](../../apple/AppleVideoSurface.swift) · [Apple 固定依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-videotoolbox-dovi-2026-12-03)
 
 | 源与设备 | 接入行为 | 如何判读 |
 | --- | --- | --- |
-| Profile 5 | 软件 HEVC 保留逐帧 RPU，播放器完成 IPTPQc2 色彩重建 | 诊断中的 `videoOutputMatrix=dolbyvision` 配合 `videoOutput=gpu-next` |
-| Profile 8 | 优先使用 RPU。没有可用 RPU 时允许有明确 BT.2020 和 PQ／HLG 标记的兼容基础层 | 仅有 PQ／HLG 说明基础层可用；做 RPU 验收时要求 `dolbyvision` |
+| Profile 5 | 硬解设置优先 VideoToolbox，软解设置使用软件 HEVC。gpu-next 按逐帧 RPU 完成 IPTPQc2 色彩重建 | 核对实际解码器、gpu-next 的杜比映射和已呈现帧的原始 RPU 摘要 |
+| Profile 8 | 与 Profile 5 共用逐帧检查。硬解缺少 RPU 时先回退软件 HEVC；软解仍缺少 RPU 时可采用有明确 BT.2020 和 PQ／HLG 标记的兼容基础层 | 按已呈现帧的时间戳对照原片 RPU 的 SHA-256；基础层回退另行检查 |
 | HDR10、HLG | 沿用解码偏好，按当前显示器输出能力映射 | 核对源、`targetTransfer` 和 `nativeHdrSurface` |
 | 有 EDR 能力的屏幕 | macOS 查当前 Flutter 窗口所在屏幕；iOS 16 起查当前场景屏幕。优先输出 BT.2020/PQ | mpv 协商 PQ、原生层采用高精度 PQ 色彩空间、Metal 首帧提交呈现后才报告原生 HDR |
-| SDR 屏、较早的 iOS 或 PQ 协商失败 | 尝试同一渲染器输出 BT.709/sRGB。显示面建立失败时采用纹理路径，Profile 5 需要可验证的色彩转换 | sRGB 输出时 `nativeHdrSurface=false` |
+| SDR 屏、较早的 iOS 或 PQ 协商失败 | 尝试同一渲染器输出 BT.709/sRGB。显示面建立失败时，两种杜比档次均用软件 HEVC 和 libplacebo 转换到 SDR 纹理 | sRGB 输出时 `nativeHdrSurface=false` |
+
+选择硬解时，播放器在 gpu-next 的输出队列前检查每个 VideoToolbox 帧是否同时带有原始 RPU 字节和供 libplacebo 使用的解析映射。任意一项缺失便丢弃该硬解帧并切换软件 HEVC，可定位的源从同一播放时间重新解码。旧原生库缺少这项检查时也选用软件 HEVC。选择软解时直接进入软件解码。正片播放只检查元数据引用；诊断工具按需对已呈现帧的原始 RPU 计算 SHA-256。
+
+2026-12-03 的 macOS Release 和 iPhone 模拟器均以实际 `hwdec-current=videotoolbox` 播放 P5、P8.4。每段在五个不同时间点分别以 VideoToolbox 和软件 HEVC 暂停定位，两个平台共 40 项校验。已呈现帧的 RPU SHA-256 全部与原 MP4 对应时间戳的字节一致。另一个 P8.4 样片仅移除后 36 帧的 RPU，保留 HLG 图像和杜比容器标记，两端均从 VideoToolbox 切换到软件 HEVC。两台运行器的显示目标均为 sRGB。[原生切片构建](https://github.com/CKopoer/BiliSail/actions/runs/46934350793) · [macOS 播放记录](https://github.com/CKopoer/BiliSail/actions/runs/46934683646/job/143653127457) · [iPhone 模拟器播放记录](https://github.com/CKopoer/BiliSail/actions/runs/46934683646/job/143653127362)
 
 SDR 路径在带 sRGB 标记的 Metal drawable 被提交呈现后确认交接。iOS 模拟器使用该路径。真机 PQ 路径另要求窗口挂载、高精度 PQ 图层及非零呈现时间戳。
 

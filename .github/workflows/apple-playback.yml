@@ -101,14 +101,14 @@ jobs:
           )
           python3 tool/validation/apple_dovi_rpu.py prepare build/fixtures
           base=http://127.0.0.1:18085
-          args=(--target tool/validation/apple_hdr_probe.dart
+          args=(--target tool/validation/apple_hdr_probe.dart --dart-define=APPLE_REQUIRE_VT=true
                 --dart-define=APPLE_JOC_BASE=$base/ --dart-define=APPLE_P5=$base/p5-joc.mp4 --dart-define=APPLE_P8=$base/p84.mp4
                 --dart-define=APPLE_P8_MISSING=$base/p84-missing.mp4 --dart-define=APPLE_HDR10=$base/hdr10.mp4 --dart-define=APPLE_HLG=$base/hlg.mp4
                 --dart-define=APPLE_COMPANION_AUDIO=$base/audio.m4a)
           if [[ -n "$APPLE_SIMULATOR" ]]; then
             flutter build ios --simulator --debug "${args[@]}"
           else
-            flutter build macos --release "${args[@]}" --dart-define=APPLE_REQUIRE_VT=true
+            flutter build macos --release "${args[@]}"
           fi
           python3 tool/validation/apple_fixture_server.py build/fixtures >/tmp/bilisail-fixture-server.log 2>&1 &
           python3 - <<'PY'
@@ -135,6 +135,14 @@ jobs:
               raise SystemExit(f"Apple presentation probe exited with {result.returncode}")
           PY
           python3 tool/validation/apple_dovi_rpu.py verify build/fixtures build/apple-playback.log
+      - name: Build the shipping iPhone entry point against the pinned library
+        if: matrix.platform == 'ios-simulator' && inputs.native_run_id == ''
+        run: |
+          bash packages/bili_mux/tool/build.sh ios-arm64
+          flutter build ios --release --no-codesign
+          app=$(find build/ios/iphoneos -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          xcrun lipo -verify_arch arm64 "$app/Frameworks/Mpv.framework/Mpv"
       - name: Apple process diagnostics
         if: failure()
         run: |

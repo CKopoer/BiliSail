@@ -79,8 +79,9 @@ bool configureNativeVideoColor({
     // The texture path cannot admit guarded VideoToolbox frames. Apply the
     // same RPU-aware SDR filter to both Apple Dolby profiles in software.
     write('file-local-options/hwdec', 'no');
-    if (read('hwdec') != 'no')
+    if (read('hwdec') != 'no') {
       throw StateError('Software decoding unavailable.');
+    }
   } else if (read('hwdec') != 'no') {
     write('hwdec', 'auto-copy');
     if (read('hwdec') != 'auto-copy') {
