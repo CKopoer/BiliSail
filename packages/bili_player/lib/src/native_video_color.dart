@@ -13,6 +13,7 @@ bool configureNativeVideoColor({
   required String Function(String) read,
   required void Function(String, String) write,
   bool isAndroid = false,
+  bool appleTexture = false,
   bool embeddedGpuNext = false,
   void Function()? onAndroidDolbyVision,
   String? codecHint,
@@ -22,7 +23,8 @@ bool configureNativeVideoColor({
   if (count < 0 || count > 128) {
     throw StateError('Too many native media tracks.');
   }
-  var needsReshaping = false;
+  var needsReshaping =
+      appleTexture && read('video-params/colormatrix') == 'dolbyvision';
   var hasProfile = false;
   for (var index = 0; index < count; index++) {
     final track = 'track-list/$index';
@@ -31,7 +33,7 @@ bool configureNativeVideoColor({
     }
     final profile = read('$track/dolby-vision-profile');
     hasProfile |= profile.isNotEmpty;
-    if (profile == '5') {
+    if (profile == '5' || (appleTexture && profile == '8')) {
       needsReshaping = true;
       break;
     }
@@ -73,7 +75,14 @@ bool configureNativeVideoColor({
   // libplacebo's lavfi bridge takes software frames. Keep hardware decoding
   // when requested, with a download before Vulkan processing. Other media
   // retains the SDK's direct hardware path; explicit software stays software.
-  if (read('hwdec') != 'no') {
+  if (appleTexture && read('hwdec') != 'no') {
+    // The texture path cannot admit guarded VideoToolbox frames. Apply the
+    // same RPU-aware SDR filter to both Apple Dolby profiles in software.
+    write('file-local-options/hwdec', 'no');
+    if (read('hwdec') != 'no') {
+      throw StateError('Software decoding unavailable.');
+    }
+  } else if (read('hwdec') != 'no') {
     write('hwdec', 'auto-copy');
     if (read('hwdec') != 'auto-copy') {
       throw StateError('Dolby Vision decoder configuration failed.');

@@ -91,7 +91,21 @@ Future<void> main() async {
                 video: video,
                 audio: MediaTrack(uri: Uri.parse(audio), requestPolicy: policy),
               );
-        await engine.open(source, const OpenOptions(play: false, volume: 0));
+        final dolby = entry.key == 'p5' || entry.key == 'p8';
+        if (dolby) {
+          for (final mode in [
+            VideoDecodingMode.software,
+            VideoDecodingMode.automatic,
+          ]) {
+            await engine.open(
+              source,
+              OpenOptions(play: false, volume: 0, videoDecoding: mode),
+            );
+            await _verifyDolbyFrames(engine, entry.key, mode);
+          }
+        } else {
+          await engine.open(source, const OpenOptions(play: false, volume: 0));
+        }
         final config = await engine.inspectNativeOutputConfiguration();
         stdout.writeln('APPLE_MEDIA output=$config');
         if (config['videoOutput'] != 'gpu-next' ||
@@ -139,6 +153,48 @@ Future<void> main() async {
         stderr.writeln('APPLE_MEDIA_SAMPLE_FAILED ${entry.key} $error\n$stack');
       }
     }
+    const missing = String.fromEnvironment('APPLE_P8_MISSING');
+    if (missing.isNotEmpty) {
+      await engine.open(
+        DashPairSource(
+          video: MediaTrack(uri: Uri.parse(missing), requestPolicy: policy),
+          audio: MediaTrack(uri: Uri.parse(audio), requestPolicy: policy),
+        ),
+        const OpenOptions(play: false, volume: 0),
+      );
+      final before = await engine.inspectHardwareDecoder();
+      await engine.seek(const Duration(seconds: 1));
+      await _waitForFrame(engine, (config) => config['dolbyFrame'] != null);
+      await engine.play();
+      await _waitForFrame(
+        engine,
+        (config) =>
+            engine.currentSnapshot.position.inMilliseconds >= 1700 &&
+            config['dolbyFrame'] == null,
+      );
+      final after = await engine.inspectHardwareDecoder();
+      if ((const bool.fromEnvironment('APPLE_REQUIRE_VT') &&
+              before != 'videotoolbox') ||
+          after != 'no' ||
+          !engine.currentSnapshot.desiredPlaying ||
+          !engine.inspectDiagnostics().hasDecodedAudio) {
+        throw StateError(
+          'Profile 8 missing-RPU fallback failed ($before -> $after)',
+        );
+      }
+      await engine.pause();
+      await engine.seek(const Duration(seconds: 2));
+      final timing = await engine.inspectNativePlaybackTiming(
+        includeRateClocks: true,
+      );
+      if (engine.currentSnapshot.desiredPlaying ||
+          timing.videoPositionSeconds == null ||
+          (timing.videoPositionSeconds! - 2.0).abs() > 0.1 ||
+          await engine.inspectHardwareDecoder() != 'no') {
+        throw StateError('Software fallback lost the paused seek: $timing');
+      }
+      stdout.writeln('APPLE_DOVI_MISSING before=$before after=$after');
+    }
   } on Object catch (error, stack) {
     success = false;
     stderr.writeln('APPLE_MEDIA_FAILED $error\n$stack');
@@ -149,6 +205,51 @@ Future<void> main() async {
   if (success) stdout.writeln('APPLE_MEDIA_PASSED');
   await stdout.flush();
   exit(success ? 0 : 1);
+}
+
+Future<Map<String, Object?>> _waitForFrame(
+  MediaKitEngine engine,
+  bool Function(Map<String, Object?>) accept,
+) async {
+  Map<String, Object?> last = {};
+  for (var i = 0; i < 80; i++) {
+    last = await engine.inspectNativeOutputConfiguration();
+    if (accept(last)) return last;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  throw StateError('Timed out waiting for the presented frame: $last');
+}
+
+Future<void> _verifyDolbyFrames(
+  MediaKitEngine engine,
+  String sample,
+  VideoDecodingMode mode,
+) async {
+  for (final ms in [250, 750, 1250, 1750, 2250]) {
+    await engine.seek(Duration(milliseconds: ms));
+    final config = await _waitForFrame(engine, (current) {
+      final frame = current['dolbyFrame'] as String?;
+      if (frame == null) return false;
+      final pts = double.parse(frame.split('/').first);
+      return (pts * 1000 - ms).abs() < 50 &&
+          current['videoOutputMatrix'] == 'dolbyvision';
+    });
+    final decoder = await engine.inspectHardwareDecoder();
+    final automatic = mode == VideoDecodingMode.automatic;
+    if ((const bool.fromEnvironment('APPLE_REQUIRE_VT') &&
+            automatic &&
+            decoder != 'videotoolbox') ||
+        config['videoToolboxDolbyGuard'] != automatic ||
+        (decoder != 'no' && !(automatic && decoder == 'videotoolbox')) ||
+        engine.currentSnapshot.desiredPlaying) {
+      throw StateError(
+        'Unexpected Dolby decoder for ${mode.name}: $decoder $config',
+      );
+    }
+    stdout.writeln(
+      'APPLE_DOVI_FRAME sample=$sample mode=${mode.name} decoder=$decoder frame=${config['dolbyFrame']}',
+    );
+  }
 }
 
 Future<void> _checkFraming(Size source, Size viewport) async {

@@ -1,7 +1,6 @@
 BiliSail Apple media dependency notices
 
-macOS: https://github.com/CKopoer/libmpv-darwin-build/releases/tag/macos-coreaudio-route-2026-11-29
-iOS: https://github.com/CKopoer/libmpv-darwin-build/releases/tag/ios-audiounit-route-2026-11-29
+macOS / iOS: https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-videotoolbox-dovi-2026-12-03
 
 SOURCES.md
 

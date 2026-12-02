@@ -16,6 +16,7 @@ import 'background_playback_frame.dart';
 import 'mobile_screen_wake_lock.dart';
 import 'native_video_surface.dart';
 import 'native_hdr_output.dart';
+import 'native_video_color.dart';
 import 'native_player_properties.dart';
 import 'video_composition.dart';
 import 'video_decoder_configuration.dart';
@@ -78,7 +79,7 @@ final class MediaKitVideoOutput
               !_selectingHdr &&
               _sourceFrame?.isCompleted == true;
         }
-        if (_hdrDolby && _hdrProfile != '8' && !_appleTextureMapped) {
+        if (_hdrDolby && !_appleTextureMapped) {
           return false;
         }
       }
@@ -171,6 +172,7 @@ final class MediaKitVideoOutput
   Timer? _hdrDisplayTimer;
   bool _hdrRetired = false;
   bool _hdrDolby = false;
+  VideoDecodingMode _decoding = VideoDecodingMode.automatic;
   String _hdrProfile = '';
   bool _hdrSource = false;
   ({int view, String? transfer})? _hdrDisplay;
@@ -310,6 +312,7 @@ final class MediaKitVideoOutput
             view,
             targetTransfer,
             dolby: _hdrDolby,
+            decoding: _decoding,
             profile: _hdrProfile,
             mountAppleLayer: (target) {
               _appleLayerVisible.value = false;
@@ -326,9 +329,24 @@ final class MediaKitVideoOutput
       }
     }
     if (usesAppleMetalOutput && !_hdrRetired) {
-      if (_hdr.value == null) _appleLayerVisible.value = false;
+      if (_hdr.value == null) {
+        _appleLayerVisible.value = false;
+        if (_hdrDolby) configureAppleTextureColor(player);
+      } else {
+        _appleTextureMapped = false;
+      }
       _refreshReadiness?.call();
     }
+  }
+
+  bool configureAppleTextureColor(mk.Player player, {String? codecHint}) {
+    if (_appleTextureMapped) return true;
+    return _appleTextureMapped = configureNativeVideoColor(
+      read: player.getProperty,
+      write: player.setProperty,
+      appleTexture: true,
+      codecHint: codecHint,
+    );
   }
 
   Future<void> retireHdr() async {
@@ -510,6 +528,7 @@ final class MediaKitVideoOutput
   }) async {
     if (_disposed) throw StateError('Video output is disposed.');
     _player = player;
+    _decoding = decoding;
     _sourceGeneration = generation;
     final revision = ++_bindingRevision;
     _androidViewportSizer?.invalidate();
