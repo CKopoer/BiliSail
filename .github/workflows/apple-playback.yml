@@ -26,6 +26,21 @@ concurrency:
   group: apple-media-test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  iphone:
+    if: inputs.native_run_id == ''
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/restore-flutter
+      - name: Build the shipping iPhone entry point against the pinned library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash packages/bili_mux/tool/build.sh ios-arm64
+          flutter pub get --enforce-lockfile
+          flutter build ios --release --no-codesign
+          xcrun lipo build/ios/iphoneos/Runner.app/Frameworks/Mpv.framework/Mpv -verify_arch arm64
   exercise:
     runs-on: macos-15
     timeout-minutes: 45
@@ -135,14 +150,6 @@ jobs:
               raise SystemExit(f"Apple presentation probe exited with {result.returncode}")
           PY
           python3 tool/validation/apple_dovi_rpu.py verify build/fixtures build/apple-playback.log
-      - name: Build the shipping iPhone entry point against the pinned library
-        if: matrix.platform == 'ios-simulator' && inputs.native_run_id == ''
-        run: |
-          bash packages/bili_mux/tool/build.sh ios-arm64
-          flutter build ios --release --no-codesign
-          app=$(find build/ios/iphoneos -maxdepth 1 -name '*.app' -print -quit)
-          test -n "$app"
-          xcrun lipo -verify_arch arm64 "$app/Frameworks/Mpv.framework/Mpv"
       - name: Apple process diagnostics
         if: failure()
         run: |
