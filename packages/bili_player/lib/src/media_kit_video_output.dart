@@ -171,6 +171,7 @@ final class MediaKitVideoOutput
   Timer? _hdrDisplayTimer;
   bool _hdrRetired = false;
   bool _hdrDolby = false;
+  VideoDecodingMode _decoding = VideoDecodingMode.automatic;
   String _hdrProfile = '';
   bool _hdrSource = false;
   ({int view, String? transfer})? _hdrDisplay;
@@ -310,6 +311,7 @@ final class MediaKitVideoOutput
             view,
             targetTransfer,
             dolby: _hdrDolby,
+            decoding: _decoding,
             profile: _hdrProfile,
             mountAppleLayer: (target) {
               _appleLayerVisible.value = false;
@@ -326,7 +328,13 @@ final class MediaKitVideoOutput
       }
     }
     if (usesAppleMetalOutput && !_hdrRetired) {
-      if (_hdr.value == null) _appleLayerVisible.value = false;
+      if (_hdr.value == null) {
+        _appleLayerVisible.value = false;
+        // A legacy texture has no guarded VideoToolbox presentation path.
+        if (_hdrDolby && player.getProperty('hwdec') != 'no') {
+          player.setProperty('file-local-options/hwdec', 'no');
+        }
+      }
       _refreshReadiness?.call();
     }
   }
@@ -510,6 +518,7 @@ final class MediaKitVideoOutput
   }) async {
     if (_disposed) throw StateError('Video output is disposed.');
     _player = player;
+    _decoding = decoding;
     _sourceGeneration = generation;
     final revision = ++_bindingRevision;
     _androidViewportSizer?.invalidate();

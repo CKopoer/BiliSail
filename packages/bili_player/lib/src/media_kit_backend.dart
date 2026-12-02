@@ -326,6 +326,12 @@ final class MediaKitBackend
     final vo = identifier(await read('current-vo'));
     final targetTransfer = identifier(await read('video-target-params/gamma'));
     final outputMatrix = identifier(await read('video-out-params/colormatrix'));
+    final dolbyFrame = usesAppleMetalOutput
+        ? await read('bilisail-dovi-frame')
+        : null;
+    final dolbyGuard = usesAppleMetalOutput
+        ? await read('bilisail-vt-dovi')
+        : null;
     final buffer = double.tryParse(await read('audio-buffer') ?? '');
     final autosync = int.tryParse(await read('autosync') ?? '');
     final version = await read('mpv-version');
@@ -341,6 +347,10 @@ final class MediaKitBackend
       'nativeHdrSurface': _videoOutput.hasHdrOutput,
       'targetTransfer': targetTransfer,
       'videoOutputMatrix': outputMatrix,
+      if (usesAppleMetalOutput) 'videoToolboxDolbyGuard': dolbyGuard == 'yes',
+      if (dolbyFrame != null &&
+          RegExp(r'^-?[0-9]+\.[0-9]{6}/[0-9a-f]{64}$').hasMatch(dolbyFrame))
+        'dolbyFrame': dolbyFrame,
       'requestedAudioBufferSeconds': buffer?.isFinite == true ? buffer : null,
       'autosync': autosync,
       'androidSurfaceSize':

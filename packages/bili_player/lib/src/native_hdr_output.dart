@@ -76,6 +76,7 @@ final class NativeHdrOutput {
     int viewId,
     String transfer, {
     required bool dolby,
+    required VideoDecodingMode decoding,
     required String profile,
     void Function(NativeHdrOutput)? mountAppleLayer,
     VoidCallback? showNegotiatedAppleLayer,
@@ -117,6 +118,8 @@ final class NativeHdrOutput {
       original[key] = previous;
     }
 
+    final appleDolby = usesAppleMetalOutput && dolby;
+    var guardedVideoToolbox = false;
     try {
       set('vo', 'null');
       if (dolby && player.getProperty('vf').contains('@bilisail_dovi:')) {
@@ -127,9 +130,14 @@ final class NativeHdrOutput {
       }
       if (Platform.isAndroid || usesAppleMetalOutput) {
         set('wid', id.toString());
-        // Android opaque hardware frames can lose the Dolby RPU. Preserve it
-        // for both Profile 5 reshaping and Profile 8 dynamic metadata.
-        if (dolby) set('hwdec', 'no');
+        if (appleDolby &&
+            decoding == VideoDecodingMode.automatic &&
+            player.getProperty('bilisail-vt-dovi').isNotEmpty) {
+          // The native guard rejects incomplete frames before the VO queue.
+          set('bilisail-vt-dovi', 'yes');
+          guardedVideoToolbox = player.getProperty('bilisail-vt-dovi') == 'yes';
+        }
+        if (dolby) set('hwdec', guardedVideoToolbox ? 'videotoolbox' : 'no');
         if (Platform.isAndroid) {
           set('android-surface-size', '${size.width}x${size.height}');
         }
@@ -175,17 +183,33 @@ final class NativeHdrOutput {
         final inputTransfer = player.getProperty('video-out-params/gamma');
         // Prefer the full RPU even for Profile 8. After giving software decode
         // time to supply it, accept an explicitly signaled PQ or HLG base.
+        final decoder = appleDolby ? player.getProperty('hwdec-current') : '';
+        final software = !appleDolby || decoder == 'no';
+        final decoderReady =
+            software || (guardedVideoToolbox && decoder == 'videotoolbox');
         final usableColor =
             (!dolby && (inputTransfer == 'pq' || inputTransfer == 'hlg')) ||
             matrix == 'dolbyvision' ||
             (i >= 60 &&
+                software &&
                 hasCompatibleHdrBase(
                   profile: profile,
                   matrix: matrix,
                   primaries: player.getProperty('video-out-params/primaries'),
                   transfer: inputTransfer,
                 ));
-        if (player.getProperty('current-vo') == 'gpu-next' &&
+        if (guardedVideoToolbox &&
+            i == 50 &&
+            (!decoderReady ||
+                !usableColor ||
+                player.getProperty('current-vo') != 'gpu-next' ||
+                player.getProperty('video-target-params/gamma') != transfer)) {
+          set('hwdec', 'no');
+          guardedVideoToolbox = false;
+          continue;
+        }
+        if (decoderReady &&
+            player.getProperty('current-vo') == 'gpu-next' &&
             player.getProperty('video-target-params/gamma') == transfer &&
             usableColor) {
           if (Platform.isWindows) {
@@ -233,7 +257,10 @@ final class NativeHdrOutput {
         }
         // Some Android MediaCodec/Vulkan combinations cannot import HDR frames.
         // Retain hardware decode whenever it supplies usable HDR color.
-        if (i == 30 && !usableColor && player.getProperty('hwdec') != 'no') {
+        if (!appleDolby &&
+            i == 30 &&
+            !usableColor &&
+            player.getProperty('hwdec') != 'no') {
           set('hwdec', 'no');
         }
         await Future<void>.delayed(const Duration(milliseconds: 25));
