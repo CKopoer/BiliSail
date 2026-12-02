@@ -57,6 +57,7 @@ try {
     & (Join-Path $PSScriptRoot 'test-build-optimization.ps1')
     & (Join-Path $PSScriptRoot 'test-windows-mux-toolchain.ps1')
     Invoke-Check node @('--test', 'tool/test-release-ci-reuse.cjs')
+    Invoke-Check python @('-m', 'unittest', 'discover', '-s', 'tool', '-p', 'test_bump_release_version.py')
     Invoke-Check node @('--test', 'tool/test-ci-trigger.cjs', 'tool/test-ci-cache-policy.cjs')
     & (Join-Path $PSScriptRoot 'test-android-version.ps1')
     & (Join-Path $PSScriptRoot 'test-android-signing.ps1')

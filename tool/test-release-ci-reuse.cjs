@@ -412,6 +412,22 @@ test('draft job runs after a cache hit or successful fresh build and blocks fail
   }
 });
 
+test('only a successful branch draft can write back the source version', async () => {
+  const workflow = await readFile(path.join(__dirname, '../.github/workflows/release.yml'), 'utf8');
+  const job = workflow.split(/\r?\n  bump-version:\r?\n/)[1];
+  assert.match(job, /^    needs: draft\r?$/m);
+  const expression = /^    if: \$\{\{ (.+) \}\}\r?$/m.exec(job)[1];
+  const shouldBump = new Function('needs', 'github', 'cancelled', `return (${expression});`);
+  for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
+    for (const ref_type of ['branch', 'tag']) {
+      for (const cancelled of [true, false]) {
+        const expected = result === 'success' && ref_type === 'branch' && !cancelled;
+        assert.equal(shouldBump({ draft: { result } }, { ref_type }, () => cancelled), expected);
+      }
+    }
+  }
+});
+
 test('rejects missing files, unexpected platforms and tampered archives before drafting', async (t) => {
   for (const kind of ['installer', 'checksum', 'sources', 'extra platform', 'tampered bytes', 'checksum filename']) {
     await t.test(kind, async (t) => {
