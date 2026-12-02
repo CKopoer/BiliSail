@@ -8383,6 +8383,8 @@ void main() {
         expect(tester.getSize(field).width, greaterThanOrEqualTo(200));
         void expectSendWithFullControls() {
           final bar = find.byKey(const ValueKey('standard-control-row'));
+          final send = findMaterialTooltip('发送弹幕');
+          final danmakuToggle = findMaterialTooltip('关闭弹幕');
           expect(bar, findsOneWidget);
           expect(field, findsNothing);
           expect(findMaterialTooltip('更多播放选项'), findsNothing);
@@ -8400,6 +8402,10 @@ void main() {
               findsOneWidget,
             );
           }
+          expect(
+            tester.getRect(send).right,
+            tester.getRect(danmakuToggle).left,
+          );
         }
 
         await resize(width - 80);

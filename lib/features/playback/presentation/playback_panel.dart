@@ -3444,6 +3444,7 @@ class _ControlBar extends StatelessWidget {
         ),
     ];
     final secondary = <Widget>[
+      if (composer != null && !layout.showInlineComposer) sendDanmakuButton,
       slot(danmakuButton),
       ...qualityAndRate,
       if (session.subtitleTracks.isNotEmpty) slot(subtitleButton),
@@ -3583,22 +3584,17 @@ class _ControlBar extends StatelessWidget {
                 slot(_NextButton(session: session, commands: pageCommands)),
               timeSlot,
               const SizedBox(width: 12),
-              if (composer != null)
+              if (composer != null && layout.showInlineComposer)
                 Expanded(
                   child: Align(
                     alignment: Alignment.center,
-                    child: layout.showInlineComposer
-                        ? ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: layout.composerMinWidth,
-                              maxWidth: math.max(
-                                420.0,
-                                layout.composerMinWidth,
-                              ),
-                            ),
-                            child: composer,
-                          )
-                        : sendDanmakuButton,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: layout.composerMinWidth,
+                        maxWidth: math.max(420.0, layout.composerMinWidth),
+                      ),
+                      child: composer,
+                    ),
                   ),
                 )
               else
