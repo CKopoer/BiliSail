@@ -167,7 +167,9 @@ Future<void> main() async {
         engine,
         (config) =>
             config['dolbyFrame'] == null &&
-            config['videoOutputMatrix'] == 'bt.2020-ncl',
+            (config['videoOutputMatrix'] == 'bt.2020-ncl' ||
+                config['videoOutputMatrix'] == 'dolbyvision') &&
+            (engine.currentSnapshot.position.inMilliseconds - 2000).abs() < 100,
       );
       final after = await engine.inspectHardwareDecoder();
       if (after != 'no' || engine.currentSnapshot.desiredPlaying) {
