@@ -156,8 +156,9 @@ Future<void> main() async {
     const missing = String.fromEnvironment('APPLE_P8_MISSING');
     if (missing.isNotEmpty) {
       await engine.open(
-        ProgressiveSource(
-          MediaTrack(uri: Uri.parse(missing), requestPolicy: policy),
+        DashPairSource(
+          video: MediaTrack(uri: Uri.parse(missing), requestPolicy: policy),
+          audio: MediaTrack(uri: Uri.parse(audio), requestPolicy: policy),
         ),
         const OpenOptions(play: false, volume: 0),
       );
@@ -172,7 +173,10 @@ Future<void> main() async {
             (engine.currentSnapshot.position.inMilliseconds - 2000).abs() < 100,
       );
       final after = await engine.inspectHardwareDecoder();
-      if (after != 'no' || engine.currentSnapshot.desiredPlaying) {
+      if ((const bool.fromEnvironment('APPLE_REQUIRE_VT') &&
+              before != 'videotoolbox') ||
+          after != 'no' ||
+          engine.currentSnapshot.desiredPlaying) {
         throw StateError(
           'Profile 8 missing-RPU fallback failed ($before -> $after)',
         );
@@ -220,7 +224,10 @@ Future<void> _verifyDolbyFrames(
     });
     final decoder = await engine.inspectHardwareDecoder();
     final automatic = mode == VideoDecodingMode.automatic;
-    if (config['videoToolboxDolbyGuard'] != automatic ||
+    if ((const bool.fromEnvironment('APPLE_REQUIRE_VT') &&
+            automatic &&
+            decoder != 'videotoolbox') ||
+        config['videoToolboxDolbyGuard'] != automatic ||
         (decoder != 'no' && !(automatic && decoder == 'videotoolbox')) ||
         engine.currentSnapshot.desiredPlaying) {
       throw StateError(

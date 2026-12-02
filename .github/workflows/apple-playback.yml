@@ -108,7 +108,7 @@ jobs:
           if [[ -n "$APPLE_SIMULATOR" ]]; then
             flutter build ios --simulator --debug "${args[@]}"
           else
-            flutter build macos --release "${args[@]}"
+            flutter build macos --release "${args[@]}" --dart-define=APPLE_REQUIRE_VT=true
           fi
           python3 tool/validation/apple_fixture_server.py build/fixtures >/tmp/bilisail-fixture-server.log 2>&1 &
           python3 - <<'PY'
