@@ -141,7 +141,7 @@ void main() {
           _dash(),
           OpenOptions(
             androidAudioOutput: defaultAndroidAudioOutput.copyWith(
-              aaudioMode: AndroidAudioPerformanceMode.lowLatency,
+              mode: AndroidAudioPerformanceMode.lowLatency,
             ),
           ),
         ),

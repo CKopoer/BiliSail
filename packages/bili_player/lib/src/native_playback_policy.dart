@@ -13,9 +13,9 @@ Future<void> applyAndroidAudioOutput(
 }) async {
   final activeDriver = read('current-ao');
   final modes = {
-    'aaudio': output.aaudioMode.mpvValue,
-    'opensles': output.mode.label,
-    'audiotrack': output.audioTrackMode.mpvValue,
+    'aaudio': output.mode.mpvValue,
+    'opensles': output.mode.openSlMode.label,
+    'audiotrack': output.mode.mpvValue,
   };
   var activeModeChanged = false;
   for (final entry in modes.entries) {

@@ -29,49 +29,48 @@ void main() {
     }
 
     await apply(defaultAndroidAudioOutput);
-    expect(changes, isEmpty);
-    await apply(
-      defaultAndroidAudioOutput.copyWith(mode: OpenSlPerformanceMode.none),
-    );
     expect(changes, ['opensles-performance-mode=NONE', 'reload']);
+    await apply(defaultAndroidAudioOutput);
+    expect(changes, isEmpty);
+    properties['current-ao'] = 'aaudio';
+    await apply(
+      defaultAndroidAudioOutput.copyWith(
+        mode: AndroidAudioPerformanceMode.lowLatency,
+      ),
+    );
+    expect(changes, [
+      'aaudio-performance-mode=low-latency',
+      'opensles-performance-mode=LATENCY',
+      'audiotrack-performance-mode=low-latency',
+      'reload',
+    ]);
+    properties['current-ao'] = 'audiotrack';
+    final powerSaving = defaultAndroidAudioOutput.copyWith(
+      mode: AndroidAudioPerformanceMode.powerSaving,
+    );
+    await apply(powerSaving);
+    expect(changes, [
+      'aaudio-performance-mode=power-saving',
+      'opensles-performance-mode=POWER_SAVING',
+      'audiotrack-performance-mode=power-saving',
+      'reload',
+    ]);
     for (final driver in [
       AndroidAudioDriver.aaudio,
       AndroidAudioDriver.audiotrack,
       AndroidAudioDriver.opensles,
       AndroidAudioDriver.auto,
     ]) {
-      await apply(
-        defaultAndroidAudioOutput.copyWith(
-          driver: driver,
-          mode: OpenSlPerformanceMode.powerSaving,
-        ),
-      );
+      await apply(defaultAndroidAudioOutput.copyWith(driver: driver));
       expect(changes.last, 'ao=${driver.mpvValue}');
       expect(changes, isNot(contains('reload')));
     }
-    properties['current-ao'] = 'aaudio';
-    final custom = defaultAndroidAudioOutput.copyWith(
-      mode: OpenSlPerformanceMode.latencyEffects,
-      aaudioMode: AndroidAudioPerformanceMode.lowLatency,
-      audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
-    );
-    await apply(custom);
-    expect(changes, [
-      'aaudio-performance-mode=low-latency',
-      'opensles-performance-mode=LATENCY_EFFECTS',
-      'audiotrack-performance-mode=power-saving',
-      'reload',
-    ]);
-    await apply(
-      custom.copyWith(audioTrackMode: AndroidAudioPerformanceMode.lowLatency),
-    );
-    expect(changes, ['audiotrack-performance-mode=low-latency']);
-    properties['current-ao'] = 'audiotrack';
-    await apply(custom);
-    expect(changes, ['audiotrack-performance-mode=power-saving', 'reload']);
     properties.remove('audiotrack-performance-mode');
-    await apply(custom);
-    expect(changes, isEmpty);
+    await apply(powerSaving);
+    expect(changes, [
+      'aaudio-performance-mode=power-saving',
+      'opensles-performance-mode=POWER_SAVING',
+    ]);
   });
 
   for (final platform in ['android', 'macos', 'other']) {

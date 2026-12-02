@@ -13,19 +13,17 @@ void main() {
   late AppDatabase database;
   late SqliteSettingsRepository repository;
   test(
-    'Android audio selections restore, persist and default independently',
+    'the Android audio driver and shared mode round-trip for every selection',
     () async {
       expect(
         (await repository.load()).androidAudioOutput,
         defaultAndroidAudioOutput,
       );
       for (final driver in AndroidAudioDriver.values) {
-        for (final mode in OpenSlPerformanceMode.values) {
+        for (final mode in AndroidAudioPerformanceMode.values) {
           final selection = defaultAndroidAudioOutput.copyWith(
             driver: driver,
             mode: mode,
-            aaudioMode: AndroidAudioPerformanceMode.lowLatency,
-            audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
           );
           await repository.save(
             (await repository.load()).copyWith(androidAudioOutput: selection),
@@ -38,26 +36,76 @@ void main() {
           );
         }
       }
-      await database.writeSetting(
-        'preferences.v1',
-        '{"schemaVersion":60,"androidAudioDriver":false,"openSlPerformanceMode":"none"}',
+    },
+  );
+
+  test(
+    'legacy Android audio modes migrate using the selected driver',
+    () async {
+      const legacy = {
+        'aaudioPerformanceMode': 'powerSaving',
+        'openSlPerformanceMode': 'latencyEffects',
+        'audioTrackPerformanceMode': 'none',
+      };
+      Future<AndroidAudioOutput> load(Map<String, Object?> fields) async {
+        await database.writeSetting('preferences.v1', jsonEncode(fields));
+        return (await repository.load()).androidAudioOutput;
+      }
+
+      for (final driver in AndroidAudioDriver.values) {
+        final output = await load({
+          ...legacy,
+          'androidAudioDriver': driver.name,
+        });
+        final expected = switch (driver) {
+          AndroidAudioDriver.aaudio ||
+          AndroidAudioDriver.auto => AndroidAudioPerformanceMode.powerSaving,
+          AndroidAudioDriver.opensles => AndroidAudioPerformanceMode.lowLatency,
+          AndroidAudioDriver.audiotrack => AndroidAudioPerformanceMode.none,
+        };
+        expect(output, (driver: driver, mode: expected));
+      }
+      for (final entry in {
+        'none': AndroidAudioPerformanceMode.none,
+        'latency': AndroidAudioPerformanceMode.lowLatency,
+        'latencyEffects': AndroidAudioPerformanceMode.lowLatency,
+        'powerSaving': AndroidAudioPerformanceMode.powerSaving,
+      }.entries) {
+        final output = await load({'openSlPerformanceMode': entry.key});
+        expect(output, defaultAndroidAudioOutput.copyWith(mode: entry.value));
+      }
+      expect(
+        (await load({
+          ...legacy,
+          'aaudioPerformanceMode': false,
+          'openSlPerformanceMode': 'unknown',
+          'audioTrackPerformanceMode': 'lowLatency',
+        })).mode,
+        AndroidAudioPerformanceMode.lowLatency,
       );
       expect(
-        (await repository.load()).androidAudioOutput,
-        defaultAndroidAudioOutput.copyWith(mode: OpenSlPerformanceMode.none),
+        await load({
+          'androidAudioDriver': false,
+          'openSlPerformanceMode': false,
+        }),
+        defaultAndroidAudioOutput,
       );
-      await database.writeSetting(
-        'preferences.v1',
-        '{"androidAudioDriver":"audiotrack","openSlPerformanceMode":"future",'
-            '"aaudioPerformanceMode":false,"audioTrackPerformanceMode":"lowLatency"}',
-      );
-      expect(
-        (await repository.load()).androidAudioOutput,
-        defaultAndroidAudioOutput.copyWith(
-          driver: AndroidAudioDriver.audiotrack,
-          audioTrackMode: AndroidAudioPerformanceMode.lowLatency,
-        ),
-      );
+      for (final value in ['none', 'invalid']) {
+        expect(
+          await load({...legacy, 'androidAudioPerformanceMode': value}),
+          defaultAndroidAudioOutput,
+        );
+      }
+
+      await load(legacy);
+      await repository.save(await repository.load());
+      final snapshot = jsonDecode(
+        (await database.readSetting('preferences.v1'))!,
+      ) as Map<String, Object?>;
+      expect(snapshot['androidAudioPerformanceMode'], 'powerSaving');
+      for (final key in legacy.keys) {
+        expect(snapshot.containsKey(key), isFalse);
+      }
     },
   );
 
@@ -180,7 +228,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 69);
+        expect(snapshot['schemaVersion'], 70);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1353,7 +1401,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 69,
+        'schemaVersion': 70,
         'font': 'douyinSans',
       });
 

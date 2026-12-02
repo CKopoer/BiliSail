@@ -18,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
-    'Android player settings persist the driver and each output performance mode',
+    'Android player settings share one performance mode across outputs',
     (tester) async {
       final repository = _SettingsRepository();
       await tester.pumpWidget(
@@ -37,10 +37,7 @@ void main() {
       await tester.tap(find.text('配置'));
       await tester.pumpAndSettle();
       final driver = find.byType(DropdownButton<AndroidAudioDriver>);
-      final mode = find.byType(DropdownButton<OpenSlPerformanceMode>);
-      final performanceModes = find.byType(
-        DropdownButton<AndroidAudioPerformanceMode>,
-      );
+      final mode = find.byType(DropdownButton<AndroidAudioPerformanceMode>);
       final scroll = find
           .descendant(
             of: find.byType(ListView).first,
@@ -53,8 +50,8 @@ void main() {
         AndroidAudioDriver.auto,
       );
       expect(
-        tester.widget<DropdownButton<OpenSlPerformanceMode>>(mode).value,
-        OpenSlPerformanceMode.latency,
+        tester.widget<DropdownButton<AndroidAudioPerformanceMode>>(mode).value,
+        AndroidAudioPerformanceMode.none,
       );
       Future<void> pick(Finder widget, String label) async {
         await tester.ensureVisible(widget);
@@ -65,39 +62,29 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await pick(mode, 'NONE');
-      await pick(performanceModes.first, '低延迟');
+      await pick(mode, '低延迟');
       await pick(driver, 'AudioTrack');
       expect(
-        tester
-            .widget<DropdownButton<AndroidAudioPerformanceMode>>(
-              performanceModes.first,
-            )
-            .onChanged,
-        isNull,
+        tester.widget<DropdownButton<AndroidAudioPerformanceMode>>(mode).value,
+        AndroidAudioPerformanceMode.lowLatency,
       );
-      await pick(performanceModes.last, '省电');
-      expect(
-        tester.widget<DropdownButton<OpenSlPerformanceMode>>(mode).onChanged,
-        isNull,
-      );
+      await pick(mode, '省电');
       expect(
         repository.settings.androidAudioOutput,
         defaultAndroidAudioOutput.copyWith(
           driver: AndroidAudioDriver.audiotrack,
-          mode: OpenSlPerformanceMode.none,
-          aaudioMode: AndroidAudioPerformanceMode.lowLatency,
-          audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
+          mode: AndroidAudioPerformanceMode.powerSaving,
         ),
       );
       await pick(driver, 'OpenSL ES');
       expect(
-        tester.widget<DropdownButton<OpenSlPerformanceMode>>(mode).value,
-        OpenSlPerformanceMode.none,
+        tester.widget<DropdownButton<AndroidAudioPerformanceMode>>(mode).value,
+        AndroidAudioPerformanceMode.powerSaving,
       );
+      await pick(mode, '系统默认');
       expect(
-        tester.widget<DropdownButton<OpenSlPerformanceMode>>(mode).onChanged,
-        isNotNull,
+        repository.settings.androidAudioOutput.mode,
+        AndroidAudioPerformanceMode.none,
       );
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -137,47 +124,34 @@ void main() {
       for (final label in [
         '卡片悬停播放',
         '音频输出',
-        'AAudio 性能模式',
-        'OpenSL ES 性能模式',
-        'AudioTrack 性能模式',
+        '音频性能模式',
         defaultAndroidAudioOutput.driverHint,
-        defaultAndroidAudioOutput.aaudioModeHint,
         defaultAndroidAudioOutput.modeHint,
-        defaultAndroidAudioOutput.audioTrackModeHint,
       ]) {
         expect(tester.getTopLeft(find.text(label)).dx, left, reason: label);
       }
       Finder chip(String label) => find.widgetWithText(ChoiceChip, label);
-      final none = chip('NONE');
-      await tester.ensureVisible(none);
+      final lowLatency = chip('低延迟');
+      await tester.ensureVisible(lowLatency);
       await tester.pumpAndSettle();
-      await tester.tap(none);
-      await tester.pumpAndSettle();
-      expect(tester.widget<ChoiceChip>(none).selected, isTrue);
-      final aaudioLowLatency = chip('低延迟').first;
-      await tester.ensureVisible(aaudioLowLatency);
-      await tester.pumpAndSettle();
-      await tester.tap(aaudioLowLatency);
+      await tester.tap(lowLatency);
       await tester.pumpAndSettle();
       final track = chip('AudioTrack');
       await tester.ensureVisible(track);
       await tester.pumpAndSettle();
       await tester.tap(track);
       await tester.pumpAndSettle();
-      expect(tester.widget<ChoiceChip>(none).onSelected, isNull);
-      expect(tester.widget<ChoiceChip>(aaudioLowLatency).onSelected, isNull);
-      final audioTrackPowerSaving = chip('省电').last;
-      await tester.ensureVisible(audioTrackPowerSaving);
+      expect(tester.widget<ChoiceChip>(lowLatency).selected, isTrue);
+      final powerSaving = chip('省电');
+      await tester.ensureVisible(powerSaving);
       await tester.pumpAndSettle();
-      await tester.tap(audioTrackPowerSaving);
+      await tester.tap(powerSaving);
       await tester.pumpAndSettle();
       expect(
         repository.settings.androidAudioOutput,
         defaultAndroidAudioOutput.copyWith(
           driver: AndroidAudioDriver.audiotrack,
-          mode: OpenSlPerformanceMode.none,
-          aaudioMode: AndroidAudioPerformanceMode.lowLatency,
-          audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
+          mode: AndroidAudioPerformanceMode.powerSaving,
         ),
       );
       expect(tester.takeException(), isNull);

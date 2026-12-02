@@ -6,7 +6,9 @@
 
 对于同时带杜比视界和普通音轨的内容，Android 也可由 Media3 接管音视频。这里使用系统音频输出；播放信息仍按实际音轨报告 AAC 或其他格式。设备选路、杜比显示确认和 4K 倍速实测见 [Android 杜比视界倍速与弹幕](validation/windows-android-native-hdr.md#android-杜比视界倍速与弹幕2026-12-03)。
 
-播放器设置和全局播放设置共用音频输出偏好。Auto 按 AAudio、OpenSL ES、AudioTrack 的顺序尝试，指定输出时只请求所选驱动。AAudio 和 AudioTrack 各自保存「系统默认」「低延迟」「省电」，旧设置缺少对应字段时使用系统默认。OpenSL ES 默认请求 LATENCY，也支持 NONE、LATENCY_EFFECTS 和 POWER_SAVING。切换驱动或调整正在使用的驱动模式时，当前 mpv 实例重新打开音频输出。实时播放信息显示 OpenSL ES 的请求值和 Android 回报值。系统没有返回有效模式时显示「—」，使用其他 mpv 输出时显示「不适用」。
+播放器设置和全局播放设置共用「音频性能模式」，可选「系统默认」（初始值）、「低延迟」和「省电」。切换输出或由 Auto 回退到其他驱动时沿用同一选择。OpenSL ES 对这三档分别请求 `NONE`、`LATENCY` 和 `POWER_SAVING`。实时播放信息保留 OpenSL ES 的原生请求值和设备回报值。更改驱动或当前输出的性能模式时，mpv 重新打开音频输出。
+
+从旧版升级时，固定输出沿用该驱动保存的模式；Auto 按 AAudio、OpenSL ES、AudioTrack 的尝试顺序取首个有效旧值。旧版 OpenSL ES 的 `LATENCY` 和 `LATENCY_EFFECTS` 都归入「低延迟」。缺少有效值时使用「系统默认」。
 
 AudioTrack 的低延迟和省电通过 Android 8.0 起提供的 Builder 接口请求，仅用于 mpv 的 PCM 输出。接口不可用或按请求创建失败时使用原构造方式。AAudio 和 AudioTrack 的实际效果取决于系统、音轨格式和输出设备。Media3 成功接管 JOC 音轨时直接显示系统 AudioTrack，回退到 mpv 时应用普通音频偏好。[Android AudioTrack API](https://developer.android.com/reference/android/media/AudioTrack.Builder#setPerformanceMode(int))
 

@@ -617,10 +617,9 @@ void main() {
       addTearDown(session.close);
       final first = defaultAndroidAudioOutput.copyWith(
         driver: AndroidAudioDriver.opensles,
-        mode: OpenSlPerformanceMode.none,
       );
       final second = defaultAndroidAudioOutput.copyWith(
-        aaudioMode: AndroidAudioPerformanceMode.lowLatency,
+        mode: AndroidAudioPerformanceMode.lowLatency,
       );
       session.configureSettings(AppSettings(androidAudioOutput: first));
       final gate = engine.nextOpen = Completer<void>();

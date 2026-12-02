@@ -389,22 +389,6 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                                 ),
                               ),
                             ),
-                            onAAudioMode: (mode) => unawaited(
-                              _update(
-                                (c) => c.copyWith(
-                                  androidAudioOutput: c.androidAudioOutput
-                                      .copyWith(aaudioMode: mode),
-                                ),
-                              ),
-                            ),
-                            onAudioTrackMode: (mode) => unawaited(
-                              _update(
-                                (c) => c.copyWith(
-                                  androidAudioOutput: c.androidAudioOutput
-                                      .copyWith(audioTrackMode: mode),
-                                ),
-                              ),
-                            ),
                           ),
                         ListTile(
                           title: const Text('音量均衡'),

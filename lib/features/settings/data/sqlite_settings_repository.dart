@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 69;
+  static const _snapshotVersion = 70;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -267,28 +267,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['playbackBackend'])
               .firstOrNull ??
           PlaybackBackendPreference.mediaKit,
-      androidAudioOutput: (
-        driver:
-            AndroidAudioDriver.values
-                .where((v) => v.name == decoded['androidAudioDriver'])
-                .firstOrNull ??
-            defaultAndroidAudioOutput.driver,
-        mode:
-            OpenSlPerformanceMode.values
-                .where((v) => v.name == decoded['openSlPerformanceMode'])
-                .firstOrNull ??
-            defaultAndroidAudioOutput.mode,
-        aaudioMode:
-            AndroidAudioPerformanceMode.values
-                .where((v) => v.name == decoded['aaudioPerformanceMode'])
-                .firstOrNull ??
-            defaultAndroidAudioOutput.aaudioMode,
-        audioTrackMode:
-            AndroidAudioPerformanceMode.values
-                .where((v) => v.name == decoded['audioTrackPerformanceMode'])
-                .firstOrNull ??
-            defaultAndroidAudioOutput.audioTrackMode,
-      ),
+      androidAudioOutput: _androidAudioOutput(decoded),
       androidVideoOutput:
           AndroidVideoOutputPreference.values
               .where((item) => item.name == decoded['androidVideoOutput'])
@@ -482,10 +461,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'mediaCdn': value.mediaCdn.name,
         'videoDecoding': value.videoDecoding.name,
         'androidAudioDriver': value.androidAudioOutput.driver.name,
-        'openSlPerformanceMode': value.androidAudioOutput.mode.name,
-        'aaudioPerformanceMode': value.androidAudioOutput.aaudioMode.name,
-        'audioTrackPerformanceMode':
-            value.androidAudioOutput.audioTrackMode.name,
+        'androidAudioPerformanceMode': value.androidAudioOutput.mode.name,
         'androidVideoOutput': value.androidVideoOutput.name,
         'videoForwardCacheMiB': value.playbackCache.videoForwardMiB,
         'videoBackwardCacheMiB': value.playbackCache.videoBackwardMiB,
@@ -526,6 +502,38 @@ class SqliteSettingsRepository implements SettingsRepository {
         'sponsorBlockCategories': value.sponsorBlockCategories,
       }),
     );
+  }
+
+  AndroidAudioOutput _androidAudioOutput(Map<String, Object?> snapshot) {
+    final driver =
+        AndroidAudioDriver.values.asNameMap()[snapshot['androidAudioDriver']] ??
+        defaultAndroidAudioOutput.driver;
+    final modes = AndroidAudioPerformanceMode.values.asNameMap();
+    if (snapshot.containsKey('androidAudioPerformanceMode')) {
+      return (
+        driver: driver,
+        mode:
+            modes[snapshot['androidAudioPerformanceMode']] ??
+            defaultAndroidAudioOutput.mode,
+      );
+    }
+
+    // Older snapshots stored one mode per driver. Auto follows mpv's fallback order.
+    final aaudio = modes[snapshot['aaudioPerformanceMode']];
+    final audioTrack = modes[snapshot['audioTrackPerformanceMode']];
+    final openSl = switch (snapshot['openSlPerformanceMode']) {
+      'latency' || 'latencyEffects' => AndroidAudioPerformanceMode.lowLatency,
+      'none' => AndroidAudioPerformanceMode.none,
+      'powerSaving' => AndroidAudioPerformanceMode.powerSaving,
+      _ => null,
+    };
+    final legacyMode = switch (driver) {
+      AndroidAudioDriver.auto => aaudio ?? openSl ?? audioTrack,
+      AndroidAudioDriver.aaudio => aaudio,
+      AndroidAudioDriver.opensles => openSl,
+      AndroidAudioDriver.audiotrack => audioTrack,
+    };
+    return (driver: driver, mode: legacyMode ?? defaultAndroidAudioOutput.mode);
   }
 
   ResponsiveLayoutSettings _responsiveLayout(Object? value) {

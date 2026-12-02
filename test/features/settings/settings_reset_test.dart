@@ -90,9 +90,7 @@ void main() {
           featuredAutoPlay: false,
           androidAudioOutput: defaultAndroidAudioOutput.copyWith(
             driver: AndroidAudioDriver.audiotrack,
-            mode: OpenSlPerformanceMode.none,
-            aaudioMode: AndroidAudioPerformanceMode.lowLatency,
-            audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
+            mode: AndroidAudioPerformanceMode.powerSaving,
           ),
           playbackCache: (
             videoForwardMiB: 32,
