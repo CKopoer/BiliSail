@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../android_audio_output.dart';
 import 'dolby_audio_output.dart';
 import 'native_hdr_output.dart';
 import 'native_readiness.dart';
@@ -31,6 +32,11 @@ final class AndroidDolbyBackend
   int _seek = 0;
   Future<void>? _release;
 
+  static bool _probeDolbyVideo(ValidatedSource plan) =>
+      !plan.audioOnly &&
+      plan.media.isDolbyVision &&
+      plan.options.androidAudioOutput == defaultAndroidAudioOutput;
+
   static bool candidate(ValidatedSource plan) {
     if (plan.silent ||
         plan.live ||
@@ -40,6 +46,7 @@ final class AndroidDolbyBackend
       return false;
     }
     final track = plan.audio ?? plan.media;
+    if (_probeDolbyVideo(plan)) return true;
     if (plan.source is ProgressiveSource && track.embeddedAudioCodec != null) {
       return isDolbyDigitalPlus(track.embeddedAudioCodec);
     }
@@ -67,6 +74,7 @@ final class AndroidDolbyBackend
           'headers': plan.media.requestPolicy.headers,
           'position': plan.options.startPosition.inMilliseconds,
           'volume': plan.options.volume,
+          'allowDolbyVideo': _probeDolbyVideo(plan),
           'bufferMs': plan.options.maxBufferAhead.inMilliseconds,
         }),
       );
@@ -75,8 +83,7 @@ final class AndroidDolbyBackend
         await operation.wait(backend._sample());
         if (backend._state['failed'] == true) return null;
         if (backend._state['ready'] == true &&
-            backend._state['audio'] == 'audio/eac3-joc' &&
-            backend._state['dolbyRenderer'] == true &&
+            backend._hasDolbyPlayback &&
             (plan.audioOnly || !plan.requiresVideo || backend._frame.value) &&
             (backend._state['video'] == null || backend._frame.value) &&
             (!plan.audioOnly || backend._state['video'] == null)) {
@@ -96,6 +103,12 @@ final class AndroidDolbyBackend
       if (!accepted) await backend.dispose();
     }
   }
+
+  bool get _hasDolbyPlayback => _state['audio'] == 'audio/eac3-joc'
+      ? _state['dolbyRenderer'] == true
+      : _state['audio'] != null &&
+            _state['video'] == 'video/dolby-vision' &&
+            _state['hardwareDolbyVideo'] == true;
 
   Future<void> _command(
     String method, [
@@ -183,7 +196,7 @@ final class AndroidDolbyBackend
     operation.check();
     // Media3 can defer creating AudioTrack until play. A prepared, selected
     // platform renderer is sufficient for paused startup.
-    if (_state['audio'] != 'audio/eac3-joc') {
+    if (!_hasDolbyPlayback) {
       throw StateError('Dolby track missing');
     }
   }
@@ -267,6 +280,7 @@ final class AndroidDolbyBackend
       audioCodec: _state['audio'] as String?,
       videoCodec: _state['video'] as String?,
       hardwareDecoder: _state['videoDecoder'] as String?,
+      frameDrops: _state['videoDrops'] as int?,
       atmosSource: _state['audio'] == 'audio/eac3-joc',
       audioDecoder: _state['audioDecoder'] as String?,
       audioOutput: 'AudioTrack',

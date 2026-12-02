@@ -1225,6 +1225,7 @@ void main() {
             quality == 125 || quality == 126 || quality == 129,
           );
           expect(source.audio?.isHdr, isFalse);
+          expect(source.video.isDolbyVision, quality == 126);
           expect(
             engine.openOptions.last.androidVideoOutput,
             AndroidVideoOutputMode.directTexture,

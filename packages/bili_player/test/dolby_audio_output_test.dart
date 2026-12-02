@@ -1,3 +1,4 @@
+import 'package:bili_player/android_audio_output.dart';
 import 'package:bili_player/src/android_dolby_backend.dart';
 import 'package:bili_player/src/dolby_audio_output.dart';
 import 'package:bili_player/src/playback_backend.dart';
@@ -7,10 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  MediaTrack offline([String? audio]) => MediaTrack(
+  MediaTrack offline([String? audio, bool dolbyVision = false]) => MediaTrack(
     uri: Uri.file('/downloads/video.mkv'),
     codec: 'hevc',
     embeddedAudioCodec: audio,
+    isDolbyVision: dolbyVision,
     requestPolicy: MediaRequestPolicy(),
   );
 
@@ -24,6 +26,25 @@ void main() {
     expect(candidate(offline('ec-3')), isTrue);
     expect(candidate(offline()), isTrue);
     expect(candidate(offline('mp4a.40.2')), isFalse);
+    expect(candidate(offline('mp4a.40.2', true)), isTrue);
+    expect(
+      candidate(
+        offline('mp4a.40.2', true),
+        OpenOptions(
+          androidAudioOutput: defaultAndroidAudioOutput.copyWith(
+            driver: AndroidAudioDriver.aaudio,
+          ),
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      candidate(
+        offline('mp4a.40.2', true),
+        const OpenOptions(videoDecoding: VideoDecodingMode.software),
+      ),
+      isFalse,
+    );
     expect(
       candidate(offline('ec-3'), const OpenOptions(audioGainDb: -3)),
       isFalse,
@@ -35,6 +56,54 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  testWidgets('Dolby Vision with AAC requires the native Dolby video path', (
+    tester,
+  ) async {
+    const channel = MethodChannel('bilisail/dolby_player');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final plan = ValidatedSource.validate(
+      ProgressiveSource(offline('mp4a', true)),
+      const OpenOptions(),
+      1,
+    );
+    for (final (video, verified, audio, accepted) in [
+      ('video/dolby-vision', true, 'audio/mp4a-latm', true),
+      ('video/hevc', true, 'audio/mp4a-latm', false),
+      ('video/dolby-vision', false, 'audio/mp4a-latm', false),
+      ('video/dolby-vision', true, 'audio/eac3-joc', false),
+    ]) {
+      var samples = 0;
+      var releases = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'open') {
+          expect(call.arguments['allowDolbyVideo'], true);
+        }
+        if (call.method == 'release') releases++;
+        if (call.method != 'state') return null;
+        return {
+          'ready': true,
+          'frame': true,
+          'audio': audio,
+          'video': video,
+          'hardwareDolbyVideo': verified,
+          'dolbyRenderer': false,
+          'failed': ++samples > 1,
+        };
+      });
+      final operation = PlaybackOperation(1, const Duration(seconds: 5));
+      final backend = await tester.runAsync(
+        () => AndroidDolbyBackend.tryOpen(plan, operation),
+      );
+      expect(backend != null, accepted);
+      if (backend != null) {
+        await backend.confirmAudio(operation);
+        await backend.dispose();
+      }
+      expect(releases, 1);
+    }
   });
 
   testWidgets('a rejected Android source releases its paused platform player', (

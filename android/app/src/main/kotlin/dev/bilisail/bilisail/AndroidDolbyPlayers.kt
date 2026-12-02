@@ -3,6 +3,7 @@ package dev.bilisail.bilisail
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.view.Display
@@ -17,6 +18,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -57,7 +60,12 @@ internal class AndroidDolbyPlayers(
                             .coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
                         val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(
                             buffer, buffer, minOf(buffer, 1000), minOf(buffer, 2000)).build()
-                        val player = Session(ExoPlayer.Builder(context).setLoadControl(loadControl).build())
+                        val allowDolbyVideo = call.argument<Boolean>("allowDolbyVideo") == true
+                        val renderers = DolbyRenderers(context)
+                        val player = Session(
+                            ExoPlayer.Builder(context, renderers).setLoadControl(loadControl).build(),
+                            renderers, allowDolbyVideo,
+                        )
                         sessions[id] = player
                         val source = requireNotNull(call.argument<String>("media"))
                         val audio = call.argument<String>("audio")
@@ -102,7 +110,29 @@ internal class AndroidDolbyPlayers(
         }
     }
 
-    private inner class Session(val exo: ExoPlayer) : Player.Listener, AnalyticsListener {
+    // Media3 can select a compatible HEVC base layer for Profile 8. Record the
+    // MIME actually used to configure the decoder before admitting Dolby output.
+    private class DolbyRenderers(context: Context) : DefaultRenderersFactory(context) {
+        @Volatile var hardwareDolbyDecoder: String? = null
+            private set
+        override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
+            val delegate = super.getCodecAdapterFactory()
+            return MediaCodecAdapter.Factory { config ->
+                val adapter = delegate.createAdapter(config)
+                if (MimeTypes.isVideo(config.format.sampleMimeType)) {
+                    val codec = config.codecInfo
+                    // Media3 resolves vendor Dolby MIME aliases in codecMimeType.
+                    val dolby = codec.hardwareAccelerated && codec.mimeType == MimeTypes.VIDEO_DOLBY_VISION &&
+                        config.mediaFormat.getString(MediaFormat.KEY_MIME) == codec.codecMimeType
+                    hardwareDolbyDecoder = if (dolby) codec.name else null
+                }
+                adapter
+            }
+        }
+    }
+
+    private inner class Session(val exo: ExoPlayer, val renderers: DolbyRenderers,
+        val allowDolbyVideo: Boolean) : Player.Listener, AnalyticsListener {
         private var output: HdrVideoSurfaces.Output? = null
         private var audioDecoder: String? = null
         private var videoDecoder: String? = null
@@ -135,10 +165,13 @@ internal class AndroidDolbyPlayers(
             val formats = tracks.groups.flatMap { group ->
                 (0 until group.length).filter(group::isTrackSelected).map(group::getTrackFormat)
             }
-            if (formats.none { it.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC }) { rejected = true; return }
-            val video = formats.firstOrNull { MimeTypes.isVideo(it.sampleMimeType) } ?: return
+            val video = formats.firstOrNull { MimeTypes.isVideo(it.sampleMimeType) }
+            val hasJoc = formats.any { it.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC }
+            val dolby = video?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
+            val hasDolbyVideoAndAudio = allowDolbyVideo && dolby && formats.any { MimeTypes.isAudio(it.sampleMimeType) }
+            if (!hasJoc && !hasDolbyVideoAndAudio) { rejected = true; return }
+            if (video == null) return
             val displays = supportsVideoHdr()
-            val dolby = video.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
             val hdrType = when {
                 dolby -> Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION
                 video.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> Display.HdrCapabilities.HDR_TYPE_HDR10
@@ -168,8 +201,9 @@ internal class AndroidDolbyPlayers(
 
         fun state(): Map<String, Any?> {
             val video = exo.videoFormat
-            if (video?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION && videoDecoder != null &&
-                codecs.none { it.name == videoDecoder && MimeTypes.VIDEO_DOLBY_VISION in it.supportedTypes }) rejected = true
+            val dolby = video?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
+            val verifiedVideo = dolby && videoDecoder != null && videoDecoder == renderers.hardwareDolbyDecoder
+            if (dolby && videoDecoder != null && !verifiedVideo) rejected = true
             val audio = exo.audioFormat
             val jocDecoder = audioDecoder?.let { decoder ->
                 codecs.any { it.name == decoder && MimeTypes.AUDIO_E_AC3_JOC in it.supportedTypes }
@@ -183,6 +217,8 @@ internal class AndroidDolbyPlayers(
                 "buffered" to exo.bufferedPosition, "surface" to output?.reference,
                 "frame" to rendered, "width" to exo.videoSize.width, "height" to exo.videoSize.height,
                 "video" to video?.sampleMimeType, "videoDecoder" to videoDecoder,
+                "hardwareDolbyVideo" to (allowDolbyVideo && verifiedVideo),
+                "videoDrops" to exo.videoDecoderCounters?.run { ensureUpdated(); droppedBufferCount },
                 "audio" to audio?.sampleMimeType, "audioDecoder" to audioDecoder, "gain" to gain,
                 "dolbyRenderer" to (jocDecoder || encoding == AudioFormat.ENCODING_E_AC3_JOC ||
                     encoding == AudioFormat.ENCODING_E_AC3),

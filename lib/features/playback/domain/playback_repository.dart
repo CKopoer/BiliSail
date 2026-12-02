@@ -87,10 +87,12 @@ final class PlaybackMedia {
 
   /// Use the selected representation, including offline selections and Dolby
   /// codec hints, rather than the requested quality that may have fallen back.
-  bool get isHdr =>
-      const {125, 126, 129}.contains(quality) ||
+  bool get isDolbyVision =>
+      quality == 126 ||
       VideoCodecPreference.fromCodec(video.codec) ==
           VideoCodecPreference.dolbyVision;
+
+  bool get isHdr => quality == 125 || quality == 129 || isDolbyVision;
 
   /// Whether the resolver confirmed a complete video with no audio resource.
   final bool isIntentionallySilent;

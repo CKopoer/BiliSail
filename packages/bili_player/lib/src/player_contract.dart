@@ -18,8 +18,9 @@ final class MediaTrack {
     this.codec,
     this.embeddedAudioCodec,
     this.bandwidth,
-    this.isHdr = false,
-  });
+    bool isHdr = false,
+    this.isDolbyVision = false,
+  }) : isHdr = isHdr || isDolbyVision;
 
   final Uri uri;
   final MediaRequestPolicy requestPolicy;
@@ -32,6 +33,9 @@ final class MediaTrack {
   /// Resolver hint available before decoding. HDR requires GPU tone mapping
   /// when presented through an SDR Flutter texture rather than HDR passthrough.
   final bool isHdr;
+
+  /// Hint to probe the platform Dolby decoder. The selected stream must confirm it.
+  final bool isDolbyVision;
 }
 
 sealed class ResolvedMediaSource {

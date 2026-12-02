@@ -61,6 +61,7 @@ selectPlaybackSource(
     embeddedAudioCodec: resolved.video.embeddedAudioCodec,
     bandwidth: resolved.video.bandwidth,
     isHdr: resolved.isHdr,
+    isDolbyVision: resolved.isDolbyVision,
   );
   final source = switch (resolved.kind) {
     PlaybackMediaKind.dash => DashPairSource(

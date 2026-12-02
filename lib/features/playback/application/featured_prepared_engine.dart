@@ -386,6 +386,7 @@ bool _sameTrack(MediaTrack? prepared, MediaTrack? actual) {
       prepared.embeddedAudioCodec == actual.embeddedAudioCodec &&
       prepared.bandwidth == actual.bandwidth &&
       prepared.isHdr == actual.isHdr &&
+      prepared.isDolbyVision == actual.isDolbyVision &&
       mapEquals(prepared.requestPolicy.headers, actual.requestPolicy.headers);
 }
 
