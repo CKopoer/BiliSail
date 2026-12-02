@@ -3384,6 +3384,13 @@ class _ControlBar extends StatelessWidget {
               child: Builder(builder: composerBuilder),
             ),
           );
+    final sendDanmakuButton = slot(
+      IconButton(
+        tooltip: '发送弹幕',
+        onPressed: () => unawaited(onOpenComposer(context)),
+        icon: const Icon(Icons.edit_outlined, size: 20),
+      ),
+    );
     final qualityAndRate = <Widget>[
       if (media != null && session.isLive)
         slot(
@@ -3508,15 +3515,7 @@ class _ControlBar extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        if (composer != null)
-                          slot(
-                            IconButton(
-                              tooltip: '发送弹幕',
-                              onPressed: () =>
-                                  unawaited(onOpenComposer(context)),
-                              icon: const Icon(Icons.edit_outlined, size: 20),
-                            ),
-                          ),
+                        if (composer != null) sendDanmakuButton,
                         slot(danmakuButton),
                       ],
                     ),
@@ -3588,15 +3587,18 @@ class _ControlBar extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: Alignment.center,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minWidth: layout.composerMinWidth,
-                        maxWidth: 420 < layout.composerMinWidth
-                            ? layout.composerMinWidth
-                            : 420,
-                      ),
-                      child: composer,
-                    ),
+                    child: layout.showInlineComposer
+                        ? ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: layout.composerMinWidth,
+                              maxWidth: math.max(
+                                420.0,
+                                layout.composerMinWidth,
+                              ),
+                            ),
+                            child: composer,
+                          )
+                        : sendDanmakuButton,
                   ),
                 )
               else
@@ -3605,14 +3607,15 @@ class _ControlBar extends StatelessWidget {
               ...trailing,
             ],
     );
+    final showExpandedComposer = layout.compact && composeExpanded;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (layout.compact && composer != null)
+        if (composer != null && !layout.showInlineComposer)
           ExcludeFocus(
-            excluding: !composeExpanded,
+            excluding: !showExpandedComposer,
             child: Offstage(
-              offstage: !composeExpanded,
+              offstage: !showExpandedComposer,
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: composer,
@@ -3947,22 +3950,25 @@ class _ControlsLayout {
     };
     composerMinWidth = 200 * inputs.textScaler.scale(12) / 12;
     rateWidth = inputs.isLive ? 0 : textWidth('3.0x', 12) + 16;
-    // The rate follows quality in the bottom bar; other settings live on top.
+    final controlsWidth =
+        buttonWidth *
+            (4 +
+                (inputs.hasInfoToggle ? 1 : 0) +
+                (inputs.hasOverlayToggle ? 1 : 0) +
+                (inputs.isLive ? 1 : 0) +
+                (inputs.hasNextButton ? 1 : 0) +
+                (inputs.hasSubtitles ? 1 : 0) +
+                (inputs.hasVoices ? 1 : 0)) +
+        timeWidth +
+        qualityWidth +
+        rateWidth +
+        12;
+    showInlineComposer =
+        inputs.hasComposer && inputs.width >= controlsWidth + composerMinWidth;
     compact =
         inputs.width <
-        buttonWidth *
-                (4 +
-                    (inputs.hasInfoToggle ? 1 : 0) +
-                    (inputs.hasOverlayToggle ? 1 : 0) +
-                    (inputs.isLive ? 1 : 0) +
-                    (inputs.hasNextButton ? 1 : 0) +
-                    (inputs.hasSubtitles ? 1 : 0) +
-                    (inputs.hasVoices ? 1 : 0)) +
-            timeWidth +
-            qualityWidth +
-            rateWidth +
-            12 +
-            (inputs.hasComposer ? composerMinWidth : 0);
+        controlsWidth +
+            (inputs.hasComposer && !showInlineComposer ? buttonWidth : 0);
   }
   final _ControlsLayoutInputs inputs;
   static const buttonWidth = 40.0;
@@ -3971,7 +3977,7 @@ class _ControlsLayout {
       qualityWidth,
       rateWidth,
       composerMinWidth;
-  late final bool compact;
+  late final bool compact, showInlineComposer;
 }
 
 class _NextButton extends StatelessWidget {

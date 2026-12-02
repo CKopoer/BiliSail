@@ -8171,7 +8171,7 @@ void main() {
   });
 
   testWidgets(
-    'resizing shrinks the editor then switches controls without reopening media',
+    'resizing replaces the editor before switching to compact controls',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1400, 1100);
@@ -8189,9 +8189,12 @@ void main() {
             const AppSettings.defaults(),
             width: width,
             textScale: textScale,
-            composer: (_) => const SizedBox(
+            composer: (context) => SizedBox(
               height: 36,
-              child: TextField(key: Key('responsive-composer')),
+              child: TextField(
+                key: const Key('responsive-composer'),
+                controller: DanmakuComposerDraft.maybeOf(context),
+              ),
             ),
           ),
         );
@@ -8250,7 +8253,26 @@ void main() {
       );
       await tester.tap(findMaterialTooltip('关闭'));
       await tester.pumpAndSettle();
-      for (final width in [640.0, 480.0, 320.0]) {
+      final send = findMaterialTooltip('发送弹幕');
+      await resize(640);
+      expect(
+        find.byKey(const ValueKey('standard-control-row')),
+        findsOneWidget,
+      );
+      expect(field, findsNothing);
+      expect(send.hitTestable(), findsOneWidget);
+      expect(tester.getSize(send).width, 40);
+      expect(findMaterialTooltip('更多播放选项'), findsNothing);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const ValueKey('player-danmaku-dialog'));
+      expect(dialog, findsOneWidget);
+      expect(find.text('保留弹幕草稿'), findsOneWidget);
+      await tester.enterText(field, '弹窗编辑后的草稿');
+      await tester.tap(findMaterialTooltip('关闭发送窗口'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      for (final width in [480.0, 320.0]) {
         await resize(width);
         expect(
           find.byKey(const ValueKey('small-window-control-row')),
@@ -8275,15 +8297,17 @@ void main() {
       await _pumpFrames(tester);
       expect(engine.currentSnapshot.desiredPlaying, isFalse);
       await resize(1200);
-      expect(find.text('保留弹幕草稿'), findsOneWidget);
+      expect(find.text('弹窗编辑后的草稿'), findsOneWidget);
       expect(engine.opens, 1);
       expect(engine.maxSurfaces, 1);
       expect(engine.currentSnapshot.position, const Duration(seconds: 45));
       await resize(940, textScale: 2);
       expect(
-        find.byKey(const ValueKey('small-window-control-row')),
+        find.byKey(const ValueKey('standard-control-row')),
         findsOneWidget,
       );
+      expect(field, findsNothing);
+      expect(send.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await _pumpFrames(tester);
@@ -8298,7 +8322,7 @@ void main() {
         ('offline', const OfflinePlaybackTarget('local-task'), 740),
       ]) {
     testWidgets(
-      'toolbar measures quality and rate before switching for $content',
+      'toolbar keeps full controls with a send button when resizing $content',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(1400, 1000);
@@ -8354,12 +8378,34 @@ void main() {
           );
         }
 
+        final field = find.byKey(const Key('threshold-composer'));
         expectCastingInTopBar();
-        expect(
-          tester.getSize(find.byKey(const Key('threshold-composer'))).width,
-          greaterThanOrEqualTo(200),
-        );
+        expect(tester.getSize(field).width, greaterThanOrEqualTo(200));
+        void expectSendWithFullControls() {
+          final bar = find.byKey(const ValueKey('standard-control-row'));
+          expect(bar, findsOneWidget);
+          expect(field, findsNothing);
+          expect(findMaterialTooltip('更多播放选项'), findsNothing);
+          for (final tooltip in [
+            '发送弹幕',
+            '音量',
+            session.isLive ? '直播清晰度与线路' : '清晰度',
+            if (!session.isLive) '播放速度',
+          ]) {
+            expect(
+              find.descendant(
+                of: bar,
+                matching: findMaterialTooltip(tooltip).hitTestable(),
+              ),
+              findsOneWidget,
+            );
+          }
+        }
+
         await resize(width - 80);
+        expectSendWithFullControls();
+        expectCastingInTopBar();
+        await resize(320);
         expect(
           find.byKey(const ValueKey('small-window-control-row')),
           findsOneWidget,
@@ -8375,6 +8421,9 @@ void main() {
         );
         expect(find.byIcon(Icons.airplanemode_active), findsNothing);
         expectCastingInTopBar();
+        tester.view.physicalSize = Size(width - 80, 1000);
+        await _pumpFrames(tester);
+        expectSendWithFullControls();
         expect(engine.opens, 1);
         expect(engine.maxSurfaces, 1);
         expect(engine.currentSnapshot.desiredPlaying, isFalse);
@@ -10765,7 +10814,7 @@ void main() {
           'content=$content fullscreen=$fullScreen compact=$compact',
           (tester) async {
             tester.view.devicePixelRatio = 1;
-            tester.view.physicalSize = Size(compact ? 390 : 1400, 900);
+            tester.view.physicalSize = Size(compact ? 320 : 1400, 900);
             addTearDown(tester.view.resetPhysicalSize);
             addTearDown(tester.view.resetDevicePixelRatio);
             final engine = _FakeEngine();
@@ -10799,6 +10848,10 @@ void main() {
               await _pumpFrames(tester);
             }
             if (compact) {
+              expect(
+                find.byKey(const ValueKey('compact-control-row')),
+                findsOneWidget,
+              );
               await tester.tap(findMaterialTooltip('发送弹幕'));
               await _pumpFrames(tester);
             }
