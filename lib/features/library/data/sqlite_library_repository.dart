@@ -6,9 +6,15 @@ import '../../../domain/video.dart';
 import '../domain/library_repository.dart';
 
 class SqliteLibraryRepository {
-  SqliteLibraryRepository(this.database, {required this.accountScope});
+  SqliteLibraryRepository(
+    this.database, {
+    required this.accountScope,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
   final AppDatabase database;
   final String Function() accountScope;
+  final DateTime Function() _now;
 
   Future<List<WatchHistoryEntry>> loadHistory({
     required RequestCancellation cancellation,
@@ -17,7 +23,8 @@ class SqliteLibraryRepository {
     final scope = accountScope();
     final rows = await database
         .customSelect(
-          'SELECT * FROM playback_progress WHERE scope = ? ORDER BY updated_at_ms DESC LIMIT 200',
+          '''SELECT * FROM playback_progress WHERE scope = ?
+          ORDER BY updated_at_ms DESC, rowid DESC LIMIT 200''',
           variables: [Variable<String>(scope)],
         )
         .get();
@@ -111,6 +118,8 @@ class SqliteLibraryRepository {
     if (scope != accountScope() || duration <= Duration.zero) return;
     await database.transaction(() async {
       if (scope != accountScope()) return;
+      // Use the attempted insert's rowid on updates so writes in the same
+      // millisecond are ordered by their latest save, even after a rewatch.
       await database.customStatement(
         '''INSERT INTO playback_progress
         (scope,bvid,cid,title,cover_url,author,duration_ms,part_title,part_number,position_ms,updated_at_ms,pgc_episode_id,course_episode_id)
@@ -118,6 +127,7 @@ class SqliteLibraryRepository {
         title=excluded.title,cover_url=excluded.cover_url,author=excluded.author,
         duration_ms=excluded.duration_ms,part_title=excluded.part_title,
         position_ms=excluded.position_ms,updated_at_ms=excluded.updated_at_ms,
+        rowid=excluded.rowid,
         pgc_episode_id=excluded.pgc_episode_id, course_episode_id=excluded.course_episode_id''',
         [
           scope,
@@ -130,7 +140,7 @@ class SqliteLibraryRepository {
           part.title,
           part.page,
           position.inMilliseconds.clamp(0, duration.inMilliseconds),
-          DateTime.now().millisecondsSinceEpoch,
+          _now().millisecondsSinceEpoch,
           episodeId,
           part.courseEpisodeId,
         ],
@@ -139,7 +149,7 @@ class SqliteLibraryRepository {
       await database.customStatement(
         '''DELETE FROM playback_progress WHERE scope = ?
         AND rowid NOT IN (SELECT rowid FROM playback_progress WHERE scope = ?
-        ORDER BY updated_at_ms DESC LIMIT 500)''',
+        ORDER BY updated_at_ms DESC, rowid DESC LIMIT 500)''',
         [scope, scope],
       );
     });

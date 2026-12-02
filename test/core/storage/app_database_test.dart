@@ -14,9 +14,11 @@ void main() {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     var scope = 'user:1';
+    final watchedAt = DateTime.utc(2026, 1, 1);
     final history = SqliteLibraryRepository(
       database,
       accountScope: () => scope,
+      now: () => watchedAt,
     );
     Future<void> save(String id, int seconds) => history.saveProgress(
       scope: scope,
@@ -53,7 +55,7 @@ void main() {
     );
     await save('3', 50); // Another season must not choose its episode.
     expect(await history.latestPgcEpisode(scope, ['1', '2']), '2');
-    // Rewatching an earlier episode, including at zero or completion, wins.
+    // Rewatching an earlier episode in the same millisecond still wins.
     await save('1', 0);
     expect(await history.latestPgcEpisode(scope, ['1', '2']), '1');
     await save('2', part.duration.inSeconds);
@@ -65,6 +67,14 @@ void main() {
       ),
       '2',
     );
+    final entries = await history.loadHistory(
+      cancellation: RequestCancellation(),
+    );
+    expect(entries.map((entry) => entry.part?.cid), ['2', '1', '3', '404']);
+    expect(
+      entries.map((entry) => entry.watchedAt.toUtc()),
+      everyElement(watchedAt),
+    );
     scope = 'user:2';
     expect(await history.latestPgcEpisode(scope, ['1', '2']), isNull);
     expect(await history.latestPgcEpisode('user:1', ['1', '2']), isNull);
@@ -73,6 +83,45 @@ void main() {
     scope = 'user:2';
     expect(await pending, isNull);
   });
+
+  test(
+    'history pruning keeps the most recent writes within a millisecond',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      const scope = 'user:1';
+      final watchedAt = DateTime.utc(2026, 1, 1);
+      final history = SqliteLibraryRepository(
+        database,
+        accountScope: () => scope,
+        now: () => watchedAt,
+      );
+      Future<void> save(int episode) => history.saveProgress(
+        scope: scope,
+        video: video,
+        part: VideoPart(
+          cid: '$episode',
+          page: episode,
+          title: 'Part $episode',
+          duration: part.duration,
+        ),
+        position: const Duration(seconds: 20),
+        duration: part.duration,
+      );
+
+      for (var episode = 1; episode <= 500; episode++) {
+        await save(episode);
+      }
+      await save(1);
+      await save(501);
+
+      expect(await history.resumePosition(scope, video.id, '2'), isNull);
+      final entries = await history.loadHistory(
+        cancellation: RequestCancellation(),
+      );
+      expect(entries.take(2).map((entry) => entry.part?.cid), ['501', '1']);
+    },
+  );
 
   test(
     'missing local progress differs from zero and completed progress',
