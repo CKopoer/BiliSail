@@ -74,6 +74,26 @@ void main() {
     expect(values['vf'], dolbyVisionSdrFilter);
   });
 
+  test(
+    'Apple texture fallback maps both Dolby profiles with software HEVC',
+    () {
+      for (final profile in [5, 8]) {
+        final values = properties([profile]);
+        expect(
+          configureNativeVideoColor(
+            appleTexture: true,
+            read: (key) => values[key] ?? '',
+            write: (key, value) =>
+                values[key.replaceFirst('file-local-options/', '')] = value,
+          ),
+          isTrue,
+        );
+        expect(values['hwdec'], 'no');
+        expect(values['vf'], dolbyVisionSdrFilter);
+      }
+    },
+  );
+
   test('embedded gpu-next maps Profile 5 without a lavfi filter', () {
     final values = properties([5])..['option-info/vf'] = '{"choices":[]}';
     expect(

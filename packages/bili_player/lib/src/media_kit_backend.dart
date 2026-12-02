@@ -900,9 +900,8 @@ final class MediaKitBackend
       await operation.wait(_videoOutput.presentHdrIfSupported());
       if (!_videoOutput.hasNativeSurface) {
         try {
-          _requiresVideoColorMapping = configureNativeVideoColor(
-            read: player.getProperty,
-            write: player.setProperty,
+          _requiresVideoColorMapping = _videoOutput.configureAppleTextureColor(
+            player,
             codecHint: _appleCodecHint,
           );
         } on Object {

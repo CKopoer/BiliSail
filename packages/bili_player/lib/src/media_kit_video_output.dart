@@ -16,6 +16,7 @@ import 'background_playback_frame.dart';
 import 'mobile_screen_wake_lock.dart';
 import 'native_video_surface.dart';
 import 'native_hdr_output.dart';
+import 'native_video_color.dart';
 import 'native_player_properties.dart';
 import 'video_composition.dart';
 import 'video_decoder_configuration.dart';
@@ -78,7 +79,7 @@ final class MediaKitVideoOutput
               !_selectingHdr &&
               _sourceFrame?.isCompleted == true;
         }
-        if (_hdrDolby && _hdrProfile != '8' && !_appleTextureMapped) {
+        if (_hdrDolby && !_appleTextureMapped) {
           return false;
         }
       }
@@ -330,13 +331,22 @@ final class MediaKitVideoOutput
     if (usesAppleMetalOutput && !_hdrRetired) {
       if (_hdr.value == null) {
         _appleLayerVisible.value = false;
-        // A legacy texture has no guarded VideoToolbox presentation path.
-        if (_hdrDolby && player.getProperty('hwdec') != 'no') {
-          player.setProperty('file-local-options/hwdec', 'no');
-        }
+        if (_hdrDolby) configureAppleTextureColor(player);
+      } else {
+        _appleTextureMapped = false;
       }
       _refreshReadiness?.call();
     }
+  }
+
+  bool configureAppleTextureColor(mk.Player player, {String? codecHint}) {
+    if (_appleTextureMapped) return true;
+    return _appleTextureMapped = configureNativeVideoColor(
+      read: player.getProperty,
+      write: player.setProperty,
+      appleTexture: true,
+      codecHint: codecHint,
+    );
   }
 
   Future<void> retireHdr() async {
