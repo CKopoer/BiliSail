@@ -163,23 +163,35 @@ Future<void> main() async {
         const OpenOptions(play: false, volume: 0),
       );
       final before = await engine.inspectHardwareDecoder();
-      await engine.seek(const Duration(seconds: 2));
+      await engine.seek(const Duration(seconds: 1));
+      await _waitForFrame(engine, (config) => config['dolbyFrame'] != null);
+      await engine.play();
       await _waitForFrame(
         engine,
         (config) =>
-            config['dolbyFrame'] == null &&
-            (config['videoOutputMatrix'] == 'bt.2020-ncl' ||
-                config['videoOutputMatrix'] == 'dolbyvision') &&
-            (engine.currentSnapshot.position.inMilliseconds - 2000).abs() < 100,
+            engine.currentSnapshot.position.inMilliseconds >= 1700 &&
+            config['dolbyFrame'] == null,
       );
       final after = await engine.inspectHardwareDecoder();
       if ((const bool.fromEnvironment('APPLE_REQUIRE_VT') &&
               before != 'videotoolbox') ||
           after != 'no' ||
-          engine.currentSnapshot.desiredPlaying) {
+          !engine.currentSnapshot.desiredPlaying ||
+          !engine.inspectDiagnostics().hasDecodedAudio) {
         throw StateError(
           'Profile 8 missing-RPU fallback failed ($before -> $after)',
         );
+      }
+      await engine.pause();
+      await engine.seek(const Duration(seconds: 2));
+      final timing = await engine.inspectNativePlaybackTiming(
+        includeRateClocks: true,
+      );
+      if (engine.currentSnapshot.desiredPlaying ||
+          timing.videoPositionSeconds == null ||
+          (timing.videoPositionSeconds! - 2.0).abs() > 0.1 ||
+          await engine.inspectHardwareDecoder() != 'no') {
+        throw StateError('Software fallback lost the paused seek: $timing');
       }
       stdout.writeln('APPLE_DOVI_MISSING before=$before after=$after');
     }
