@@ -183,16 +183,17 @@ Future<void> main() async {
         );
       }
       await engine.pause();
-      await engine.seek(const Duration(seconds: 2));
-      final timing = await engine.inspectNativePlaybackTiming(
-        includeRateClocks: true,
+      await engine.seek(const Duration(milliseconds: 750));
+      final recovered = await _waitForFrame(
+        engine,
+        (config) =>
+            (config['dolbyFrame'] as String?)?.startsWith('0.750000/') == true,
       );
       if (engine.currentSnapshot.desiredPlaying ||
-          timing.videoPositionSeconds == null ||
-          (timing.videoPositionSeconds! - 2.0).abs() > 0.1 ||
           await engine.inspectHardwareDecoder() != 'no') {
-        throw StateError('Software fallback lost the paused seek: $timing');
+        throw StateError('The paused seek left the software decoder');
       }
+      stdout.writeln('APPLE_DOVI_RECOVERED frame=${recovered['dolbyFrame']}');
       stdout.writeln('APPLE_DOVI_MISSING before=$before after=$after');
     }
   } on Object catch (error, stack) {

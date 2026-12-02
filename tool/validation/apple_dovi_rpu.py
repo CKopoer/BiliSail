@@ -59,6 +59,9 @@ def verify(root, log):
         for mode in ("automatic", "software"):
             if len(frames.get((sample, mode), ())) != 5:
                 raise ValueError(f"Missing {sample} {mode} samples")
+    restored = re.search(r"APPLE_DOVI_RECOVERED frame=0\.750000/([0-9a-f]{64})", log)
+    if not restored or restored[1] != expected["p8"][0.75]:
+        raise ValueError("Software seek did not restore the original RPU at 0.75s")
     if "APPLE_DOVI_MISSING" not in log:
         raise ValueError("Missing Profile 8 fallback result")
 
