@@ -34,6 +34,19 @@ class WindowsVideoAssetsTests(unittest.TestCase):
             manager = (dest / "windows/video_output_manager.cc").read_text(encoding="utf-8")
             self.assertNotIn(".detach()", manager)
             self.assertIn("management_tasks_.Post", manager)
+            # Neighbor initialization must not occupy the foreground worker.
+            # Synchronous core reads on either render worker can wait for
+            # the very frame that worker is trying to publish.
+            header = (dest / "windows/video_output.h").read_text(encoding="utf-8")
+            self.assertIn("ThreadPool render_tasks_{1};", header)
+            render = output.split("void VideoOutput::NotifyRender()", 1)[1].split(
+                "void VideoOutput::Render()", 1)[0]
+            self.assertIn("render_tasks_.Post", render)
+            self.assertIn("CheckAndResize();", render)
+            self.assertIn("Render();", render)
+            self.assertIn('mpv_observe_property(handle_, kPause, "pause", MPV_FORMAT_FLAG)', output)
+            self.assertNotIn("mpv_get_property(", output)
+            self.assertNotIn("GetVideoDimensions(", output)
             mailbox = (dest / "windows/mailbox_swap_chain.cc").read_text(encoding="utf-8")
             self.assertIn("has_completed_frame_", mailbox)
             self.assertIn("context4_->Signal", mailbox)

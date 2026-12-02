@@ -1,6 +1,27 @@
 --- a/windows/d3d11_renderer.cc
 +++ b/windows/d3d11_renderer.cc
-@@ -36,20 +36,18 @@ D3D11Renderer::~D3D11Renderer() {
+@@ -13,8 +13,6 @@
+ #pragma comment(lib, "dxgi.lib")
+ #pragma comment(lib, "d3d11.lib")
+ 
+-int D3D11Renderer::instance_count_ = 0;
+-
+ D3D11Renderer::D3D11Renderer(int32_t width, int32_t height,
+                              IDXGIAdapter* flutter_adapter)
+     : width_(width), height_(height) {
+@@ -24,32 +22,28 @@ D3D11Renderer::D3D11Renderer(int32_t width, int32_t height,
+   if (!CreateMailbox()) {
+     throw std::runtime_error("Unable to create mailbox swap chain.");
+   }
+-  instance_count_++;
+ }
+ 
+ D3D11Renderer::~D3D11Renderer() {
+   mailbox_swap_chain_.reset();
+   d3d_11_device_context_.Reset();
+   d3d_11_device_.Reset();
+-  instance_count_--;
+ }
  
  void D3D11Renderer::SetSize(int32_t width, int32_t height) {
    if (width == width_ && height == height_) return;
@@ -28,7 +49,7 @@
    }
  }
  
-@@ -125,13 +123,15 @@ bool D3D11Renderer::CreateD3D11Device(IDXGIAdapter* flutter_adapter) {
+@@ -125,13 +119,15 @@ bool D3D11Renderer::CreateD3D11Device(IDXGIAdapter* flutter_adapter) {
  }
  
  bool D3D11Renderer::CreateMailbox() {
@@ -62,15 +83,18 @@
    HANDLE ConsumerAcquire();
  
    // Returns the DXGI shared HANDLE for the current read slot without
-@@ -91,7 +92,7 @@ class D3D11Renderer {
+@@ -91,9 +92,7 @@ class D3D11Renderer {
    Microsoft::WRL::ComPtr<ID3D11Device> d3d_11_device_;
    Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d_11_device_context_;
  
 -  std::unique_ptr<MailboxSwapChain> mailbox_swap_chain_;
+-
+-  static int instance_count_;
 +  std::shared_ptr<MailboxSwapChain> mailbox_swap_chain_;
- 
-   static int instance_count_;
  };
+ 
+ #endif  // D3D11_RENDERER_H_
+\ No newline at end of file
 --- a/windows/mailbox_swap_chain.cc
 +++ b/windows/mailbox_swap_chain.cc
 @@ -48,9 +48,40 @@ HRESULT MailboxSwapChain::Create(ID3D11Device* device,
@@ -374,21 +398,39 @@
  }  // namespace media_kit_video
 --- a/windows/video_output.cc
 +++ b/windows/video_output.cc
-@@ -18,11 +18,11 @@
+@@ -7,7 +7,6 @@
+ // LICENSE file.
+ 
+ #include "video_output.h"
+-#include "../common/video_dimensions.h"
+ 
+ #include <algorithm>
+ 
+@@ -18,18 +17,15 @@
  #define SW_RENDERING_PIXEL_BUFFER_SIZE \
    (SW_RENDERING_MAX_WIDTH) * (SW_RENDERING_MAX_HEIGHT) * (4)
  
 -VideoOutput::VideoOutput(int64_t handle,
 +VideoOutput::VideoOutput(mpv_handle* client,
                           VideoOutputConfiguration configuration,
-                          flutter::PluginRegistrarWindows* registrar,
-                          ThreadPool* thread_pool_ref)
+-                         flutter::PluginRegistrarWindows* registrar,
+-                         ThreadPool* thread_pool_ref)
 -    : handle_(reinterpret_cast<mpv_handle*>(handle)),
++                         flutter::PluginRegistrarWindows* registrar)
 +    : handle_(client),
        width_(configuration.width),
        height_(configuration.height),
        configuration_(configuration),
-@@ -51,17 +51,30 @@ VideoOutput::VideoOutput(int64_t handle,
+-      registrar_(registrar),
+-      thread_pool_ref_(thread_pool_ref) {
+-  // The constructor must be invoked through the thread pool.
+-  auto future = thread_pool_ref_->Post([&]() {
++      registrar_(registrar) {
++  auto future = render_tasks_.Post([&]() {
+     mpv_set_option_string(handle_, "video-sync", "audio");
+     mpv_set_option_string(handle_, "video-timing-offset", "0");
+     
+@@ -51,17 +47,30 @@ VideoOutput::VideoOutput(int64_t handle,
          // per frame through MPV_RENDER_PARAM_D3D11_FBO in Render().
          mpv_d3d11_init_params init_params = {d3d11_renderer_->device()};
  
@@ -425,7 +467,7 @@
            mpv_render_context_set_update_callback(
                render_context_,
                [](void* context) {
-@@ -100,7 +105,7 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -100,7 +109,7 @@ VideoOutput::VideoOutput(int64_t handle,
        std::cout << "media_kit: VideoOutput: Using S/W rendering." << std::endl;
        // Allocate a "large enough" buffer ahead of time.
        pixel_buffer_ =
@@ -434,26 +476,42 @@
        Resize(width_.value_or(1), height_.value_or(1));
        mpv_render_param params[] = {
            {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
-@@ -120,39 +125,33 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -120,47 +129,59 @@ VideoOutput::VideoOutput(int64_t handle,
    future.wait();
  }
  
-+void VideoOutput::WatchShutdown(std::function<void()> on_shutdown) {
-+  shutdown_watcher_ = std::thread([this, on_shutdown = std::move(on_shutdown)] {
++void VideoOutput::WatchPlayer(std::function<void()> on_shutdown) {
++  static constexpr uint64_t kPause = 1;
++  mpv_observe_property(handle_, kPause, "pause", MPV_FORMAT_FLAG);
++  player_events_ = std::thread([this, on_shutdown = std::move(on_shutdown)] {
 +    while (!destroyed_) {
-+      if (mpv_wait_event(handle_, -1)->event_id == MPV_EVENT_SHUTDOWN) {
++      const auto* event = mpv_wait_event(handle_, -1);
++      if (event->event_id == MPV_EVENT_SHUTDOWN) {
 +        on_shutdown();
 +        return;
 +      }
++      if (event->event_id != MPV_EVENT_PROPERTY_CHANGE ||
++          event->reply_userdata != kPause) {
++        continue;
++      }
++      const auto* property = static_cast<const mpv_event_property*>(event->data);
++      if (property->format != MPV_FORMAT_FLAG || !property->data) continue;
++      const bool paused = *static_cast<const int*>(property->data) != 0;
++      render_tasks_.Post([this, paused] {
++        if (destroyed_ || paused_ == paused) return;
++        paused_ = paused;
++        // Publish the last frame even if its render preceded the pause event.
++        if (paused && render_context_) Render();
++      });
 +    }
 +  });
 +}
 +
  VideoOutput::~VideoOutput() {
    destroyed_ = true;
-+  if (shutdown_watcher_.joinable()) {
++  if (player_events_.joinable()) {
 +    mpv_wakeup(handle_);
-+    shutdown_watcher_.join();
++    player_events_.join();
 +  }
    if (render_context_) {
      // Stop the producer before draining queued tasks that borrow this object.
@@ -486,7 +544,7 @@
 -  thread_pool_ref_->Post([render_context = render_context_]() {
 -    if (render_context) mpv_render_context_free(render_context);
 -  }).wait();
-+  thread_pool_ref_->Post([this] {
++  render_tasks_.Post([this] {
 +    UnregisterTexture();
 +    if (render_context_) mpv_render_context_free(render_context_);
 +    d3d11_renderer_.reset();
@@ -495,16 +553,26 @@
  }
  
  void VideoOutput::NotifyRender() {
-@@ -177,24 +176,38 @@ void VideoOutput::Render() {
+   if (destroyed_) {
+     return;
+   }
+-  thread_pool_ref_->Post(std::bind(&VideoOutput::CheckAndResize, this));
+-  thread_pool_ref_->Post(std::bind(&VideoOutput::Render, this));
++  render_tasks_.Post([this] {
++    CheckAndResize();
++    Render();
++  });
+ }
+ 
+ void VideoOutput::Render() {
+@@ -177,24 +198,36 @@ void VideoOutput::Render() {
        // Publish the slot only if mpv actually rendered into it.
        if (mpv_render_context_render(render_context_, params) >= 0) {
          mpv_render_context_report_swap(render_context_);
 -        d3d11_renderer_->ProducerCommit();
 +        // A paused seek may render only once. Publish that frame without
 +        // requiring another mpv redraw to advance the mailbox.
-+        int paused = 0;
-+        mpv_get_property(handle_, "pause", MPV_FORMAT_FLAG, &paused);
-+        d3d11_renderer_->ProducerCommit(paused != 0);
++        d3d11_renderer_->ProducerCommit(paused_);
 +        if (pending_frame_ && pending_frame_->mailbox->HasCompletedFrame()) {
 +          const auto width = pending_frame_->width;
 +          const auto height = pending_frame_->height;
@@ -540,13 +608,13 @@
      }
      try {
        // Notify Flutter that a new frame is available.
-@@ -207,8 +220,16 @@ void VideoOutput::Render() {
+@@ -207,13 +240,21 @@ void VideoOutput::Render() {
  
  void VideoOutput::SetTextureUpdateCallback(
      std::function<void(int64_t, int64_t, int64_t)> callback) {
 -  texture_update_callback_ = callback;
 -  texture_update_callback_(texture_id_, GetVideoWidth(), GetVideoHeight());
-+  thread_pool_ref_->Post([this, callback = std::move(callback)] {
++  render_tasks_.Post([this, callback = std::move(callback)] {
 +    texture_update_callback_ = callback;
 +    const auto visible = std::atomic_load(&hardware_output_->visible);
 +    if (d3d11_renderer_ && !visible) {
@@ -559,7 +627,13 @@
  }
  
  void VideoOutput::SetSize(std::optional<int64_t> width,
-@@ -242,6 +263,10 @@ void VideoOutput::SetSize(std::optional<int64_t> width,
+                           std::optional<int64_t> height) {
+-  thread_pool_ref_->Post([&, width, height]() {
++  render_tasks_.Post([&, width, height]() {
+     if (width.has_value()) {
+       // H/W
+       if (d3d11_renderer_ != nullptr) {
+@@ -242,12 +283,19 @@ void VideoOutput::SetSize(std::optional<int64_t> width,
      } else {
        height_ = std::nullopt;
      }
@@ -570,7 +644,17 @@
    });
  }
  
-@@ -258,8 +283,8 @@ void VideoOutput::CheckAndResize() {
+ void VideoOutput::CheckAndResize() {
+   // Check if a new texture with different dimensions is needed.
+-  auto required_width = GetVideoWidth(), required_height = GetVideoHeight();
++  // NativeVideoController sends display dimensions (including rotation) via
++  // SetSize. A synchronous core query here can wait on this very render task.
++  const auto required_width = width_.value_or(0);
++  const auto required_height = height_.value_or(0);
+   if (required_width < 1 || required_height < 1) {
+     // Invalid.
+     return;
+@@ -258,8 +306,8 @@ void VideoOutput::CheckAndResize() {
      current_height = d3d11_renderer_->height();
    }
    if (pixel_buffer_ != nullptr) {
@@ -581,7 +665,7 @@
    }
    // Currently rendered video output dimensions.
    // Either H/W or S/W rendered.
-@@ -273,110 +298,57 @@ void VideoOutput::CheckAndResize() {
+@@ -273,150 +321,53 @@ void VideoOutput::CheckAndResize() {
  }
  
  void VideoOutput::Resize(int64_t required_width, int64_t required_height) {
@@ -715,44 +799,63 @@
 -    texture_variants_.emplace(
 -        std::make_pair(texture_id_, std::move(texture_variant)));
 -    // Notify public texture update callback.
-+  }
-+  }
+-    texture_update_callback_(texture_id_, required_width, required_height);
+   }
+-}
+-
+-int64_t VideoOutput::GetVideoWidth() {
+-  // Fixed width.
+-  if (width_) {
+-    return width_.value();
+-  }
+-  // Video resolution dependent width.
+-  const auto [width, height] = media_kit::GetVideoDimensions(handle_);
+-
+-  if (pixel_buffer_ != nullptr) {
+-    // Make sure |width| & |height| fit between |SW_RENDERING_MAX_WIDTH| &
+-    // |SW_RENDERING_MAX_HEIGHT| while maintaining aspect-ratio.
+-    if (width >= SW_RENDERING_MAX_WIDTH) {
+-      return SW_RENDERING_MAX_WIDTH;
+-    }
+-    if (height >= SW_RENDERING_MAX_HEIGHT) {
+-      return width / height * SW_RENDERING_MAX_HEIGHT;
+-    }
+   }
+-
+-  return width;
+-}
+-
+-int64_t VideoOutput::GetVideoHeight() {
+-  // Fixed height.
+-  if (height_) {
+-    return height_.value();
 +  if (!texture_id_) {
 +    texture_id_ = registrar_->texture_registrar()->RegisterTexture(texture_.get());
-+  }
-+  if (!d3d11_renderer_) {
-     texture_update_callback_(texture_id_, required_width, required_height);
    }
- }
+-  // Video resolution dependent height.
+-  const auto [width, height] = media_kit::GetVideoDimensions(handle_);
+-
+-  if (pixel_buffer_ != NULL) {
+-    // Make sure |width| & |height| fit between |SW_RENDERING_MAX_WIDTH| &
+-    // |SW_RENDERING_MAX_HEIGHT| while maintaining aspect-ratio.
+-    if (height >= SW_RENDERING_MAX_HEIGHT) {
+-      return SW_RENDERING_MAX_HEIGHT;
+-    }
+-    if (width >= SW_RENDERING_MAX_WIDTH) {
+-      return height / width * SW_RENDERING_MAX_WIDTH;
+-    }
++  if (!d3d11_renderer_) {
++    texture_update_callback_(texture_id_, required_width, required_height);
+   }
++}
  
+-  return height;
 +void VideoOutput::UnregisterTexture() {
 +  if (!texture_) return;
 +  registrar_->texture_registrar()->UnregisterTexture(
 +      texture_id_, [texture = std::move(texture_)] {});
 +  texture_id_ = 0;
-+}
-+
- int64_t VideoOutput::GetVideoWidth() {
-   // Fixed width.
-   if (width_) {
-@@ -392,7 +364,7 @@ int64_t VideoOutput::GetVideoWidth() {
-       return SW_RENDERING_MAX_WIDTH;
-     }
-     if (height >= SW_RENDERING_MAX_HEIGHT) {
--      return width / height * SW_RENDERING_MAX_HEIGHT;
-+      return width * SW_RENDERING_MAX_HEIGHT / height;
-     }
-   }
- 
-@@ -414,7 +386,7 @@ int64_t VideoOutput::GetVideoHeight() {
-       return SW_RENDERING_MAX_HEIGHT;
-     }
-     if (width >= SW_RENDERING_MAX_WIDTH) {
--      return height / width * SW_RENDERING_MAX_WIDTH;
-+      return height * SW_RENDERING_MAX_WIDTH / width;
-     }
-   }
- 
+ }
 --- a/windows/video_output.h
 +++ b/windows/video_output.h
 @@ -48,7 +48,7 @@ class VideoOutput {
@@ -764,7 +867,7 @@
      }
      return width_.value_or(1);
    }
-@@ -59,18 +59,21 @@ class VideoOutput {
+@@ -59,18 +59,20 @@ class VideoOutput {
      }
      // S/W
      if (pixel_buffer_ != nullptr && texture_id_) {
@@ -777,28 +880,38 @@
 -  VideoOutput(int64_t handle,
 +  VideoOutput(mpv_handle* client,
                VideoOutputConfiguration configuration,
-               flutter::PluginRegistrarWindows* registrar,
-               ThreadPool* thread_pool_ref);
+-              flutter::PluginRegistrarWindows* registrar,
+-              ThreadPool* thread_pool_ref);
++              flutter::PluginRegistrarWindows* registrar);
  
    ~VideoOutput();
  
-+  void WatchShutdown(std::function<void()> on_shutdown);
++  void WatchPlayer(std::function<void()> on_shutdown);
 +  bool Owns(mpv_handle* client) const { return handle_ == client; }
 +
    void SetTextureUpdateCallback(
        std::function<void(int64_t, int64_t, int64_t)> callback);
  
-@@ -93,6 +96,9 @@ class VideoOutput {
+@@ -85,44 +87,65 @@ class VideoOutput {
+ 
+   void Resize(int64_t required_width, int64_t required_height);
+ 
+-  int64_t GetVideoWidth();
+-
+-  int64_t GetVideoHeight();
+-
+   std::optional<int64_t> height_ = std::nullopt;
    std::optional<int64_t> width_ = std::nullopt;
    VideoOutputConfiguration configuration_ = VideoOutputConfiguration{};
  
 +  // A dedicated weak client keeps libmpv alive until its renderer is free,
 +  // even when a Dart isolate is terminated without calling Dispose.
-+  std::thread shutdown_watcher_;
++  std::thread player_events_;
    mpv_handle* handle_ = nullptr;
    mpv_render_context* render_context_ = nullptr;
    int64_t texture_id_ = 0;
-@@ -101,23 +107,41 @@ class VideoOutput {
+   flutter::PluginRegistrarWindows* registrar_ = nullptr;
+-  ThreadPool* thread_pool_ref_ = nullptr;
    // Stop queued callbacks before draining and freeing their borrowed resources.
    std::atomic<bool> destroyed_{false};
  
@@ -857,9 +970,19 @@
  
    // Public notifier. This is called when a new texture is registered & texture
    // ID is changed. Only happens when video output resolution changes.
+   std::function<void(int64_t, int64_t, int64_t)> texture_update_callback_ =
+       [](int64_t, int64_t, int64_t) {};
++
++  bool paused_ = true;
++  // Keep this output's D3D11 context on one worker. Opening a neighbor must
++  // not queue its device and renderer initialization ahead of visible frames.
++  ThreadPool render_tasks_{1};
+ };
+ 
+ #endif  // VIDEO_OUTPUT_H_
 --- a/windows/video_output_manager.cc
 +++ b/windows/video_output_manager.cc
-@@ -12,42 +12,53 @@ VideoOutputManager::VideoOutputManager(
+@@ -12,42 +12,54 @@ VideoOutputManager::VideoOutputManager(
      flutter::PluginRegistrarWindows* registrar)
      : registrar_(registrar) {}
  
@@ -875,21 +998,23 @@
 -          handle, configuration, registrar_, thread_pool_.get());
 -      instance->SetTextureUpdateCallback(texture_update_callback);
 -      video_outputs_.insert(std::make_pair(handle, std::move(instance)));
-+  auto* client = mpv_create_weak_client(reinterpret_cast<mpv_handle*>(handle), nullptr);
-+  if (!client) return false;
-+  management_tasks_.Post([=]() {
-+    if (video_outputs_.count(handle)) {
-+      mpv_destroy(client);
-+      return;
-     }
+-    }
 -  }).detach();
-+    auto instance = std::make_unique<VideoOutput>(
-+        client, configuration, registrar_, thread_pool_.get());
-+    instance->SetTextureUpdateCallback(texture_update_callback);
-+    instance->WatchShutdown([this, handle, client] {
-+      management_tasks_.Post([this, handle, client] {
++  std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> client(
++      mpv_create_weak_client(reinterpret_cast<mpv_handle*>(handle), nullptr),
++      &mpv_destroy);
++  if (!client) return false;
++  management_tasks_.Post([this, handle, configuration, client = std::move(client),
++                          callback = std::move(texture_update_callback)]() mutable {
++    if (video_outputs_.count(handle)) return;
++    auto instance = std::make_unique<VideoOutput>(client.get(), configuration, registrar_);
++    // Transfer the weak handle only after the output and its worker exist.
++    auto* identity = client.release();
++    instance->SetTextureUpdateCallback(std::move(callback));
++    instance->WatchPlayer([this, handle, identity] {
++      management_tasks_.Post([this, handle, identity] {
 +        auto output = video_outputs_.find(handle);
-+        if (output != video_outputs_.end() && output->second->Owns(client)) {
++        if (output != video_outputs_.end() && output->second->Owns(identity)) {
 +          video_outputs_.erase(output);
 +        }
 +      });
@@ -941,12 +1066,60 @@
        int64_t handle,
        VideoOutputConfiguration configuration,
        std::function<void(int64_t, int64_t, int64_t)> texture_update_callback);
-@@ -35,7 +35,7 @@ class VideoOutputManager {
+@@ -35,9 +35,7 @@ class VideoOutputManager {
    ~VideoOutputManager();
  
   private:
 -  std::mutex mutex_ = std::mutex();
+-  // D3D11 and mpv rendering share one worker; destruction drains its queue.
+-  std::unique_ptr<ThreadPool> thread_pool_ = std::make_unique<ThreadPool>(1);
 +  ThreadPool management_tasks_{1};
-   // D3D11 and mpv rendering share one worker; destruction drains its queue.
-   std::unique_ptr<ThreadPool> thread_pool_ = std::make_unique<ThreadPool>(1);
    flutter::PluginRegistrarWindows* registrar_ = nullptr;
+   std::unordered_map<int64_t, std::unique_ptr<VideoOutput>> video_outputs_ = {};
+ };
+--- a/common/mpv/include/media_kit_mpv.h
++++ b/common/mpv/include/media_kit_mpv.h
+@@ -10,6 +10,7 @@ extern "C" {
+ // success, -1 on a missing library/symbol, -2 if a different mpv is already bound.
+ int media_kit_mpv_initialize(const char *path);
+ mpv_handle *media_kit_mpv_create_weak_client(mpv_handle *h, const char *n);
++int media_kit_mpv_observe_property(mpv_handle *h, uint64_t id, const char *name, mpv_format format);
+ void media_kit_mpv_destroy(mpv_handle *h);
+ mpv_event *media_kit_mpv_wait_event(mpv_handle *h, double timeout);
+ void media_kit_mpv_wakeup(mpv_handle *h);
+@@ -31,6 +32,7 @@ void media_kit_mpv_render_context_set_update_callback(mpv_render_context *contex
+ 
+ #ifndef MEDIA_KIT_MPV_IMPLEMENTATION
+ #define mpv_create_weak_client media_kit_mpv_create_weak_client
++#define mpv_observe_property media_kit_mpv_observe_property
+ #define mpv_destroy media_kit_mpv_destroy
+ #define mpv_wait_event media_kit_mpv_wait_event
+ #define mpv_wakeup media_kit_mpv_wakeup
+--- a/common/mpv/media_kit_mpv.c
++++ b/common/mpv/media_kit_mpv.c
+@@ -31,6 +31,7 @@ static library_handle open_library(const char *path) { return dlopen(path, RTLD_
+ 
+ typedef struct {
+     mpv_handle *(*create_weak_client)(mpv_handle *h, const char *n);
++    int (*observe_property)(mpv_handle *, uint64_t, const char *, mpv_format);
+     void (*destroy)(mpv_handle *h);
+     mpv_event *(*wait_event)(mpv_handle *h, double timeout);
+     void (*wakeup)(mpv_handle *h);
+@@ -68,6 +69,7 @@ int media_kit_mpv_initialize(const char *path) {
+     memcpy(&next.name, &symbol, sizeof(symbol)); \
+ } while (0)
+     LOAD(create_weak_client);
++    LOAD(observe_property);
+     LOAD(destroy);
+     LOAD(wait_event);
+     LOAD(wakeup);
+@@ -90,6 +92,9 @@ int media_kit_mpv_initialize(const char *path) {
+ }
+ 
+ mpv_handle *media_kit_mpv_create_weak_client(mpv_handle *h, const char *n) { return api.create_weak_client(h, n); }
++int media_kit_mpv_observe_property(mpv_handle *h, uint64_t id, const char *name, mpv_format format) {
++    return api.observe_property(h, id, name, format);
++}
+ void media_kit_mpv_destroy(mpv_handle *h) { api.destroy(h); }
+ mpv_event *media_kit_mpv_wait_event(mpv_handle *h, double timeout) { return api.wait_event(h, timeout); }
+ void media_kit_mpv_wakeup(mpv_handle *h) { api.wakeup(h); }

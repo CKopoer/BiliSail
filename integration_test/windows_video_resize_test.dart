@@ -95,7 +95,7 @@ void main() {
       final textureId = tester.widget<Texture>(find.byType(Texture)).textureId;
       final outputWidths = <int?>{};
 
-      Future<void> checkFrame() async {
+      Future<int> checkFrame() async {
         expect(tester.state(find.byType(VideoSurface)), same(state));
         expect(
           tester.widget<Texture>(find.byType(Texture)).textureId,
@@ -127,10 +127,14 @@ void main() {
             greaterThan(100),
             reason: 'Video frame must not be black',
           );
+          expect(tester.takeException(), isNull);
+          return Object.hashAll([
+            for (var i = 0; i < pixels.lengthInBytes; i += 256)
+              pixels.getUint32(i),
+          ]);
         } finally {
           image.dispose();
         }
-        expect(tester.takeException(), isNull);
       }
 
       Future<void> checkLayoutTransition() async {
@@ -143,6 +147,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         await checkFrame();
       }
+
+      final initialFrame = await checkFrame();
+      await _withFrames(tester, engine.seek(const Duration(seconds: 3)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(engine.currentSnapshot.desiredPlaying, isFalse);
+      expect(
+        await checkFrame(),
+        isNot(initialFrame),
+        reason: 'A paused seek must publish its new frame without playing',
+      );
 
       for (final playing in [false, true]) {
         if (playing) await _withFrames(tester, engine.play());
