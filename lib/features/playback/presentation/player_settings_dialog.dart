@@ -376,20 +376,32 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                             onDriver: (driver) => unawaited(
                               _update(
                                 (c) => c.copyWith(
-                                  androidAudioOutput: (
-                                    driver: driver,
-                                    mode: c.androidAudioOutput.mode,
-                                  ),
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(driver: driver),
                                 ),
                               ),
                             ),
                             onMode: (mode) => unawaited(
                               _update(
                                 (c) => c.copyWith(
-                                  androidAudioOutput: (
-                                    driver: c.androidAudioOutput.driver,
-                                    mode: mode,
-                                  ),
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(mode: mode),
+                                ),
+                              ),
+                            ),
+                            onAAudioMode: (mode) => unawaited(
+                              _update(
+                                (c) => c.copyWith(
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(aaudioMode: mode),
+                                ),
+                              ),
+                            ),
+                            onAudioTrackMode: (mode) => unawaited(
+                              _update(
+                                (c) => c.copyWith(
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(audioTrackMode: mode),
                                 ),
                               ),
                             ),

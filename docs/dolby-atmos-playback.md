@@ -4,9 +4,11 @@
 
 ## Android 普通音频输出
 
-播放器设置和全局播放设置共用音频输出偏好。Auto 按 OpenSL ES、AAudio、AudioTrack 的顺序尝试，指定输出时只请求所选驱动。OpenSL ES 默认请求 LATENCY，也支持 NONE、LATENCY_EFFECTS 和 POWER_SAVING。切换时由当前 mpv 实例重新打开音频输出，实时播放信息分别显示请求值和 Android 在初始化后返回的实际模式。系统没有返回有效模式时显示「—」，使用其他 mpv 输出时显示「不适用」。Media3 成功接管 JOC 音轨时直接显示系统 AudioTrack，回退到 mpv 时应用普通音频偏好。
+播放器设置和全局播放设置共用音频输出偏好。Auto 按 AAudio、OpenSL ES、AudioTrack 的顺序尝试，指定输出时只请求所选驱动。AAudio 和 AudioTrack 各自保存「系统默认」「低延迟」「省电」，旧设置缺少对应字段时使用系统默认。OpenSL ES 默认请求 LATENCY，也支持 NONE、LATENCY_EFFECTS 和 POWER_SAVING。切换驱动或调整正在使用的驱动模式时，当前 mpv 实例重新打开音频输出。实时播放信息显示 OpenSL ES 的请求值和 Android 回报值。系统没有返回有效模式时显示「—」，使用其他 mpv 输出时显示「不适用」。
 
-Android 构建沿用 [Predidit v1.3.1 的 LGPL 配方](https://github.com/Predidit/libmpv-android-video-build/tree/0443048272a511d7a990a2a3d5ca6bbaf55a869a)，在固定的 mpv 提交 `c3ac7f39514c7f45bc38a18e66887240539ee33c` 上应用[性能模式补丁](../android/native/mpv/opensles-performance.patch)和[输出设备恢复补丁](../android/native/mpv/audio-route-recovery.patch)。首次打包需要可运行 Linux 容器的 Docker Buildx；Gradle 只构建目标 ABI，将结果缓存于应用构建目录。后续 Dart 或界面变更复用同一原生库。完整源码配方见 [Dockerfile](../android/native/mpv/Dockerfile)。本次单元验证覆盖配置和系统回读值的展示；外放低频、路由及真机切换效果需要设备验证。
+AudioTrack 的低延迟和省电通过 Android 8.0 起提供的 Builder 接口请求，仅用于 mpv 的 PCM 输出。接口不可用或按请求创建失败时使用原构造方式。AAudio 和 AudioTrack 的实际效果取决于系统、音轨格式和输出设备。Media3 成功接管 JOC 音轨时直接显示系统 AudioTrack，回退到 mpv 时应用普通音频偏好。[Android AudioTrack API](https://developer.android.com/reference/android/media/AudioTrack.Builder#setPerformanceMode(int))
+
+Android 构建沿用 [Predidit v1.3.1 的 LGPL 配方](https://github.com/Predidit/libmpv-android-video-build/tree/0443048272a511d7a990a2a3d5ca6bbaf55a869a)，在固定的 mpv 提交 `c3ac7f39514c7f45bc38a18e66887240539ee33c` 上应用 [OpenSL ES 性能模式补丁](../android/native/mpv/opensles-performance.patch)、[AudioTrack 性能模式补丁](../android/native/mpv/audiotrack-performance.patch)和[输出设备恢复补丁](../android/native/mpv/audio-route-recovery.patch)。首次打包需要可运行 Linux 容器的 Docker Buildx。Gradle 只构建目标 ABI，将结果缓存于应用构建目录。后续 Dart 或界面变更复用同一原生库。完整源码配方见 [Dockerfile](../android/native/mpv/Dockerfile)。外放低频、路由及真机切换效果需要设备验证。
 
 AAudio 遇到不受支持的声道布局时逐级尝试，最低可到立体声和单声道。初始化失败会关闭已创建的流并释放库，等待设备状态变化有超时。OpenSL ES 在创建输出前初始化回调锁，缓冲队列报告设备或控制权丢失时请求重新打开。AudioTrack 写入返回 `ERROR_DEAD_OBJECT` 时，工作线程退出，由 mpv 重新打开输出并启动播放时钟。Android arm64 安装包已从该配方重新编译。[构建记录](https://github.com/CKopoer/BiliSail/actions/runs/46229691803/job/141243122676)
 

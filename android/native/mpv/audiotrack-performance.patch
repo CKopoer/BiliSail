@@ -1,0 +1,139 @@
+diff --git a/audio/out/ao_audiotrack.c b/audio/out/ao_audiotrack.c
+index f483ccc8..10c3709e 100644
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -33,6 +33,13 @@
+ static mp_static_mutex jni_static_lock = MP_STATIC_MUTEX_INITIALIZER;
+ static int jni_static_use_count = 0;
+
++// Android AudioTrack.PERFORMANCE_MODE_* constants (API 26).
++enum {
++    PERFORMANCE_NONE,
++    PERFORMANCE_LOW_LATENCY,
++    PERFORMANCE_POWER_SAVING,
++};
++
+ struct priv {
+     jobject audiotrack;
+     jint samplerate;
+@@ -59,6 +66,7 @@ struct priv {
+
+     bool cfg_pcm_float;
+     int cfg_session_id;
++    int cfg_performance_mode;
+
+     bool thread_terminate;
+     bool thread_created;
+@@ -147,6 +155,31 @@ static const struct MPJniField AudioTrack_mapping[] = {
+ };
+ #undef OFFSET
+
++struct JNIAudioTrackBuilder {
++    jclass clazz;
++    jmethodID ctor;
++    jmethodID setAudioAttributes;
++    jmethodID setAudioFormat;
++    jmethodID setBufferSizeInBytes;
++    jmethodID setSessionId;
++    jmethodID setPerformanceMode;
++    jmethodID build;
++};
++
++#define OFFSET(member) offsetof(struct JNIAudioTrackBuilder, member)
++static const struct MPJniField AudioTrackBuilder_mapping[] = {
++    {"android/media/AudioTrack$Builder", NULL, MP_JNI_CLASS, OFFSET(clazz), 0},
++    {"<init>", "()V", MP_JNI_METHOD, OFFSET(ctor), 1},
++    {"setAudioAttributes", "(Landroid/media/AudioAttributes;)Landroid/media/AudioTrack$Builder;", MP_JNI_METHOD, OFFSET(setAudioAttributes), 1},
++    {"setAudioFormat", "(Landroid/media/AudioFormat;)Landroid/media/AudioTrack$Builder;", MP_JNI_METHOD, OFFSET(setAudioFormat), 1},
++    {"setBufferSizeInBytes", "(I)Landroid/media/AudioTrack$Builder;", MP_JNI_METHOD, OFFSET(setBufferSizeInBytes), 1},
++    {"setSessionId", "(I)Landroid/media/AudioTrack$Builder;", MP_JNI_METHOD, OFFSET(setSessionId), 1},
++    {"setPerformanceMode", "(I)Landroid/media/AudioTrack$Builder;", MP_JNI_METHOD, OFFSET(setPerformanceMode), 0},
++    {"build", "()Landroid/media/AudioTrack;", MP_JNI_METHOD, OFFSET(build), 1},
++    {0},
++};
++#undef OFFSET
++
+ static struct JNIAudioAttributes {
+     jclass clazz;
+     jint CONTENT_TYPE_MOVIE;
+@@ -279,6 +312,37 @@ static const struct {
+ };
+ #undef ENTRY
+
++static jobject new_performance_track(struct ao *ao, JNIEnv *env,
++                                    jobject attributes, jobject format)
++{
++    struct priv *p = ao->priv;
++    struct JNIAudioTrackBuilder api = {0};
++    jobject track = NULL;
++
++    if ((*env)->PushLocalFrame(env, 8) < 0) {
++        MP_JNI_EXCEPTION_CHECK();
++        return NULL;
++    }
++    if (mp_jni_init_jfields(env, &api, AudioTrackBuilder_mapping, 0, ao->log) < 0 ||
++        !api.setPerformanceMode)
++        goto done;
++
++    // The builder defaults to MODE_STREAM, as used by the constructor below.
++    jobject builder = MP_JNI_NEW(api.clazz, api.ctor);
++    if (builder &&
++        MP_JNI_CALL_OBJECT(builder, api.setAudioAttributes, attributes) &&
++        MP_JNI_CALL_OBJECT(builder, api.setAudioFormat, format) &&
++        MP_JNI_CALL_OBJECT(builder, api.setBufferSizeInBytes, p->size) &&
++        MP_JNI_CALL_OBJECT(builder, api.setSessionId, p->cfg_session_id) &&
++        MP_JNI_CALL_OBJECT(builder, api.setPerformanceMode, p->cfg_performance_mode))
++        track = MP_JNI_CALL_OBJECT(builder, api.build);
++
++done:
++    if (MP_JNI_EXCEPTION_CHECK() < 0)
++        track = NULL;
++    return (*env)->PopLocalFrame(env, track);
++}
++
+ static int AudioTrack_New(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+@@ -313,15 +377,22 @@ static int AudioTrack_New(struct ao *ao)
+         jobject attr = MP_JNI_CALL_OBJECT(attr_builder, AudioAttributesBuilder.build);
+         MP_JNI_LOCAL_FREEP(&attr_builder);
+
+-        audiotrack = MP_JNI_NEW(
+-            AudioTrack.clazz,
+-            AudioTrack.ctorV21,
+-            attr,
+-            format,
+-            p->size,
+-            AudioTrack.MODE_STREAM,
+-            p->cfg_session_id
+-        );
++        if (attr && format && !af_fmt_is_spdif(ao->format) &&
++            p->cfg_performance_mode != PERFORMANCE_NONE) {
++            audiotrack = new_performance_track(ao, env, attr, format);
++            if (!audiotrack)
++                MP_VERBOSE(ao, "AudioTrack performance mode unavailable, using default\n");
++        }
++        if (!audiotrack)
++            audiotrack = MP_JNI_NEW(
++                AudioTrack.clazz,
++                AudioTrack.ctorV21,
++                attr,
++                format,
++                p->size,
++                AudioTrack.MODE_STREAM,
++                p->cfg_session_id
++            );
+
+         MP_JNI_LOCAL_FREEP(&format);
+         MP_JNI_LOCAL_FREEP(&attr);
+@@ -850,6 +921,10 @@ const struct ao_driver audio_out_audiotrack = {
+     .options   = (const struct m_option[]) {
+         {"pcm-float", OPT_BOOL(cfg_pcm_float)},
+         {"session-id", OPT_INT(cfg_session_id)},
++        {"performance-mode", OPT_CHOICE(cfg_performance_mode,
++            {"none", PERFORMANCE_NONE},
++            {"low-latency", PERFORMANCE_LOW_LATENCY},
++            {"power-saving", PERFORMANCE_POWER_SAVING})},
+         {0}
+     },
+     .options_prefix = "audiotrack",

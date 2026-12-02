@@ -615,13 +615,12 @@ void main() {
         accountScope: () => 'guest',
       );
       addTearDown(session.close);
-      const first = (
+      final first = defaultAndroidAudioOutput.copyWith(
         driver: AndroidAudioDriver.opensles,
         mode: OpenSlPerformanceMode.none,
       );
-      const second = (
-        driver: AndroidAudioDriver.auto,
-        mode: OpenSlPerformanceMode.latencyEffects,
+      final second = defaultAndroidAudioOutput.copyWith(
+        aaudioMode: AndroidAudioPerformanceMode.lowLatency,
       );
       session.configureSettings(AppSettings(androidAudioOutput: first));
       final gate = engine.nextOpen = Completer<void>();

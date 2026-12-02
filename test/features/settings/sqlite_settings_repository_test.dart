@@ -21,7 +21,12 @@ void main() {
       );
       for (final driver in AndroidAudioDriver.values) {
         for (final mode in OpenSlPerformanceMode.values) {
-          final selection = (driver: driver, mode: mode);
+          final selection = defaultAndroidAudioOutput.copyWith(
+            driver: driver,
+            mode: mode,
+            aaudioMode: AndroidAudioPerformanceMode.lowLatency,
+            audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
+          );
           await repository.save(
             (await repository.load()).copyWith(androidAudioOutput: selection),
           );
@@ -37,18 +42,22 @@ void main() {
         'preferences.v1',
         '{"schemaVersion":60,"androidAudioDriver":false,"openSlPerformanceMode":"none"}',
       );
-      expect((await repository.load()).androidAudioOutput, (
-        driver: AndroidAudioDriver.auto,
-        mode: OpenSlPerformanceMode.none,
-      ));
+      expect(
+        (await repository.load()).androidAudioOutput,
+        defaultAndroidAudioOutput.copyWith(mode: OpenSlPerformanceMode.none),
+      );
       await database.writeSetting(
         'preferences.v1',
-        '{"androidAudioDriver":"audiotrack","openSlPerformanceMode":"future"}',
+        '{"androidAudioDriver":"audiotrack","openSlPerformanceMode":"future",'
+            '"aaudioPerformanceMode":false,"audioTrackPerformanceMode":"lowLatency"}',
       );
-      expect((await repository.load()).androidAudioOutput, (
-        driver: AndroidAudioDriver.audiotrack,
-        mode: OpenSlPerformanceMode.latency,
-      ));
+      expect(
+        (await repository.load()).androidAudioOutput,
+        defaultAndroidAudioOutput.copyWith(
+          driver: AndroidAudioDriver.audiotrack,
+          audioTrackMode: AndroidAudioPerformanceMode.lowLatency,
+        ),
+      );
     },
   );
 
@@ -171,7 +180,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 68);
+        expect(snapshot['schemaVersion'], 69);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1344,7 +1353,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 68,
+        'schemaVersion': 69,
         'font': 'douyinSans',
       });
 

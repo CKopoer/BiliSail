@@ -130,10 +130,18 @@ void main() {
         (
           'Android audio device',
           _dash(),
-          const OpenOptions(
-            androidAudioOutput: (
+          OpenOptions(
+            androidAudioOutput: defaultAndroidAudioOutput.copyWith(
               driver: AndroidAudioDriver.audiotrack,
-              mode: OpenSlPerformanceMode.latency,
+            ),
+          ),
+        ),
+        (
+          'Android audio performance mode',
+          _dash(),
+          OpenOptions(
+            androidAudioOutput: defaultAndroidAudioOutput.copyWith(
+              aaudioMode: AndroidAudioPerformanceMode.lowLatency,
             ),
           ),
         ),

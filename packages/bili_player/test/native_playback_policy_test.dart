@@ -6,21 +6,20 @@ import 'package:bili_player/src/native_readiness.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('changing the driver or an active OpenSL mode reloads once', () async {
+  test('changing the driver or its active mode reloads once', () async {
     final properties = {
-      'ao': 'opensles,aaudio,audiotrack',
+      'ao': 'aaudio,opensles,audiotrack',
       'current-ao': 'opensles',
       'opensles-performance-mode': 'LATENCY',
+      'aaudio-performance-mode': 'none',
+      'audiotrack-performance-mode': 'none',
     };
     final changes = <String>[];
-    Future<void> apply(
-      AndroidAudioDriver driver,
-      OpenSlPerformanceMode mode,
-    ) async {
+    Future<void> apply(AndroidAudioOutput output) async {
       changes.clear();
       await applyAndroidAudioOutput(
-        (driver: driver, mode: mode),
-        read: (k) => properties[k]!,
+        output,
+        read: (k) => properties[k] ?? '',
         write: (k, v) {
           properties[k] = v;
           changes.add('$k=$v');
@@ -29,9 +28,11 @@ void main() {
       );
     }
 
-    await apply(AndroidAudioDriver.auto, OpenSlPerformanceMode.latency);
+    await apply(defaultAndroidAudioOutput);
     expect(changes, isEmpty);
-    await apply(AndroidAudioDriver.auto, OpenSlPerformanceMode.none);
+    await apply(
+      defaultAndroidAudioOutput.copyWith(mode: OpenSlPerformanceMode.none),
+    );
     expect(changes, ['opensles-performance-mode=NONE', 'reload']);
     for (final driver in [
       AndroidAudioDriver.aaudio,
@@ -39,13 +40,38 @@ void main() {
       AndroidAudioDriver.opensles,
       AndroidAudioDriver.auto,
     ]) {
-      await apply(driver, OpenSlPerformanceMode.powerSaving);
+      await apply(
+        defaultAndroidAudioOutput.copyWith(
+          driver: driver,
+          mode: OpenSlPerformanceMode.powerSaving,
+        ),
+      );
       expect(changes.last, 'ao=${driver.mpvValue}');
       expect(changes, isNot(contains('reload')));
     }
     properties['current-ao'] = 'aaudio';
-    await apply(AndroidAudioDriver.auto, OpenSlPerformanceMode.latencyEffects);
-    expect(changes, ['opensles-performance-mode=LATENCY_EFFECTS']);
+    final custom = defaultAndroidAudioOutput.copyWith(
+      mode: OpenSlPerformanceMode.latencyEffects,
+      aaudioMode: AndroidAudioPerformanceMode.lowLatency,
+      audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
+    );
+    await apply(custom);
+    expect(changes, [
+      'aaudio-performance-mode=low-latency',
+      'opensles-performance-mode=LATENCY_EFFECTS',
+      'audiotrack-performance-mode=power-saving',
+      'reload',
+    ]);
+    await apply(
+      custom.copyWith(audioTrackMode: AndroidAudioPerformanceMode.lowLatency),
+    );
+    expect(changes, ['audiotrack-performance-mode=low-latency']);
+    properties['current-ao'] = 'audiotrack';
+    await apply(custom);
+    expect(changes, ['audiotrack-performance-mode=power-saving', 'reload']);
+    properties.remove('audiotrack-performance-mode');
+    await apply(custom);
+    expect(changes, isEmpty);
   });
 
   for (final platform in ['android', 'macos', 'other']) {
@@ -89,7 +115,7 @@ void main() {
           expect(writes, isNot(contains('audio-spdif')));
           expect(
             values['ao'],
-            android ? 'opensles,aaudio,audiotrack' : 'opensles',
+            android ? 'aaudio,opensles,audiotrack' : 'opensles',
           );
           expect(values['hr-seek'], 'default');
           expect(values['hr-seek-framedrop'], 'yes');

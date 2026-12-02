@@ -795,15 +795,35 @@ final class _SettingsCategoryPageState
                               },
                               (driver) => controller.update(
                                 (c) => c.copyWith(
-                                  androidAudioOutput: (
-                                    driver: driver,
-                                    mode: c.androidAudioOutput.mode,
-                                  ),
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(driver: driver),
                                 ),
                               ),
                             ),
                             Text(
                               s.androidAudioOutput.driverHint,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            _choices(
+                              'AAudio 性能模式',
+                              s.androidAudioOutput.aaudioMode,
+                              {
+                                for (final mode
+                                    in AndroidAudioPerformanceMode.values)
+                                  mode: mode.label,
+                              },
+                              (mode) => controller.update(
+                                (c) => c.copyWith(
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(aaudioMode: mode),
+                                ),
+                              ),
+                              enabled: s.androidAudioOutput.driver.allows(
+                                AndroidAudioDriver.aaudio,
+                              ),
+                            ),
+                            Text(
+                              s.androidAudioOutput.aaudioModeHint,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                             _choices(
@@ -815,16 +835,38 @@ final class _SettingsCategoryPageState
                               },
                               (mode) => controller.update(
                                 (c) => c.copyWith(
-                                  androidAudioOutput: (
-                                    driver: c.androidAudioOutput.driver,
-                                    mode: mode,
-                                  ),
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(mode: mode),
                                 ),
                               ),
-                              enabled: s.androidAudioOutput.driver.mayUseOpenSl,
+                              enabled: s.androidAudioOutput.driver.allows(
+                                AndroidAudioDriver.opensles,
+                              ),
                             ),
                             Text(
                               s.androidAudioOutput.modeHint,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            _choices(
+                              'AudioTrack 性能模式',
+                              s.androidAudioOutput.audioTrackMode,
+                              {
+                                for (final mode
+                                    in AndroidAudioPerformanceMode.values)
+                                  mode: mode.label,
+                              },
+                              (mode) => controller.update(
+                                (c) => c.copyWith(
+                                  androidAudioOutput: c.androidAudioOutput
+                                      .copyWith(audioTrackMode: mode),
+                                ),
+                              ),
+                              enabled: s.androidAudioOutput.driver.allows(
+                                AndroidAudioDriver.audiotrack,
+                              ),
+                            ),
+                            Text(
+                              s.androidAudioOutput.audioTrackModeHint,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],

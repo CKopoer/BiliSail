@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 68;
+  static const _snapshotVersion = 69;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -278,6 +278,16 @@ class SqliteSettingsRepository implements SettingsRepository {
                 .where((v) => v.name == decoded['openSlPerformanceMode'])
                 .firstOrNull ??
             defaultAndroidAudioOutput.mode,
+        aaudioMode:
+            AndroidAudioPerformanceMode.values
+                .where((v) => v.name == decoded['aaudioPerformanceMode'])
+                .firstOrNull ??
+            defaultAndroidAudioOutput.aaudioMode,
+        audioTrackMode:
+            AndroidAudioPerformanceMode.values
+                .where((v) => v.name == decoded['audioTrackPerformanceMode'])
+                .firstOrNull ??
+            defaultAndroidAudioOutput.audioTrackMode,
       ),
       androidVideoOutput:
           AndroidVideoOutputPreference.values
@@ -473,6 +483,9 @@ class SqliteSettingsRepository implements SettingsRepository {
         'videoDecoding': value.videoDecoding.name,
         'androidAudioDriver': value.androidAudioOutput.driver.name,
         'openSlPerformanceMode': value.androidAudioOutput.mode.name,
+        'aaudioPerformanceMode': value.androidAudioOutput.aaudioMode.name,
+        'audioTrackPerformanceMode':
+            value.androidAudioOutput.audioTrackMode.name,
         'androidVideoOutput': value.androidVideoOutput.name,
         'videoForwardCacheMiB': value.playbackCache.videoForwardMiB,
         'videoBackwardCacheMiB': value.playbackCache.videoBackwardMiB,

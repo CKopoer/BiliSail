@@ -88,9 +88,11 @@ void main() {
           wheelScrollDurationMultiplier: 3,
           autoPlay: false,
           featuredAutoPlay: false,
-          androidAudioOutput: (
+          androidAudioOutput: defaultAndroidAudioOutput.copyWith(
             driver: AndroidAudioDriver.audiotrack,
             mode: OpenSlPerformanceMode.none,
+            aaudioMode: AndroidAudioPerformanceMode.lowLatency,
+            audioTrackMode: AndroidAudioPerformanceMode.powerSaving,
           ),
           playbackCache: (
             videoForwardMiB: 32,
