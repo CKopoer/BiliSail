@@ -393,17 +393,18 @@ void main() {
     ) async {
       final cleanup = Completer<void>();
       var cleanupCalls = 0;
-      var nativePops = 0;
+      var finishedTasks = 0;
+      const exitChannel = MethodChannel('bilisail/application_exit');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
+        exitChannel,
         (call) async {
-          if (call.method == 'SystemNavigator.pop') nativePops++;
+          if (call.method == 'finishTask') finishedTasks++;
           return null;
         },
       );
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
+          exitChannel,
           null,
         ),
       );
@@ -422,7 +423,7 @@ void main() {
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(cleanupCalls, 0);
-      expect(nativePops, 0);
+      expect(finishedTasks, 0);
 
       if (mode == WorkspaceNavigationMode.dualTabs) {
         router.go('/video/A');
@@ -437,14 +438,14 @@ void main() {
       await tester.tap(find.text('退出'));
       await tester.pumpAndSettle();
       expect(cleanupCalls, 1);
-      expect(nativePops, 0);
+      expect(finishedTasks, 0);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('退出哔帆？'), findsNothing);
       expect(cleanupCalls, 1);
       cleanup.complete();
       await tester.pumpAndSettle();
-      expect(nativePops, 1);
+      expect(finishedTasks, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
@@ -518,10 +519,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(router.routeInformationProvider.value.uri.path, '/');
           expect(find.text('page /'), findsOneWidget);
-          expect(
-            disposed,
-            mode != WorkspaceNavigationMode.multipleTabs ? ['tab-1'] : isEmpty,
-          );
+          expect(disposed, ['tab-1']);
           expect(find.text('退出哔帆？'), findsNothing);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -574,12 +572,40 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  testWidgets('multi-tab Back previews the adjacent tab after a revisit', (
+    tester,
+  ) async {
+    final router = _router(mode: WorkspaceNavigationMode.multipleTabs);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+    for (final path in ['/history', '/video/A', '/user/42', '/video/A']) {
+      router.go(path);
+      await tester.pumpAndSettle();
+    }
+    final video = tester.element(find.text('page /video/A'));
+    final profile = tester.element(
+      find.text('page /user/42', skipOffstage: false),
+    );
+    expect(await systemBackGesture(tester, 'startBackGesture'), isTrue);
+    await tester.pump();
+    final history = tester.element(find.text('page /history'));
+    expect(WorkspaceActivity.isActive(history), isFalse);
+    expect(find.text('page /user/42'), findsNothing);
+    await systemBackGesture(tester, 'commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(video.mounted, isFalse);
+    expect(tester.element(find.text('page /history')), same(history));
+    expect(profile.mounted, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('bottom root Back does not preview an earlier detail tab', (
     tester,
   ) async {
     final router = _router(mode: WorkspaceNavigationMode.multipleTabs);
     addTearDown(router.dispose);
     await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    router.go('/user/42');
     await tester.pumpAndSettle();
     router.go('/history');
     await tester.pumpAndSettle();
@@ -594,6 +620,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/');
     expect(find.text('退出哔帆？'), findsNothing);
+    expect(tester.element(history), same(retained));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('退出哔帆？'), findsOneWidget);
     expect(tester.element(history), same(retained));
     await tester.pumpWidget(const SizedBox.shrink());
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));

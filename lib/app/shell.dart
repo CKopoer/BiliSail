@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import '../domain/course_address.dart';
 import '../core/platform/window_caption.dart';
+import '../core/platform/window_service.dart';
 import '../core/platform/window_size_policy.dart';
 import '../features/feed/domain/home_channel.dart';
 import '../features/playback/application/playback_manager.dart';
@@ -333,21 +334,22 @@ final class _BiliAppShellState extends State<BiliAppShell>
     if (mounted) setState(() {});
   }
 
-  bool get _canGoBack =>
-      (_pageBack[_displayTab.id]?.canGoBack ?? false) ||
-      _canReturnFromMessages ||
-      _canReturnHome ||
-      (_desktopDual ? _workspace.canGoBackBrowsing : _workspace.canGoBack);
+  bool get _canGoBack {
+    if ((_pageBack[_displayTab.id]?.canGoBack ?? false) ||
+        _canReturnFromMessages ||
+        _canReturnHome) {
+      return true;
+    }
+    if (_mobile && _multipleTabs) return !_displayTab.pinned;
+    return _desktopDual ? _workspace.canGoBackBrowsing : _workspace.canGoBack;
+  }
 
   bool _goBackWithinPage() => _pageBack[_displayTab.id]?.goBack() ?? false;
 
-  bool get _closesTabOnGestureBack =>
-      !_dualTabs &&
-      !_singlePage &&
-      !(_ios && _canReturnFromMessages) &&
-      !_canReturnHome;
+  bool get _backClosesSeparateTab =>
+      _multipleTabs && !_canReturnFromMessages && !_canReturnHome;
 
-  bool get _canGestureBack => _closesTabOnGestureBack
+  bool get _canGestureBack => _backClosesSeparateTab
       ? (_pageBack[_displayTab.id]?.canGoBack ?? false) || !_displayTab.pinned
       : _canGoBack;
 
@@ -355,15 +357,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     if (!_goBackWithinPage()) _closeTab(_workspace.activeId);
   }
 
-  void _gestureBack() {
-    // Separate tabs close just like the close command; visit history can
-    // otherwise select an old player while retaining the page being left.
-    if (_closesTabOnGestureBack) {
-      _closeCurrentTabOrBackWithinPage();
-    } else {
-      _goBack();
-    }
-  }
+  void _gestureBack() => _goBack(closeSeparateTab: true);
 
   TabPagingProgress _pagingFor(WorkspaceTab tab) {
     final settings = tab.location.path == '/settings';
@@ -390,18 +384,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
     ), () => TabPagingProgress(index.toDouble()));
   }
 
-  bool get _dualTabs =>
-      (widget.navigationMode ?? defaultWorkspaceNavigationMode) ==
-      WorkspaceNavigationMode.dualTabs;
-
-  bool get _singlePage =>
-      (widget.navigationMode ?? defaultWorkspaceNavigationMode) ==
-      WorkspaceNavigationMode.singlePage;
+  WorkspaceNavigationMode get _navigationMode =>
+      widget.navigationMode ?? defaultWorkspaceNavigationMode;
+  bool get _dualTabs => _navigationMode == WorkspaceNavigationMode.dualTabs;
+  bool get _singlePage => _navigationMode == WorkspaceNavigationMode.singlePage;
+  bool get _multipleTabs =>
+      _navigationMode == WorkspaceNavigationMode.multipleTabs;
 
   bool get _playerShowsNavigation => switch (Theme.of(context).platform) {
     TargetPlatform.android => _singlePage || _dualTabs,
     // Single/dual mode already has a persistent playback header on iOS.
-    TargetPlatform.iOS => !_singlePage && !_dualTabs,
+    TargetPlatform.iOS => _multipleTabs,
     _ => false,
   };
 
@@ -441,7 +434,13 @@ final class _BiliAppShellState extends State<BiliAppShell>
     }
     if (widget.location != oldWidget.location) {
       final uri = Uri.parse(widget.location);
-      if (!_workspace.acceptRoute(uri)) {
+      if (!_workspace.acceptRoute(
+        uri,
+        // Closing a notification's detail should reveal the retained inbox,
+        // even when other tabs were already open to its right.
+        insertAfterActive:
+            _mobile && _multipleTabs && _workspace.active.isMessages,
+      )) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           showAppNotice(context, '最多打开 16 个标签页，请先关闭不用的标签');
@@ -658,21 +657,25 @@ final class _BiliAppShellState extends State<BiliAppShell>
     });
   }
 
-  void _closeTab(String id) {
+  bool _closeTab(String id) {
     final wasActive = id == _workspace.activeId;
-    if (!_workspace.close(id)) return;
+    if (!_workspace.close(id)) return false;
     _tabKeys.removeWhere((key, _) => key.$1 == id || key.$3 == id);
     _searchDrafts.remove(id);
     _prunePages();
     setState(() {});
     if (wasActive) _commitWorkspace();
+    return true;
   }
 
-  bool _goBack() {
+  bool _goBack({bool closeSeparateTab = false}) {
     if (_goBackWithinPage()) return true;
     if (_canReturnHome) {
       _selectSection(WorkspaceSection.home, compact: true);
       return true;
+    }
+    if ((_mobile || closeSeparateTab) && _backClosesSeparateTab) {
+      return _closeTab(_displayTab.id);
     }
     if (!(_canReturnFromMessages
         ? _workspace.returnFromMessages()
@@ -713,10 +716,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
           mounted &&
           widget.location == location &&
           !_canGoBack) {
-        // Android's SystemNavigator.pop finishes the Activity without a
-        // cancelable desktop exit notification. Drain shared resources first.
-        await widget.onExitRequested?.call();
-        await SystemNavigator.pop();
+        try {
+          await widget.onExitRequested?.call();
+        } finally {
+          // Even a partial cleanup leaves this engine unsuitable for relaunch.
+          await WindowService.finishAndroidTask();
+        }
       }
     } finally {
       _exitConfirmationOpen = false;
@@ -915,15 +920,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final localBack = _pageBack[_displayTab.id]?.canGoBack ?? false;
     final destination = _canReturnHome
         ? null
-        : _ios && _closesTabOnGestureBack
+        : _mobile && _backClosesSeparateTab
         ? _workspace.destinationAfterClosingActive
         : _workspace.backDestination(
             fromMessages: _canReturnFromMessages,
             includePlayback: _ios,
           );
-    final iosPreview =
-        _ios &&
-        !localBack &&
+    final canPreview =
+        _mobile &&
         widget.pageBuilder != null &&
         destination != null &&
         _workspace.shouldMount(destination.id) &&
@@ -941,7 +945,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       // A local dismissal may become unavailable before the shell rebuilds.
       // Its gesture must never fall through and close the underlying page.
       onBack: _ios && localBack ? _goBackWithinPage : _gestureBack,
-      iosPreviewAvailable: iosPreview,
+      iosPreviewAvailable: _ios && !localBack && canPreview,
       iosTransitionBuilder: (progress, previewing, child) =>
           WorkspaceBackPresentation(
             progress: progress,
@@ -952,7 +956,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
             destination: previewing ? destination : null,
             child: child,
           ),
-      child: _withBackPreview(context, main),
+      child: _withBackPreview(context, main, canPreview ? destination : null),
     );
     if (windowBuilder == null) return presented;
     final playback = _desktopDual
@@ -1266,23 +1270,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
   Object _backIdentity(WorkspaceTab tab) =>
       (widget.accountIdentity, widget.navigationMode, tab.id, tab.location);
 
-  Widget _withBackPreview(BuildContext context, Widget child) {
+  Widget _withBackPreview(
+    BuildContext context,
+    Widget child,
+    WorkspaceTab? destination,
+  ) {
     if (!_android || _desktopDual || widget.pageBuilder == null) return child;
-    // A bottom section and Home share the same retained root view.
-    final destination = _canReturnHome
-        ? null
-        : _workspace.backDestination(fromMessages: _canReturnFromMessages);
-    final supported =
-        destination != null &&
-        _viewsForTab(
-          _workspace.tabs.firstWhere((tab) => tab.id == destination.id),
-        ).any((view) => view.location == destination.location);
     return LayoutBuilder(
       builder: (context, constraints) => PredictiveBackRegion(
         // Match the frame's navigation layout after SafeArea consumes padding.
         enabled:
             widget.predictiveBackEnabled &&
-            supported &&
+            destination != null &&
             _usesBottomNavigation(
               constraints.maxWidth - MediaQuery.paddingOf(context).horizontal,
             ) &&
@@ -1482,14 +1481,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                       _desktopDual &&
                                           tab.id == _workspace.playbackId
                                       ? _playbackWindowBack
-                                      : _ios ||
-                                            view.isTopic ||
+                                      : view.isTopic ||
                                             view.isArticle ||
                                             view.isArticleCollection
                                       ? _gestureBack
-                                      : () {
-                                          _goBack();
-                                        },
+                                      : _goBack,
                                   onHome: _playbackHome,
                                   onHistory: ({required backwards}) =>
                                       _movePlaybackHistory(

@@ -524,7 +524,11 @@ final class WorkspaceTabs {
 
   /// Primary destinations select home; explicit feed tabs and detail routes
   /// retain their independent page identities.
-  bool acceptRoute(Uri route, {bool primaryMessages = false}) {
+  bool acceptRoute(
+    Uri route, {
+    bool primaryMessages = false,
+    bool insertAfterActive = false,
+  }) {
     final requestedId = route.queryParameters['tab'];
     final parameters = {...route.queryParameters}..remove('tab');
     final location = route.replace(queryParameters: parameters);
@@ -619,7 +623,7 @@ final class WorkspaceTabs {
       );
     }
     final tab = WorkspaceTab(id: 'tab-${_nextId++}', location: location);
-    _tabs.add(tab);
+    _tabs.insert(insertAfterActive ? activeIndex + 1 : _tabs.length, tab);
     _activate(tab.id);
     return true;
   }

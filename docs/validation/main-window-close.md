@@ -2,6 +2,12 @@
 
 日期：2026-10-25。
 
+## Android 确认退出后重开（2026-12-02）
+
+`MainActivity` 继承的 `AudioServiceActivity` 会从 `audio_service` 的进程级缓存取得 Flutter 引擎。原先确认退出后先关闭播放管理器、API 和数据库，再调用 `SystemNavigator.pop()` 结束 Activity。如果引擎仍在缓存，下次启动就可能显示旧主页，打开视频时使用的依赖已经关闭。
+
+确认退出现在等待共享清理结束，再通过 `bilisail/application_exit` 请求宿主结束任务。宿主从缓存移除本次退出的引擎，调用 `finishAndRemoveTask()`，并在 Activity 分离时由 Flutter 销毁该引擎。普通切后台继续沿用音频服务的引擎生命周期。[Android 宿主](../../android/app/src/main/kotlin/dev/bilisail/bilisail/MainActivity.kt) · [退出顺序测试](../../test/app/predictive_back_test.dart)
+
 ## Windows Release 关闭时的插件访问冲突（2026-11-23）
 
 Windows x64 的 `1.3.0+7` Release 停留在首页时，向主窗口发送 `WM_CLOSE` 后，三次进程退出分别耗时 1868、1804、1832 毫秒，退出码均为 `0xc0000005`。本机 Windows 应用程序事件中，用户此前的退出和这三次复现均指向 `flutter_windows.dll+0x15cdf`。匹配的 Flutter 符号将地址定位到 `FlutterDesktopMessengerSetCallback`，转储中的调用方是 `media_kit_video_plugin.dll`。

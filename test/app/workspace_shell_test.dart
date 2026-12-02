@@ -626,17 +626,18 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.display.resetSize);
-        final platformCalls = <MethodCall>[];
+        const exitChannel = MethodChannel('bilisail/application_exit');
+        var exits = 0;
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
+          exitChannel,
           (call) async {
-            platformCalls.add(call);
+            if (call.method == 'finishTask') exits++;
             return null;
           },
         );
         addTearDown(
           () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            SystemChannels.platform,
+            exitChannel,
             null,
           ),
         );
@@ -647,33 +648,30 @@ void main() {
         addTearDown(router.dispose);
         await tester.pumpWidget(InputTestApp.router(routerConfig: router));
         await tester.pumpAndSettle();
-        int exits() => platformCalls
-            .where((call) => call.method == 'SystemNavigator.pop')
-            .length;
         for (final root in ['/', '/me', '/settings', '/downloads']) {
           router.go(root);
           await tester.pumpAndSettle();
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
           expect(find.text('退出哔帆？'), findsOneWidget);
-          expect(exits(), 0);
+          expect(exits, 0);
           expect(router.routeInformationProvider.value.uri.path, root);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
           expect(find.byType(AlertDialog), findsNothing);
-          expect(exits(), 0);
+          expect(exits, 0);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
           await tester.tap(find.text('取消'));
           await tester.pumpAndSettle();
           expect(find.byType(AlertDialog), findsNothing);
-          expect(exits(), 0);
+          expect(exits, 0);
         }
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.tap(find.text('退出'));
         await tester.pumpAndSettle();
-        expect(exits(), 1);
+        expect(exits, 1);
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -1397,6 +1395,43 @@ void main() {
       expect(find.byKey(const ValueKey('workspace-tab-tab-3')), findsNothing);
       expect(tester.takeException(), isNull);
     },
+  );
+
+  _workspaceTestWidgets(
+    'mobile Back closes separate tabs through the page button and system route',
+    (tester) async {
+      final router = _router(
+        (_, tab) => Builder(
+          builder: (context) => TextButton(
+            onPressed: PlaybackNavigation.maybeOf(context)?.onBack,
+            child: Text('back from ${tab.location.path}'),
+          ),
+        ),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+      for (final path in ['/video/A', '/user/42', '/history', '/user/42']) {
+        router.go(path);
+        await tester.pumpAndSettle();
+      }
+      final profile = tester.element(find.text('back from /user/42'));
+      await tester.tap(find.text('back from /user/42'));
+      await tester.pumpAndSettle();
+      expect(profile.mounted, isFalse);
+      final video = tester.element(find.text('back from /video/A'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(video.mounted, isFalse);
+      expect(router.routeInformationProvider.value.uri.path, '/');
+      expect(
+        find.text('back from /history', skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   _workspaceTestWidgets(

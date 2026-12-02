@@ -3,10 +3,15 @@ package dev.bilisail.bilisail
 import android.content.Intent
 import android.content.res.Configuration
 import com.ryanheise.audioservice.AudioServiceActivity
+import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.plugin.common.MethodChannel
 import io.flutter.util.ViewUtils
 
 class MainActivity : AudioServiceActivity() {
+    private var applicationExit: MethodChannel? = null
+    private var confirmedExit = false
     private var downloadStorage: DownloadStorageHandler? = null
     private var imageExport: ImageExportHandler? = null
     private var logExport: LogExportHandler? = null
@@ -19,6 +24,15 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        applicationExit = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/application_exit")
+        applicationExit?.setMethodCallHandler { call, result ->
+            if (call.method == "finishTask") {
+                finishTaskAfterCleanup(flutterEngine)
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
         if (android.os.Build.VERSION.SDK_INT >= 29 &&
             !flutterEngine.plugins.has(HdrVideoSurfaces::class.java)) {
             flutterEngine.plugins.add(HdrVideoSurfaces())
@@ -39,6 +53,19 @@ class MainActivity : AudioServiceActivity() {
         mobileWindow = MobileWindowHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         pictureInPicture = PictureInPictureHandler(this, flutterEngine.dartExecutor.binaryMessenger)
     }
+
+    private fun finishTaskAfterCleanup(engine: FlutterEngine) {
+        confirmedExit = true
+        // A launcher tap can arrive before onDestroy. Never hand the isolate
+        // with closed Dart dependencies to another Activity.
+        val cache = FlutterEngineCache.getInstance()
+        val id = AudioServicePlugin.getFlutterEngineId()
+        if (cache.get(id) === engine) cache.remove(id)
+        finishAndRemoveTask()
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        confirmedExit || super.shouldDestroyEngineWithHost()
 
     override fun onResume() {
         updateDisplayMetrics(flutterEngine)
@@ -86,6 +113,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        applicationExit?.setMethodCallHandler(null)
+        applicationExit = null
         appRequestDevice?.close()
         appRequestDevice = null
         surfaceBenchmarks?.close()

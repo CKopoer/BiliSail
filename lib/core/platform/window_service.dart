@@ -86,6 +86,10 @@ class WindowService {
   static const _applicationExitChannel = MethodChannel(
     'bilisail/application_exit',
   );
+
+  static Future<void> finishAndroidTask() =>
+      _applicationExitChannel.invokeMethod<void>('finishTask');
+
   static final _backServices = <int, WindowService>{};
   static int _nextGeometryOwner = 0;
   static const _geometryTimeout = Duration(seconds: 2);
