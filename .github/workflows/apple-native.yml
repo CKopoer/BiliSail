@@ -36,6 +36,10 @@ jobs:
         with:
           path: archives
           key: darwin-edr-inputs-${{ hashFiles('bilisail/dependencies.json') }}
+      - uses: actions/checkout@v7
+        with:
+          path: app-recipe
+      - run: cp app-recipe/tool/media-kit-patches/apple-videotoolbox-dovi.patch bilisail/videotoolbox-dovi.patch
       - name: Build libmpv and validate Apple slice
         run: |
           brew list meson >/dev/null || brew install meson
@@ -44,6 +48,7 @@ jobs:
           git -C mpv apply ../bilisail/joc-packet-probe.patch ../bilisail/embedded-cocoa.patch
           git -C mpv apply ../bilisail/apple-joc-output.patch
           git -C mpv apply ../bilisail/macos-coreaudio.patch ../bilisail/ios-audiounit.patch
+          git -C mpv apply ../bilisail/videotoolbox-dovi.patch
           cp bilisail/ao_apple_joc.m bilisail/joc_dependent.h mpv/audio/out/
           python3 bilisail/build.py build ${{ matrix.target }}
       - name: Exercise compressed JOC renderer
@@ -86,6 +91,10 @@ jobs:
         with:
           pattern: slice-*
           path: downloads
+      - uses: actions/checkout@v7
+        with:
+          path: app-recipe
+      - run: cp app-recipe/tool/media-kit-patches/apple-videotoolbox-dovi.patch bilisail/videotoolbox-dovi.patch
       - name: Package universal XCFrameworks
         run: |
           mkdir slices

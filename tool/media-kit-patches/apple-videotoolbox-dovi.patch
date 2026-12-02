@@ -1,0 +1,155 @@
+diff --git a/options/options.c b/options/options.c
+index 716c3e6..1b4dde3 100644
+--- a/options/options.c
++++ b/options/options.c
+@@ -749,6 +749,7 @@ static const m_option_t mp_opts[] = {
+     {"audio-fallback-to-null", OPT_BOOL(ao_null_fallback)},
+     {"audio-stream-silence", OPT_BOOL(audio_stream_silence)},
+     {"audio-wait-open", OPT_FLOAT(audio_wait_open), M_RANGE(0, 60)},
++    {"bilisail-vt-dovi", OPT_BOOL(bilisail_vt_dovi)},
+     {"force-window", OPT_CHOICE(force_vo,
+         {"no", 0}, {"yes", 1}, {"immediate", 2})},
+ 
+diff --git a/options/options.h b/options/options.h
+index 12dafea..01bc952 100644
+--- a/options/options.h
++++ b/options/options.h
+@@ -199,6 +199,7 @@ typedef struct MPOpts {
+     bool ao_null_fallback;
+     bool audio_stream_silence;
+     float audio_wait_open;
++    bool bilisail_vt_dovi;
+     int force_vo;
+     float softvol_volume;
+     int rgain_mode;
+diff --git a/player/command.c b/player/command.c
+index 96bc06a..bde8201 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -29,6 +29,7 @@
+ #include <libavutil/avstring.h>
+ #include <libavutil/common.h>
+ #include <libavutil/timecode.h>
++#include <libavutil/hash.h>
+ 
+ #include "mpv_talloc.h"
+ #include "client.h"
+@@ -2620,6 +2621,32 @@ static int mp_property_vd_imgparams(void *ctx, struct m_property *prop,
+     return M_PROPERTY_UNAVAILABLE;
+ }
+ 
++// Hash on explicit diagnostic reads only. The PTS and the RPU must come
++// from the same retained VO frame, including when playback is paused.
++static int mp_property_bilisail_dovi_frame(void *ctx, struct m_property *prop,
++                                          int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    struct mp_image *img = mpctx->video_out ? vo_get_current_frame(mpctx->video_out) : NULL;
++    const AVBufferRef *rpu = mp_image_mapped_dovi_rpu(img);
++    int ret = M_PROPERTY_UNAVAILABLE;
++    if (rpu) {
++        struct AVHashContext *hash = NULL;
++        if (av_hash_alloc(&hash, "sha256") >= 0) {
++            uint8_t digest[65];
++            av_hash_init(hash);
++            av_hash_update(hash, rpu->data, rpu->size);
++            av_hash_final_hex(hash, digest, sizeof(digest));
++            char result[128];
++            snprintf(result, sizeof(result), "%.6f/%s", img->pts, (char *)digest);
++            ret = m_property_strdup_ro(action, arg, result);
++            av_hash_freep(&hash);
++        }
++    }
++    talloc_free(img);
++    return ret;
++}
++
+ static int mp_property_video_frame_info(void *ctx, struct m_property *prop,
+                                         int action, void *arg)
+ {
+@@ -4447,6 +4474,7 @@ static const struct m_property mp_properties_base[] = {
+     {"video-dec-params", mp_property_dec_imgparams},
+     {"video-params", mp_property_vd_imgparams},
+     {"video-frame-info", mp_property_video_frame_info},
++    {"bilisail-dovi-frame", mp_property_bilisail_dovi_frame},
+     M_PROPERTY_ALIAS("video-format", "current-tracks/video/codec"),
+     M_PROPERTY_ALIAS("video-codec", "current-tracks/video/codec-desc"),
+     M_PROPERTY_ALIAS("dwidth", "video-out-params/dw"),
+diff --git a/player/video.c b/player/video.c
+index 0e1ac29..944d072 100644
+--- a/player/video.c
++++ b/player/video.c
+@@ -508,6 +508,32 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
+             mp_frame_unref(&frame);
+             return VD_ERROR;
+         }
++        if (img && mpctx->opts->bilisail_vt_dovi &&
++            !mp_image_mapped_dovi_rpu(img) && vo_c->track && vo_c->track->dec)
++        {
++            struct mp_decoder_wrapper *dec = vo_c->track->dec;
++            char *method = NULL;
++            mp_decoder_wrapper_control(dec, VDCTRL_GET_HWDEC, &method);
++            if (img->imgfmt == IMGFMT_VIDEOTOOLBOX ||
++                (method && strcmp(method, "videotoolbox") == 0))
++            {
++                // Reject before queuing this frame. The caller selected only
++                // direct VideoToolbox, so mpv's next decoder is software.
++                double pts = hrseek ? hrseek_pts : img->pts;
++                talloc_free(img);
++                MP_WARN(mpctx, "VideoToolbox lost Dolby Vision frame metadata; retrying in software.\n");
++                if (mp_decoder_wrapper_control(dec, VDCTRL_FORCE_HWDEC_FALLBACK,
++                                               NULL) != CONTROL_OK)
++                    return VD_ERROR;
++                mp_output_chain_reset_harder(vo_c->filter);
++                if (mpctx->demuxer && mpctx->demuxer->seekable &&
++                    pts != MP_NOPTS_VALUE && isfinite(pts))
++                    queue_seek(mpctx, MPSEEK_ABSOLUTE, pts * mpctx->play_dir, MPSEEK_EXACT, 0);
++                mp_notify(mpctx, MPV_EVENT_VIDEO_RECONFIG, NULL);
++                mp_wakeup_core(mpctx);
++                return VD_PROGRESS;
++            }
++        }
+         if (img) {
+             double endpts = get_play_end_pts(mpctx);
+             if (endpts != MP_NOPTS_VALUE)
+diff --git a/video/mp_image.c b/video/mp_image.c
+index d1a85e7..66738f4 100644
+--- a/video/mp_image.c
++++ b/video/mp_image.c
+@@ -41,6 +41,22 @@
+ #include "sws_utils.h"
+ #include "out/placebo/utils.h"
+ 
++const AVBufferRef *mp_image_mapped_dovi_rpu(const struct mp_image *img)
++{
++    if (!img || !img->dovi || !img->params.repr.dovi ||
++        img->params.repr.sys != PL_COLOR_SYSTEM_DOLBYVISION)
++        return NULL;
++
++    // FFmpeg attaches the unmodified HEVC RPU, independently of the
++    // parsed metadata used for reshaping. Require both on this frame.
++    for (int i = 0; i < img->num_ff_side_data; i++) {
++        const struct mp_ff_side_data *sd = &img->ff_side_data[i];
++        if (sd->type == AV_FRAME_DATA_DOVI_RPU_BUFFER && sd->buf->size > 0)
++            return sd->buf;
++    }
++    return NULL;
++}
++
+ // Determine strides, plane sizes, and total required size for an image
+ // allocation. Returns total size on success, <0 on error. Unused planes
+ // have out_stride/out_plane_size to 0, and out_plane_offset set to -1 up
+diff --git a/video/mp_image.h b/video/mp_image.h
+index 5fe523d..1a5b57a 100644
+--- a/video/mp_image.h
++++ b/video/mp_image.h
+@@ -133,6 +133,9 @@ struct mp_ff_side_data {
+     struct AVBufferRef *buf;
+ };
+ 
++// Original RPU and parsed libplacebo reshape data on this same image.
++const struct AVBufferRef *mp_image_mapped_dovi_rpu(const struct mp_image *img);
++
+ int mp_chroma_div_up(int size, int shift);
+ 
+ int mp_image_get_alloc_size(int imgfmt, int w, int h, int stride_align);
