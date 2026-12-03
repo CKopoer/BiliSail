@@ -15,6 +15,7 @@ import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/retained_tab_view.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/dynamic_compose_dialog.dart';
+import '../../../shared/ui/video_card_feedback.dart';
 import '../application/dynamic_authors_controller.dart';
 import '../application/home_controller.dart';
 import '../application/feed_controller.dart';
@@ -368,19 +369,30 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
         .refresh(appReason: AppRecommendationLoadReason.pullDown);
   }
 
-  Future<void> _rejectRecommendation(VideoSummary video) async {
+  Future<void> _rejectRecommendation(
+    VideoSummary video,
+    RecommendationFeedbackTarget target,
+  ) async {
     if (!widget.isSignedIn) {
       showAppNotice(context, '请先登录后再反馈推荐');
       return;
     }
     final controller = ref.read(feedControllerProvider.notifier);
+    final query = ref.read(recommendationQueryKeyProvider);
+    bool current() =>
+        mounted &&
+        widget.active &&
+        widget.isSignedIn &&
+        widget.channel == HomeChannel.recommended &&
+        WorkspaceActivity.isActive(context) &&
+        query == ref.read(recommendationQueryKeyProvider);
     try {
       RecommendationFeedbackReason? reason;
       final feedback = video.recommendationFeedback;
-      final query = ref.read(recommendationQueryKeyProvider);
-      if (feedback?.source == RecommendationSource.app) {
-        final reasons =
-            feedback?.reasons ?? const <RecommendationFeedbackReason>[];
+      if (feedback != null &&
+          feedback.source == RecommendationSource.app &&
+          target == RecommendationFeedbackTarget.content) {
+        final reasons = feedback.reasons;
         if (reasons.isEmpty) {
           if (mounted) showAppNotice(context, '此推荐暂未提供可用的反馈原因');
           return;
@@ -398,24 +410,23 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
             ],
           ),
         );
-        if (!mounted ||
-            reason == null ||
-            query != ref.read(recommendationQueryKeyProvider)) {
-          return;
-        }
+        if (reason == null || !current()) return;
       }
-      await controller.rejectRecommendation(video, reason: reason);
+      final submitted = await controller.rejectRecommendation(
+        video,
+        target: target,
+        reason: reason,
+      );
+      if (submitted && mounted && current()) {
+        final message = VideoCardFeedback.messageFor(reason?.target ?? target);
+        showAppNotice(context, '已反馈，$message');
+      }
     } on UnknownWriteOutcome {
-      if (mounted &&
-          widget.channel == HomeChannel.recommended &&
-          WorkspaceActivity.isActive(context)) {
+      if (mounted && current()) {
         showAppNotice(context, '反馈结果暂时无法确认，可手动重试');
       }
     } on AppFailure catch (failure) {
-      if (mounted &&
-          widget.channel == HomeChannel.recommended &&
-          WorkspaceActivity.isActive(context) &&
-          failure.kind != AppFailureKind.cancelled) {
+      if (mounted && current() && failure.kind != AppFailureKind.cancelled) {
         showAppNotice(context, failure.message);
       }
     }

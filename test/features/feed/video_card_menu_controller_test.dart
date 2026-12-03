@@ -90,13 +90,17 @@ void main() {
       expect(container.read(feedControllerProvider).items.requireValue, [
         _video,
       ]);
-      expect(container.read(feedControllerProvider).rejected, {_video.id});
+      expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+        _video.id,
+      });
       latePage.complete(const PageResult(items: [_video], hasMore: false));
       await more;
       expect(container.read(feedControllerProvider).items.requireValue, [
         _video,
       ]);
-      expect(container.read(feedControllerProvider).rejected, {_video.id});
+      expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+        _video.id,
+      });
       final refresh = controller.refresh();
       repo.pages.last.complete(
         const PageResult(items: [_video], hasMore: false),
@@ -105,7 +109,9 @@ void main() {
       expect(container.read(feedControllerProvider).items.requireValue, [
         _video,
       ]);
-      expect(container.read(feedControllerProvider).rejected, {_video.id});
+      expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+        _video.id,
+      });
     },
   );
   test(
@@ -159,14 +165,21 @@ void main() {
         _video,
       ]);
       expect(container.read(feedControllerProvider).rejected, isEmpty);
-      expect(controller.stateForChannel(HomeChannel.recommended).rejected, {
-        _video.id,
-      });
+      expect(
+        controller
+            .stateForChannel(HomeChannel.recommended)
+            .rejected
+            .keys
+            .toSet(),
+        {_video.id},
+      );
       await controller.selectRecommended();
       expect(container.read(feedControllerProvider).items.requireValue, [
         _video,
       ]);
-      expect(container.read(feedControllerProvider).rejected, {_video.id});
+      expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+        _video.id,
+      });
     },
   );
   test(
@@ -180,7 +193,9 @@ void main() {
       expect(await controller.undoRecommendationFeedback(_video.id), false);
       expect(await controller.rejectRecommendation(_video), false);
       expect(container.read(feedControllerProvider).rejecting, {_video.id});
-      expect(container.read(feedControllerProvider).rejected, {_video.id});
+      expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+        _video.id,
+      });
       repo.writes.last.complete();
       expect(await undo, true);
       expect(container.read(feedControllerProvider).rejected, isEmpty);
@@ -197,7 +212,10 @@ void main() {
     'undo uses accepted feedback context after refreshed metadata changes',
     () async {
       final (_, repo, controller) = await _feed();
-      final reject = controller.rejectRecommendation(_video);
+      final reject = controller.rejectRecommendation(
+        _video,
+        target: RecommendationFeedbackTarget.uploader,
+      );
       repo.writes.single.complete();
       await reject;
       final refresh = controller.refresh();
@@ -224,6 +242,7 @@ void main() {
       await refresh;
       final undo = controller.undoRecommendationFeedback(_video.id);
       expect(repo.undoFeedback?.trackId, '');
+      expect(repo.undoFeedback?.target, RecommendationFeedbackTarget.uploader);
       repo.writes.last.complete();
       expect(await undo, true);
     },
@@ -243,7 +262,9 @@ void main() {
         final check = expectLater(undo, throwsA(same(error)));
         repo.writes.last.completeError(error);
         await check;
-        expect(container.read(feedControllerProvider).rejected, {_video.id});
+        expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+          _video.id,
+        });
         expect(container.read(feedControllerProvider).rejecting, isEmpty);
         expect(repo.writes, hasLength(2));
         final retry = controller.undoRecommendationFeedback(_video.id);
@@ -286,7 +307,9 @@ void main() {
       repo.feedbackScope = 'session:2';
       repo.writes.last.complete();
       expect(await undo, false);
-      expect(container.read(feedControllerProvider).rejected, {_video.id});
+      expect(container.read(feedControllerProvider).rejected.keys.toSet(), {
+        _video.id,
+      });
       container.invalidate(feedControllerProvider);
       expect(container.read(feedControllerProvider).rejected, isEmpty);
     },

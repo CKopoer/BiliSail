@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/recommendation_source.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/data/api_feed_repository.dart';
@@ -88,6 +89,33 @@ void main() {
       expect(transport.fields['track_id'], '');
       expect(transport.fields['reason_id'], '1');
       expect(transport.posts, 1);
+    },
+  );
+  test(
+    'desktop uploader feedback and undo preserve MID and send reason 4',
+    () async {
+      final feedback = const RecommendationFeedback(
+        aid: '42',
+        goto: 'av',
+        trackId: 'desktop-track',
+        ownerMid: '7',
+        source: RecommendationSource.desktop,
+      ).selectUploader()!;
+      await feed.rejectRecommendation(
+        feedback,
+        cancellation: RequestCancellation(),
+      );
+      expect(transport.uri?.path, '/x/web-interface/feedback/dislike');
+      expect(transport.fields['mid'], '7');
+      expect(transport.fields['reason_id'], '4');
+      final original = transport.fields;
+      await feed.undoRecommendationFeedback(
+        feedback,
+        cancellation: RequestCancellation(),
+      );
+      expect(transport.uri?.path, '/x/web-interface/feedback/dislike/cancel');
+      expect(transport.fields, original);
+      expect(transport.posts, 2);
     },
   );
   test(

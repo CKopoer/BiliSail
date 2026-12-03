@@ -2,10 +2,24 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/video.dart';
+
 final class VideoCardFeedback {
-  const VideoCardFeedback({this.onUndo, this.busy = false});
+  const VideoCardFeedback({
+    this.target = RecommendationFeedbackTarget.content,
+    this.onUndo,
+    this.busy = false,
+  });
+
+  final RecommendationFeedbackTarget target;
   final VoidCallback? onUndo;
   final bool busy;
+
+  static String messageFor(RecommendationFeedbackTarget target) =>
+      switch (target) {
+        RecommendationFeedbackTarget.content => '将减少此类内容推荐',
+        RecommendationFeedbackTarget.uploader => '将减少该 UP 主的内容推荐',
+      };
 }
 
 /// A static cover replaces the preview while the recommendation is rejected.
@@ -57,7 +71,9 @@ final class VideoCardFeedbackCover extends StatelessWidget {
                   const SizedBox(height: 8),
                 ],
                 Text(
-                  '内容不感兴趣',
+                  feedback.target == RecommendationFeedbackTarget.uploader
+                      ? '不想看此 UP 主'
+                      : '内容不感兴趣',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
@@ -68,7 +84,7 @@ final class VideoCardFeedbackCover extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '将减少此类内容推荐',
+                  VideoCardFeedback.messageFor(feedback.target),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: const Color(0xFFC5C5C5),

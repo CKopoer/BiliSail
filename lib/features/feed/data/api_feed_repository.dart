@@ -165,6 +165,12 @@ class ApiFeedRepository
         goto: feedback.goto,
         trackId: feedback.trackId,
         ownerMid: feedback.ownerMid,
+        reason: switch (feedback.target) {
+          RecommendationFeedbackTarget.content =>
+            ApiRecommendationFeedbackReason.content,
+          RecommendationFeedbackTarget.uploader =>
+            ApiRecommendationFeedbackReason.uploader,
+        },
       );
       if (undo) {
         await client.undoRecommendationFeedback(value, context: context);
@@ -376,6 +382,9 @@ class ApiFeedRepository
                       kind: reason.kind == ApiAppFeedbackKind.dislike
                           ? RecommendationFeedbackReasonKind.dislike
                           : RecommendationFeedbackReasonKind.feedback,
+                      target: reason.targetsUploader
+                          ? RecommendationFeedbackTarget.uploader
+                          : RecommendationFeedbackTarget.content,
                     ),
                   )
                   .toList(),
@@ -708,6 +717,7 @@ class ApiFeedRepository
                 goto: feedback.goto,
                 trackId: feedback.trackId,
                 ownerMid: feedback.ownerMid,
+                source: source ?? RecommendationSource.web,
               ),
               null => null,
             },

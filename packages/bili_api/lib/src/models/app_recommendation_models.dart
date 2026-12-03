@@ -23,6 +23,8 @@ final class ApiAppFeedbackReason {
   });
   final String id, name;
   final ApiAppFeedbackKind kind;
+
+  bool get targetsUploader => kind == ApiAppFeedbackKind.dislike && id == '4';
 }
 
 final class ApiAppRecommendation {

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/page_result.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/application/feed_controller.dart';
@@ -13,6 +14,7 @@ import 'package:bilisail/features/feed/presentation/feed_screen.dart';
 import 'package:bilisail/features/video/application/video_card_preview_playback.dart';
 import 'package:bilisail/features/video/domain/video_card_interactions.dart';
 import 'package:bilisail/features/video/domain/video_actions_repository.dart';
+import 'package:bilisail/shared/application/recommendation_filter_provider.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/paged_scroll_viewport.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
@@ -46,6 +48,9 @@ const _neighbor = VideoSummary(
   duration: Duration(seconds: 60),
 );
 final _undo = find.byKey(const ValueKey('video-card-feedback-undo'));
+const _uploaderAction = '不想看此 UP 主';
+const _uploaderNotice = '已反馈，将减少该 UP 主的内容推荐';
+const _contentNotice = '已反馈，将减少此类内容推荐';
 
 void main() {
   setUpAll(() async {
@@ -87,10 +92,12 @@ void main() {
       await tester.tap(find.text('不感兴趣'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('内容不感兴趣'), findsNothing);
+      expect(find.text(_contentNotice), findsNothing);
       repository.writes.single.complete();
       await tester.pumpAndSettle();
       expect(find.text('内容不感兴趣'), findsOneWidget);
       expect(find.text('将减少此类内容推荐'), findsOneWidget);
+      expect(find.text(_contentNotice), findsOneWidget);
       expect(tester.getRect(first), firstRect);
       expect(tester.getRect(neighbor), neighborRect);
       expect(find.byType(VideoCardCover), findsOneWidget);
@@ -114,6 +121,62 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    for (final width in [390.0, 1100.0]) {
+      testWidgets('uploader feedback menu and notice on $platform at $width', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 720);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final source = platform == TargetPlatform.windows
+            ? RecommendationSource.desktop
+            : RecommendationSource.web;
+        final repository = _Repository(source: source);
+        await tester.pumpWidget(_feed(repository, platform: platform));
+        await tester.pumpAndSettle();
+        final menu = find.byKey(const ValueKey('video-card-title-menu')).first;
+        if (platform == TargetPlatform.windows) {
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: tester.getCenter(menu));
+          await tester.pump();
+          addTearDown(mouse.removePointer);
+        }
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(BottomSheet),
+          width < 600 ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('不感兴趣'), findsOneWidget);
+        expect(find.text(_uploaderAction), findsOneWidget);
+        await tester.tap(find.text(_uploaderAction));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(_uploaderNotice), findsNothing);
+        final feedback = repository.feedbacks.single;
+        expect(feedback.target, RecommendationFeedbackTarget.uploader);
+        expect(feedback.source, source);
+        repository.writes.single.complete();
+        await tester.pumpAndSettle();
+        expect(find.text(_uploaderNotice), findsOneWidget);
+        expect(find.text(_uploaderAction), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(_uploaderNotice), findsNothing);
+        expect(find.text(_uploaderAction), findsOneWidget);
+        await tester.tap(_undo);
+        await tester.pump();
+        expect(repository.feedbacks.last, same(feedback));
+        repository.writes.last.complete();
+        await tester.pumpAndSettle();
+        expect(find.text(_uploaderAction), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 
   for (final unknown in [false, true]) {
     testWidgets('undo failure keeps overlay and allows a new click: $unknown', (
@@ -195,6 +258,7 @@ void main() {
     repository.writes.single.complete();
     await tester.pumpAndSettle();
     expect(find.text('内容不感兴趣'), findsNothing);
+    expect(find.text(_contentNotice), findsNothing);
     await tester.pumpWidget(_feed(repository, retainChannels: true));
     await tester.pumpAndSettle();
     expect(find.text('内容不感兴趣'), findsOneWidget);
@@ -338,13 +402,16 @@ Widget _feed(
   bool signedIn = true,
   HomeChannel channel = HomeChannel.recommended,
   bool retainChannels = false,
+  TargetPlatform platform = TargetPlatform.android,
 }) => ProviderScope(
-  overrides: [feedRepositoryProvider.overrideWithValue(repository)],
-  child: MaterialApp(
-    theme: ThemeData(
-      platform: TargetPlatform.android,
-      fontFamily: 'HarmonyOS Sans',
+  overrides: [
+    feedRepositoryProvider.overrideWithValue(repository),
+    recommendationSettingsProvider.overrideWithValue(
+      RecommendationSettings.defaults(source: repository.source),
     ),
+  ],
+  child: MaterialApp(
+    theme: ThemeData(platform: platform, fontFamily: 'HarmonyOS Sans'),
     home: Scaffold(
       body: AppNoticeHost(
         child: FeedScreen(
@@ -358,10 +425,17 @@ Widget _feed(
 );
 
 final class _Repository extends Fake
-    implements FeedRepository, RecommendationFeedbackRepository {
+    implements
+        FeedRepository,
+        RecommendationFeedbackRepository,
+        DesktopRecommendationFeedRepository {
+  _Repository({this.source = RecommendationSource.web});
+
+  final RecommendationSource source;
   @override
   String get feedbackScope => 'session:fixture';
   final writes = <Completer<void>>[];
+  final feedbacks = <RecommendationFeedback>[];
   int undoCalls = 0;
   @override
   Future<PageResult<VideoSummary>> loadFeed({
@@ -369,6 +443,30 @@ final class _Repository extends Fake
     required String? categoryId,
     required RequestCancellation cancellation,
   }) async => const PageResult(items: [_video, _neighbor], hasMore: false);
+  @override
+  Future<PageResult<VideoSummary>> loadDesktopRecommendations({
+    required int page,
+    required RequestCancellation cancellation,
+  }) async => const PageResult(
+    items: [
+      VideoSummary(
+        id: VideoId('BV1234567890'),
+        title: '桌面推荐',
+        coverUrl: '',
+        author: '测试作者',
+        duration: Duration(seconds: 60),
+        recommendationFeedback: RecommendationFeedback(
+          aid: '42',
+          goto: 'av',
+          trackId: 'desktop-track',
+          ownerMid: '7',
+          source: RecommendationSource.desktop,
+        ),
+      ),
+      _neighbor,
+    ],
+    hasMore: false,
+  );
   @override
   Future<PageResult<VideoSummary>> loadPopular({
     required int page,
@@ -380,6 +478,7 @@ final class _Repository extends Fake
     required RequestCancellation cancellation,
   }) {
     final result = Completer<void>();
+    feedbacks.add(feedback);
     writes.add(result);
     return result.future;
   }

@@ -104,6 +104,21 @@ void main() {
     );
     expect(transport.posts, 1);
   });
+  test('uploader feedback requires a positive owner MID', () async {
+    await expectLater(
+      FeedCardActionsClient(api).rejectRecommendation(
+        const ApiRecommendationFeedback(
+          aid: '42',
+          goto: 'av',
+          trackId: '',
+          ownerMid: '0',
+          reason: ApiRecommendationFeedbackReason.uploader,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect(transport.posts, 0);
+  });
   test(
     'recommendation reads carry real aid/goto/owner/tracking with empty defaults',
     () async {

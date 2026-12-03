@@ -190,7 +190,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 
 2026-11-12 自有收藏夹内视频支持确认后取消收藏，使用 `/x/v3/fav/resource/batch-deal`，仅移除当前夹；自建收藏夹支持通过 `/x/v3/fav/folder/del` 删除。两者沿用 Web Cookie/CSRF 单次写入，重新校验拥有者，结果不明需刷新核对；端点参数、PiliPlus 固定来源和验证边界见 [收藏管理](validation/favorite-management-2026-11-12.md)。
 
-推荐与稍后再看的视频卡标题菜单分别接入 Web POST `/x/web-interface/feedback/dislike`（内容不感兴趣，`reason_id=1`）与 `/x/v2/history/toview/del`（按 `aid` 删除），添加沿用 `/x/v2/history/toview/add`。反馈使用本次推荐响应的内容身份和 `track_id`，没有对应上下文时明确提示不可反馈。推荐反馈成功保留原卡片位置并显示遮罩，用户可显式调用 `/x/web-interface/feedback/dislike/cancel`，携带原成功反馈上下文；撤销确认成功才恢复卡片。稍后再看删除成功才移除卡片。四项操作只由明确点击触发，沿用 Cookie/CSRF、账号 scope/session epoch、取消与单次写入，未知结果不重放。端点参数、来源及实际验证边界见 [视频卡操作菜单](validation/video-card-menus.md)。
+Web／桌面端推荐使用 `api.bilibili.com` POST `/x/web-interface/feedback/dislike`，内容不感兴趣使用 `reason_id=1`，不想看此 UP 主使用 `reason_id=4`，并携带响应里的视频身份、作者 `mid` 和 `track_id`。用户可调用 `/x/web-interface/feedback/dislike/cancel` 撤销，沿用原成功反馈的字段和原因。App 来源按卡片返回的 `dislike` 原因提交。推荐反馈成功后显示应用提示及原位遮罩，撤销确认成功后恢复卡片。稍后再看沿用 `/x/v2/history/toview/add` 和 `/x/v2/history/toview/del`，删除成功才移除卡片。Web 写入沿用 Cookie/CSRF 表单、JSON 响应、账号 scope/session epoch 和取消；无需 WBI 或分页，未知结果不自动重试。端点参数、来源及实际验证边界见 [视频卡操作菜单](validation/video-card-menus.md)。
 
 视频播放页合集标题接入订阅状态与显式订阅/取消，按当前视频 `aid`／`bvid` 读取 `/x/web-interface/archive/relation` 的布尔字段 `season_fav`，不扫描账号收藏列表；写操作仍为 `/x/v3/fav/season/fav`、`/x/v3/fav/season/unfav` 单次 POST。合集详情的公开响应没有 `fav_state`，但这不能证明其他接口没有订阅状态，官网关系接口与按钮逻辑的核对依据见 [合集订阅按钮](validation/collection-subscription.md)。已关注 UP 菜单增加设置分组，读取 `/x/relation/tags`、`/x/relation/tag/user`，保存至 `/x/relation/tags/addUsers`；见 [关注用户分组](validation/follow-groups.md)。两者沿用 Web Cookie/CSRF、取消与账号 scope/session epoch 隔离，真实账号写入待用户验收。
 

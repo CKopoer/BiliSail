@@ -51,6 +51,7 @@ String durationLabel(Duration duration) {
 
 enum VideoCardMenuAction {
   notInterested,
+  notInterestedInUploader,
   watchLater,
   cancelWatchLater,
   removeWatchLater,
@@ -164,7 +165,7 @@ final class VideoCard extends StatefulWidget {
     menu != null,
     menu?.busy,
     menu?.onSelected != null,
-    feedback != null,
+    feedback?.target,
     feedback?.busy,
     feedback?.onUndo != null,
   );
@@ -332,6 +333,7 @@ final class _VideoCardState extends State<VideoCard> {
                   child: switch (widget.feedback) {
                     final feedback? => VideoCardFeedbackCover(
                       feedback: VideoCardFeedback(
+                        target: feedback.target,
                         busy: feedback.busy,
                         onUndo: feedback.onUndo == null
                             ? null
@@ -549,6 +551,7 @@ final class _VideoCardState extends State<VideoCard> {
 
   static IconData _menuIcon(VideoCardMenuAction action) => switch (action) {
     VideoCardMenuAction.notInterested => Icons.not_interested_outlined,
+    VideoCardMenuAction.notInterestedInUploader => Icons.person_off_outlined,
     VideoCardMenuAction.watchLater => Icons.watch_later_outlined,
     VideoCardMenuAction.cancelWatchLater => Icons.watch_later_outlined,
     VideoCardMenuAction.removeWatchLater ||
@@ -558,6 +561,7 @@ final class _VideoCardState extends State<VideoCard> {
 
   static String _menuLabel(VideoCardMenuAction action) => switch (action) {
     VideoCardMenuAction.notInterested => '不感兴趣',
+    VideoCardMenuAction.notInterestedInUploader => '不想看此 UP 主',
     VideoCardMenuAction.watchLater => '稍后再看',
     VideoCardMenuAction.cancelWatchLater => '取消稍后再看',
     VideoCardMenuAction.removeWatchLater => '取消稍后再看',

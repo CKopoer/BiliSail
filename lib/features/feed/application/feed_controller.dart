@@ -74,7 +74,7 @@ final class FeedState {
   final int? previousStartIndex;
   final Object? pageError;
   final Set<VideoId> rejecting;
-  final Set<VideoId> rejected;
+  final Map<VideoId, RecommendationFeedback> rejected;
 
   FeedState copyWith({
     AsyncValue<List<VideoSummary>>? items,
@@ -93,7 +93,7 @@ final class FeedState {
     Object? pageError,
     bool clearPageError = false,
     Set<VideoId>? rejecting,
-    Set<VideoId>? rejected,
+    Map<VideoId, RecommendationFeedback>? rejected,
   }) => FeedState(
     items: items ?? this.items,
     categoryId: clearCategory ? null : categoryId ?? this.categoryId,
@@ -161,7 +161,9 @@ final class FeedController extends Notifier<FeedState> {
         saved.$1.rejecting.length == _rejectWrites.length &&
             saved.$1.rejecting.containsAll(_rejectWrites.keys) &&
             saved.$1.rejected.length == _rejected.length &&
-            saved.$1.rejected.containsAll(_rejected.keys)) {
+            _rejected.entries.every(
+              (entry) => identical(saved.$1.rejected[entry.key], entry.value),
+            )) {
       return saved.$1;
     }
     final updated = _withFeedback(saved.$1);
@@ -218,7 +220,7 @@ final class FeedController extends Notifier<FeedState> {
         ? Set.unmodifiable(_rejectWrites.keys)
         : const {},
     rejected: value.channel == HomeChannel.recommended
-        ? Set.unmodifiable(_rejected.keys)
+        ? Map.unmodifiable(_rejected)
         : const {},
   );
 
@@ -344,6 +346,7 @@ final class FeedController extends Notifier<FeedState> {
 
   Future<bool> rejectRecommendation(
     VideoSummary video, {
+    RecommendationFeedbackTarget target = RecommendationFeedbackTarget.content,
     RecommendationFeedbackReason? reason,
   }) async {
     if (!ref.mounted ||
@@ -363,6 +366,13 @@ final class FeedController extends Notifier<FeedState> {
     }
     if (feedback.source != ref.read(recommendationQueryKeyProvider).source) {
       return false;
+    }
+    if (target == RecommendationFeedbackTarget.uploader) {
+      final selected = feedback.selectUploader();
+      if (selected == null) {
+        throw const AppFailure(AppFailureKind.protocol, '此推荐暂不支持按 UP 主反馈');
+      }
+      return _submitFeedback(video.id, selected, undo: false);
     }
     if (feedback.source == RecommendationSource.app && reason == null) {
       throw const AppFailure(AppFailureKind.protocol, '请选择此视频的反馈原因');

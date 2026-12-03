@@ -103,7 +103,7 @@ void main() {
                 FeedVideoGrid(
                   items: page!.items,
                   channel: HomeChannel.recommended,
-                  onReject: (_) {},
+                  onReject: (_, _) {},
                   onUndo: (_) {},
                 ),
               ],
@@ -395,6 +395,56 @@ void main() {
     expect(transport.uris.last.queryParameters['id'], '42');
     expect(transport.uris.last.queryParameters['goto'], 'bangumi');
   });
+
+  test(
+    'App uploader shortcut uses only the returned dislike reason 4',
+    () async {
+      const feedbackGroup = {
+        'type': 'feedback',
+        'reasons': [
+          {'id': 4, 'name': '封面党'},
+        ],
+      };
+      transport.entries = [
+        {
+          ..._entry('av', param: '170001'),
+          'three_point_v2': [
+            feedbackGroup,
+            {
+              'type': 'dislike',
+              'reasons': [
+                {'id': 4, 'name': 'UP主:测试作者'},
+              ],
+            },
+          ],
+        },
+        {
+          ..._entry('av', param: '170002'),
+          'three_point_v2': [feedbackGroup],
+        },
+      ];
+      final page = await repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(),
+        cancellation: RequestCancellation(),
+      );
+      final available = page.items.first.recommendationFeedback!;
+      final unavailable = page.items.last.recommendationFeedback!;
+      expect(available.supportsUploaderFeedback, isTrue);
+      expect(unavailable.supportsUploaderFeedback, isFalse);
+      expect(unavailable.selectUploader(), isNull);
+      final selected = available.selectUploader()!;
+      expect(selected.selectedReason?.name, 'UP主:测试作者');
+      expect(selected.target, RecommendationFeedbackTarget.uploader);
+      await repository.rejectRecommendation(
+        selected,
+        cancellation: RequestCancellation(),
+      );
+      final uri = transport.uris.last;
+      expect(uri.path, '/x/feed/dislike');
+      expect(uri.queryParameters['reason_id'], '4');
+      expect(uri.queryParameters['feedback_id'], isNull);
+    },
+  );
 
   test(
     'playable URI variants map without trusting malformed or non-public links',

@@ -137,14 +137,24 @@ final class ApiVideoSummary {
   final ApiVideoAccess access;
 }
 
+enum ApiRecommendationFeedbackReason {
+  content('1'),
+  uploader('4');
+
+  const ApiRecommendationFeedbackReason(this.id);
+  final String id;
+}
+
 final class ApiRecommendationFeedback {
   const ApiRecommendationFeedback({
     required this.aid,
     required this.goto,
     required this.trackId,
     required this.ownerMid,
+    this.reason = ApiRecommendationFeedbackReason.content,
   });
   final String aid, goto, trackId, ownerMid;
+  final ApiRecommendationFeedbackReason reason;
 }
 
 final class ApiVideoPage {

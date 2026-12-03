@@ -97,14 +97,18 @@ final class RecommendationTarget {
   final Uri? url;
 }
 
-/// Opaque recommendation context returned by the Web feed, kept in memory.
+enum RecommendationFeedbackTarget { content, uploader }
+
+/// Recommendation context and selected feedback, kept in memory.
 final class RecommendationFeedback {
   const RecommendationFeedback({
     required this.aid,
     required this.goto,
     required this.trackId,
     required this.ownerMid,
-  }) : source = RecommendationSource.web,
+    this.source = RecommendationSource.web,
+    this.target = RecommendationFeedbackTarget.content,
+  }) : assert(source != RecommendationSource.app),
        reasons = const [],
        selectedReason = null,
        identityRevision = 0;
@@ -117,16 +121,44 @@ final class RecommendationFeedback {
     this.goto = 'av',
   }) : source = RecommendationSource.app,
        trackId = '',
+       target = selectedReason?.target ?? RecommendationFeedbackTarget.content,
        reasons = List.unmodifiable(reasons);
   final String aid, goto, trackId, ownerMid;
   final RecommendationSource source;
+  final RecommendationFeedbackTarget target;
   final List<RecommendationFeedbackReason> reasons;
   final RecommendationFeedbackReason? selectedReason;
   final int identityRevision;
+
+  RecommendationFeedbackReason? get _uploaderReason => reasons
+      .where((reason) => reason.target == RecommendationFeedbackTarget.uploader)
+      .firstOrNull;
+
+  bool get supportsUploaderFeedback => source == RecommendationSource.app
+      ? _uploaderReason != null
+      : UserId.tryParse(ownerMid) != null;
+
+  RecommendationFeedback? selectUploader() {
+    if (source == RecommendationSource.app) {
+      final reason = _uploaderReason;
+      return reason == null ? null : selectReason(reason);
+    }
+    if (!supportsUploaderFeedback) return null;
+    return RecommendationFeedback(
+      aid: aid,
+      goto: goto,
+      trackId: trackId,
+      ownerMid: ownerMid,
+      source: source,
+      target: RecommendationFeedbackTarget.uploader,
+    );
+  }
+
   RecommendationFeedback selectReason(RecommendationFeedbackReason reason) {
-    if (!reasons.any(
-      (item) => item.id == reason.id && item.kind == reason.kind,
-    )) {
+    final matchingReason = reasons
+        .where((item) => item.id == reason.id && item.kind == reason.kind)
+        .firstOrNull;
+    if (matchingReason == null) {
       throw ArgumentError('Unknown recommendation feedback reason');
     }
     return RecommendationFeedback.app(
@@ -135,7 +167,7 @@ final class RecommendationFeedback {
       ownerMid: ownerMid,
       reasons: reasons,
       identityRevision: identityRevision,
-      selectedReason: reason,
+      selectedReason: matchingReason,
     );
   }
 }
@@ -147,9 +179,11 @@ final class RecommendationFeedbackReason {
     required this.id,
     required this.name,
     required this.kind,
+    this.target = RecommendationFeedbackTarget.content,
   });
   final String id, name;
   final RecommendationFeedbackReasonKind kind;
+  final RecommendationFeedbackTarget target;
 }
 
 final class VideoPart {

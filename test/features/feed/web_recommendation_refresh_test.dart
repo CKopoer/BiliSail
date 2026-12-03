@@ -112,6 +112,14 @@ void main() {
               .title,
           'batch4',
         );
+        final feedback = container
+            .read(feedControllerProvider)
+            .items
+            .requireValue
+            .single
+            .recommendationFeedback;
+        expect(feedback?.source, source);
+        expect(feedback?.selectUploader()?.source, source);
         if (desktop) {
           expect(
             transport.recommendations.map(
@@ -338,9 +346,11 @@ ApiHttpResponse _batch(
         : [
             {
               'bvid': 'BV12345678${index.toString().padLeft(2, '0')}',
+              'id': index,
+              'goto': 'av',
               'title': 'batch$index',
               'duration': 60,
-              'owner': {'name': 'UP'},
+              'owner': {'mid': 7, 'name': 'UP'},
               'stat': {'view': 42, 'danmaku': 2},
             },
           ],

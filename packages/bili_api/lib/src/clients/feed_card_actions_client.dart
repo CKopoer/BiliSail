@@ -32,9 +32,13 @@ final class FeedCardActionsClient {
     ApiRequestContext? context,
   }) async {
     _id(feedback.aid);
+    final ownerPattern =
+        feedback.reason == ApiRecommendationFeedbackReason.uploader
+        ? r'^[1-9]\d*$'
+        : r'^\d+$';
     if (feedback.goto != 'av' ||
         feedback.trackId.length > 4096 ||
-        !RegExp(r'^\d+$').hasMatch(feedback.ownerMid)) {
+        !RegExp(ownerPattern).hasMatch(feedback.ownerMid)) {
       throw ArgumentError('Invalid recommendation feedback');
     }
     await api.submitForm(
@@ -52,7 +56,7 @@ final class FeedCardActionsClient {
         'mid': feedback.ownerMid,
         'track_id': feedback.trackId,
         'feedback_page': '1',
-        'reason_id': '1',
+        'reason_id': feedback.reason.id,
       },
       context: context,
     );
