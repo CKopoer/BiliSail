@@ -20,6 +20,7 @@ final class HomeEntry {
     this.bvid,
     this.aid,
     this.previewCid,
+    this.partCount,
     this.access = const VideoAccess(),
     this.url,
     this.authorName = '',
@@ -49,6 +50,7 @@ final class HomeEntry {
   final String? bvid;
   final String? aid;
   final String? previewCid;
+  final int? partCount;
   final VideoAccess access;
   final Uri? url;
   final String authorName;

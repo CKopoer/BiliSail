@@ -114,6 +114,7 @@ final class ApiVideoSummary {
     this.recommendationFeedback,
     this.featuredTrackId,
     this.previewCid,
+    this.partCount,
     this.access = const ApiVideoAccess(),
   });
   final String bvid;
@@ -134,6 +135,7 @@ final class ApiVideoSummary {
   final ApiRecommendationFeedback? recommendationFeedback;
   final String? featuredTrackId;
   final String? previewCid;
+  final int? partCount;
   final ApiVideoAccess access;
 }
 

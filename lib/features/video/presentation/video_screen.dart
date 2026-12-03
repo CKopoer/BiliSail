@@ -37,6 +37,7 @@ import '../application/playback_queue_controller.dart';
 import '../domain/video_actions_repository.dart';
 import '../domain/video_card_interactions.dart';
 import 'video_collection_panel.dart';
+import 'video_episode_list.dart';
 import 'video_introduction.dart';
 import '../application/video_controller.dart';
 import '../application/interactive_video_controller.dart';
@@ -95,7 +96,7 @@ final class VideoScreen extends ConsumerStatefulWidget {
   final void Function(VideoId, String?)? onOpenVideoPart;
   final ValueChanged<String>? onSearchTag;
   final WatchLaterQueue? queue;
-  final ValueChanged<VideoId>? onOpenQueueVideo;
+  final void Function(VideoId, String?)? onOpenQueueVideo;
   final ValueChanged<VideoPart>? onCloseQueue;
   final void Function(VideoId, String?)? onAdvanceVideo;
   @override
@@ -317,6 +318,53 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       _lastCid = selected.cid;
       _pendingAdvance = null;
     }
+    Widget queuePanel(
+      WatchLaterQueue queue, {
+      Widget? details,
+      VoidCallback? close,
+    }) => WatchLaterQueuePanel(
+      queue: queue,
+      current: widget.id,
+      currentParts: video.parts,
+      currentCid: selected.cid,
+      titlesOnly: close != null,
+      onSelectPart: (id, part) {
+        close?.call();
+        _openQueueVideo(id, part);
+      },
+      expanded: _queueExpanded,
+      reversed: _queueReversed,
+      onToggleOrder: _toggleQueueOrder,
+      onToggle: () => setState(() => _queueExpanded = !_queueExpanded),
+      onSelect: (id) {
+        close?.call();
+        _openQueueVideo(id);
+      },
+      onClose: widget.onCloseQueue == null ? null : () => _closeQueue(selected),
+      onOpenUser: widget.onOpenUser,
+      onRemove: queue.isWatchLater ? _removeQueueItem : null,
+      pendingRemovals: removals?.pending ?? const {},
+      onLoadMore:
+          queue.hasPageInDirection(_queueDirection) ||
+              queueState?.restartPending == true
+          ? _loadMoreQueue
+          : null,
+      onLoadPrevious: queue.hasPageInDirection(-_queueDirection)
+          ? () => _loadMoreQueue(previous: true)
+          : null,
+      loadingMore:
+          queueState?.loading == true &&
+          queueState?.direction == _queueDirection,
+      loadingPrevious:
+          queueState?.loading == true &&
+          queueState?.direction == -_queueDirection,
+      loadMoreMessage: queueState?.messageFor(_queueDirection),
+      loadPreviousMessage: queueState?.messageFor(-_queueDirection),
+      collapsedChild: details,
+    );
+    final hasEpisodes = queue != null
+        ? queue.items.isNotEmpty
+        : VideoCollectionPicker.available(video);
     final page = Stack(
       children: [
         WidthLayoutBuilder(
@@ -327,6 +375,11 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
             bool showInfo() => _infoVisibilityOverride.value ?? defaultShowInfo;
             void toggleInfo() => _infoVisibilityOverride.value = !showInfo();
             return PlaybackPageCommands(
+              episodePicker: transitioning || !hasEpisodes
+                  ? null
+                  : (close) => queue == null
+                        ? _collectionPicker(video, selected, close)
+                        : queuePanel(queue, close: close),
               previousPart: () => _changePart(video, selected, -1),
               nextPart: () => _changePart(video, selected, 1),
               hasNext:
@@ -565,47 +618,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                       clipBehavior: Clip.antiAlias,
                       child: queue == null
                           ? infoTabs
-                          : WatchLaterQueuePanel(
-                              queue: queue,
-                              current: widget.id,
-                              expanded: _queueExpanded,
-                              reversed: _queueReversed,
-                              onToggleOrder: _toggleQueueOrder,
-                              onToggle: () => setState(
-                                () => _queueExpanded = !_queueExpanded,
-                              ),
-                              onSelect: _openQueueVideo,
-                              onClose: widget.onCloseQueue == null
-                                  ? null
-                                  : () => _closeQueue(selected),
-                              onOpenUser: widget.onOpenUser,
-                              onRemove: queue.isWatchLater
-                                  ? _removeQueueItem
-                                  : null,
-                              pendingRemovals: removals?.pending ?? const {},
-                              onLoadMore:
-                                  queue.hasPageInDirection(_queueDirection) ||
-                                      queueState?.restartPending == true
-                                  ? _loadMoreQueue
-                                  : null,
-                              onLoadPrevious:
-                                  queue.hasPageInDirection(-_queueDirection)
-                                  ? () => _loadMoreQueue(previous: true)
-                                  : null,
-                              loadingMore:
-                                  queueState?.loading == true &&
-                                  queueState?.direction == _queueDirection,
-                              loadingPrevious:
-                                  queueState?.loading == true &&
-                                  queueState?.direction == -_queueDirection,
-                              loadMoreMessage: queueState?.messageFor(
-                                _queueDirection,
-                              ),
-                              loadPreviousMessage: queueState?.messageFor(
-                                -_queueDirection,
-                              ),
-                              collapsedChild: infoTabs,
-                            ),
+                          : queuePanel(queue, details: infoTabs),
                     );
                     return PlaybackLayoutBuilder(
                       builder: (context, constraints, listening) =>
@@ -821,6 +834,47 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   void _retryChoices(InteractiveVideoNode node, VideoPart part) {
     if (_interactiveSession(node, part) == null) return;
     ref.invalidate(interactiveVideoGraphProvider(node.graph));
+  }
+
+  Widget _collectionPicker(
+    VideoDetail video,
+    VideoPart selected,
+    VoidCallback close,
+  ) {
+    final current = video.summary.id;
+    void select(VideoId id, VideoPart? part) {
+      close();
+      if (!mounted || widget.id != current) return;
+      if (id == current) {
+        if (part != null && part.cid != selected.cid) _selectPart(part);
+        return;
+      }
+      final session = ref.exists(playbackSessionProvider)
+          ? ref.read(playbackSessionProvider)
+          : null;
+      if (session != null &&
+          session.prepareNextVideo(
+            current,
+            selected.cid,
+            nextId: id,
+            nextCid: part?.cid,
+            useAutoPlay: true,
+          )) {
+        _pendingAdvance = (
+          id: id,
+          scope: session.accountScope(),
+          epoch: session.sessionEpoch(),
+        );
+      }
+      (widget.onAdvanceVideo ?? widget.onOpenVideoPart)?.call(id, part?.cid);
+    }
+
+    return VideoCollectionPicker(
+      video: video,
+      selected: selected,
+      reversed: _reversedDisplayCollectionId == video.collection?.id,
+      onSelect: select,
+    );
   }
 
   void _selectPart(VideoPart part) {
@@ -1070,7 +1124,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         );
       }
       if (widget.queue != null) {
-        widget.onOpenQueueVideo?.call(next.id);
+        widget.onOpenQueueVideo?.call(next.id, next.cid);
       } else {
         widget.onAdvanceVideo?.call(next.id, next.cid);
       }
@@ -1115,15 +1169,17 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     }
   }
 
-  void _openQueueVideo(VideoId id) {
+  void _openQueueVideo(VideoId id, [VideoPart? part]) {
     final queue = _effectiveQueue;
     final session = _queueSession;
-    if (id == widget.id ||
-        queue == null ||
-        session == null ||
-        !_queuePlayback.select(queue, session, id)) {
+    if (queue == null || session == null || queue.indexOf(id) < 0) {
       return;
     }
+    if (id == widget.id) {
+      if (part != null && part.cid != _lastCid) _selectPart(part);
+      return;
+    }
+    if (!_queuePlayback.select(queue, session, id, cid: part?.cid)) return;
     _pendingAdvance = (
       id: id,
       scope: session.accountScope(),
@@ -1134,7 +1190,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         ..cancelRestart()
         ..rememberCurrent(id);
     }
-    widget.onOpenQueueVideo?.call(id);
+    widget.onOpenQueueVideo?.call(id, part?.cid);
   }
 
   bool _canPageQueue(int direction) {

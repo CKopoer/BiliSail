@@ -15,7 +15,12 @@ final class WatchLaterQueuePlayback {
       queue.sessionEpoch == session.sessionEpoch();
 
   /// Opening a different video from the list follows the autoplay setting.
-  bool select(WatchLaterQueue queue, PlaybackSession session, VideoId nextId) {
+  bool select(
+    WatchLaterQueue queue,
+    PlaybackSession session,
+    VideoId nextId, {
+    String? cid,
+  }) {
     if (!_valid(queue, session) || queue.indexOf(nextId) < 0) return false;
     final currentId = session.detail?.summary.id;
     final currentCid = session.part?.cid;
@@ -24,6 +29,7 @@ final class WatchLaterQueuePlayback {
         currentId,
         currentCid,
         nextId: nextId,
+        nextCid: cid,
         useAutoPlay: true,
       );
     }

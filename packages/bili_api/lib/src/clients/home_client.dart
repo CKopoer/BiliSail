@@ -587,7 +587,11 @@ final class HomeClient {
       );
     }
     // Favorite resources identify the archive with `id`, unlike feed `aid`.
-    return _video({...m, 'aid': m['aid'] ?? m['id']});
+    return _video({
+      ...m,
+      'aid': m['aid'] ?? m['id'],
+      'videos': m['page'] ?? m['videos'],
+    });
   }
 
   static ApiHomeEntry _video(Object? item, {bool allowUnavailable = false}) {
@@ -623,6 +627,12 @@ final class HomeClient {
       bvid: bvid,
       aid: aid,
       previewCid: _positiveId(m['cid']),
+      partCount:
+          _number(m['videos']) ??
+          switch (m['pages']) {
+            List<Object?> pages => pages.length,
+            _ => null,
+          },
     );
   }
 

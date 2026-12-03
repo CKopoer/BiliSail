@@ -2747,7 +2747,7 @@ final class BiliApiClient {
         for (final value in _list(
           episode['pages'] ?? arc?['pages'] ?? const [],
           endpoint,
-        ).take(100)) {
+        )) {
           final page = _map(value, endpoint);
           pages.add(
             ApiVideoPage(

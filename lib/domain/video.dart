@@ -44,6 +44,7 @@ final class VideoSummary {
     this.recommendationTarget,
     this.recommendationPlayback,
     this.previewCid,
+    this.partCount,
     this.access = const VideoAccess(),
   });
 
@@ -69,6 +70,7 @@ final class VideoSummary {
 
   /// Optional page ID already supplied by a list, avoiding a detail read.
   final String? previewCid;
+  final int? partCount;
   final VideoAccess access;
 }
 

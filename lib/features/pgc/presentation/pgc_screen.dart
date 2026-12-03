@@ -17,6 +17,7 @@ import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/presentation/input_scope.dart';
 import '../../playback/application/playback_session.dart';
 import '../../../shared/ui/playback_page_commands.dart';
+import '../../../shared/ui/episode_list.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/width_layout_builder.dart';
@@ -262,6 +263,37 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
     final selected = state.selectedEpisode;
     final player = _player(season, selected);
     return PlaybackPageCommands(
+      episodePicker: season.episodes.isEmpty
+          ? null
+          : (close) {
+              final height = episodeTitleHeight(context);
+              return EpisodeList(
+                current: selected?.id,
+                rows: [
+                  for (final section in season.episodeGroups.entries) ...[
+                    if (season.episodeGroups.length > 1)
+                      (
+                        id: section.key,
+                        height: height,
+                        build: (_) => EpisodeTitle(section.key),
+                      ),
+                    for (final episode in section.value)
+                      (
+                        id: episode.id,
+                        height: height,
+                        build: (_) => EpisodeTitle(
+                          episode.displayTitle,
+                          selected: selected?.id == episode.id,
+                          onTap: () {
+                            close();
+                            _selectEpisode(episode);
+                          },
+                        ),
+                      ),
+                  ],
+                ],
+              );
+            },
       previousPart: () => _stepEpisode(season, selected, -1),
       nextPart: () => _stepEpisode(season, selected, 1),
       hasNext:
@@ -731,13 +763,15 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
         key: ValueKey('pgc-season-episodes-${season.seasonId}'),
         season: season,
         selected: selected,
-        onSelect: (episode) {
-          final changed = ref
-              .read(pgcControllerProvider(_locator).notifier)
-              .selectEpisode(episode.id);
-          if (changed) widget.onEpisodeChanged?.call(episode);
-        },
+        onSelect: _selectEpisode,
       );
+
+  void _selectEpisode(PgcEpisode episode) {
+    final changed = ref
+        .read(pgcControllerProvider(_locator).notifier)
+        .selectEpisode(episode.id);
+    if (changed) widget.onEpisodeChanged?.call(episode);
+  }
 
   Widget _stat(BuildContext context, IconData icon, String label) => Row(
     mainAxisSize: MainAxisSize.min,

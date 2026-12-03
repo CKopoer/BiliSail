@@ -93,6 +93,7 @@ void main() {
       expect(queue.items.first.video.cover43Url, isNull);
       expect(queue.items.last.video.coverUrl, _secondWide);
       expect(queue.items.last.video.cover43Url, Uri.parse(_secondStandard));
+      expect(queue.items.last.video.partCount, 2);
       expect(queue.items.last.entryId, '2');
       expect(queue.items.last.aid, '9007199254740993');
       expect(tester.takeException(), isNull);
@@ -127,6 +128,7 @@ final class _Repository implements HomeRepository {
       id: '2',
       aid: '9007199254740993',
       title: '第二条',
+      partCount: 2,
       kind: HomeEntryKind.video,
       bvid: 'BV2abc123456',
       coverUrl: Uri.parse(_secondWide),

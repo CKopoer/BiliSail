@@ -403,6 +403,8 @@ void main() {
       'arc': {'duration': 30},
       'pages': [
         {'cid': '9007199254740993', 'page': 1, 'part': 'Part', 'duration': 30},
+        for (var page = 2; page <= 120; page++)
+          {'cid': '$page', 'page': page, 'part': 'Part $page', 'duration': 30},
       ],
     };
     final api = BiliApiClient(
@@ -442,9 +444,11 @@ void main() {
     );
     expect(detail.collection?.entries.last.duration, isNull);
     expect(
-      detail.collection?.entries.first.pages.single.cid,
+      detail.collection?.entries.first.pages.first.cid,
       '9007199254740993',
     );
+    expect(detail.collection?.entries.first.pages, hasLength(120));
+    expect(detail.collection?.entries.first.pages.last.cid, '120');
     expect(detail.collection?.entries.last.pages, isEmpty);
   });
 

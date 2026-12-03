@@ -20,6 +20,7 @@ class PlaybackPageCommands extends StatelessWidget {
     this.onRelatedCompleted,
     this.onLoopCompleted,
     this.completedOverlay,
+    this.episodePicker,
     this.toggleDescription,
     this.toggleComments,
   });
@@ -31,6 +32,7 @@ class PlaybackPageCommands extends StatelessWidget {
       onRelatedCompleted,
       onLoopCompleted;
   final Widget? completedOverlay;
+  final Widget Function(VoidCallback close)? episodePicker;
   static PlaybackPageCommands? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PageCommands>()?.commands;
   @override

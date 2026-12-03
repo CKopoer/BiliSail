@@ -111,7 +111,7 @@ void main() {
                   initialCid: detail.parts.last.cid,
                   queue: queue,
                   onCloseQueue: (_) => update(() => queue = null),
-                  onOpenQueueVideo: opened.add,
+                  onOpenQueueVideo: (id, _) => opened.add(id),
                   playerBuilder: (_, _, _) => const SizedBox.expand(),
                 ),
               ),
@@ -852,7 +852,7 @@ void main() {
                   id: current,
                   queue: queue,
                   initialCid: detail.parts.last.cid,
-                  onOpenQueueVideo: opened.add,
+                  onOpenQueueVideo: (id, _) => opened.add(id),
                   playerBuilder: (context, _, _) {
                     commands = PlaybackPageCommands.maybeOf(context);
                     return _TrackedPlayer(
@@ -1471,7 +1471,7 @@ void main() {
                     queue: queue,
                     playerBuilder: (_, _, _) =>
                         const ColoredBox(color: Colors.black),
-                    onOpenQueueVideo: (_) {},
+                    onOpenQueueVideo: (_, _) {},
                   ),
                 ),
               ),
@@ -1566,7 +1566,7 @@ void main() {
               body: VideoScreen(
                 id: const VideoId('BV1abc123456'),
                 queue: queue,
-                onOpenQueueVideo: opened.add,
+                onOpenQueueVideo: (id, _) => opened.add(id),
                 playerBuilder: (_, _, _) =>
                     _TrackedPlayer(onCreate: () => created++, onDispose: () {}),
               ),
@@ -1679,7 +1679,7 @@ void main() {
                 body: VideoScreen(
                   id: const VideoId('BV1abc123456'),
                   queue: queue,
-                  onOpenQueueVideo: opened.add,
+                  onOpenQueueVideo: (id, _) => opened.add(id),
                   playerBuilder: (_, _, _) => _TrackedPlayer(
                     onCreate: () => created++,
                     onDispose: () => disposed++,

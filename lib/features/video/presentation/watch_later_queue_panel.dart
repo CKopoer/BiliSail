@@ -7,6 +7,7 @@ import '../../../domain/user.dart';
 import '../../../shared/ui/horizontal_video_card.dart';
 import '../../../shared/ui/video_card.dart';
 import '../domain/watch_later_queue.dart';
+import 'video_episode_list.dart';
 
 /// The expanded queue occupies the sidebar; its heading remains when folded.
 final class WatchLaterQueuePanel extends StatefulWidget {
@@ -18,6 +19,10 @@ final class WatchLaterQueuePanel extends StatefulWidget {
     required this.onToggle,
     required this.onSelect,
     this.reversed = false,
+    this.currentParts = const [],
+    this.currentCid,
+    this.onSelectPart,
+    this.titlesOnly = false,
     this.onToggleOrder,
     this.onClose,
     this.onOpenUser,
@@ -37,7 +42,10 @@ final class WatchLaterQueuePanel extends StatefulWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final ValueChanged<VideoId> onSelect;
-  final bool reversed;
+  final bool reversed, titlesOnly;
+  final List<VideoPart> currentParts;
+  final String? currentCid;
+  final void Function(VideoId, VideoPart)? onSelectPart;
   final VoidCallback? onToggleOrder;
   final VoidCallback? onClose;
   final ValueChanged<UserId>? onOpenUser;
@@ -58,10 +66,6 @@ final class WatchLaterQueuePanel extends StatefulWidget {
 }
 
 final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
-  final ScrollController _scroll = ScrollController();
-  VideoId? _positionedCurrent;
-  double? _rowHeight;
-  bool _adjustingScroll = false;
   bool get _hasLeading =>
       widget.onLoadPrevious != null ||
       widget.loadingPrevious ||
@@ -71,63 +75,6 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
       panel.reversed && index >= 0
       ? panel.queue.items.length - 1 - index
       : index;
-
-  void _jumpTo(double pixels) {
-    _adjustingScroll = true;
-    try {
-      _scroll.jumpTo(pixels.clamp(0.0, _scroll.position.maxScrollExtent));
-    } finally {
-      _adjustingScroll = false;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant WatchLaterQueuePanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.queue.id != widget.queue.id ||
-        oldWidget.expanded != widget.expanded ||
-        oldWidget.reversed != widget.reversed) {
-      _positionedCurrent = null;
-    } else if (!identical(oldWidget.queue.items, widget.queue.items) &&
-        _scroll.hasClients &&
-        _rowHeight != null &&
-        oldWidget.queue.items.isNotEmpty) {
-      final oldLeading =
-          oldWidget.onLoadPrevious != null ||
-              oldWidget.loadingPrevious ||
-              oldWidget.loadPreviousMessage != null
-          ? 1
-          : 0;
-      final oldIndex = (_scroll.offset / _rowHeight!).floor() - oldLeading;
-      final anchorIndex = oldIndex.clamp(0, oldWidget.queue.items.length - 1);
-      final anchor =
-          oldWidget.queue.items[_orderedIndex(oldWidget, anchorIndex)];
-      final newIndex = _orderedIndex(
-        widget,
-        widget.queue.indexOf(anchor.video.id),
-      );
-      if (newIndex >= 0) {
-        final target =
-            _scroll.offset +
-            (newIndex - anchorIndex + (_hasLeading ? 1 : 0) - oldLeading) *
-                _rowHeight!;
-        final items = widget.queue.items;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted &&
-              _scroll.hasClients &&
-              identical(widget.queue.items, items)) {
-            _jumpTo(target);
-          }
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
 
   Size _measureText(
     BuildContext context,
@@ -150,6 +97,7 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final index = _orderedIndex(widget, widget.queue.indexOf(widget.current));
+    if (widget.titlesOnly) return _list(index);
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -302,93 +250,117 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
           : statsHeight;
       final rowHeight =
           HorizontalVideoCard.coverSize.height.clamp(
-            titleHeight + 6 + authorHeight + footerHeight,
+            titleHeight.clamp(32.0, double.infinity) +
+                6 +
+                authorHeight +
+                footerHeight,
             double.infinity,
           ) +
           20;
-      _rowHeight = rowHeight;
-      if (_positionedCurrent != widget.current) {
-        _positionedCurrent = widget.current;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_scroll.hasClients || index < 0) return;
-          final start = (index + (_hasLeading ? 1 : 0)) * rowHeight;
-          final end = start + rowHeight;
-          final visibleStart = _scroll.offset;
-          final visibleEnd = visibleStart + _scroll.position.viewportDimension;
-          if (start < visibleStart || end > visibleEnd) {
-            _jumpTo(start);
-          }
-        });
-      }
-      return NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (notification.depth == 0 && !_adjustingScroll) {
-            final delta = switch (notification) {
-              ScrollUpdateNotification(:final scrollDelta) => scrollDelta ?? 0,
-              OverscrollNotification(:final overscroll) => overscroll,
-              _ => 0.0,
-            };
-            if (delta > 0 &&
-                notification.metrics.extentAfter < 300 &&
-                !widget.loadingMore &&
-                !widget.loadingPrevious &&
-                widget.loadMoreMessage == null) {
-              widget.onLoadMore?.call();
-            }
-            if (delta < 0 &&
-                notification.metrics.extentBefore < 300 &&
-                !widget.loadingMore &&
-                !widget.loadingPrevious &&
-                widget.loadPreviousMessage == null) {
-              widget.onLoadPrevious?.call();
-            }
-          }
-          return false;
-        },
-        child: ListView.builder(
-          key: const ValueKey('watch-later-queue-list'),
-          controller: _scroll,
-          itemExtent: rowHeight,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount:
-              (_hasLeading ? 1 : 0) +
-              widget.queue.items.length +
-              (widget.onLoadMore == null &&
-                      !widget.loadingMore &&
-                      widget.loadMoreMessage == null
-                  ? 0
-                  : 1),
-          itemBuilder: (context, itemIndex) {
-            final contentIndex = itemIndex - (_hasLeading ? 1 : 0);
-            if (contentIndex < 0) return _edge(previous: true);
-            if (contentIndex == widget.queue.items.length) {
-              return _edge(previous: false);
-            }
-            final item =
-                widget.queue.items[_orderedIndex(widget, contentIndex)];
-            return _QueueRow(
-              key: ValueKey(item.removalId),
-              item: item,
-              selected: contentIndex == index,
-              onOpenUser: widget.onOpenUser,
-              showWatchLaterActions: !widget.queue.isWatchLater,
-              onTap: () => widget.onSelect(item.video.id),
-              onRemove: contentIndex == index || widget.onRemove == null
-                  ? null
-                  : () => widget.onRemove?.call(item),
-              removing: widget.pendingRemovals.contains(item.removalId),
-            );
-          },
-        ),
-      );
+      return _list(index, rowHeight: rowHeight);
     },
   );
+
+  Widget _list(int index, {double? rowHeight}) {
+    final items = widget.reversed
+        ? widget.queue.items.reversed.toList(growable: false)
+        : widget.queue.items;
+    return VideoEpisodeList(
+      key: ValueKey((widget.queue.id, widget.reversed)),
+      listKey: ValueKey(
+        widget.titlesOnly ? 'player-queue-list' : 'watch-later-queue-list',
+      ),
+      current: widget.current,
+      cid: widget.currentCid,
+      items: [
+        for (final item in items)
+          (
+            id: item.video.id,
+            title: item.video.title,
+            parts: item.video.id == widget.current
+                ? widget.currentParts
+                : const <VideoPart>[],
+            partCount: widget.onSelectPart == null ? 1 : item.video.partCount,
+          ),
+      ],
+      onSelect: (id, part) {
+        if (part != null) {
+          widget.onSelectPart?.call(id, part);
+        } else {
+          widget.onSelect(id);
+        }
+      },
+      leading: _hasLeading ? _edge(previous: true) : null,
+      trailing:
+          widget.onLoadMore != null ||
+              widget.loadingMore ||
+              widget.loadMoreMessage != null
+          ? _edge(previous: false)
+          : null,
+      onScroll: (event) {
+        if (widget.loadingMore || widget.loadingPrevious) return;
+        final delta = switch (event) {
+          ScrollUpdateNotification(:final scrollDelta) => scrollDelta ?? 0,
+          OverscrollNotification(:final overscroll) => overscroll,
+          _ => 0.0,
+        };
+        if (delta > 0 &&
+            event.metrics.extentAfter < 300 &&
+            widget.loadMoreMessage == null) {
+          widget.onLoadMore?.call();
+        }
+        if (delta < 0 &&
+            event.metrics.extentBefore < 300 &&
+            widget.loadPreviousMessage == null) {
+          widget.onLoadPrevious?.call();
+        }
+      },
+      headerHeight: rowHeight,
+      headerBuilder: widget.titlesOnly
+          ? null
+          : (contentIndex, expandButton, partCount) {
+              final item = items[contentIndex];
+              return _QueueRow(
+                key: ValueKey(item.removalId),
+                item: item,
+                expandButton: expandButton,
+                partCount: partCount,
+                selected: contentIndex == index,
+                onOpenUser: widget.onOpenUser,
+                showWatchLaterActions: !widget.queue.isWatchLater,
+                onTap: () => widget.onSelect(item.video.id),
+                onRemove: contentIndex == index || widget.onRemove == null
+                    ? null
+                    : () => widget.onRemove?.call(item),
+                removing: widget.pendingRemovals.contains(item.removalId),
+              );
+            },
+    );
+  }
 
   Widget _edge({required bool previous}) {
     final loading = previous ? widget.loadingPrevious : widget.loadingMore;
     final message = previous
         ? widget.loadPreviousMessage
         : widget.loadMoreMessage;
+    if (widget.titlesOnly) {
+      return TextButton(
+        onPressed: loading
+            ? null
+            : previous
+            ? widget.onLoadPrevious
+            : widget.onLoadMore,
+        child: Text(
+          loading
+              ? '加载中…'
+              : message != null
+              ? '加载失败，点击重试'
+              : previous
+              ? '加载之前的视频'
+              : '加载更多视频',
+        ),
+      );
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(8),
@@ -545,6 +517,8 @@ final class _QueueRow extends StatelessWidget {
     required this.onRemove,
     required this.removing,
     required this.showWatchLaterActions,
+    this.expandButton,
+    this.partCount,
     this.onOpenUser,
   });
 
@@ -553,6 +527,8 @@ final class _QueueRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onRemove;
   final bool removing, showWatchLaterActions;
+  final Widget? expandButton;
+  final int? partCount;
   final ValueChanged<UserId>? onOpenUser;
 
   @override
@@ -567,6 +543,8 @@ final class _QueueRow extends StatelessWidget {
         child: HorizontalVideoCard(
           key: ValueKey('watch-later-queue-${item.video.id.value}'),
           video: item.video,
+          titleTrailing: expandButton,
+          partCount: partCount,
           selected: selected,
           onTap: onTap,
           onOpenUser: onOpenUser,

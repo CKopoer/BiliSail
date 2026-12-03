@@ -881,6 +881,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                       video: VideoSummary(
                         id: VideoId(candidate.bvid!),
                         access: candidate.access,
+                        partCount: candidate.partCount,
                         title: candidate.title,
                         coverUrl: candidate.coverUrl?.toString() ?? '',
                         cover43Url: candidate.cover43Url,

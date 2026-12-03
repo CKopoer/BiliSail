@@ -398,6 +398,7 @@ final class ApiHomeRepository
     bvid: item.bvid,
     aid: item.aid,
     previewCid: item.previewCid,
+    partCount: item.partCount,
     access: mapVideoAccess(item.access),
     url: item.url,
     authorName: item.authorName,

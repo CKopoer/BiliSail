@@ -39,6 +39,7 @@ import 'featured_video_overlay.dart';
 import 'video_comments_panel.dart';
 import 'video_introduction.dart';
 import 'video_screen.dart' show VideoPlayerBuilder;
+import 'video_episode_list.dart';
 
 enum _Info { description, comments }
 
@@ -745,6 +746,21 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
               ? null
               : () => _openDetails(item.id, part.cid, seed: seed),
           child: PlaybackPageCommands(
+            episodePicker:
+                screen.onOpenDetails == null ||
+                    !VideoCollectionPicker.available(detail)
+                ? null
+                : (close) => VideoCollectionPicker(
+                    video: detail,
+                    selected: part,
+                    onSelect: (id, target) {
+                      close();
+                      if (id != item.id ||
+                          target != null && target.cid != part.cid) {
+                        screen.onOpenDetails?.call(id, target?.cid, null);
+                      }
+                    },
+                  ),
             previousPart: () => _step(-1),
             nextPart: () => _step(1),
             toggleInfo: () => _toggle(_Info.description),

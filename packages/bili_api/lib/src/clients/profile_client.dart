@@ -654,6 +654,7 @@ final class ProfileClient {
     }
     final video = ApiVideoSummary(
       access: parseVideoAccess(item),
+      partCount: _number(item['videos']),
       bvid: bvid,
       title: title,
       coverUrl: _uri(item['pic']),

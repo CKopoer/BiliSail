@@ -22,6 +22,8 @@ final class HorizontalVideoCard extends StatefulWidget {
     this.playCountText = '',
     this.danmakuCountText = '',
     this.trailing,
+    this.titleTrailing,
+    this.partCount,
     this.showWatchLaterActions = true,
   });
 
@@ -36,7 +38,8 @@ final class HorizontalVideoCard extends StatefulWidget {
   final ValueChanged<UserId>? onOpenUser;
   final bool selected, opensWorkspaceLink;
   final String playCountText, danmakuCountText;
-  final Widget? trailing;
+  final Widget? trailing, titleTrailing;
+  final int? partCount;
   final bool showWatchLaterActions;
 
   @override
@@ -58,6 +61,17 @@ final class _HorizontalVideoCardState extends State<HorizontalVideoCard> {
     final canOpenAuthor =
         authorId != null && authorId.isValid && onOpenUser != null;
     final openAuthor = canOpenAuthor ? () => onOpenUser(authorId) : null;
+    final title = HighlightedText(
+      video.title,
+      query: '',
+      maxLines: 2,
+      showOverflowTooltip: true,
+      tooltipTriggerMode: MediaQuery.sizeOf(context).width < 600
+          ? TooltipTriggerMode.manual
+          : TooltipTriggerMode.longPress,
+      style: HorizontalVideoCard.titleStyleOf(context)
+          ?.copyWith(color: widget.selected ? theme.colorScheme.primary : null),
+    );
     return ScrollAwareHoverRegion(
       onHover: (hovered) => setState(() => _hovered = hovered),
       child: InkWell(
@@ -102,25 +116,16 @@ final class _HorizontalVideoCardState extends State<HorizontalVideoCard> {
                         errorBuilder: (_, _, _) =>
                             const Icon(Icons.video_library_outlined),
                       ),
+                    if (widget.partCount case final count? when count > 1)
+                      Positioned(
+                        left: 4,
+                        bottom: 3,
+                        child: _CoverLabel('${count}P'),
+                      ),
                     Positioned(
                       right: 4,
                       bottom: 3,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: Text(
-                            durationLabel(video.duration),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
+                      child: _CoverLabel(durationLabel(video.duration)),
                     ),
                   ],
                 ),
@@ -137,21 +142,16 @@ final class _HorizontalVideoCardState extends State<HorizontalVideoCard> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    HighlightedText(
-                      video.title,
-                      query: '',
-                      maxLines: 2,
-                      showOverflowTooltip: true,
-                      tooltipTriggerMode: MediaQuery.sizeOf(context).width < 600
-                          ? TooltipTriggerMode.manual
-                          : TooltipTriggerMode.longPress,
-                      style: HorizontalVideoCard.titleStyleOf(context)
-                          ?.copyWith(
-                            color: widget.selected
-                                ? theme.colorScheme.primary
-                                : null,
-                          ),
-                    ),
+                    if (widget.titleTrailing case final button?)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: title),
+                          button,
+                        ],
+                      )
+                    else
+                      title,
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Column(
@@ -240,6 +240,25 @@ final class _HorizontalVideoCardState extends State<HorizontalVideoCard> {
         label: compactCountLabel(video.danmakuCount, widget.danmakuCountText),
       ),
     ],
+  );
+}
+
+class _CoverLabel extends StatelessWidget {
+  const _CoverLabel(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(2),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 12, color: Colors.white),
+      ),
+    ),
   );
 }
 

@@ -45,6 +45,7 @@ import '../domain/content_playback.dart';
 import 'player_settings_dialog.dart';
 import 'player_danmaku_dialog.dart';
 import 'player_more_dialog.dart';
+import 'player_bounds_builder.dart';
 import 'player_control_labels.dart';
 import 'player_loading_indicator.dart';
 import 'casting_dialog.dart';
@@ -1340,8 +1341,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   int _openControlsMenus = 0;
   ModalRoute<void>? _composerDialogRoute;
   bool _composerDialogOpen = false;
-  ModalRoute<void>? _moreDialogRoute;
-  bool _moreDialogOpen = false;
+  ModalRoute<void>? _toolsDialogRoute;
+  bool _toolsDialogOpen = false;
   late int _sourceGeneration;
   late bool _hasError;
   late PlayerControlsMode _controlsMode;
@@ -1411,7 +1412,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     _sourceGeneration = generation;
     _hasError = hasError;
     _dismissComposerDialog();
-    _dismissMoreDialog();
+    _dismissToolsDialog();
     if (!_dynamicControls) _scheduleControlsHide();
   }
 
@@ -1463,7 +1464,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     if (oldWidget.active != widget.active) {
       if (!widget.active) {
         _dismissComposerDialog();
-        _dismissMoreDialog();
+        _dismissToolsDialog();
       }
       _swipeSeekPreview.value = null;
       _syncHighEnergyVisibility();
@@ -1486,7 +1487,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   @override
   void dispose() {
     _dismissComposerDialog();
-    _dismissMoreDialog();
+    _dismissToolsDialog();
     _featuredMouseEvents?.removeListener(_onFeaturedMouseEvent);
     _controlsHideTimer?.cancel();
     _cursorHideTimer?.cancel();
@@ -1726,20 +1727,98 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     }
   }
 
-  void _dismissMoreDialog() {
-    final route = _moreDialogRoute;
-    _moreDialogRoute = null;
+  void _dismissToolsDialog() {
+    final route = _toolsDialogRoute;
+    _toolsDialogRoute = null;
     if (route == null) return;
     scheduleMicrotask(() {
       if (route.isActive) route.navigator?.removeRoute(route);
     });
   }
 
-  Future<void> _openMoreDialog() async {
-    if (_moreDialogOpen || !widget.active) return;
-    _moreDialogOpen = true;
-    final container = ProviderScope.containerOf(context);
+  Future<void> _openMoreDialog() {
     final showInfo = PlaybackInfoScope.read(context)?.showInfo ?? true;
+    return _openToolsDialog(
+      (_, bounds) => PlayerMoreDialog(
+        session: widget.session,
+        showInfo: showInfo,
+        playerBounds: bounds,
+        onSettings: _openSettings,
+      ),
+    );
+  }
+
+  Future<void> _openEpisodePicker() => _openToolsDialog(
+    (context, bounds) => PlayerBoundsBuilder(
+      playerBounds: bounds,
+      builder: (context, rect) {
+        if (!widget.fullScreen && _cachedControlsLayout?.compact == true) {
+          _dismissToolsDialog();
+          return const SizedBox.shrink();
+        }
+        if (rect == null || rect.isEmpty) return const SizedBox.shrink();
+        return Stack(
+          children: [
+            Positioned.fromRect(
+              rect: rect,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(
+                  width: math.min(320.0, rect.width * .80),
+                  height: rect.height,
+                  child: Material(
+                    key: const ValueKey('player-episode-picker'),
+                    color: Theme.of(context).colorScheme.surface
+                        .withValues(alpha: .96),
+                    child: ValueListenableBuilder(
+                      valueListenable: widget.pageCommands,
+                      builder: (context, commands, _) {
+                        final picker = commands?.episodePicker;
+                        if (picker == null) {
+                          _dismissToolsDialog();
+                          return const SizedBox.shrink();
+                        }
+                        void close() => Navigator.of(context).pop();
+                        return Column(
+                          children: [
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    child: Text('选集'),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '关闭选集',
+                                  onPressed: close,
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
+                              ],
+                            ),
+                            Expanded(child: picker(close)),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  Future<void> _openToolsDialog(
+    Widget Function(BuildContext, ValueGetter<Rect?>) build,
+  ) async {
+    if (_toolsDialogOpen || !widget.active) return;
+    _toolsDialogOpen = true;
+    final container = ProviderScope.containerOf(context);
     widget.shortcuts.cancel();
     _onControlsMenuChanged(true);
     try {
@@ -1748,15 +1827,13 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
         barrierColor: Colors.transparent,
         useSafeArea: false,
         builder: (context) {
-          _moreDialogRoute = ModalRoute.of<void>(context);
+          _toolsDialogRoute = ModalRoute.of<void>(context);
           return UncontrolledProviderScope(
             container: container,
             child: Theme(
               data: _playerControlsTheme(context),
-              child: PlayerMoreDialog(
-                session: widget.session,
-                showInfo: showInfo,
-                playerBounds: () {
+              child: Builder(
+                builder: (themedContext) => build(themedContext, () {
                   final box = _playerBoundsKey.currentContext
                       ?.findRenderObject();
                   final overlay = Navigator.of(context).overlay?.context
@@ -1767,18 +1844,19 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                           Offset.zero & box.size,
                         )
                       : null;
-                },
-                onSettings: _openSettings,
+                }),
               ),
             ),
           );
         },
       );
     } finally {
-      _moreDialogRoute = null;
-      _moreDialogOpen = false;
-      widget.shortcuts.cancel();
-      _onControlsMenuChanged(false);
+      _toolsDialogRoute = null;
+      _toolsDialogOpen = false;
+      if (mounted) {
+        widget.shortcuts.cancel();
+        _onControlsMenuChanged(false);
+      }
     }
   }
 
@@ -1912,6 +1990,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
       hasOverlayToggle: hasOverlayToggle,
       hasSubtitles: session.subtitleTracks.isNotEmpty,
       hasVoices: session.voiceTracks.isNotEmpty,
+      hasEpisodePicker: widget.pageCommands.value?.episodePicker != null,
       hasNextButton:
           !session.isLive && session.contentTarget is! OfflinePlaybackTarget,
       isLive: session.isLive,
@@ -2911,6 +2990,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                                     session: session,
                                                     settings: settings,
                                                     snapshot: snapshot,
+                                                    onOpenEpisodes:
+                                                        _openEpisodePicker,
                                                     pageCommands: widget
                                                         .pageCommands
                                                         .value,
@@ -3260,6 +3341,7 @@ class _ControlBar extends StatelessWidget {
     required this.onMenuChanged,
     this.danmakuComposerBuilder,
     this.pageCommands,
+    required this.onOpenEpisodes,
     this.infoToggle,
     this.overlayToggle,
   });
@@ -3269,6 +3351,7 @@ class _ControlBar extends StatelessWidget {
   final AppSettings settings;
   final PlaybackSnapshot snapshot;
   final PlaybackPageCommands? pageCommands;
+  final VoidCallback onOpenEpisodes;
   final Widget? infoToggle;
   final Widget? overlayToggle;
   final VoidCallback onToggleComments;
@@ -3469,7 +3552,24 @@ class _ControlBar extends StatelessWidget {
           layout.rateWidth,
         ),
     ];
+    final episodeButton = slot(
+      Tooltip(
+        message: '选集',
+        child: TextButton(
+          onPressed: onOpenEpisodes,
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            foregroundColor: Colors.white,
+          ),
+          child: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('选集', maxLines: 1),
+          ),
+        ),
+      ),
+    );
     final secondary = <Widget>[
+      if (layout.inputs.hasEpisodePicker) episodeButton,
       if (composer != null && !layout.showInlineComposer) sendDanmakuButton,
       slot(danmakuButton),
       ...qualityAndRate,
@@ -3586,7 +3686,14 @@ class _ControlBar extends StatelessWidget {
               if (showNext)
                 slot(_NextButton(session: session, commands: pageCommands)),
               if (!timeAboveRow) timeSlot,
-              Expanded(child: _ScrollablePlayerTools(children: qualityAndRate)),
+              Expanded(
+                child: _ScrollablePlayerTools(
+                  children: [
+                    if (layout.inputs.hasEpisodePicker) episodeButton,
+                    ...qualityAndRate,
+                  ],
+                ),
+              ),
               slot(danmakuButton),
               if (composer != null)
                 slot(
@@ -3919,6 +4026,7 @@ typedef _ControlsLayoutInputs = ({
   bool hasSubtitles,
   bool hasVoices,
   bool hasNextButton,
+  bool hasEpisodePicker,
   bool isLive,
   TextStyle textStyle,
   bool boldText,
@@ -3979,6 +4087,7 @@ class _ControlsLayout {
                 (inputs.hasOverlayToggle ? 1 : 0) +
                 (inputs.isLive ? 1 : 0) +
                 (inputs.hasNextButton ? 1 : 0) +
+                (inputs.hasEpisodePicker ? 1 : 0) +
                 (inputs.hasSubtitles ? 1 : 0) +
                 (inputs.hasVoices ? 1 : 0)) +
         timeWidth +

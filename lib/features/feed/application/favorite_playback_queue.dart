@@ -172,6 +172,7 @@ List<WatchLaterQueueItem> homeQueueItems(List<HomeEntry> entries) {
           video: VideoSummary(
             id: id,
             access: entry.access,
+            partCount: entry.partCount,
             title: entry.title,
             coverUrl: entry.coverUrl?.toString() ?? '',
             author: entry.authorName,

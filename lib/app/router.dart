@@ -1239,10 +1239,13 @@ final class _WorkspacePage extends ConsumerWidget {
                           },
                           onOpenQueueVideo: queue == null
                               ? null
-                              : (video) {
+                              : (video, cid) {
                                   final target = Uri(
                                     path: '/video/${video.value}',
-                                    queryParameters: {'queue': queue.id},
+                                    queryParameters: {
+                                      'queue': queue.id,
+                                      'cid': ?cid,
+                                    },
                                   );
                                   final navigation =
                                       WorkspacePageNavigation.maybeOf(context);

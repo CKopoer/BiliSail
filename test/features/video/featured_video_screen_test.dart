@@ -12,6 +12,7 @@ import 'package:bilisail/features/video/presentation/featured_video_overlay.dart
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/shared/ui/featured_paging_scope.dart';
+import 'package:bilisail/shared/ui/playback_page_commands.dart';
 import 'package:bilisail/shared/ui/smooth_scroll_behavior.dart';
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
@@ -175,6 +176,65 @@ Future<void> _pumpTouchLanding(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'featured part selection opens the requested CID without carrying over the story position',
+    (tester) async {
+      final videos = _Videos();
+      final first = videos.items.first;
+      (VideoId, String?, Duration?)? opened;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            videoRepositoryProvider.overrideWithValue(videos),
+            videoDetailProvider(first.id).overrideWith(
+              (_) => VideoDetail(
+                summary: first,
+                description: '',
+                parts: [
+                  VideoPart(
+                    cid: first.previewCid!,
+                    page: 1,
+                    title: '上篇',
+                    duration: first.duration,
+                  ),
+                  VideoPart(
+                    cid: '22',
+                    page: 2,
+                    title: '下篇',
+                    duration: first.duration,
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: InputTestApp(
+            home: Scaffold(
+              body: FeaturedVideoScreen(
+                createController: () => FeaturedFeedController(
+                  videos,
+                  FeaturedSource.desktop,
+                  RecommendationFilter(const RecommendationSettings.defaults()),
+                ),
+                playerBuilder: (context, _, _) =>
+                    PlaybackPageCommands.maybeOf(context)!
+                        .episodePicker!(() {}),
+                onOpenDetails: (id, cid, position) =>
+                    opened = (id, cid, position),
+                onLogin: () {},
+                onOpenUser: (_) {},
+                splitWidth: 1000,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下篇'));
+      expect(opened, (first.id, '22', null));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final animation in WheelScrollAnimation.values) {
     testWidgets(
       'rapid wheel reversals keep the page target with ${animation.name} scrolling',

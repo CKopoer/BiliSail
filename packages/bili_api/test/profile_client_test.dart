@@ -546,6 +546,7 @@ void main() {
                   'title': 'Video $index',
                   'length': '05:00',
                   'playback_position': ?position,
+                  if (index == 0) 'videos': 2,
                 },
             ],
           },
@@ -565,6 +566,8 @@ void main() {
       null,
     ]);
     expect(page.items.first.video?.duration, const Duration(minutes: 5));
+    expect(page.items.first.video?.partCount, 2);
+    expect(page.items.last.video?.partCount, isNull);
   });
   test('dynamic opaque cursor stops when server makes no progress', () async {
     final page = await client((uri) {
