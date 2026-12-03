@@ -5889,6 +5889,63 @@ void main() {
     },
   );
 
+  testWidgets('featured overlays hold dynamic controls until hover ends', (
+    tester,
+  ) async {
+    final session = _session(_FakeEngine());
+    addTearDown(session.close);
+    await tester.pumpWidget(
+      _app(
+        session,
+        _FakeWindowService(),
+        AppSettings(playerControlsMode: PlayerControlsMode.dynamic),
+        width: 800,
+        playerHeight: 440,
+        featured: true,
+      ),
+    );
+    await _pumpFrames(tester);
+    final bar = find.byKey(const ValueKey('player-controls')).hitTestable();
+    final overlay = find.byType(FeaturedVideoOverlay);
+    final title = find.descendant(
+      of: overlay,
+      matching: find.text(_detail.summary.title),
+    );
+    final comment = findMaterialTooltip('评论');
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(-10, -10));
+    for (final target in [title, comment]) {
+      final point = tester.getCenter(target);
+      await mouse.moveTo(point);
+      await tester.pump(const Duration(seconds: 3));
+      expect(bar, findsOneWidget);
+      expect(tester.getCenter(target), point);
+    }
+
+    final gap = Offset(
+      tester.getRect(find.byType(FeaturedVideoActions)).left - 4,
+      tester.getCenter(title).dy,
+    );
+    await mouse.moveTo(gap);
+    await tester.pump(const Duration(milliseconds: 2499));
+    expect(bar, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(bar, findsNothing);
+
+    await mouse.moveTo(_surfacePoint(tester));
+    await _pumpSurfaceTap(tester);
+    await mouse.moveTo(tester.getCenter(comment));
+    // A separate touch can remove the overlay without moving the mouse.
+    await tester.tap(findMaterialTooltip('隐藏视频信息和互动按钮'));
+    await tester.pump();
+    expect(overlay, findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(bar, findsNothing);
+    await mouse.removePointer();
+    await tester.pumpWidget(const SizedBox());
+    await _pumpFrames(tester);
+  });
+
   testWidgets('featured overlays settle immediately with reduced motion', (
     tester,
   ) async {

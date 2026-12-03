@@ -1330,7 +1330,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   Timer? _cursorHideTimer;
   final _cursorHidden = ValueNotifier(false);
   final Set<int> _pressedPointers = {};
-  final Set<String> _hoveredControlRegions = {};
+  final Set<Object> _hoveredControlRegions = {};
   bool _mouseInside = false;
   ValueListenable<PointerEvent?>? _featuredMouseEvents;
   PointerDeviceKind? _doubleTapKind;
@@ -1782,28 +1782,31 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     }
   }
 
+  void _onControlHoverChanged(Object region, bool hovered) {
+    if (hovered) {
+      _hoveredControlRegions.add(region);
+    } else {
+      _hoveredControlRegions.remove(region);
+    }
+    _scheduleControlsHide();
+  }
+
   Widget _controlsVisibility({
     required bool visible,
-    required String hoverRegion,
     required Widget child,
     bool retainDynamicPress = false,
     ValueNotifier<double>? featuredOpacity,
   }) => _FadingPlayerControls(
     visible: visible,
     featuredOpacity: featuredOpacity,
-    onHoverChanged: (hovered) {
-      if (hovered) {
-        _hoveredControlRegions.add(hoverRegion);
-      } else {
-        _hoveredControlRegions.remove(hoverRegion);
-      }
-      _scheduleControlsHide();
-    },
-    child: Listener(
-      onPointerDown: !_dynamicControls || retainDynamicPress
-          ? _onControlPointerDown
-          : null,
-      child: child,
+    child: _ControlHoverRegion(
+      onHoverChanged: _onControlHoverChanged,
+      child: Listener(
+        onPointerDown: !_dynamicControls || retainDynamicPress
+            ? _onControlPointerDown
+            : null,
+        child: child,
+      ),
     ),
   );
 
@@ -2399,7 +2402,6 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                 ),
                                 child: _controlsVisibility(
                                   visible: controls,
-                                  hoverRegion: 'actions',
                                   child: Row(
                                     key: const ValueKey(
                                       'compact-playback-actions',
@@ -2437,7 +2439,6 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                         : null,
                                     builder: (viewers) => _controlsVisibility(
                                       visible: controls,
-                                      hoverRegion: 'title',
                                       retainDynamicPress: true,
                                       child: _PlayerTopBar(
                                         navigation: widget.navigation,
@@ -2746,7 +2747,6 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                       id: _BottomPlayerSlot.controls,
                                       child: _controlsVisibility(
                                         visible: controls,
-                                        hoverRegion: 'bar',
                                         featuredOpacity: featured == null
                                             ? null
                                             : _featuredControlsOpacity,
@@ -2938,7 +2938,13 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                   if (videoOverlay != null)
                                     LayoutId(
                                       id: _BottomPlayerSlot.featuredOverlay,
-                                      child: videoOverlay,
+                                      child: _ControlHoverRegion(
+                                        // Only the painted cards consume input.
+                                        hitTestBehavior:
+                                            HitTestBehavior.deferToChild,
+                                        onHoverChanged: _onControlHoverChanged,
+                                        child: videoOverlay,
+                                      ),
                                     ),
                                 ],
                               ),
@@ -3076,19 +3082,57 @@ class _BottomPlayerLayout extends MultiChildLayoutDelegate {
       sponsorBlockBottomPadding != oldDelegate.sponsorBlockBottomPadding;
 }
 
+class _ControlHoverRegion extends StatefulWidget {
+  const _ControlHoverRegion({
+    required this.onHoverChanged,
+    this.hitTestBehavior = HitTestBehavior.opaque,
+    required this.child,
+  });
+
+  final void Function(Object region, bool hovered) onHoverChanged;
+  final HitTestBehavior hitTestBehavior;
+  final Widget child;
+
+  @override
+  State<_ControlHoverRegion> createState() => _ControlHoverRegionState();
+}
+
+class _ControlHoverRegionState extends State<_ControlHoverRegion> {
+  bool _hovered = false;
+
+  void _setHovered(bool hovered) {
+    if (_hovered == hovered) return;
+    _hovered = hovered;
+    widget.onHoverChanged(this, hovered);
+  }
+
+  @override
+  void dispose() {
+    // MouseRegion does not send an exit when a hovered control is removed.
+    _setHovered(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    hitTestBehavior: widget.hitTestBehavior,
+    onEnter: (_) => _setHovered(true),
+    onExit: (_) => _setHovered(false),
+    child: widget.child,
+  );
+}
+
 // Release input immediately. The selected featured card also retains its
 // measured toolbar between fades, with tickers and time updates suspended.
 class _FadingPlayerControls extends StatefulWidget {
   const _FadingPlayerControls({
     required this.visible,
     this.featuredOpacity,
-    required this.onHoverChanged,
     required this.child,
   });
 
   final bool visible;
   final ValueNotifier<double>? featuredOpacity;
-  final ValueChanged<bool> onHoverChanged;
   final Widget child;
 
   @override
@@ -3098,7 +3142,6 @@ class _FadingPlayerControls extends StatefulWidget {
 class _FadingPlayerControlsState extends State<_FadingPlayerControls>
     with SingleTickerProviderStateMixin {
   late bool _renderChild = widget.visible;
-  bool _hovered = false;
   late final _opacity = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 200),
@@ -3128,12 +3171,6 @@ class _FadingPlayerControlsState extends State<_FadingPlayerControls>
         FeaturedPagingScope.maybeOf(context) != null &&
         shouldReduceMotion(context);
     if (_reduceMotion) _opacity.value = widget.visible ? 1 : 0;
-  }
-
-  void _setHovered(bool hovered) {
-    if (_hovered == hovered) return;
-    _hovered = hovered;
-    widget.onHoverChanged(hovered);
   }
 
   void _onOpacityStatus(AnimationStatus status) {
@@ -3166,7 +3203,6 @@ class _FadingPlayerControlsState extends State<_FadingPlayerControls>
         _opacity.forward();
       }
     } else {
-      _setHovered(false);
       if (_reduceMotion) {
         _opacity.value = 0;
       } else {
@@ -3179,8 +3215,6 @@ class _FadingPlayerControlsState extends State<_FadingPlayerControls>
 
   @override
   void dispose() {
-    // MouseRegion does not send an exit when a hovered control is removed.
-    _setHovered(false);
     if (widget.featuredOpacity != null) _curve.removeListener(_reportOpacity);
     _curve.dispose();
     _opacity.dispose();
@@ -3197,14 +3231,7 @@ class _FadingPlayerControlsState extends State<_FadingPlayerControls>
         child: FadeTransition(
           opacity: _curve,
           child: _renderChild || widget.featuredOpacity != null
-              ? TickerMode(
-                  enabled: _renderChild,
-                  child: MouseRegion(
-                    onEnter: (_) => _setHovered(true),
-                    onExit: (_) => _setHovered(false),
-                    child: widget.child,
-                  ),
-                )
+              ? TickerMode(enabled: _renderChild, child: widget.child)
               : const SizedBox.shrink(),
         ),
       ),
