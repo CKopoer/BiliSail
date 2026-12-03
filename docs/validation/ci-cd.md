@@ -55,6 +55,12 @@ macOS 原生插件按根 `pubspec.yaml` 的项目级开关统一使用 CocoaPods
 
 Dart 3.13.5 内置的 [Pub 源码](https://github.com/dart-lang/pub/blob/ec276d10a7fa0f6c6ec005340fb9ad29f3b012d0/lib/src/source/hosted.dart#L40) 会将官方旧域名 `https://pub.dartlang.org` 规范化为 `https://pub.dev`，再用于 hosted 来源身份比较；两者的文本差异不等于来源冲突。`pub.flutter-io.cn` 是另一来源，不能依赖这种官方别名规范化消除镜像冲突。验证以固定 Flutter 3.47.6 的实际解析、内容哈希与 `--enforce-lockfile` 为准。
 
+## 2026-12-03：Android Gradle 依赖下载限流
+
+默认分支提交 `7df6eee6` 的 Android arm64 构建未命中 Gradle 依赖缓存。Flutter 的 Gradle 插件经 Gradle Plugin Portal 请求 Kotlin BOM 时，Maven Central 返回 HTTP 429。Flutter 内置重试仍收到相同响应，发布脚本未识别 Gradle 的 `Received status code 429 from server`，在第一次 Flutter 命令退出后终止构建。[失败的 Android 构建](https://github.com/CKopoer/BiliSail/actions/runs/47008197933/job/143920481554)
+
+发布脚本识别 Gradle 报告的 HTTP 429 及临时 5xx 下载错误。Android 的两次外层重试分别等待 30 秒和 60 秒。依赖仓库和版本沿用现有配置，校验、编译及链接错误仍立即终止。[依赖下载回归](../../tool/test-build-dependency-command.ps1)
+
 ## 2026-11-23：Linux 安装回归夹具补齐播放器构建输入
 
 [CI #491 的检查任务](https://github.com/CKopoer/BiliSail/actions/runs/45207324926/job/137806651842) 在格式和静态分析通过后，因三个 Linux 安装回归用例配置失败而跳过平台构建矩阵。播放器迁移后，生产 CMake 会加载 `tool/media-kit-desktop.cmake` 并准备插件源码和 Native Assets 清单，原夹具只复制了 `linux/CMakeLists.txt`。

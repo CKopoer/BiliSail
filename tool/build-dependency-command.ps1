@@ -19,7 +19,7 @@ function Invoke-BuildDependencyCommand {
     if ($exitCode -eq 0) { return }
     $log = $tail -join "`n"
     $integrityOrBuildError = $log -match '(?im)(?:SHA-?256|checksum|hash)[^\r\n]*(?:mismatch|failed|does not match)|^\s*(?:error:|[^\r\n]+:\d+(?::\d+)?: (?:fatal )?error:)|error [A-Z]+\d+|Error \(Xcode\)|framework [^\r\n]*not found|linker command failed'
-    $downloadError = $log -match '(?im)HTTP response code said error|(?:HTTP (?:response|error)[^\r\n]*|Server returned HTTP response code: )50[0234]|curl: \((?:5|6|7|18|22|28|35|52|56)\)|(?:Failed to download|native download failed)|Connection (?:reset|timed out)|Could not resolve host'
+    $downloadError = $log -match '(?im)HTTP response code said error|(?:HTTP (?:response|error)[^\r\n]*|Server returned HTTP response code: )50[0234]|Received status code (?:429|50[0234]) from server\b|curl: \((?:5|6|7|18|22|28|35|52|56)\)|(?:Failed to download|native download failed)|Connection (?:reset|timed out)|Could not resolve host'
     if ($attempt -eq $MaxAttempts -or $integrityOrBuildError -or !$downloadError) {
       throw "$Executable failed: $exitCode (attempt $attempt/$MaxAttempts)"
     }
