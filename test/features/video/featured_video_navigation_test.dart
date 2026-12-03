@@ -141,7 +141,7 @@ void main() {
   }
 
   testWidgets(
-    'swiping to the next featured video hides the bottom bar until Back',
+    'swiping hides the bottom bar and the player toolbar Back restores it',
     (tester) async {
       _size(tester, 390);
       final videos = _Videos();
@@ -209,16 +209,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.part?.cid, '2');
       expect(bar, findsNothing);
-      expect(
-        find.descendant(of: topBar, matching: back.hitTestable()),
-        findsOneWidget,
-      );
+      expect(back.hitTestable(), findsNothing);
       expect(details, findsNothing);
 
       await tester.tap(pager);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(details, findsOneWidget);
+      expect(
+        find.descendant(of: topBar, matching: back.hitTestable()),
+        findsOneWidget,
+      );
+      expect(tester.getCenter(back).dy, tester.getCenter(details).dy);
       expect(
         tester.getRect(back).right,
         lessThanOrEqualTo(tester.getRect(details).left),
@@ -242,7 +244,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.part?.cid, '2');
       expect(bar, findsNothing);
-      expect(back.hitTestable(), findsOneWidget);
+      expect(back.hitTestable(), findsNothing);
       await session.setAudioOnly(true);
       await tester.pumpAndSettle();
       expect(details, findsOneWidget);
@@ -260,6 +262,7 @@ void main() {
     },
     variant: TargetPlatformVariant({
       TargetPlatform.android,
+      TargetPlatform.iOS,
       TargetPlatform.windows,
     }),
   );
