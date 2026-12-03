@@ -21,8 +21,8 @@ void main() {
     final drag = await tester.startGesture(const Offset(100, 100));
     await drag.moveBy(const Offset(100, 0));
     await tester.pump();
-    expect(state.preview.value, const Duration(seconds: 90));
-    expect(find.text('01:30 / 10:00'), findsOneWidget);
+    expect(state.preview.value, const Duration(milliseconds: 81500));
+    expect(find.text('01:21 / 10:00'), findsOneWidget);
     expect(find.byType(Icon), findsNothing);
     expect(
       tester
@@ -40,12 +40,12 @@ void main() {
     state.position = const Duration(seconds: 65);
     await drag.moveBy(const Offset(-40, 0));
     await tester.pump();
-    expect(state.preview.value, const Duration(seconds: 78));
+    expect(state.preview.value, const Duration(milliseconds: 72900));
     expect(state.requests, 1);
     expect(state.seeks, isEmpty);
     await drag.up();
     await tester.pump();
-    expect(state.seeks, [const Duration(seconds: 78)]);
+    expect(state.seeks, [const Duration(milliseconds: 72900)]);
     expect(state.preview.value, isNull);
     expect(
       find.byKey(const ValueKey('player-swipe-seek-preview')),
@@ -95,12 +95,12 @@ void main() {
       await drag.moveBy(const Offset(.1, 0));
       await tester.pump();
     }
-    expect(state.preview.value, const Duration(seconds: 69));
+    expect(state.preview.value, const Duration(milliseconds: 66450));
     expect(state.requests, 1);
     expect(state.seeks, isEmpty);
     expect(builds, before);
     await drag.up();
-    expect(state.seeks, [const Duration(seconds: 69)]);
+    expect(state.seeks, [const Duration(milliseconds: 66450)]);
   });
 
   testWidgets('returning to the anchor does not send a redundant seek', (
@@ -129,7 +129,7 @@ void main() {
         await first.moveBy(const Offset(100, 0));
         await first.up();
         await tester.pump();
-        expect(state.preview.value, const Duration(seconds: 90));
+        expect(state.preview.value, const Duration(milliseconds: 81500));
         expect(
           find.byKey(const ValueKey('player-swipe-seek-preview')),
           findsNothing,
@@ -145,7 +145,7 @@ void main() {
         await tester.pump();
         firstSeek.complete();
         await tester.pump();
-        expect(state.preview.value, const Duration(seconds: 78));
+        expect(state.preview.value, const Duration(milliseconds: 72900));
         expect(
           find.byKey(const ValueKey('player-swipe-seek-preview')),
           releaseSecond ? findsNothing : findsOneWidget,
@@ -158,8 +158,8 @@ void main() {
         await tester.pump();
         expect(state.preview.value, isNull);
         expect(state.seeks, [
-          const Duration(seconds: 90),
-          const Duration(seconds: 78),
+          const Duration(milliseconds: 81500),
+          const Duration(milliseconds: 72900),
         ]);
       },
     );
@@ -175,7 +175,7 @@ void main() {
       await drag.moveBy(const Offset(100, 0));
       await drag.up();
       await tester.pump();
-      expect(state.preview.value, const Duration(seconds: 90));
+      expect(state.preview.value, const Duration(milliseconds: 81500));
       switch (action) {
         case 'source':
           await tester.pumpWidget(_app(state, generation: 2));
@@ -195,7 +195,7 @@ void main() {
       pendingSeek.complete();
       await tester.pump();
       if (action != 'dispose') expect(state.preview.value, isNull);
-      expect(state.seeks, [const Duration(seconds: 90)]);
+      expect(state.seeks, [const Duration(milliseconds: 81500)]);
       expect(tester.takeException(), isNull);
       if (action == 'background') {
         tester.binding.handleAppLifecycleStateChanged(
@@ -223,7 +223,7 @@ void main() {
       expect(state.requests, 0);
       expect(state.seeks, isEmpty);
       await tester.dragFrom(const Offset(100, 100), const Offset(80, 0));
-      expect(state.seeks, [const Duration(seconds: 84)]);
+      expect(state.seeks, [const Duration(milliseconds: 77200)]);
     },
   );
 
@@ -365,7 +365,7 @@ void main() {
           Uri.parse('https://i0.hdslb.com/test.jpg'),
           Uri.parse('https://i0.hdslb.com/second.jpg'),
         ],
-        times: const [Duration.zero, Duration(minutes: 1)],
+        times: const [Duration.zero, Duration(seconds: 50)],
       );
       final state = _State()..position = const Duration(seconds: 10);
       await tester.pumpWidget(
@@ -388,7 +388,7 @@ void main() {
       }
 
       expect(first.hasListeners, isTrue);
-      expectOnlyTime('00:40 / 10:00');
+      expectOnlyTime('00:31 / 10:00');
       final image = await tester.runAsync(
         () => createTestImage(width: 160, height: 90),
       );
@@ -400,24 +400,24 @@ void main() {
         tester.getSize(find.byType(StoryboardThumbnail)).height,
         closeTo(56.25, .01),
       );
-      expect(find.text('00:40 / 10:00'), findsOneWidget);
+      expect(find.text('00:31 / 10:00'), findsOneWidget);
 
       await drag.moveBy(const Offset(100, 0));
       await tester.pumpAndSettle();
       expect(second.hasListeners, isTrue);
-      expectOnlyTime('01:10 / 10:00');
+      expectOnlyTime('00:53 / 10:00');
       second.fail();
       await tester.pumpAndSettle();
-      expectOnlyTime('01:10 / 10:00');
+      expectOnlyTime('00:53 / 10:00');
 
       await drag.moveBy(const Offset(-100, 0));
       await tester.pump();
       expect(find.byType(RawImage), findsOneWidget);
-      expect(find.text('00:40 / 10:00'), findsOneWidget);
+      expect(find.text('00:31 / 10:00'), findsOneWidget);
       expect(state.requests, 1);
       expect(state.seeks, isEmpty);
       await drag.up();
-      expect(state.seeks, [const Duration(seconds: 40)]);
+      expect(state.seeks, [const Duration(milliseconds: 31500)]);
       await tester.pumpWidget(const SizedBox());
       expect(tester.takeException(), isNull);
       await cache.close();
@@ -457,10 +457,10 @@ void main() {
       final image = tester.getRect(find.byType(StoryboardThumbnail));
       expect(time.left, closeTo(image.left, .01));
       expect(time.right, closeTo(image.right, .01));
-      expect(find.text('01:30 / 10:00'), findsOneWidget);
+      expect(find.text('01:21 / 10:00'), findsOneWidget);
       expect(state.requests, 1);
       await drag.up();
-      expect(state.seeks, [const Duration(seconds: 90)]);
+      expect(state.seeks, [const Duration(milliseconds: 81500)]);
       await tester.pumpWidget(const SizedBox());
       await cache.close();
     },

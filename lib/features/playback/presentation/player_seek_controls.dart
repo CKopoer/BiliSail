@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/ui/storyboard_thumbnail.dart';
+import '../domain/picture_swipe_seek_span.dart';
 import '../domain/playback_timeline.dart';
 import 'playback_timeline_bar.dart' show formatPlaybackTime;
 
@@ -49,6 +50,7 @@ class _PlayerSeekControlsState extends State<PlayerSeekControls>
   int _revision = 0;
   Duration _start = Duration.zero;
   Duration _total = Duration.zero;
+  int _spanMilliseconds = 0;
   Size _size = Size.zero;
   double _delta = 0;
 
@@ -125,6 +127,7 @@ class _PlayerSeekControlsState extends State<PlayerSeekControls>
     _dragging = true;
     _size = size;
     _total = widget.duration;
+    _spanMilliseconds = pictureSwipeSeekSpan(_total).inMilliseconds;
     _start = Duration(
       milliseconds: widget.position().inMilliseconds.clamp(
         0,
@@ -143,13 +146,12 @@ class _PlayerSeekControlsState extends State<PlayerSeekControls>
       return;
     }
     _delta += details.delta.dx;
-    // A full picture width covers at most two minutes, including long videos.
     // Accumulate pixels before rounding so small high-rate events are retained.
-    final span = math.min(_total.inMilliseconds, 120000);
     widget.preview.value = Duration(
-      milliseconds: (_start.inMilliseconds + _delta / _size.width * span)
-          .round()
-          .clamp(0, _total.inMilliseconds),
+      milliseconds:
+          (_start.inMilliseconds + _delta / _size.width * _spanMilliseconds)
+              .round()
+              .clamp(0, _total.inMilliseconds),
     );
   }
 

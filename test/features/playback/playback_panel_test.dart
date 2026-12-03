@@ -2762,11 +2762,11 @@ void main() {
           expect(seekControls.enabled, isTrue);
           expect(
             seekControls.preview.value,
-            const Duration(seconds: 54),
+            const Duration(milliseconds: 43400),
             reason:
                 'picture $picture; duration ${seekControls.duration}; foreground ${tester.binding.lifecycleState}; phase ${engine.currentSnapshot.phase}',
           );
-          expect(find.text('00:54 / 03:00'), findsOneWidget);
+          expect(find.text('00:43 / 03:00'), findsOneWidget);
           expect(
             find.byKey(const ValueKey('player-swipe-seek-preview')),
             findsOneWidget,
@@ -2784,7 +2784,7 @@ void main() {
                     find.byKey(const ValueKey('playback-timeline-slider')),
                   )
                   .value,
-              closeTo(54000, 1),
+              closeTo(43400, 1),
             );
           } else {
             expect(
@@ -2793,7 +2793,7 @@ void main() {
                     find.byKey(const ValueKey('player-collapsed-progress')),
                   )
                   .value,
-              closeTo(54 / 180, .001),
+              closeTo(43.4 / 180, .001),
             );
           }
           final seekGate = Completer<void>();
@@ -2823,7 +2823,7 @@ void main() {
                     find.byKey(const ValueKey('playback-timeline-slider')),
                   )
                   .value,
-              closeTo(54000, 1),
+              closeTo(43400, 1),
             );
           } else {
             expect(
@@ -2832,12 +2832,15 @@ void main() {
                     find.byKey(const ValueKey('player-collapsed-progress')),
                   )
                   .value,
-              closeTo(54 / 180, .001),
+              closeTo(43.4 / 180, .001),
             );
           }
           seekGate.complete();
           await _pumpFrames(tester);
-          expect(engine.currentSnapshot.position, const Duration(seconds: 54));
+          expect(
+            engine.currentSnapshot.position,
+            const Duration(milliseconds: 43400),
+          );
           expect(engine.seeks, seeks + 1);
           expect(engine.opens, opens);
           expect(engine.currentSnapshot.desiredPlaying, before.desiredPlaying);
@@ -2895,9 +2898,9 @@ void main() {
               }
             });
             final seeks = engine.seeks;
-            final firstTarget = Duration(
-              seconds: firstInput == 'picture' ? 54 : 90,
-            );
+            final firstTarget = firstInput == 'picture'
+                ? const Duration(milliseconds: 43400)
+                : const Duration(seconds: 90);
             engine.nextSeek = gates[0];
             if (firstInput == 'picture') {
               final first = await tester.startGesture(start);
@@ -2925,7 +2928,8 @@ void main() {
             final controls = tester.widget<PlayerSeekControls>(
               find.byType(PlayerSeekControls),
             );
-            final secondTarget = firstTarget + const Duration(seconds: 24);
+            final secondTarget =
+                firstTarget + const Duration(milliseconds: 13400);
             expect(controls.preview.value, secondTarget);
             gates[0].complete();
             await _pumpFrames(tester);
@@ -2945,7 +2949,8 @@ void main() {
             final third = await tester.startGesture(start);
             await third.moveBy(Offset(-picture.width * .1, 0));
             await tester.pump();
-            final thirdTarget = secondTarget - const Duration(seconds: 12);
+            final thirdTarget =
+                secondTarget - const Duration(milliseconds: 6700);
             expect(controls.preview.value, thirdTarget);
             engine.nextSeek = gates[2];
             await third.up();
@@ -2969,7 +2974,7 @@ void main() {
             await _pumpFrames(tester);
             expect(
               engine.currentSnapshot.position,
-              thirdTarget + const Duration(seconds: 13),
+              thirdTarget + const Duration(milliseconds: 7700),
             );
             expect(engine.seeks, seeks + 4);
             expect(engine.opens, 1);
@@ -3429,7 +3434,10 @@ void main() {
           await swipe(start, Offset(-picture.width * .2, 0));
           await _pumpFrames(tester);
           expect(engine.seeks, seeks + 1);
-          expect(engine.currentSnapshot.position, const Duration(seconds: 6));
+          expect(
+            engine.currentSnapshot.position,
+            const Duration(milliseconds: 16600),
+          );
           await swipe(start, Offset(picture.width * .2, 0));
           expect(engine.seeks, seeks + 2);
           expect(engine.currentSnapshot.position, const Duration(seconds: 30));
