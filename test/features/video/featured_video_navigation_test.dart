@@ -20,6 +20,7 @@ import 'package:bilisail/features/playback/presentation/playback_panel.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
+import 'package:bilisail/features/video/application/video_extras_controller.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
@@ -41,6 +42,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/input_test_app.dart';
 import '../../support/material_tooltip_finder.dart';
 import '../../support/system_media_playback_fixture.dart';
+import '../../support/text_selection.dart';
 import '../../support/video_card_fake_engine.dart';
 import '../../support/window_service_fake.dart';
 
@@ -433,6 +435,62 @@ void main() {
     }),
   );
 
+  testWidgets('featured introduction opens expanded and reuses video tags', (
+    tester,
+  ) async {
+    _size(tester, 390);
+    final videos = _Videos();
+    final id = videos.items.first.id;
+    const tag = '剪辑 & 配乐';
+    final reads = <VideoId>[];
+    final searches = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          videoRepositoryProvider.overrideWithValue(videos),
+          videoTagsProvider.overrideWith((ref, id) {
+            reads.add(id);
+            return [tag];
+          }),
+        ],
+        child: InputTestApp(
+          home: Scaffold(body: _screen(videos, onSearchTag: searches.add)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reads, isEmpty);
+    await tester.tap(find.text('片段 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('1234'), findsOneWidget);
+    expect(find.text('56'), findsOneWidget);
+    expect(find.text('2026-11-28 12:00:00'), findsOneWidget);
+    expect(find.text('简介'), findsOneWidget);
+    expect(await selectAndCopyText(tester, find.text(id.value)), id.value);
+    await tester.tap(find.text(tag));
+    expect(searches, [tag]);
+
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(find.text(id.value), findsNothing);
+    expect(find.text('简介'), findsNothing);
+    expect(find.text(tag), findsNothing);
+    await tester.tap(find.text('展开'));
+    await tester.pumpAndSettle();
+    expect(find.text(tag), findsOneWidget);
+    expect(reads, [id]);
+
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('片段 1'));
+    await tester.pumpAndSettle();
+    expect(find.text(id.value), findsOneWidget);
+    expect(find.text('简介'), findsOneWidget);
+    expect(find.text(tag), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   for (final comments in [true, false]) {
     testWidgets(
       'featured ${comments ? 'comments' : 'description'} scroll leaves the bottom navigation alone',
@@ -679,6 +737,7 @@ void main() {
             overrides: [
               authControllerProvider.overrideWith(_GuestAuth.new),
               videoRepositoryProvider.overrideWithValue(videos),
+              videoTagsProvider.overrideWith((ref, id) => ['标签 ${id.value}']),
               videoCommentsRepositoryProvider.overrideWithValue(_Comments()),
             ],
             child: InputTestApp(
@@ -733,10 +792,9 @@ void main() {
               '$clip',
             );
           } else {
-            expect(
-              tester.widget<ListView>(list).key,
-              ValueKey(videos.items[clip - 1].id),
-            );
+            final id = videos.items[clip - 1].id.value;
+            expect(find.text(id), findsOneWidget);
+            expect(find.text('标签 $id'), findsOneWidget);
           }
         }
 
@@ -765,6 +823,11 @@ void main() {
         expectSidebarFor(2);
         expect(position().pixels, 0);
 
+        if (!comments) {
+          await tester.tap(find.text('收起'));
+          await tester.pumpAndSettle();
+          expect(find.text(videos.items[1].id.value), findsNothing);
+        }
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
@@ -954,10 +1017,12 @@ Widget _screen(
   bool withEditor = false,
   bool withNavigationToggle = false,
   bool seeded = false,
+  ValueChanged<String>? onSearchTag,
   void Function(VideoId id, String? cid, Duration? position)? onOpenDetails,
   VoidCallback? onReturnToVideo,
   VideoPlayerBuilder? playerBuilder,
 }) => FeaturedVideoScreen(
+  onSearchTag: onSearchTag,
   onOpenDetails: onOpenDetails,
   onReturnToVideo: onReturnToVideo,
   createController: () => FeaturedFeedController(
@@ -1039,6 +1104,9 @@ class _Videos implements FeaturedFeedRepository, VideoRepository {
       title: '片段 $i',
       coverUrl: '',
       author: '作者',
+      playCount: 1234,
+      danmakuCount: 56,
+      publishedAt: DateTime(2026, 11, 28, 12),
       duration: const Duration(minutes: 1),
       previewCid: '$i',
     );

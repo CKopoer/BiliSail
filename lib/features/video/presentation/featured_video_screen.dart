@@ -33,9 +33,11 @@ import '../../feed/application/featured_feed_controller.dart';
 import '../../playback/application/playback_manager.dart';
 import '../../playback/application/playback_session.dart';
 import '../application/video_controller.dart';
+import '../application/video_extras_controller.dart';
 import '../application/featured_video_preparation.dart';
 import 'featured_video_overlay.dart';
 import 'video_comments_panel.dart';
+import 'video_introduction.dart';
 import 'video_screen.dart' show VideoPlayerBuilder;
 
 enum _Info { description, comments }
@@ -48,6 +50,7 @@ class FeaturedVideoScreen extends StatelessWidget {
     required this.onLogin,
     required this.onOpenUser,
     required this.splitWidth,
+    this.onSearchTag,
     this.onOpenDetails,
     this.onReturnToVideo,
     this.seedAttribution,
@@ -57,6 +60,7 @@ class FeaturedVideoScreen extends StatelessWidget {
   final VideoPlayerBuilder playerBuilder;
   final VoidCallback onLogin;
   final ValueChanged<UserId> onOpenUser;
+  final ValueChanged<String>? onSearchTag;
   final int splitWidth;
   final void Function(VideoId id, String? cid, Duration? position)?
   onOpenDetails;
@@ -813,18 +817,57 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       ),
       _Info.description => ListView(
         key: ValueKey(detail.summary.id),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.only(bottom: 16),
         children: [
-          Text(
-            detail.summary.title,
-            style: Theme.of(context).textTheme.titleMedium,
+          _FeaturedIntroduction(
+            video: detail,
+            sidebar: widget.wide,
+            onLogin: screen.onLogin,
+            onOpenUser: screen.onOpenUser,
+            onSearchTag: screen.onSearchTag,
           ),
-          Text(detail.summary.author),
-          const SizedBox(height: 12),
-          SelectableText(detail.description),
         ],
       ),
     };
+  }
+}
+
+class _FeaturedIntroduction extends ConsumerStatefulWidget {
+  const _FeaturedIntroduction({
+    required this.video,
+    required this.sidebar,
+    required this.onLogin,
+    required this.onOpenUser,
+    required this.onSearchTag,
+  });
+
+  final VideoDetail video;
+  final bool sidebar;
+  final VoidCallback onLogin;
+  final ValueChanged<UserId> onOpenUser;
+  final ValueChanged<String>? onSearchTag;
+
+  @override
+  ConsumerState<_FeaturedIntroduction> createState() =>
+      _FeaturedIntroductionState();
+}
+
+class _FeaturedIntroductionState extends ConsumerState<_FeaturedIntroduction> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    // Keep the same tag request when the description is collapsed and reopened.
+    ref.listen(videoTagsProvider(widget.video.summary.id), (_, _) {});
+    return VideoIntroduction(
+      video: widget.video,
+      sidebar: widget.sidebar,
+      expanded: _expanded,
+      onToggle: () => setState(() => _expanded = !_expanded),
+      onLogin: widget.onLogin,
+      onOpenUser: widget.onOpenUser,
+      onSearchTag: widget.onSearchTag,
+    );
   }
 }
 
