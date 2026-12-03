@@ -1,5 +1,6 @@
 import AVFAudio
 import Flutter
+import MediaPlayer
 import Network
 import UIKit
 
@@ -10,6 +11,7 @@ import UIKit
   private var deviceOrientation: DeviceOrientationHandler?
   private var liveNetworkChannel: FlutterMethodChannel?
   private var appIconChannel: FlutterMethodChannel?
+  private var systemMediaVolume: SystemMediaVolumeHandler?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -35,6 +37,7 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     downloads.attach(to: engineBridge.applicationRegistrar.messenger())
     downloadPhotos = DownloadPhotosHandler(messenger: engineBridge.applicationRegistrar.messenger())
+    systemMediaVolume = SystemMediaVolumeHandler(messenger: engineBridge.applicationRegistrar.messenger())
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BiliSailAppleVideo") {
       AppleVideoSurface.register(registrar: registrar)
     }
@@ -85,5 +88,62 @@ import UIKit
     liveNetworkChannel = network
     appIconChannel = channel
     deviceOrientation = DeviceOrientationHandler(messenger: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+private final class SystemMediaVolumeHandler {
+  private let channel: FlutterMethodChannel
+  private var detachVolumeView: DispatchWorkItem?
+  private lazy var volumeView: MPVolumeView = {
+    // UIKit owns the volume slider while Flutter draws the gesture feedback.
+    let view = MPVolumeView(frame: CGRect(x: -200, y: 0, width: 160, height: 32))
+    view.isUserInteractionEnabled = false
+    view.accessibilityElementsHidden = true
+    return view
+  }()
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "bilisail/system_media_volume", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(FlutterMethodNotImplemented); return }
+      switch call.method {
+      case "get":
+        // Attach on the initial read so the control can follow the active route.
+        _ = self.attachVolumeView()
+        result(Double(AVAudioSession.sharedInstance().outputVolume))
+      case "set":
+        guard let value = call.arguments as? Double, (0...1).contains(value) else {
+          result(FlutterError(code: "invalid_argument", message: "Invalid media volume", details: nil))
+          return
+        }
+        guard self.attachVolumeView(),
+              let slider = self.volumeView.subviews.compactMap({ $0 as? UISlider }).first,
+              slider.isEnabled else {
+          result(FlutterError(code: "volume_unavailable", message: "Unable to adjust system media volume", details: nil))
+          return
+        }
+        slider.value = Float(value)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func attachVolumeView() -> Bool {
+    guard let window = UIApplication.shared.connectedScenes
+      .compactMap({ $0 as? UIWindowScene })
+      .first(where: { $0.activationState == .foregroundActive })?.keyWindow else { return false }
+    if volumeView.superview !== window {
+      window.addSubview(volumeView)
+      volumeView.layoutIfNeeded()
+    }
+    // Release the system control after the swipe so hardware keys can show their HUD.
+    detachVolumeView?.cancel()
+    let view = volumeView
+    let detach = DispatchWorkItem { [weak view] in view?.removeFromSuperview() }
+    detachVolumeView = detach
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: detach)
+    return true
   }
 }

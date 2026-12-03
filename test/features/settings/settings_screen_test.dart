@@ -775,6 +775,49 @@ void main() {
       );
     }
   }
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.windows,
+  ]) {
+    testWidgets('swipe volume setting is available on mobile ($platform)', (
+      tester,
+    ) async {
+      final repository = _SettingsRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: MaterialApp(
+            builder: AppNoticeHost.builder,
+            home: const Scaffold(
+              body: SettingsScreen(category: SettingsCategory.playback),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final system = find.widgetWithText(ChoiceChip, '系统音量');
+      final player = find.widgetWithText(ChoiceChip, '应用内播放音量');
+      if (platform == TargetPlatform.windows) {
+        expect(system, findsNothing);
+        expect(player, findsNothing);
+        return;
+      }
+      await Scrollable.ensureVisible(tester.element(player), alignment: .5);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(system).selected, isTrue);
+
+      await tester.tap(player);
+      await tester.pumpAndSettle();
+      expect(repository.settings.swipeVolumeTarget, SwipeVolumeTarget.player);
+      expect(tester.widget<ChoiceChip>(player).selected, isTrue);
+
+      repository.failSave = true;
+      await tester.tap(system);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(player).selected, isTrue);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
   testWidgets(
     'reset requires confirmation, applies defaults and reloads them',
     (tester) async {
@@ -786,6 +829,7 @@ void main() {
         ..settings = defaults.copyWith(
           defaultShowComments: true,
           fullscreenSwipeControls: false,
+          swipeVolumeTarget: SwipeVolumeTarget.player,
           sidebarStyle: SidebarStyle.expanded,
           sidebarCollapsed: true,
           theme: AppThemePreference.dark,
@@ -824,6 +868,7 @@ void main() {
       expect(repository.settings.danmakuFontScale, .6);
       expect(repository.settings.shortcuts.enabled, isTrue);
       expect(repository.settings.fullscreenSwipeControls, isTrue);
+      expect(repository.settings.swipeVolumeTarget, SwipeVolumeTarget.system);
       expect(repository.settings.sidebarStyle, SidebarStyle.compact);
       expect(repository.settings.sidebarCollapsed, isFalse);
       expect(
@@ -1620,7 +1665,8 @@ void main() {
         (dynamic, PlayerControlsMode.dynamic),
         (click, PlayerControlsMode.click),
       ]) {
-        await tester.ensureVisible(choice);
+        await Scrollable.ensureVisible(tester.element(choice), alignment: .5);
+        await tester.pumpAndSettle();
         await tester.tap(choice);
         await tester.pumpAndSettle();
         expect(repository.settings.playerControlsMode, mode);

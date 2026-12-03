@@ -222,6 +222,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   );
   Future<void> setFullscreenSwipeControls(bool value) =>
       update((current) => current.copyWith(fullscreenSwipeControls: value));
+  Future<void> setSwipeVolumeTarget(SwipeVolumeTarget value) =>
+      update((current) => current.copyWith(swipeVolumeTarget: value));
   Future<void> setDanmakuShowVip(bool value) =>
       update((current) => current.copyWith(danmakuShowVip: value));
   Future<void> setDanmakuOpacity(double value) =>

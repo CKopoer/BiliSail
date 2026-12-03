@@ -33,3 +33,10 @@ Android 通过 `WindowBrightnessService` 与 `WindowBrightnessHandler` 修改当
 - 新增 4 项播放面板回归，覆盖普通／全屏与开关开启／关闭的组合；验证左右侧滑动、亮度遮罩与百分比、会话音量，且滑动不改变播放意图、倍速、位置或重新打开播放源。修改前普通模式开启用例失败、其余 3 项通过；修改后通过。连同既有手势、播放面板与设置测试，265 项定向测试通过，日志：[定向检查](../../build/validation/inline-swipe-targeted.log)。
 - `tool/check.ps1 -SkipPub` 完整通过：格式、静态分析、打包边界检查通过；根应用 2873、`bili_api` 460、`bili_player` 83、`bili_danmaku` 93、`bili_mux` 5，共 **3514 项离线测试通过**。13 项 Windows 符号链接测试因权限要求跳过，10 项 mux 原生测试因未配置 `BILI_MUX_LIBRARY` 跳过，不计作原生覆盖。文档相对链接与 `git diff --check` 通过，日志：[完整检查](../../build/validation/inline-swipe-check.log)。
 - 此次仅调整 Flutter 手势启用范围与文案，未修改原生播放器或亮度通道。未另行构建安装包或执行设备测试；DTD 发现无可连接调试进程，热重载尝试返回无活动应用连接。Android 实际亮度、音量与非全屏触摸手感及其他平台设备运行仍待验收，本轮不作性能结论。
+
+## 移动端滑动音量目标（2026-12-03）
+
+- Android 和 iOS 可在「设置 → 播放 → 右侧滑动调节」选择系统音量或应用内播放音量。新安装、恢复默认及旧偏好缺失或非法时均选择系统音量。`preferences.v1` 快照版本为 71，数据库表结构保持原样，已有播放器音量和手势总开关继续沿用。
+- 系统音量每次起滑时读取当前值，显示滑动目标百分比。Android 通过 `AudioManager.STREAM_MUSIC` 按设备的媒体音量档位设置，iOS 使用 `AVAudioSession.outputVolume` 读取并通过 `MPVolumeView` 滑块调整当前输出。系统音量操作独立于播放器音量记忆，切换到应用内播放音量后继续使用原有会话音量。平台接口见 [Android AudioManager](https://developer.android.com/reference/android/media/AudioManager) 和 [Apple MPVolumeView](https://developer.apple.com/documentation/mediaplayer/mpvolumeview)。
+- 滑动期间合并尚未发出的系统音量更新。快速松手会继续应用本次读数和最终位移。取消、切源、后台、切换音量目标和销毁会放弃尚未执行的手势更新。精选和上下滑观看继续优先处理翻页。
+- 自动测试通过模拟平台通道覆盖普通／全屏音量分流、快速松手、选择持久化、保存失败回退和切换时取消。按用户要求，本轮保留 Android／iOS 应用构建和实机验收由用户执行。

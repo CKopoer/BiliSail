@@ -228,7 +228,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 70);
+        expect(snapshot['schemaVersion'], 71);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -776,6 +776,35 @@ void main() {
       }
     },
   );
+  test('swipe volume defaults to system and preserves saved targets', () async {
+    expect(
+      (await repository.load()).swipeVolumeTarget,
+      SwipeVolumeTarget.system,
+    );
+    for (final fields in <Map<String, Object?>>[
+      {},
+      {'swipeVolumeTarget': 'unknown'},
+      {'swipeVolumeTarget': true},
+    ]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({'schemaVersion': 70, 'defaultVolume': 25, ...fields}),
+      );
+      final loaded = await repository.load();
+      expect(loaded.swipeVolumeTarget, SwipeVolumeTarget.system);
+      expect(loaded.defaultVolume, 25);
+    }
+
+    for (final target in SwipeVolumeTarget.values.reversed) {
+      final settings = (await repository.load()).copyWith(
+        swipeVolumeTarget: target,
+      );
+      await repository.save(settings);
+      final restarted = await SqliteSettingsRepository(database).load();
+      expect(restarted.swipeVolumeTarget, target);
+      expect(restarted.defaultVolume, 25);
+    }
+  });
   for (final platform in TargetPlatform.values) {
     test('hover playback migrates and persists choices on $platform', () async {
       final platformDefault = videoCardHoverPlaybackForPlatform(platform);
@@ -1401,7 +1430,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 70,
+        'schemaVersion': 71,
         'font': 'douyinSans',
       });
 

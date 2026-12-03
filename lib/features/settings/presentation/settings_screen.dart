@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/system_media_volume.dart';
 import '../../../shared/ui/page_tab_style.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
@@ -716,6 +717,11 @@ final class _SettingsCategoryPageState
                             controller.setFullscreenSwipeControls,
                             '普通和全屏画面均可用，触摸左侧三分之一调亮度，右侧三分之一调音量',
                           ),
+                          if (SystemMediaVolume.isSupported)
+                            _choices('右侧滑动调节', s.swipeVolumeTarget, const {
+                              SwipeVolumeTarget.system: '系统音量',
+                              SwipeVolumeTarget.player: '应用内播放音量',
+                            }, controller.setSwipeVolumeTarget),
                           PlayerControlsModeSetting(
                             value: s.playerControlsMode,
                             onChanged: (mode) => unawaited(

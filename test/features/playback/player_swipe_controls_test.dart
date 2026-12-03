@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:bilisail/core/platform/window_brightness_service.dart';
 import 'package:bilisail/features/playback/presentation/player_swipe_controls.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +25,7 @@ void main() {
             enabled: true,
             yieldVerticalDrag: true,
             sourceGeneration: index,
+            volumeTarget: SwipeVolumeTarget.system,
             volume: 50,
             brightness: brightness,
             setVolume: (value) async => volumes.add(value),
@@ -101,6 +104,106 @@ void main() {
     await drag.up();
     await tester.pump(const Duration(milliseconds: 801));
     expect(find.byKey(const ValueKey('player-swipe-feedback')), findsNothing);
+  });
+
+  testWidgets(
+    'system volume swipes start from the current media volume',
+    (tester) async {
+      final volumes = <double>[];
+      final writes = <double>[];
+      final firstRead = Completer<double>();
+      var reads = 0;
+      _mockSystemVolume(tester, (call) async {
+        if (call.method == 'get') return ++reads == 1 ? firstRead.future : .9;
+        expect(call.method, 'set');
+        writes.add(call.arguments as double);
+        return null;
+      });
+      await tester.pumpWidget(
+        _app(volumes: volumes, target: SwipeVolumeTarget.system),
+      );
+      await tester.dragFrom(const Offset(300, 100), const Offset(0, -40));
+      expect(writes, isEmpty);
+      firstRead.complete(.2);
+      await tester.pump();
+      expect(writes.single, closeTo(.4, .01));
+      expect(find.text('系统音量 40%'), findsOneWidget);
+
+      final drag = await tester.startGesture(const Offset(300, 100));
+      await drag.moveBy(const Offset(0, -60));
+      await tester.pump();
+      expect(writes.last, 1);
+      await drag.moveBy(const Offset(0, 400));
+      await tester.pump();
+      expect(writes.last, 0);
+      expect(reads, 2);
+      expect(volumes, isEmpty);
+      await drag.up();
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets('changing targets discards a pending system volume write', (
+    tester,
+  ) async {
+    final volumes = <double>[];
+    final writes = <double>[];
+    final firstWrite = Completer<void>();
+    _mockSystemVolume(tester, (call) async {
+      if (call.method == 'get') return .3;
+      writes.add(call.arguments as double);
+      await firstWrite.future;
+      return null;
+    });
+    await tester.pumpWidget(
+      _app(volumes: volumes, target: SwipeVolumeTarget.system),
+    );
+    final drag = await tester.startGesture(const Offset(300, 100));
+    await drag.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await drag.moveBy(const Offset(0, -20));
+    await drag.moveBy(const Offset(0, -20));
+    expect(writes.single, closeTo(.5, .01));
+
+    await tester.pumpWidget(_app(volumes: volumes));
+    await drag.up();
+    firstWrite.complete();
+    await tester.pump();
+    expect(writes, hasLength(1));
+    expect(volumes, isEmpty);
+
+    await tester.dragFrom(const Offset(300, 100), const Offset(0, -40));
+    await tester.pump();
+    expect(volumes.last, closeTo(70, .01));
+    expect(writes, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('system volume failure reports an error after release', (
+    tester,
+  ) async {
+    final volumes = <double>[];
+    final write = Completer<void>();
+    _mockSystemVolume(tester, (call) async {
+      if (call.method == 'get') return .3;
+      await write.future;
+      return null;
+    });
+    await tester.pumpWidget(
+      _app(volumes: volumes, target: SwipeVolumeTarget.system),
+    );
+    await tester.dragFrom(const Offset(300, 100), const Offset(0, -40));
+    await tester.pump();
+    write.completeError(PlatformException(code: 'volume_unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('系统音量调节失败'), findsOneWidget);
+    expect(volumes, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('left swipe dims only the picture and restores when disabled', (
@@ -260,6 +363,7 @@ void main() {
 Widget _app({
   List<double>? volumes,
   _Brightness? brightness,
+  SwipeVolumeTarget target = SwipeVolumeTarget.player,
   bool enabled = true,
   int generation = 1,
   VoidCallback? onFullScreen,
@@ -273,6 +377,7 @@ Widget _app({
         child: PlayerSwipeControls(
           enabled: enabled,
           sourceGeneration: generation,
+          volumeTarget: target,
           onFullScreen: onFullScreen,
           volume: 50,
           setVolume: (value) async {
@@ -285,6 +390,16 @@ Widget _app({
     ),
   ),
 );
+
+void _mockSystemVolume(
+  WidgetTester tester,
+  Future<Object?> Function(MethodCall) handler,
+) {
+  const channel = MethodChannel('bilisail/system_media_volume');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, handler);
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+}
 
 class _Dimmer extends WindowBrightnessService {
   @override

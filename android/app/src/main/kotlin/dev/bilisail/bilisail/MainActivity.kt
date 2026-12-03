@@ -17,6 +17,7 @@ class MainActivity : AudioServiceActivity() {
     private var logExport: LogExportHandler? = null
     private var surfaceBenchmarks: SurfaceBenchmarkViews? = null
     private var windowBrightness: WindowBrightnessHandler? = null
+    private var systemMediaVolume: SystemMediaVolumeHandler? = null
     private var mobileWindow: MobileWindowHandler? = null
     private var appIcon: AppIconHandler? = null
     private var pictureInPicture: PictureInPictureHandler? = null
@@ -50,6 +51,7 @@ class MainActivity : AudioServiceActivity() {
             surfaceBenchmarks = SurfaceBenchmarkViews(flutterEngine)
         }
         windowBrightness = WindowBrightnessHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        systemMediaVolume = SystemMediaVolumeHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         mobileWindow = MobileWindowHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         pictureInPicture = PictureInPictureHandler(this, flutterEngine.dartExecutor.binaryMessenger)
     }
@@ -127,6 +129,8 @@ class MainActivity : AudioServiceActivity() {
         mobileWindow = null
         windowBrightness?.close()
         windowBrightness = null
+        systemMediaVolume?.close()
+        systemMediaVolume = null
         downloadStorage?.close()
         downloadStorage = null
         imageExport?.close()

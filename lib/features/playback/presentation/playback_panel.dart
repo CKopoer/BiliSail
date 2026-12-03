@@ -2212,6 +2212,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                           widget.active,
                                       yieldVerticalDrag: featured != null,
                                       sourceGeneration: sourceGeneration,
+                                      volumeTarget: settings.swipeVolumeTarget,
                                       volume: snapshot.volume,
                                       setVolume: session.setVolume,
                                       fullScreen: widget.fullScreen,

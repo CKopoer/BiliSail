@@ -545,7 +545,13 @@ void main() {
         final window = _FakeWindowService();
         addTearDown(session.close);
         await tester.pumpWidget(
-          _app(session, window, const AppSettings.defaults()),
+          _app(
+            session,
+            window,
+            const AppSettings.defaults(
+              swipeVolumeTarget: SwipeVolumeTarget.player,
+            ),
+          ),
         );
         await _pumpFrames(tester);
         await session.pause();
@@ -3263,10 +3269,25 @@ void main() {
   );
 
   for (final fullscreen in [false, true]) {
-    for (final enabled in [true, false]) {
+    for (final (enabled, target) in [
+      (true, SwipeVolumeTarget.player),
+      (false, SwipeVolumeTarget.player),
+      (true, const AppSettings.defaults().swipeVolumeTarget),
+    ]) {
       testWidgets(
-        'picture swipes adjust brightness and volume (fullscreen: $fullscreen, enabled: $enabled)',
+        'picture swipes adjust brightness and volume (fullscreen: $fullscreen, enabled: $enabled, target: $target)',
         (tester) async {
+          final systemVolume = target == SwipeVolumeTarget.system;
+          const channel = MethodChannel('bilisail/system_media_volume');
+          final messenger = tester.binding.defaultBinaryMessenger;
+          final systemWrites = <double>[];
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'get') return .3;
+            expect(call.method, 'set');
+            systemWrites.add(call.arguments as double);
+            return null;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
           final engine = _FakeEngine();
           final session = _session(engine);
           final window = _FakeWindowService();
@@ -3275,7 +3296,10 @@ void main() {
             _app(
               session,
               window,
-              AppSettings(fullscreenSwipeControls: enabled),
+              AppSettings(
+                fullscreenSwipeControls: enabled,
+                swipeVolumeTarget: target,
+              ),
             ),
           );
           await _pumpFrames(tester);
@@ -3297,11 +3321,20 @@ void main() {
             Offset(0, -delta),
           );
           await _pumpFrames(tester);
+          final expectedPlayerVolume = enabled && !systemVolume ? 60 : 50;
           expect(
             engine.currentSnapshot.volume,
-            closeTo(enabled ? 60 : 50, .01),
+            closeTo(expectedPlayerVolume, .01),
           );
-          expect(find.text('音量 60%'), enabled ? findsOneWidget : findsNothing);
+          expect(
+            find.text(systemVolume ? '系统音量 40%' : '音量 60%'),
+            enabled ? findsOneWidget : findsNothing,
+          );
+          if (systemVolume) {
+            expect(systemWrites.last, closeTo(.4, .01));
+          } else {
+            expect(systemWrites, isEmpty);
+          }
 
           await tester.dragFrom(
             picture.topLeft + Offset(picture.width * .25, picture.height * .4),
@@ -3316,7 +3349,7 @@ void main() {
           }
           expect(
             engine.currentSnapshot.volume,
-            closeTo(enabled ? 60 : 50, .01),
+            closeTo(expectedPlayerVolume, .01),
           );
           expect(engine.currentSnapshot.desiredPlaying, before.desiredPlaying);
           expect(engine.currentSnapshot.rate, before.rate);
@@ -3348,7 +3381,13 @@ void main() {
           final window = _FakeWindowService(desktop: false);
           addTearDown(session.close);
           await tester.pumpWidget(
-            _app(session, window, const AppSettings.defaults()),
+            _app(
+              session,
+              window,
+              const AppSettings.defaults(
+                swipeVolumeTarget: SwipeVolumeTarget.player,
+              ),
+            ),
           );
           await _pumpFrames(tester);
           await _showControls(tester);

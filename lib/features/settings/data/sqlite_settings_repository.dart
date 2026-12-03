@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 70;
+  static const _snapshotVersion = 71;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -291,6 +291,9 @@ class SqliteSettingsRepository implements SettingsRepository {
       playbackRates: PlaybackRates.fromJson(decoded['playbackRates']),
       rememberPlaybackRate: boolean('rememberPlaybackRate', true),
       fullscreenSwipeControls: boolean('fullscreenSwipeControls', true),
+      swipeVolumeTarget:
+          SwipeVolumeTarget.values.asNameMap()[decoded['swipeVolumeTarget']] ??
+          SwipeVolumeTarget.system,
       playerFullscreenGestureReverse: boolean(
         'playerFullscreenGestureReverse',
         false,
@@ -407,6 +410,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         },
         'defaultDynamicTab': value.defaultDynamicTab.name,
         'fullscreenSwipeControls': value.fullscreenSwipeControls,
+        'swipeVolumeTarget': value.swipeVolumeTarget.name,
         'playerFullscreenGestureReverse': value.playerFullscreenGestureReverse,
         'playerFullscreenGesture': value.playerFullscreenGesture,
         'playerShrinkVideo': value.playerShrinkVideo,

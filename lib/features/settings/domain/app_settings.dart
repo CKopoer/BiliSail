@@ -41,6 +41,8 @@ enum DynamicPageTab { dynamic, videoDynamic }
 
 enum PlayerControlsMode { click, dynamic }
 
+enum SwipeVolumeTarget { system, player }
+
 enum AppFontPreference { douyinSans, harmonyOsSans, system, installed }
 
 enum InterfaceScalePreference {
@@ -172,6 +174,7 @@ final class AppSettings {
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
+    this.swipeVolumeTarget = SwipeVolumeTarget.system,
     this.playerFullscreenGestureReverse = false,
     this.playerFullscreenGesture = true,
     this.playerShrinkVideo = true,
@@ -255,6 +258,7 @@ final class AppSettings {
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
+    this.swipeVolumeTarget = SwipeVolumeTarget.system,
     this.playerFullscreenGestureReverse = false,
     this.playerFullscreenGesture = true,
     this.playerShrinkVideo = true,
@@ -384,6 +388,7 @@ final class AppSettings {
   final PlayerControlsMode playerControlsMode;
   final double featuredOverlayBackgroundOpacity;
   final bool fullscreenSwipeControls;
+  final SwipeVolumeTarget swipeVolumeTarget;
   final bool playerFullscreenGestureReverse;
   final bool playerFullscreenGesture;
   final bool playerShrinkVideo;
@@ -507,6 +512,7 @@ final class AppSettings {
     PlayerControlsMode? playerControlsMode,
     double? featuredOverlayBackgroundOpacity,
     bool? fullscreenSwipeControls,
+    SwipeVolumeTarget? swipeVolumeTarget,
     bool? playerFullscreenGestureReverse,
     bool? playerFullscreenGesture,
     bool? playerShrinkVideo,
@@ -634,6 +640,7 @@ final class AppSettings {
     playerShrinkVideo: playerShrinkVideo ?? this.playerShrinkVideo,
     fullscreenSwipeControls:
         fullscreenSwipeControls ?? this.fullscreenSwipeControls,
+    swipeVolumeTarget: swipeVolumeTarget ?? this.swipeVolumeTarget,
     preferredQuality: preferredQuality ?? this.preferredQuality,
     preferredLiveQuality: preferredLiveQuality ?? this.preferredLiveQuality,
     liveStreamPreference: liveStreamPreference ?? this.liveStreamPreference,
