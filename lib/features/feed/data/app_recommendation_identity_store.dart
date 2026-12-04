@@ -277,6 +277,8 @@ final class AppRecommendationIdentityStore
     await _subscription.cancel();
     await _loaded?.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     await _writes;
-    await _changes.close();
+    // Hidden pages can pause Riverpod's stream subscription until the view is
+    // disposed. Closing storage must not wait for those observers to see done.
+    unawaited(_changes.close());
   }
 }

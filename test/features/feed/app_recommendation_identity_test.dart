@@ -191,6 +191,25 @@ void main() {
     expect(session.invalidated, 1);
     await expectLater(store.requestIdentity(), throwsA(isA<AppFailure>()));
   });
+
+  test('close drains writes without waiting for paused observers', () async {
+    final observer = store.changes.listen(null)..pause();
+    try {
+      secure.value = 'legacy credentials';
+      scope = 'guest';
+      changes.add(const AuthState());
+      await store.close().timeout(const Duration(seconds: 1));
+      expect(secure.value, isNull);
+      expect(
+        await database.readSetting(
+          'app-recommendation-authorization-revoked.v1',
+        ),
+        'true',
+      );
+    } finally {
+      await observer.cancel();
+    }
+  });
 }
 
 final class _Session implements AppSessionCredentialsPort {

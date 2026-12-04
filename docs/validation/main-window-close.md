@@ -2,6 +2,14 @@
 
 日期：2026-10-25。
 
+## Windows Release 关闭等待隐藏页面（2026-12-05）
+
+现场的 Release 日志已记录退出请求和账号请求世代切换，主窗口仍然存在。在带阶段记录的 AOT 探针中保留一个暂停的推荐身份订阅，发送关闭消息后主窗口和进程超过 5 秒仍存在。播放已释放，独立播放窗已销毁，清理停在推荐身份仓储。隐藏页面的 Riverpod 订阅会暂停，Dart 广播流等待该订阅恢复或取消才完成关闭 Future，而页面通常要到应用退出时才卸载。[推荐身份仓储](../../lib/features/feed/data/app_recommendation_identity_store.dart)
+
+推荐身份仓储仍等待账号订阅取消、身份读取和已排队的持久化操作。流在这些操作之后关闭，页面消费结束事件的时机由订阅本身决定。仓储回归覆盖暂停订阅与旧身份撤销写入。修复后的 AOT 探针同时保留暂停订阅和本地 DASH 分轨播放，独立播放窗处于普通、最小化、全屏时，主窗口销毁且进程分别在 335、161、165 毫秒内以退出码 0 结束。[仓储回归](../../test/features/feed/app_recommendation_identity_test.dart) · [Windows AOT 探针](../../tool/validation/windows_exit_probe.dart)
+
+用固定 Flutter SDK 从普通入口重新生成 AOT 并更新原 Release 目录，沿用现场构建的 Windows runner、原生库和逐文件校验一致的 Flutter 资源。首页三次原生关闭分别耗时 266、114、158 毫秒，退出码均为 0。另一次从同一目录启动普通应用并点击右上角关闭按钮，进程同样以退出码 0 结束。
+
 ## Android 确认退出后重开（2026-12-02）
 
 `MainActivity` 继承的 `AudioServiceActivity` 会从 `audio_service` 的进程级缓存取得 Flutter 引擎。原先确认退出后先关闭播放管理器、API 和数据库，再调用 `SystemNavigator.pop()` 结束 Activity。如果引擎仍在缓存，下次启动就可能显示旧主页，打开视频时使用的依赖已经关闭。

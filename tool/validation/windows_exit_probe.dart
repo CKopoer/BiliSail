@@ -8,7 +8,9 @@ import 'package:bilisail/core/platform/detached_playback_window.dart';
 import 'package:bilisail/core/presentation/bili_widgets_binding.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/core/storage/credential_store.dart';
+import 'package:bilisail/features/feed/application/app_recommendation_identity.dart';
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// AOT exit probe: empty credentials, in-memory database and local DASH only.
@@ -22,14 +24,29 @@ Future<void> main() async {
   );
   final dependencies = await AppDependencies.create(
     credentials: _EmptyCredentials(),
+    appRecommendationCredentials: _EmptyCredentials(),
     databaseOverride: AppDatabase(NativeDatabase.memory()),
   );
+  final providers = ProviderContainer(
+    overrides: [
+      appRecommendationIdentityRepositoryProvider.overrideWithValue(
+        dependencies.appRecommendationIdentity,
+      ),
+    ],
+  );
+  final identity = providers.listen(
+    appRecommendationIdentityChangesProvider,
+    (_, _) {},
+  );
+  // A retained, hidden recommendation page pauses its Riverpod subscriptions.
+  identity.pause();
   final engine = dependencies.playback.acquire('exit-probe').engine;
   DetachedPlaybackWindow? window;
   AppLifecycleListener(
     onExitRequested: () async {
       record('closeRequested');
       await dependencies.close();
+      providers.dispose();
       if (WidgetsBinding.instance.platformDispatcher.views.length != 1 ||
           window?.isOpen == true) {
         throw StateError('Playback view survived dependency cleanup');
