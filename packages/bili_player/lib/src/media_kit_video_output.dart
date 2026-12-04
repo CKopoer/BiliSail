@@ -18,6 +18,7 @@ import 'native_video_surface.dart';
 import 'native_hdr_output.dart';
 import 'native_video_color.dart';
 import 'native_player_properties.dart';
+import 'playback_backend.dart';
 import 'video_composition.dart';
 import 'video_decoder_configuration.dart';
 
@@ -47,10 +48,41 @@ final class MediaKitVideoOutput
   bool _selectingHdr = false;
   bool _appleTextureMapped = false;
 
-  Future<void> get videoFramePresented =>
+  Future<void> get _videoFramePresented =>
       usesAppleMetalOutput && hasNativeSurface && _sourceFrame != null
       ? _sourceFrame!.future
       : _presentation ?? Future.error(StateError('No video output is bound.'));
+
+  Future<void> waitForPresentation(PlaybackOperation operation) async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return operation.wait(_videoFramePresented);
+    }
+    bool isBackground(AppLifecycleState? state) =>
+        state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
+
+    // A SurfaceTexture can receive decoded frames in the background, but only
+    // Flutter's rasterizer can acknowledge consuming one. Keep the presentation
+    // mask waiting for that acknowledgement independently of playback startup.
+    if (isBackground(WidgetsBinding.instance.lifecycleState)) {
+      operation.check();
+      return;
+    }
+    final backgrounded = Completer<void>();
+    final lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (isBackground(state) && !backgrounded.isCompleted) {
+          backgrounded.complete();
+        }
+      },
+    );
+    try {
+      await operation.wait(
+        Future.any([_videoFramePresented, backgrounded.future]),
+      );
+    } finally {
+      lifecycle.dispose();
+    }
+  }
 
   @override
   ValueListenable<bool> get frameReady => _frameReady;

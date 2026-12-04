@@ -832,7 +832,7 @@ final class MediaKitBackend
         // final frame is rendered. Preserve that native ordering on resume.
         await confirmVideo(operation);
         if (!options.play && !options.preload && !_requiresVideoColorMapping) {
-          await operation.wait(_videoOutput.videoFramePresented);
+          await _videoOutput.waitForPresentation(operation);
         }
       }
       final duration = player.state.duration;
@@ -970,7 +970,7 @@ final class MediaKitBackend
       _waitForDecodedAudio(_player!, _generation, operation);
   @override
   Future<void> confirmPresentation(PlaybackOperation operation) async {
-    await operation.wait(_videoOutput.videoFramePresented);
+    await _videoOutput.waitForPresentation(operation);
     await operation.wait(_videoOutput.presentHdrIfSupported());
     operation.check();
     // The first visible preview or foreground handoff can now use the full

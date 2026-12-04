@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bili_player/bili_player.dart' show VideoDecodingMode;
 import 'package:bili_player/src/media_kit_video_output.dart';
+import 'package:bili_player/src/playback_backend.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -74,7 +75,11 @@ final class _PlatformOutput extends mkv.PlatformVideoController {
   @override
   Future<void> setSize({int? width, int? height}) async {}
 
-  void renderFrame() => waitUntilFirstFrameRenderedCompleter.complete();
+  void renderFrame() {
+    if (!waitUntilFirstFrameRenderedCompleter.isCompleted) {
+      waitUntilFirstFrameRenderedCompleter.complete();
+    }
+  }
 }
 
 final class _Controller extends Fake implements mkv.VideoController {
@@ -183,6 +188,69 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  for (final startInBackground in [false, true]) {
+    testWidgets(
+      'Android startup can proceed without raster presentation in the '
+      'background (already paused=$startInBackground)',
+      (tester) async {
+        final binding = tester.binding;
+        final player = _Player()..publishDimensions(1920, 1080);
+        final controller = _Controller(player, 44, rendered: false);
+        final harness = _Harness();
+        final operation = PlaybackOperation(1, const Duration(seconds: 5));
+        void pauseFrames() {
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        }
+
+        void resumeFrames() {
+          if (binding.lifecycleState == AppLifecycleState.resumed) return;
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        }
+
+        addTearDown(() async {
+          resumeFrames();
+          controller.renderFrame();
+          await tester.pumpWidget(const SizedBox());
+          harness.output.dispose();
+          controller.dispose();
+          await player.dispose();
+        });
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        harness.output.resetSource();
+        harness.controllers.value = controller;
+        await tester.pumpWidget(harness.build());
+        harness.output.confirmSourceFrame();
+        if (startInBackground) pauseFrames();
+
+        var ready = false;
+        final presentation = harness.output.waitForPresentation(operation);
+        unawaited(presentation.then((_) => ready = true));
+        if (!startInBackground) {
+          await tester.idle();
+          expect(ready, isFalse);
+          pauseFrames();
+        }
+        await tester.idle();
+        expect(binding.framesEnabled, isFalse);
+        expect(ready, isTrue);
+        expect(harness.output.frameReady.value, isFalse);
+
+        resumeFrames();
+        await tester.pump();
+        expect(harness.output.frameReady.value, isFalse);
+        controller.renderFrame();
+        await tester.pump();
+        await tester.pump();
+        expect(harness.output.frameReady.value, isTrue);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 
   testWidgets(
     'a reused texture stays masked until the new source confirms its frame',
