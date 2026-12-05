@@ -20,6 +20,7 @@ import 'package:bilisail/features/feed/data/api_feed_repository.dart';
 import 'package:bilisail/features/feed/data/app_recommendation_identity_store.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/presentation/feed_video_grid.dart';
+import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,6 +75,61 @@ void main() {
     await identity.close();
     await changes.close();
     await database.close();
+  });
+
+  testWidgets('4:3 App feed displays styled reasons on the returned cards', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    transport.entries = [
+      for (final (aid, reason) in [('170001', '已关注'), ('170002', '3万点赞')])
+        {
+          ..._entry('av', param: aid),
+          'card_type': 'small_cover_v2',
+          'player_args': {'aid': aid, 'cid': 99},
+          'rcmd_reason_style': {'text': reason},
+        },
+    ];
+    final page = await tester.runAsync(
+      () => repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(
+          coverRatio: CardCoverRatio.standard,
+        ),
+        cancellation: RequestCancellation(),
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [feedRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ResponsiveLayoutScope(
+              settings: ResponsiveLayoutSettings(
+                cardCoverRatios: {CardCoverGroup.home: CardCoverRatio.standard},
+              ),
+              child: CustomScrollView(
+                slivers: [
+                  FeedVideoGrid(
+                    items: page!.items,
+                    channel: HomeChannel.recommended,
+                    onReject: (_, _) {},
+                    onUndo: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已关注'), findsOneWidget);
+    expect(find.text('3万点赞'), findsOneWidget);
+    final left = tester.getTopLeft(find.text('已关注'));
+    final right = tester.getTopLeft(find.text('3万点赞'));
+    expect(right.dy, left.dy);
+    expect(right.dx, greaterThan(left.dx));
   });
 
   testWidgets('App live recommendation shows the anchor and opens its room', (

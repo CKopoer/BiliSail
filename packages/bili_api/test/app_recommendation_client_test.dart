@@ -232,6 +232,36 @@ void main() {
     },
   );
 
+  test(
+    'App card reasons keep follow status independent and fall back to legacy text',
+    () async {
+      final cases = <(Object?, String?, String?, bool?)>[
+        ({'text': ' 8千点赞 '}, '旧理由', '8千点赞', null),
+        ({'text': '8千点赞'}, '已关注', '8千点赞', true),
+        ({'text': '新关注'}, '8千点赞', '8千点赞', true),
+        ({'text': '竖屏'}, '8千点赞', '8千点赞', null),
+        ({'text': '  '}, '旧理由', '旧理由', null),
+        ({'text': 7}, '已关注', null, true),
+        ('malformed', null, null, null),
+      ];
+      final transport = _Transport()
+        ..entries = [
+          for (final (styled, legacy, _, _) in cases)
+            _entry(extra: {'rcmd_reason_style': styled, 'rcmd_reason': legacy}),
+        ];
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final page = await AppRecommendationClient(api).load(buvid: _device);
+      expect(
+        page.items.map(
+          (item) => (item.video.recommendationReason, item.video.isFollowed),
+        ),
+        cases.map((row) => (row.$3, row.$4)),
+      );
+      expect(page.items.every((item) => item.video.likeCount == null), isTrue);
+    },
+  );
+
   test('aid conversion handles known old and new IDs without detail reads', () {
     expect(VideoIdentifiers.bvidFromAid('170001'), 'BV17x411w7KC');
     expect(VideoIdentifiers.bvidFromAid('455017605'), 'BV1Q541167Qg');
