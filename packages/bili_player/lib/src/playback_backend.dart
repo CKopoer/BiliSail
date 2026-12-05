@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'native_readiness.dart';
 import 'player_contract.dart';
+import 'player_diagnostics.dart';
 import 'player_playback_information.dart';
 import 'validated_source.dart';
 import 'video_output.dart';
@@ -119,6 +120,10 @@ final class BackendEvent {
 abstract interface class ReusablePlaybackBackend {
   bool canReuse(ValidatedSource plan);
   Future<void> resetForNextSource(PlaybackOperation operation);
+}
+
+abstract interface class NativeCacheReader {
+  Future<NativePlaybackState?> sampleCache();
 }
 
 /// Package-private SDK boundary. One source is active at a time.

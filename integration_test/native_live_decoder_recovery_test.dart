@@ -177,7 +177,7 @@ void main() {
   });
 
   testWidgets(
-    'a disconnected live FLV reopens at the live edge after the room check',
+    'a disconnected live FLV reconnects then rotates to a returned line at the live edge',
     (tester) async {
       initializePlayerBackend();
       final directory = Platform.environment['BILI_CONTENT_MEDIA_DIR']!;
@@ -200,7 +200,7 @@ void main() {
           // The native player can close a timed-out response before cleanup.
         }
       });
-      final repository = _LiveRepository(server.port);
+      final repository = _LiveRepository(server.port, backup: true);
       final events = <PlayerDiagnosticEvent>[];
       final engine = MediaKitEngine(onDiagnostic: events.add);
       final outcomes = <(int, LiveRecoveryOutcome)>[];
@@ -251,6 +251,20 @@ void main() {
         );
         expect(eof.snapshot.generation, generation);
         expect(eof.sourceKind, DiagnosticSourceKind.liveProgressive);
+        watch.reset();
+        while ((session.liveLine != 1 || !resumed()) &&
+            watch.elapsed < const Duration(seconds: 30)) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(session.liveLine, 1);
+        expect(resumed(), true);
+        expect(requests.map((request) => request.path), [
+          '/bad.flv',
+          '/bad.flv',
+          '/good.flv',
+        ]);
+        expect(roomChecks, 2);
+        expect(repository.resolutions, 1);
         expect(session.error, isNull);
       } finally {
         finish.complete();
@@ -390,9 +404,10 @@ void main() {
 }
 
 final class _LiveRepository implements ContentPlaybackRepository {
-  _LiveRepository(this.port, {this.hls = false});
+  _LiveRepository(this.port, {this.hls = false, this.backup = false});
   final int port;
   final bool hls;
+  final bool backup;
   int resolutions = 0;
   @override
   Future<PlaybackMedia> resolve(
@@ -411,6 +426,8 @@ final class _LiveRepository implements ContentPlaybackRepository {
       video: PlaybackTrack(
         urls: [
           Uri.parse('http://127.0.0.1:$port/$path?token=synthetic-secret'),
+          if (backup)
+            Uri.parse('http://127.0.0.1:$port/good.flv?token=synthetic-backup'),
         ],
         codec: 'avc1',
         bandwidth: 0,

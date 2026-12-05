@@ -329,6 +329,38 @@ void main() {
     expect(engine.currentSnapshot.phase, PlaybackPhase.failed);
   });
 
+  test(
+    'live read error allows a progressing native reader to recover',
+    () async {
+      final backend = _Backend()..pausedForCache = true;
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      addTearDown(engine.dispose);
+      final failures = <PlayerFailure>[];
+      engine.failures.listen(failures.add);
+      await engine.open(
+        ProgressiveSource(track('live'), isLive: true),
+        const OpenOptions(play: true),
+      );
+      backend.signals.add(
+        const BackendEvent(BackendEventKind.buffering, value: true),
+      );
+      backend.signals.add(const BackendEvent(BackendEventKind.networkError));
+      backend.pausedForCache = false;
+      backend.signals.add(
+        const BackendEvent(BackendEventKind.buffering, value: false),
+      );
+      backend.signals.add(
+        const BackendEvent(
+          BackendEventKind.sample,
+          position: Duration(seconds: 2),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 3100));
+      expect(failures, isEmpty);
+      expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
+    },
+  );
+
   for (final live in [false, true]) {
     test(
       'network retry checks the current source after 3s (live=$live)',

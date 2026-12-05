@@ -124,7 +124,8 @@ final class OpenOptions {
   final AndroidVideoOutputMode androidVideoOutput;
   final Duration openTimeout;
 
-  /// The caller can replace a starved network input during this open.
+  /// The caller can switch to an alternate URI if this network input
+  /// cannot start or repeatedly fails to supply playable media.
   final bool hasNetworkAlternative;
 
   /// Explicit media-time windows are limited to two minutes. With no override,
@@ -278,6 +279,7 @@ enum PlayerFailureKind {
   nativePlayback,
   networkOpen,
   networkRead,
+  cacheUnderrun,
   liveReadTerminated,
   videoInterrupted,
   disposed,
@@ -335,4 +337,9 @@ abstract interface class AndroidAudioOutputControl {
 
 abstract interface class PlaybackCacheControl {
   Future<void> setCacheLimits(PlaybackCacheLimits limits);
+}
+
+/// Withdraw the current source's alternate-route offer without reloading it.
+abstract interface class PlaybackRouteControl {
+  void disableCacheUnderrunRecovery();
 }

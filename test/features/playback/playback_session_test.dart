@@ -15,6 +15,7 @@ import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
+import 'package:bilisail/features/playback/application/vod_route_health.dart';
 import 'package:bilisail/features/playback/application/featured_prepared_engine.dart';
 import 'package:bilisail/features/playback/application/card_preview_playback.dart';
 import 'package:bilisail/features/playback/application/playback_listening_mode.dart';
@@ -41,6 +42,189 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/video_card_fake_engine.dart';
 
 void main() {
+  testWidgets(
+    'pinning the active live line during a scheduled retry keeps that line',
+    (tester) async {
+      final engine = _FakeEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(),
+        contentRepository: _FakeContentRepository()..liveLineCount = 2,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      await session.open(null, null, target: const LivePlaybackTarget('42'));
+      final first = engine.openedUris.single;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        engine._failures.add(
+          PlayerFailure(
+            PlayerFailureKind.liveReadTerminated,
+            'EOF',
+            engine.currentSnapshot.generation,
+          ),
+        );
+        if (attempt == 1) {
+          await session.changeLiveLine(0);
+          expect(engine.cacheRecoveryDisabled, true);
+          expect(engine.sources.length, 2);
+        }
+        await tester.pump(const Duration(seconds: 3));
+      }
+      expect(engine.openedUris, [first, first, first]);
+      expect(engine.openOptions.last.hasNetworkAlternative, false);
+    },
+  );
+  testWidgets(
+    'live cache underruns switch once and keep the backup on subsequent disconnects',
+    (tester) async {
+      final content = _FakeContentRepository()..liveLineCount = 2;
+      final engine = _FakeEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(),
+        contentRepository: content,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      await session.open(null, null, target: const LivePlaybackTarget('42'));
+      final backup = session.media!.video.urls[1];
+      expect(engine.openOptions.last.hasNetworkAlternative, true);
+      for (final kind in [
+        PlayerFailureKind.cacheUnderrun,
+        PlayerFailureKind.networkRead,
+      ]) {
+        engine._failures.add(
+          PlayerFailure(kind, 'read', engine.currentSnapshot.generation),
+        );
+        await tester.pump(Duration.zero);
+        expect(session.liveLine, 1);
+        expect(engine.openedUris.last, backup);
+        expect(engine.openOptions.last.hasNetworkAlternative, false);
+      }
+      expect(content.targets.length, 1);
+    },
+  );
+  testWidgets(
+    'automatic live reconnect stays on the selected stream then rotates returned lines',
+    (tester) async {
+      final engine = _FakeEngine();
+      final content = _FakeContentRepository()..liveLineCount = 3;
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(),
+        contentRepository: content,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        isRoomLive: (_, _) async => true,
+      );
+      addTearDown(session.close);
+      await session.open(null, null, target: const LivePlaybackTarget('42'));
+      final urls = session.media!.video.urls;
+      for (final index in [0, 1, 2]) {
+        engine._failures.add(
+          PlayerFailure(
+            PlayerFailureKind.liveReadTerminated,
+            'EOF',
+            engine.currentSnapshot.generation,
+          ),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        expect(session.liveLine, index);
+        expect(engine.openedUris.last, urls[index]);
+      }
+      expect(engine.openOptions.last.hasNetworkAlternative, false);
+      engine._failures.add(
+        PlayerFailure(
+          PlayerFailureKind.networkRead,
+          'read',
+          engine.currentSnapshot.generation,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 4));
+      expect(engine.sources.length, 4);
+      expect(content.targets.length, 1);
+    },
+  );
+
+  testWidgets(
+    'successful VOD underrun recovery scopes the next automatic open',
+    (tester) async {
+      final engine = _FakeEngine();
+      final media = _backupMedia();
+      final repository = _FakeRepository(autoResolve: true)
+        ..resolvedMedia = media;
+      var network = 1;
+      var elapsed = Duration.zero;
+      var lookups = 0;
+      final health = VodRouteHealth(
+        readNetwork: () async {
+          lookups++;
+          return network;
+        },
+        now: () => elapsed,
+      );
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        vodRouteHealth: health,
+      );
+      addTearDown(session.close);
+      Future<void> open(String id) =>
+          session.open(_detail(id), _part(id), desiredPlaying: true);
+      await open('one');
+      expect(lookups, 0);
+      engine.emit(
+        engine.currentSnapshot.copyWith(
+          position: const Duration(seconds: 25),
+          rate: 2,
+        ),
+      );
+      engine._failures.add(
+        PlayerFailure(
+          PlayerFailureKind.cacheUnderrun,
+          'slow',
+          engine.currentSnapshot.generation,
+        ),
+      );
+      expect(session.isRecovering, true);
+      await tester.pump(Duration.zero);
+      expect(engine.openedUris, [media.video.urls[0], media.video.urls[1]]);
+      expect(
+        engine.openOptions.last.startPosition,
+        const Duration(seconds: 25),
+      );
+      expect(engine.openOptions.last.rate, 2);
+      expect(engine.openOptions.last.retainPresentation, true);
+      expect(engine.openOptions.last.hasNetworkAlternative, false);
+      expect(repository.qualities.length, 1);
+      expect(health.hasObservations, false);
+      for (var i = 26; i <= 31; i++) {
+        engine.emit(
+          engine.currentSnapshot.copyWith(position: Duration(seconds: i)),
+        );
+      }
+      expect(health.hasObservations, true);
+      await open('two');
+      expect(engine.openedUris.last, media.video.urls[1]);
+      network++;
+      await open('three');
+      expect(engine.openedUris.last, media.video.urls.first);
+      network--;
+      session.configureSettings(
+        AppSettings(mediaCdn: MediaCdnPreference.regular),
+      );
+      await open('four');
+      expect(engine.openedUris.last, media.video.urls.first);
+      session.configureSettings(const AppSettings.defaults());
+      elapsed = const Duration(seconds: 60);
+      await open('five');
+      expect(engine.openedUris.last, media.video.urls.first);
+    },
+  );
   for (final swipe in [false, true]) {
     test(
       'featured standby waits for foreground buffer or an actual swipe (swipe=$swipe)',
@@ -8659,6 +8843,7 @@ final class _FakeProgress implements PlaybackProgressStore {
 final class _FakeEngine
     implements
         PlayerEngine,
+        PlaybackRouteControl,
         AudioGainControl,
         PlaybackCacheControl,
         AndroidAudioOutputControl,
@@ -8669,6 +8854,9 @@ final class _FakeEngine
   });
   final Duration openDuration;
   final Duration openBufferAhead;
+  bool cacheRecoveryDisabled = false;
+  @override
+  void disableCacheUnderrunRecovery() => cacheRecoveryDisabled = true;
   final _snapshots = StreamController<PlaybackSnapshot>.broadcast(sync: true);
   final _failures = StreamController<PlayerFailure>.broadcast(sync: true);
   PlaybackSnapshot _current = const PlaybackSnapshot(

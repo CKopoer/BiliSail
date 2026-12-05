@@ -32,6 +32,7 @@ import 'video_output.dart';
 final class MediaKitBackend
     implements
         PlaybackBackend,
+        NativeCacheReader,
         ReusablePlaybackBackend,
         PlaybackCacheControl,
         AndroidAudioOutputControl {
@@ -95,6 +96,9 @@ final class MediaKitBackend
   bool _networkOpenError = false;
   NativeErrorSummary? _fatalLiveRead;
   NativeBufferingDiagnostics? _bufferDiagnostics;
+  NativePlaybackSampler? _cacheSampler;
+  @override
+  Future<NativePlaybackState?> sampleCache() async => _cacheSampler?.sample();
   DiagnosticSourceKind? diagnosticSourceKind;
   NativeReadinessStage? get readinessStage => _readinessStage;
   double get appliedAudioGainDb => _audioGain?.gainDb ?? 0;
@@ -1086,7 +1090,9 @@ final class MediaKitBackend
       }
     }
 
-    final sampler = NativePlaybackSampler(player.getPropertyAsync);
+    final sampler = _cacheSampler = NativePlaybackSampler(
+      player.getPropertyAsync,
+    );
     if (onDiagnostic != null) {
       _bufferDiagnostics = NativeBufferingDiagnostics(
         sampler: sampler,

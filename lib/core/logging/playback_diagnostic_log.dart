@@ -14,6 +14,14 @@ enum LiveRecoveryOutcome {
   retryLimit,
 }
 
+typedef OpenedPlaybackRoute = ({
+  int? videoIndex,
+  int? audioIndex,
+  int? videoHost,
+  int? audioHost,
+  bool recovery,
+});
+
 /// Local structured diagnostics only: no URLs, headers, account IDs or raw logs.
 final class PlaybackDiagnosticLog {
   PlaybackDiagnosticLog(Directory directory, {int maxBytes = 256 * 1024})
@@ -62,6 +70,18 @@ final class PlaybackDiagnosticLog {
     });
   }
 
+  void recordRoute(int playerId, int generation, OpenedPlaybackRoute route) =>
+      _writer.record({
+        'time': DateTime.now().toUtc().toIso8601String(),
+        'event': 'routeOpened',
+        'playerId': playerId,
+        'generation': generation,
+        'videoIndex': ?route.videoIndex,
+        'audioIndex': ?route.audioIndex,
+        'videoHostId': ?route.videoHost,
+        'audioHostId': ?route.audioHost,
+        'recovery': route.recovery,
+      });
   Future<void> flush() => _writer.flush();
   Future<void> close() => _writer.close();
 }

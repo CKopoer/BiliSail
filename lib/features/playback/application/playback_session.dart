@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
 import '../../../core/logging/playback_diagnostic_log.dart'
-    show LiveRecoveryOutcome;
+    show LiveRecoveryOutcome, OpenedPlaybackRoute;
 import '../../../core/platform/playback_audio_focus.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
@@ -32,6 +32,7 @@ import 'playback_volume_memory.dart';
 import 'playback_listening_mode.dart';
 import 'playback_startup_diagnostics.dart';
 import 'playback_source_selection.dart';
+import 'vod_route_health.dart';
 import '../../settings/domain/app_settings.dart';
 
 part 'featured_session_preparation.dart';
@@ -57,6 +58,8 @@ class PlaybackSession extends ChangeNotifier {
     this.contentRepository,
     this.isRoomLive,
     this.onLiveRecovery,
+    this.vodRouteHealth,
+    this.onRouteOpened,
     this.defaultLiveQuality,
     this.metadataRepository,
     this.historyRepository,
@@ -253,9 +256,16 @@ class PlaybackSession extends ChangeNotifier {
   final CardPreviewPlayback? cardPreviews;
   Timer? _recoveryTimer;
   RequestCancellation? _roomStatusRequest;
-  final _liveReadRetries = <Duration>[];
+  final _liveReadRetries = <({Duration time, int line})>[];
+  bool _liveCacheRecoveryUsed = false;
   bool _reopening = false;
   bool _vodRecoveryUsed = false;
+  VodRoute? _vodRoute;
+  final VodRouteHealth? vodRouteHealth;
+  void Function()? _confirmRoute;
+  Duration? _routePlayingFrom;
+  bool _liveLinePinned = false;
+  final void Function(int generation, OpenedPlaybackRoute route)? onRouteOpened;
   final PlaybackRepository repository;
   final PlaybackMetadataRepository? metadataRepository;
   final ContentPlaybackRepository? contentRepository;
@@ -288,9 +298,10 @@ class PlaybackSession extends ChangeNotifier {
         kind == PlayerFailureKind.liveReadTerminated;
     if (source == null ||
         (!terminalLiveRead &&
+            kind != PlayerFailureKind.cacheUnderrun &&
             kind != PlayerFailureKind.networkRead &&
             kind != PlayerFailureKind.networkOpen) ||
-        (_reopening && !terminalLiveRead) ||
+        (_reopening && target is! LivePlaybackTarget) ||
         (target is! LivePlaybackTarget && _vodRecoveryUsed) ||
         _disposed ||
         _closing ||
@@ -301,24 +312,45 @@ class PlaybackSession extends ChangeNotifier {
       return false;
     }
     if (_recoveryTimer != null || _roomStatusRequest != null) return true;
-    if (terminalLiveRead) {
+    int? nextLine;
+    if (target is LivePlaybackTarget) {
       final now = _clock.elapsed;
       _liveReadRetries.removeWhere(
-        (attempt) => now - attempt >= const Duration(seconds: 30),
+        (attempt) => now - attempt.time >= const Duration(seconds: 30),
       );
       if (_liveReadRetries.length >= 3) {
         onLiveRecovery?.call(engineGeneration, LiveRecoveryOutcome.retryLimit);
         error = '直播连接反复中断，请重新加载或切换线路。';
         return false;
       }
-      _liveReadRetries.add(now);
+      _liveReadRetries.add((time: now, line: _liveLine));
+      if (kind == PlayerFailureKind.cacheUnderrun) {
+        _liveCacheRecoveryUsed = true;
+      }
+      if (!_liveLinePinned &&
+          (_liveReadRetries.length > 1 ||
+              kind == PlayerFailureKind.cacheUnderrun)) {
+        final urls = source.video.urls;
+        if (_liveLine >= 0 && _liveLine < urls.length) {
+          for (var offset = 1; offset < urls.length; offset++) {
+            final index = (_liveLine + offset) % urls.length;
+            if (!_liveReadRetries.any(
+              (attempt) => urls.elementAtOrNull(attempt.line) == urls[index],
+            )) {
+              nextLine = index;
+              break;
+            }
+          }
+        }
+      }
     }
     final generation = _generation;
     error = null;
     // Running read errors have already passed the SDK buffer check after 3s.
     // A terminal network error has no active reader left to check.
     _recoveryTimer = Timer(
-      kind == PlayerFailureKind.networkRead
+      kind == PlayerFailureKind.networkRead ||
+              kind == PlayerFailureKind.cacheUnderrun
           ? Duration.zero
           : const Duration(seconds: 3),
       () async {
@@ -371,7 +403,9 @@ class PlaybackSession extends ChangeNotifier {
             }
           }
         }
-        if (current()) await _retry(source);
+        if (current()) {
+          await _retry(source, liveLine: _liveLinePinned ? null : nextLine);
+        }
       },
     );
     _notify();
@@ -801,6 +835,7 @@ class PlaybackSession extends ChangeNotifier {
           : (preparing ? _openingVolume : snapshot.volume),
       quality: _quality,
       liveLine: _liveLine,
+      liveLinePinned: _liveLinePinned,
       liveStream: _liveStreamPreference,
       desiredPlaying: _desiredPlaying,
       subtitleLabel: _subtitlePreference,
@@ -947,6 +982,7 @@ class PlaybackSession extends ChangeNotifier {
               ? _settings.preferredLiveQuality
               : _settings.preferredQuality),
       liveLine: restored?.liveLine,
+      liveLinePinned: restored?.liveLinePinned,
       liveStream: restored?.liveStream,
       position:
           (switchingInteractiveNode ? Duration.zero : position) ??
@@ -1087,6 +1123,7 @@ class PlaybackSession extends ChangeNotifier {
     voice: voice,
     audioQuality: audioQuality,
     liveLine: liveLine,
+    liveLinePinned: liveLine != null ? true : null,
     liveStream: liveStream,
     recommendation: recommendation,
   );
@@ -1105,6 +1142,7 @@ class PlaybackSession extends ChangeNotifier {
     PlaybackVoice? voice,
     AudioQualityPreference? audioQuality,
     int? liveLine,
+    bool? liveLinePinned,
     LiveStreamPreference? liveStream,
     bool allowColorFallback = true,
     Duration? startupBudget,
@@ -1153,11 +1191,18 @@ class PlaybackSession extends ChangeNotifier {
     _featuredPlaying = null;
     _featuredWaitingForBuffer = false;
     final generation = ++_generation;
+    final failedRoute = retryMedia == null ? null : _vodRoute;
+    _vodRoute = null;
+    _confirmRoute = null;
+    _routePlayingFrom = null;
     _cancelRecovery();
     if (_interruptedGeneration != null) unawaited(_releaseAudioFocus());
     _reopening = retryMedia != null;
     _vodRecoveryUsed = retryMedia != null && target is! LivePlaybackTarget;
-    if (retryMedia == null) _liveReadRetries.clear();
+    if (retryMedia == null) {
+      _liveReadRetries.clear();
+      _liveCacheRecoveryUsed = false;
+    }
     final openBudget = startupBudget ?? const Duration(seconds: 35);
     _allowColorFallback = allowColorFallback;
     final requestedAudioOnly =
@@ -1208,6 +1253,7 @@ class PlaybackSession extends ChangeNotifier {
         contentTarget == target;
     _audioQuality = audioQuality ?? (samePart ? _audioQuality : null);
     final requestedAudioQuality = _audioQuality;
+    _liveLinePinned = liveLinePinned ?? (samePart && _liveLinePinned);
     final requestedLiveLine = target is LivePlaybackTarget
         ? liveLine ?? (samePart ? _liveLine : 0)
         : 0;
@@ -1276,6 +1322,19 @@ class PlaybackSession extends ChangeNotifier {
     _epoch = sessionEpoch();
     final sourceScope = _scope;
     final sourceEpoch = _epoch;
+    final health =
+        target is! LivePlaybackTarget &&
+            target is! OfflinePlaybackTarget &&
+            _settings.mediaCdn == MediaCdnPreference.automatic
+        ? vodRouteHealth
+        : null;
+    int? network;
+    void readNetwork() {
+      if (health == null) return;
+      unawaited(health.readNetwork().then((value) => network = value));
+    }
+
+    if (failedRoute != null || health?.hasObservations == true) readNetwork();
     bool isCurrent() =>
         generation == _generation &&
         !_disposed &&
@@ -1443,15 +1502,35 @@ class PlaybackSession extends ChangeNotifier {
           commentsEnabled) {
         _loadFeaturedOpeningComments(nextFeaturedClip, resume);
       }
+      final candidates = isLive || target is OfflinePlaybackTarget
+          ? const <VodRoute>[]
+          : vodRoutes(resolved, audioOnly: requestedAudioOnly);
+      VodRoute? choose(VodRoute? exclude) =>
+          health?.select(
+            candidates,
+            scope: sourceScope,
+            epoch: sourceEpoch,
+            network: network,
+            exclude: exclude,
+          ) ??
+          candidates.where((route) => route != exclude).firstOrNull;
+      var route = choose(failedRoute) ?? candidates.firstOrNull;
+      var replaced = failedRoute;
       selectSource() => selectPlaybackSource(
         resolved,
         requestedAudioOnly: requestedAudioOnly,
         isLive: isLive,
         requestedLiveLine: requestedLiveLine,
-        useVodBackup: _vodRecoveryUsed,
+        vodRoute: route,
       );
-      final (:source, :liveLineIndex, :hasVodBackup) = selectSource();
-      final canSwitchRoute = hasVodBackup && target is! OfflinePlaybackTarget;
+      final (:source, :liveLineIndex) = selectSource();
+      final canSwitchRoute = candidates.length > 1;
+      final canSwitchLive =
+          isLive &&
+          !_liveLinePinned &&
+          !_liveCacheRecoveryUsed &&
+          _liveReadRetries.length < 3 &&
+          resolved.video.urls.toSet().length > 1;
       late final AndroidAudioOutput openedAudioOutput;
       late final PlaybackCacheLimits openedCacheLimits;
       Future<void> openSource() async {
@@ -1490,7 +1569,8 @@ class PlaybackSession extends ChangeNotifier {
               AndroidVideoOutputMode.directTexture,
           },
           openTimeout: budget,
-          hasNetworkAlternative: canSwitchRoute && !_vodRecoveryUsed,
+          hasNetworkAlternative:
+              canSwitchLive || canSwitchRoute && !_vodRecoveryUsed,
           androidAudioOutput: openedAudioOutput,
           cacheLimits: openedCacheLimits,
           retainPresentation: retryMedia != null,
@@ -1560,6 +1640,9 @@ class PlaybackSession extends ChangeNotifier {
               !_vodRecoveryUsed &&
               failure.kind == PlayerFailureKind.networkOpen) {
             _vodRecoveryUsed = true;
+            replaced = route;
+            route = choose(replaced);
+            if (network == null) readNetwork();
             await engine.open(
               selectSource().source,
               optionsFor(remainingBudget()),
@@ -1595,6 +1678,36 @@ class PlaybackSession extends ChangeNotifier {
       );
       if (!isCurrent()) return;
       media = resolved;
+      _vodRoute = route;
+      if ((replaced, route) case (final from?, final to?)
+          when health != null && from != to) {
+        _confirmRoute = () {
+          if (network case final id?) {
+            health.recovered(sourceScope, sourceEpoch, id, from, to);
+          }
+        };
+      }
+      if (onRouteOpened != null && (isLive || route != null)) {
+        final videoUri = isLive
+            ? resolved.video.urls[liveLineIndex]
+            : route?.video;
+        final audioUri = route?.audio;
+        onRouteOpened?.call(engine.currentSnapshot.generation, (
+          videoIndex: videoUri == null
+              ? null
+              : resolved.video.urls.indexOf(videoUri),
+          audioIndex: audioUri == null
+              ? null
+              : resolved.audio?.urls.indexOf(audioUri),
+          videoHost: videoUri == null
+              ? null
+              : Object.hash('cdn', videoUri.host),
+          audioHost: audioUri == null
+              ? null
+              : Object.hash('cdn', audioUri.host),
+          recovery: retryMedia != null || replaced != null,
+        ));
+      }
       if (requestedAudioQuality != null &&
           resolved.audioTracks.isNotEmpty &&
           resolved.audioQuality != requestedAudioQuality) {
@@ -1765,8 +1878,7 @@ class PlaybackSession extends ChangeNotifier {
         _resolving = false;
         // A reconnect can itself reach EOF before the first frame. Each such
         // open goes through the same rolling live-read budget.
-        if (retryMedia == null ||
-            failure.kind == PlayerFailureKind.liveReadTerminated) {
+        if (retryMedia == null || isLive) {
           _scheduleNetworkRetry(
             failure.kind,
             failure.generation,
@@ -1805,6 +1917,21 @@ class PlaybackSession extends ChangeNotifier {
     }
     sleepTimer.checkDeadline();
     final previous = snapshots.value;
+    if (_confirmRoute case final confirm?) {
+      if (!sourceMatchesAccount ||
+          value.isSeeking ||
+          value.isBuffering ||
+          value.phase != PlaybackPhase.playing ||
+          !value.desiredPlaying) {
+        _routePlayingFrom = null;
+      } else {
+        _routePlayingFrom ??= value.position;
+        if (value.position - _routePlayingFrom! >= const Duration(seconds: 4)) {
+          _confirmRoute = null;
+          confirm();
+        }
+      }
+    }
     final previousPhase = previous.phase;
     final enteredEnded =
         value.phase == PlaybackPhase.ended &&
@@ -3411,8 +3538,14 @@ class PlaybackSession extends ChangeNotifier {
     if (!isLive ||
         current == null ||
         line < 0 ||
-        line >= current.video.urls.length ||
-        (line == _liveLine && error == null)) {
+        line >= current.video.urls.length) {
+      return;
+    }
+    if (line == _liveLine && error == null) {
+      _liveLinePinned = true;
+      if (engine case final PlaybackRouteControl control) {
+        control.disableCacheUnderrunRecovery();
+      }
       return;
     }
     await changeLiveStream(
@@ -3452,6 +3585,7 @@ class PlaybackSession extends ChangeNotifier {
       quality: quality,
       selectedLiveMedia: selected,
       liveLine: line,
+      liveLinePinned: true,
       liveStream: preference,
       force: true,
       desiredPlaying: _desiredPlaying,
@@ -3498,7 +3632,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> retry() => _retry(null);
 
-  Future<void> _retry(PlaybackMedia? retryMedia) async {
+  Future<void> _retry(PlaybackMedia? retryMedia, {int? liveLine}) async {
     final video = detail;
     final selected = part;
     if (contentTarget != null || (video != null && selected != null)) {
@@ -3517,11 +3651,14 @@ class PlaybackSession extends ChangeNotifier {
         title: contentTitle,
         allowColorFallback: _allowColorFallback,
         retryMedia: retryMedia,
+        liveLine: liveLine,
       );
     }
   }
 
   Future<void> stop({bool clearCheckpoints = true}) async {
+    _confirmRoute = null;
+    _vodRoute = null;
     _featuredWaitingForBuffer = false;
     _featuredPresentation = null;
     // Swiping can unmount the previous panel before the selected card's
@@ -3650,6 +3787,7 @@ final class _PlaybackCheckpoint {
     required this.volume,
     required this.quality,
     this.liveLine = 0,
+    this.liveLinePinned = false,
     this.liveStream = LiveStreamPreference.automatic,
     required this.desiredPlaying,
     this.subtitleLabel,
@@ -3668,6 +3806,7 @@ final class _PlaybackCheckpoint {
   final double volume;
   final int quality;
   final int liveLine;
+  final bool liveLinePinned;
   final LiveStreamPreference liveStream;
   final bool desiredPlaying;
   final String? subtitleLabel;

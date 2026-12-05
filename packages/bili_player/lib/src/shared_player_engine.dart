@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../android_audio_output.dart';
 import '../playback_cache_limits.dart';
+import 'cache_underrun_monitor.dart';
 import 'native_readiness.dart';
 import 'playback_backend.dart';
 import 'playback_startup.dart';
@@ -20,6 +21,7 @@ class SharedPlayerEngine
         VideoOutputSource,
         AudioGainControl,
         PlaybackCacheControl,
+        PlaybackRouteControl,
         AndroidAudioOutputControl,
         PlaybackPresentationControl,
         PlayerInformationSource {
@@ -44,6 +46,7 @@ class SharedPlayerEngine
   final _snapshots = StreamController<PlaybackSnapshot>.broadcast(sync: true);
   final _failures = StreamController<PlayerFailure>.broadcast(sync: true);
   Timer? _networkRetry;
+  CacheUnderrunMonitor? _underruns;
   final _networkClock = Stopwatch()..start();
   Duration? _lastNetworkError;
   PlaybackBackend? _backend;
@@ -247,6 +250,7 @@ class SharedPlayerEngine
     _pendingSeek?.complete();
     _pendingSeek = null;
     _cancelNetworkRetry();
+    _underruns = null;
     if (!retainPresentation) {
       _output.clearRetainedFrame();
       if (!keepBackend) _interrupt(_backend);
@@ -412,6 +416,37 @@ class SharedPlayerEngine
           _allocation = null;
         }
         final backend = _backend!;
+        if (options.hasNetworkAlternative &&
+            !_preview &&
+            !options.preload &&
+            const {'http', 'https'}.contains(plan.media.uri.scheme) &&
+            backend is NativeCacheReader) {
+          _underruns = CacheUnderrunMonitor(
+            live: _live,
+            sample: (backend as NativeCacheReader).sampleCache,
+            snapshot: () => _snapshot,
+            now: () => _networkClock.elapsed,
+            onUnderrun: (state) {
+              if (!_current(generation, backend) || _seeking || _terminal) {
+                return;
+              }
+              onDiagnostic?.call(
+                PlayerDiagnosticEvent(
+                  kind: PlayerDiagnosticKind.playbackStalled,
+                  snapshot: _snapshot,
+                  nativeState: state,
+                  failureKind: PlayerFailureKind.cacheUnderrun,
+                  stallReason: PlaybackStallReason.repeatedCacheUnderrun,
+                ),
+              );
+              if (_current(generation, backend) &&
+                  !_seeking &&
+                  _snapshot.desiredPlaying) {
+                unawaited(_fail(PlayerFailureKind.cacheUnderrun));
+              }
+            },
+          );
+        }
         _output.bind(backend.videoOutput);
         _subscription = backend.events.listen(
           (event) => _event(event, generation, backend),
@@ -625,6 +660,11 @@ class SharedPlayerEngine
     }
     switch (event.kind) {
       case BackendEventKind.sample:
+        if (_snapshot.phase == PlaybackPhase.playing &&
+            event.position != null &&
+            event.position! > _snapshot.position) {
+          _underruns?.advanced();
+        }
         _publish(
           _timeline(
             position: event.position,
@@ -635,6 +675,9 @@ class SharedPlayerEngine
         );
       case BackendEventKind.buffering:
         _backendBuffering = event.value ?? false;
+        _underruns?.bufferingChanged(
+          _backendBuffering && _snapshot.desiredPlaying,
+        );
         _publish(
           _snapshot.copyWith(
             isBuffering: event.value ?? false,
@@ -652,6 +695,7 @@ class SharedPlayerEngine
           unawaited(_control(generation, (b) => b.pauseAndWait()));
         }
       case BackendEventKind.ended:
+        _underruns?.reset();
         if (_live && _snapshot.desiredPlaying && _networkRetry != null) {
           // A completed callback can beat the pending SDK network-error timer.
           unawaited(_fail(PlayerFailureKind.liveReadTerminated));
@@ -699,12 +743,21 @@ class SharedPlayerEngine
           return;
         }
         _lastNetworkError = now;
+        final errorPosition = _snapshot.position;
+        final liveCachePause =
+            _live && _backendBuffering && backend.pausedForCache == true;
         _networkRetry = Timer(const Duration(seconds: 3), () {
           _networkRetry = null;
           if (!_current(generation, backend) ||
               _terminal ||
               _seeking ||
               !_snapshot.desiredPlaying) {
+            return;
+          }
+          if (liveCachePause &&
+              !_backendBuffering &&
+              _snapshot.position > errorPosition &&
+              backend.pausedForCache == false) {
             return;
           }
           if (_live || _starvedForNetwork(backend)) {
@@ -728,8 +781,15 @@ class SharedPlayerEngine
   }
 
   void _cancelNetworkRetry() {
+    _underruns?.reset();
     _networkRetry?.cancel();
     _networkRetry = null;
+  }
+
+  @override
+  void disableCacheUnderrunRecovery() {
+    _underruns?.reset();
+    _underruns = null;
   }
 
   bool _starvedForNetwork(PlaybackBackend backend) {
@@ -1119,6 +1179,7 @@ class SharedPlayerEngine
   Future<void> setRate(double rate) {
     if (!rate.isFinite || rate <= 0) throw ArgumentError.value(rate, 'rate');
     if (_disposed || _live) return Future.value();
+    if (rate != _snapshot.rate) _underruns?.reset();
     _publish(_snapshot.copyWith(rate: rate));
     if (_opening) return Future.value();
     return _control(_generation, (b) => b.setRate(_snapshot.rate));

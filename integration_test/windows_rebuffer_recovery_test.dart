@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-enum _Fault { temporaryGap, slowStart, brokenRead }
+enum _Fault { temporaryGap, slowStart, brokenRead, slowAfterStartup }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
@@ -116,6 +116,19 @@ void main() {
             }
             return;
           }
+          if (fault == _Fault.slowAfterStartup) {
+            // Deliver a playable opening, then keep both Range reads alive
+            // at about one quarter of the normal media consumption rate.
+            final chunk = bytes.length ~/ (720 * 16);
+            while (!finish.isCompleted && offset <= end) {
+              final next = (offset + chunk).clamp(offset, end + 1);
+              socket.add(bytes.sublist(offset, next));
+              await socket.flush();
+              offset = next;
+              await Future<void>.delayed(const Duration(milliseconds: 250));
+            }
+            return;
+          }
           for (final (gate, limit) in [
             (shortBurst, limits[1]),
             (burst, limits[2]),
@@ -166,9 +179,11 @@ void main() {
           (e) => e.kind == PlayerDiagnosticKind.failed,
         );
         expect(failures.map((e) => e.failureKind), [
-          fault == _Fault.slowStart
-              ? PlayerFailureKind.networkOpen
-              : PlayerFailureKind.networkRead,
+          switch (fault) {
+            _Fault.slowStart => PlayerFailureKind.networkOpen,
+            _Fault.slowAfterStartup => PlayerFailureKind.cacheUnderrun,
+            _ => PlayerFailureKind.networkRead,
+          },
         ]);
         return;
       }
