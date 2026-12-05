@@ -1,6 +1,6 @@
 # API、鉴权与数据边界
 
-2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`，4:3 请求双列，16:9 请求单列。翻页沿用当前比例与服务端首卡游标，切换比例从新列表开始。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
+2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`，自 2026-12-05 起，4:3 和 16:9 均请求双列（`column=2`）。切换显示比例沿用当前列表与服务端首卡游标。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
 
 2026-11-24 课程（PUGV）以 Web Cookie 读取 `api.bilibili.com` 的 JSON 接口。`GET /pugv/view/web/season` 接受 `ep_id` 或 `season_id`，返回课程、章节及课时目录；`GET /pugv/player/web/playurl` 使用 `ep_id/cid/qn/fnver/fnval/fourk` 获取可播放的 DASH 音视频分轨。两者无 WBI、CSRF 或客户端翻页，沿用 25 秒总期限、账号 epoch、取消与有界读重试。课时时长以秒计，目录保留不可播项。每一课时的评论用 `oid=课时 ID, type=33`。登录账号沿用原有心跳设置和单次 CSRF POST，课程使用 `type=10, aid, cid, epid, sid`。课程与影视详情分开缓存，本地 SQLite v4 为课时新增可空列。
 
@@ -342,7 +342,7 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 
 - 稍后再看和热门四个子栏目从视频条目读取 `cover43`，普通封面取 `pic`。稍后再看的「全部」和「未看完」共用同一份列表，进入播放队列时保留两个封面地址。
 - Web 和桌面推荐优先读取 `cover43`，其次读取 `pic_4_3`，普通封面取 `pic`。服务端可以在两个字段返回同一地址。
-- Android 手机版 App 推荐在 4:3 下请求双列（`column=2`），优先读取显式 `cover43`，普通双列小卡 `small_cover_v2` 可以直接使用响应的 `cover`。16:9 请求单列（`column=1`）并使用该次响应的 `cover`。
+- Android 手机版 App 推荐的两种比例均请求双列。4:3 优先读取显式 `cover43`；16:9 使用同一响应中的 `cover`，在卡片内等比裁切。
 
 各栏目直接返回 4:3 地址的覆盖率见[稍后再看与热门的列表实测](validation/shared-video-cards.md#稍后再看与热门的列表封面)。
 
@@ -361,7 +361,7 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 | 推荐来源 | HTTPS POST | 事件与身份 |
 | --- | --- | --- |
 | Web、桌面端 / PC | `data.bilibili.com/v2/log/web?content_type=pbrequest&logid=021436&disable_compression=true` | 官网 reporter-pb 的二进制请求。曝光合并为 `333.1007.tianma.feed-card.show` 的 `showlist`，每次点击保留独立的 `333.1007.tianma.feed-card.click`。沿用卡片的内容 ID、CID、track_id、对应来源的 feed_version 和 fresh_type，记录实际展示位置。Web 设备标识和用户 ID 取自适用于目标域的 Cookie。 |
-| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均保留原始推荐版式（双列 2、单列 3）、可用的卡片关联 ID、素材 ID 和推荐理由。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
+| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均保留首页的双列推荐版式（`style=2`）、可用的卡片关联 ID、素材 ID 和推荐理由。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
 
 两种 POST 都只发送一次，超时上限 3 秒。账号凭据不随请求转发。应用前台、推荐页可见且卡片可见面积达到一半时计一次曝光。点击早于可见性采样时同时记曝光。同一响应的卡片滚回或在刷新后保留时沿用曝光记录。点击、悬停预览和卡片菜单各自独立。
 

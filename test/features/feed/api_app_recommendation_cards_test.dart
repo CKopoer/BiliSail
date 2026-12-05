@@ -20,7 +20,9 @@ import 'package:bilisail/features/feed/data/api_feed_repository.dart';
 import 'package:bilisail/features/feed/data/app_recommendation_identity_store.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/presentation/feed_video_grid.dart';
+import 'package:bilisail/shared/ui/app_cover_image.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
+import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,122 +79,91 @@ void main() {
     await database.close();
   });
 
-  testWidgets('4:3 App feed displays styled reasons on the returned cards', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    transport.entries = [
-      for (final (aid, reason) in [('170001', '已关注'), ('170002', '3万点赞')])
-        {
-          ..._entry('av', param: aid),
-          'card_type': 'small_cover_v2',
-          'player_args': {'aid': aid, 'cid': 99},
-          'rcmd_reason_style': {'text': reason},
-        },
-    ];
-    final page = await tester.runAsync(
-      () => repository.loadAppRecommendations(
-        request: const AppRecommendationRequest(
-          coverRatio: CardCoverRatio.standard,
-        ),
-        cancellation: RequestCancellation(),
-      ),
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [feedRepositoryProvider.overrideWithValue(repository)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: ResponsiveLayoutScope(
-              settings: ResponsiveLayoutSettings(
-                cardCoverRatios: {CardCoverGroup.home: CardCoverRatio.standard},
-              ),
-              child: CustomScrollView(
-                slivers: [
-                  FeedVideoGrid(
-                    items: page!.items,
-                    channel: HomeChannel.recommended,
-                    onReject: (_, _) {},
-                    onUndo: (_) {},
+  for (final ratio in CardCoverRatio.values) {
+    testWidgets(
+      '$ratio renders the double-column feed with only server-provided labels',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        const cover = 'https://i0.hdslb.com/bfs/archive/cover.jpg';
+        const cover43 = 'https://i0.hdslb.com/bfs/archive/cover43.jpg';
+        transport.entries = [
+          for (final (aid, reason) in [
+            ('170001', '已关注'),
+            ('170002', '3万点赞'),
+            ('170003', null),
+          ])
+            {
+              ..._entry('av', param: aid),
+              'card_type': 'small_cover_v2',
+              'title': '视频 $aid',
+              'player_args': {'aid': aid, 'cid': 99},
+              'cover': cover,
+              'cover43': cover43,
+              'pubdate': 1793505600,
+              if (reason != null) 'rcmd_reason_style': {'text': reason},
+              'like_button': {'aid': aid, 'count': 23100, 'show_count': true},
+            },
+        ];
+        final page = await tester.runAsync(
+          () => repository.loadAppRecommendations(
+            request: const AppRecommendationRequest(),
+            cancellation: RequestCancellation(),
+          ),
+        );
+        expect(transport.uris.single.queryParameters['column'], '2');
+        expect(
+          page!.items.first.recommendationCard!.appReportFields['style'],
+          '2',
+        );
+        expect(page.items.last.recommendationReason, isNull);
+        expect(
+          page.items.last.recommendationCard!.appReportFields.containsKey(
+            'rcmd_reason',
+          ),
+          isFalse,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [feedRepositoryProvider.overrideWithValue(repository)],
+            child: MaterialApp(
+              home: Scaffold(
+                body: ResponsiveLayoutScope(
+                  settings: ResponsiveLayoutSettings(
+                    cardCoverRatios: {CardCoverGroup.home: ratio},
                   ),
-                ],
+                  child: CustomScrollView(
+                    slivers: [
+                      FeedVideoGrid(
+                        items: page.items,
+                        channel: HomeChannel.recommended,
+                        onReject: (_, _) {},
+                        onUndo: (_) {},
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('已关注'), findsOneWidget);
+        expect(find.text('3万点赞'), findsOneWidget);
+        expect(find.text('视频 170003'), findsOneWidget);
+        expect(find.text('2.3万点赞'), findsNothing);
+        final thumbnail = find.descendant(
+          of: find.byType(VideoCard).first,
+          matching: find.byType(AppCoverImage),
+        );
+        final size = tester.getSize(thumbnail);
+        expect(size.aspectRatio, closeTo(ratio.aspectRatio, .001));
+        final image = tester.widget<AppCoverImage>(thumbnail);
+        expect(image.url, ratio == CardCoverRatio.standard ? cover43 : cover);
+        expect(image.fit, BoxFit.cover);
+      },
     );
-    await tester.pumpAndSettle();
-    expect(find.text('已关注'), findsOneWidget);
-    expect(find.text('3万点赞'), findsOneWidget);
-    final left = tester.getTopLeft(find.text('已关注'));
-    final right = tester.getTopLeft(find.text('3万点赞'));
-    expect(right.dy, left.dy);
-    expect(right.dx, greaterThan(left.dx));
-  });
-
-  testWidgets(
-    '16:9 single-cover cards show returned follow and like metadata when the reason is absent',
-    (tester) async {
-      transport.entries = [
-        {
-          ..._entry('av', param: '170001'),
-          'card_type': 'large_cover_single_v9',
-          'pubdate': 1793505600,
-          'up_args': {'up_id': 9, 'selected': 1},
-          'like_button': {'aid': 170001, 'count': 23100, 'show_count': true},
-        },
-        {
-          ..._entry('av', param: '170002'),
-          'player_args': {'aid': 170002, 'cid': 100},
-          'card_type': 'large_cover_single_v9',
-          'pubdate': 1793505600,
-          'rcmd_reason_style': {'text': '关注的人也在看'},
-          'like_button': {'aid': 170002, 'count': 17, 'show_count': true},
-        },
-      ];
-      final page = await tester.runAsync(
-        () => repository.loadAppRecommendations(
-          request: const AppRecommendationRequest(
-            coverRatio: CardCoverRatio.widescreen,
-          ),
-          cancellation: RequestCancellation(),
-        ),
-      );
-      expect(transport.uris.single.queryParameters['column'], '1');
-      final first = page!.items.first;
-      expect(first.recommendationReason, isNull);
-      expect(
-        first.recommendationCard!.appReportFields.containsKey('rcmd_reason'),
-        isFalse,
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [feedRepositoryProvider.overrideWithValue(repository)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: CustomScrollView(
-                slivers: [
-                  FeedVideoGrid(
-                    items: page.items,
-                    channel: HomeChannel.recommended,
-                    onReject: (_, _) {},
-                    onUndo: (_) {},
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('已关注'), findsOneWidget);
-      expect(find.text('2.3万点赞'), findsOneWidget);
-      expect(find.text('关注的人也在看'), findsOneWidget);
-      expect(find.text('17点赞'), findsNothing);
-    },
-  );
+  }
 
   testWidgets('App live recommendation shows the anchor and opens its room', (
     tester,
@@ -283,9 +254,7 @@ void main() {
         ),
       ];
       final page = await repository.loadAppRecommendations(
-        request: const AppRecommendationRequest(
-          coverRatio: CardCoverRatio.standard,
-        ),
+        request: const AppRecommendationRequest(),
         cancellation: RequestCancellation(),
       );
       final card = page.items[0].recommendationCard!;
@@ -337,18 +306,21 @@ void main() {
   );
 
   test(
-    'authenticated wide cards retain their App origin without a track id',
+    'paginated double-column cards retain their App origin without a track id',
     () async {
       transport.entries = [_entry('av')];
       final page = await repository.loadAppRecommendations(
         request: const AppRecommendationRequest(
-          coverRatio: CardCoverRatio.widescreen,
+          cursor: '123',
+          reason: AppRecommendationLoadReason.loadMore,
         ),
         cancellation: RequestCancellation(),
       );
+      expect(transport.uris.single.queryParameters['column'], '2');
+      expect(transport.uris.single.queryParameters['idx'], '123');
       final video = page.items.single;
       expect(video.recommendationCard!.appReportFields, {
-        'style': '3',
+        'style': '2',
         'title': 'av 推荐',
       });
       expect(

@@ -9,7 +9,6 @@ import '../../../shared/data/video_access_mapper.dart';
 import '../../../core/network/api_requests.dart';
 import '../../../domain/page_result.dart';
 import '../../../domain/request_cancellation.dart';
-import '../../../domain/responsive_layout_settings.dart';
 import '../../../domain/video.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/app_failure.dart';
@@ -256,7 +255,8 @@ class ApiFeedRepository
     try {
       result = await AppRecommendationClient(api).load(
         cursor: request.cursor,
-        standardCover: request.coverRatio == CardCoverRatio.standard,
+        // The homepage uses the Pegasus double-column feed for both display ratios.
+        standardCover: true,
         reason: switch (request.reason) {
           AppRecommendationLoadReason.initial =>
             ApiAppRecommendationLoadReason.initial,
@@ -346,7 +346,6 @@ class ApiFeedRepository
               clickTrackId: item.clickTrackId,
               responsePosition: item.responsePosition,
               appReportFields: item.reportFields,
-              visibleLikeCount: item.visibleLikeCount,
               cid: video.previewCid,
             ),
             recommendationTarget: target,

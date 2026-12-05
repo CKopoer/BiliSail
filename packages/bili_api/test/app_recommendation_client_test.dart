@@ -330,65 +330,6 @@ void main() {
     },
   );
 
-  test(
-    'single-column like labels respect count visibility, archive ID and card type',
-    () async {
-      const shown = {'count': 12345, 'show_count': true};
-      final buttons = <(Object?, int?)>[
-        ({...shown, 'aid': '170001'}, 12345),
-        ({'count': '42', 'show_count': 1}, 42),
-        ({...shown, 'aid': 99}, null),
-        ({...shown, 'show_count': false}, null),
-        ({'count': 12}, null),
-        ({...shown, 'count': 0}, null),
-        ({...shown, 'count': -1}, null),
-        ({...shown, 'count': '1.2万'}, null),
-        ('invalid', null),
-      ];
-      final transport = _Transport()
-        ..entries = [
-          for (final (button, _) in buttons)
-            _entry(
-              extra: {
-                'card_type': 'large_cover_single_v9',
-                'like_button': button,
-              },
-            ),
-          _entry(
-            extra: {
-              'card_type': 'large_cover_single_v9',
-              'card_goto': 'bangumi',
-              'like_button': shown,
-            },
-          ),
-          _entry(extra: {'card_type': 'small_cover_v2', 'like_button': shown}),
-        ];
-      final api = BiliApiClient(transport: transport);
-      addTearDown(api.close);
-      final client = AppRecommendationClient(api);
-      final wide = await client.load(buvid: _device, standardCover: false);
-      expect(wide.items.map((item) => item.visibleLikeCount), [
-        for (final (_, count) in buttons) count,
-        null,
-        null,
-      ]);
-      expect(
-        wide.items.every(
-          (item) =>
-              item.video.recommendationReason == null &&
-              item.video.likeCount == null &&
-              !item.reportFields.containsKey('rcmd_reason'),
-        ),
-        isTrue,
-      );
-      final standard = await client.load(buvid: _device, standardCover: true);
-      expect(
-        standard.items.every((item) => item.visibleLikeCount == null),
-        isTrue,
-      );
-    },
-  );
-
   test('aid conversion handles known old and new IDs without detail reads', () {
     expect(VideoIdentifiers.bvidFromAid('170001'), 'BV17x411w7KC');
     expect(VideoIdentifiers.bvidFromAid('455017605'), 'BV1Q541167Qg');

@@ -235,9 +235,6 @@ final class AppRecommendationClient {
       goto: label(entry['goto']),
       cardType: label(entry['card_type']),
       responsePosition: position,
-      visibleLikeCount: singleCoverVideo
-          ? _visibleLikeCount(_map(entry['like_button']), aid)
-          : null,
       reportFields: Map.unmodifiable(<String, String>{
         'style': standardCover ? '2' : '3',
         'title': ?boundedText(title),
@@ -305,13 +302,6 @@ final class AppRecommendationClient {
       if (value == false || value == 0) return false;
     }
     return false;
-  }
-
-  static int? _visibleLikeCount(Map<String, Object?> button, String? aid) {
-    if (button['show_count'] != true && button['show_count'] != 1) return null;
-    if (button['aid'] != null && _id(button['aid']) != aid) return null;
-    final count = _id(button['count']);
-    return count == null ? null : int.tryParse(count);
   }
 
   static String? _liveRoomId(Uri? uri) {

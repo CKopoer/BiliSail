@@ -201,7 +201,7 @@ void main() {
   );
 
   test(
-    'changing cover ratio reloads App only and discards the old cursor',
+    'cover ratio changes preserve the App feed, in-flight load and cursor',
     () async {
       final settings = container.read(settingsControllerProvider.notifier);
       final first = controller.refresh();
@@ -215,13 +215,11 @@ void main() {
       expect(feed.calls, hasLength(1));
 
       await source(RecommendationSource.app);
-      expect(feed.appRequests.last.coverRatio, CardCoverRatio.standard);
       complete('standard', cursor: '123');
       await container.pump();
       final more = controller.loadMore();
-      final stale = feed.calls.last;
+      final pending = feed.calls.last;
       expect(feed.appRequests.last.cursor, '123');
-      expect(feed.appRequests.last.coverRatio, CardCoverRatio.standard);
 
       final requests = feed.calls.length;
       await settings.setCardCoverRatio(
@@ -233,7 +231,7 @@ void main() {
         CardCoverRatio.standard,
       );
       await container.pump();
-      expect(stale.cancellation.isCancelled, isFalse);
+      expect(pending.cancellation.isCancelled, isFalse);
       expect(feed.calls, hasLength(requests));
 
       await settings.setCardCoverRatio(
@@ -241,15 +239,20 @@ void main() {
         CardCoverRatio.widescreen,
       );
       await container.pump();
-      expect(stale.cancellation.isCancelled, isTrue);
-      expect(feed.appRequests.last.coverRatio, CardCoverRatio.widescreen);
-      expect(feed.appRequests.last.cursor, '0');
-      expect(feed.appRequests.last.reason, AppRecommendationLoadReason.initial);
-      complete('wide');
-      await container.pump();
-      stale.result.complete(const PageResult(items: [], hasMore: false));
+      expect(pending.cancellation.isCancelled, isFalse);
+      expect(feed.calls, hasLength(requests));
+      expect(ids(), ['standard']);
+      complete('second', cursor: '200');
       await more;
-      expect(ids(), ['wide']);
+      expect(ids(), ['standard', 'second']);
+      final next = controller.loadMore();
+      expect(feed.appRequests.last.cursor, '123');
+      expect(
+        feed.appRequests.last.reason,
+        AppRecommendationLoadReason.loadMore,
+      );
+      complete('third');
+      await next;
     },
   );
 }

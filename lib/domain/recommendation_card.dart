@@ -11,7 +11,6 @@ final class RecommendationCard {
     this.cid,
     this.clickTrackId,
     this.responsePosition,
-    this.visibleLikeCount,
     this.appReportFields = const {},
     this.freshType,
     this.cardType,
@@ -25,8 +24,6 @@ final class RecommendationCard {
   final String? cid, cardType, cardGoto, clickTrackId;
   final int? responsePosition;
 
-  /// Positive count the App's single-cover card explicitly allows displaying.
-  final int? visibleLikeCount;
   final Map<String, String> appReportFields;
   final int? freshType;
 }
