@@ -21,6 +21,8 @@ final class ApiRecommendationEvent {
     this.cardType,
     this.cardGoto,
     this.freshType,
+    this.appCardFields = const {},
+    this.viewport,
   });
 
   final bool click;
@@ -28,6 +30,8 @@ final class ApiRecommendationEvent {
   final int position, row, column, timestamp;
   final String? cid, cardType, cardGoto;
   final int? freshType;
+  final Map<String, String> appCardFields;
+  final ({int width, int height})? viewport;
 
   Map<String, Object?> _webFields(bool desktop) => {
     (click ? 'content_id' : 'id'): int.parse(id),
@@ -228,6 +232,28 @@ final class RecommendationReportClient {
         ..number(15, _startedAt)
         ..number(16, now);
       final extended = {
+        for (final key in [
+          'style',
+          'card_rel_id',
+          'card_material_id',
+          'rcmd_reason',
+          if (e.click) ...[
+            'title',
+            'up_id',
+            'rid',
+            'tid',
+            'state',
+            'from_type',
+          ],
+        ])
+          if (e.appCardFields[key] case final value?
+              when value.isNotEmpty && value.length <= 2048)
+            key: value,
+        if (e.viewport case final size?
+            when !e.click && size.width > 0 && size.height > 0) ...{
+          'screen_width_dp': '${size.width}',
+          'screen_height_dp': '${size.height}',
+        },
         if (e.click) 'event': 'card_click',
         'param': e.id,
         'goto': e.click ? e.cardGoto ?? e.goto : e.goto,

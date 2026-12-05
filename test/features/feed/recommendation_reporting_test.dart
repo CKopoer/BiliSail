@@ -233,6 +233,10 @@ void main() {
         }
       }
       expect(visible, isNotEmpty);
+      final viewSize = tester.view.physicalSize / tester.view.devicePixelRatio;
+      expect(repository.batches.single.map((event) => event.viewport).toSet(), {
+        (width: viewSize.width.round(), height: viewSize.height.round()),
+      });
       expect(repository.batches.single.map((e) => e.card.id).toSet(), visible);
       expect(visible.length, lessThan(cards.evaluate().length));
 

@@ -4,12 +4,16 @@ final class RecommendationPlaybackContext {
     this.videoId = '',
     this.episodeId,
     this.fromSpmid = 'tm.recommend.0.0',
-    required this.trackId,
+    this.trackId,
+    this.appIdentityRevision,
     required this.sessionEpoch,
   });
   final String videoId;
   final String? episodeId;
-  final String trackId;
+  final String? trackId;
+
+  /// Present only when this card was fetched with an authorized App identity.
+  final int? appIdentityRevision;
   final int sessionEpoch;
   final String? fromSpmid;
 

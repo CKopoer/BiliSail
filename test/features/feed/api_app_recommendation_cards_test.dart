@@ -10,6 +10,7 @@ import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/core/storage/credential_store.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
+import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/domain/recommendation_source.dart';
 import 'package:bilisail/features/auth/domain/app_session_credentials.dart';
@@ -145,7 +146,16 @@ void main() {
         {
           ..._entry('av', uri: 'bilibili://video/170001?trackid=av%252Ftrack'),
           'track_id': 'card-track',
-          'args': {'track_id': 'click-track'},
+          'args': {
+            'track_id': 'click-track',
+            'up_id': 8,
+            'tid': '19',
+            'rid': '20',
+            'extra_info': {'secret': 'ignored'},
+          },
+          'pos_rec_unique_id': 'rank-5',
+          'material_id': 23,
+          'rcmd_reason_style': {'text': '已关注'},
         },
 
         _entry(
@@ -155,13 +165,29 @@ void main() {
         ),
       ];
       final page = await repository.loadAppRecommendations(
-        request: const AppRecommendationRequest(),
+        request: const AppRecommendationRequest(
+          coverRatio: CardCoverRatio.standard,
+        ),
         cancellation: RequestCancellation(),
       );
       final card = page.items[0].recommendationCard!;
       expect(card.trackId, 'card-track');
       expect(card.clickTrackId, 'click-track');
       expect(card.responsePosition, 2);
+      expect(card.appReportFields, {
+        'style': '2',
+        'title': 'av 推荐',
+        'up_id': '8',
+        'tid': '19',
+        'rid': '20',
+        'card_rel_id': 'rank-5',
+        'card_material_id': '23',
+        'rcmd_reason': '已关注',
+      });
+      expect(
+        page.items.first.recommendationPlayback?.appIdentityRevision,
+        identity.revision,
+      );
       expect(card.source, RecommendationSource.app);
       expect(card.identityRevision, identity.revision);
       expect(page.items[1].recommendationCard?.id, '7');
@@ -189,6 +215,29 @@ void main() {
         ),
         isFalse,
       );
+    },
+  );
+
+  test(
+    'authenticated wide cards retain their App origin without a track id',
+    () async {
+      transport.entries = [_entry('av')];
+      final page = await repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(
+          coverRatio: CardCoverRatio.widescreen,
+        ),
+        cancellation: RequestCancellation(),
+      );
+      final video = page.items.single;
+      expect(video.recommendationCard!.appReportFields, {
+        'style': '3',
+        'title': 'av 推荐',
+      });
+      expect(
+        video.recommendationPlayback!.appIdentityRevision,
+        identity.revision,
+      );
+      expect(video.recommendationPlayback!.trackId, isNull);
     },
   );
 

@@ -1,3 +1,10 @@
+typedef AppRecommendationRequestIdentity = ({
+  String buvid,
+  String? accessToken,
+  String? accountMid,
+  int revision,
+});
+
 final class AppRecommendationIdentity {
   const AppRecommendationIdentity({
     this.buvid = '',

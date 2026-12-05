@@ -336,14 +336,16 @@ final class BiliApiClient {
     };
     final passport = passportPaths.contains(path);
     final coin = path == '/x/v2/view/coin/add';
-    if (!passport && !coin && !feedPaths.contains(path)) {
+    final heartbeat = path == '/x/report/heartbeat/mobile';
+    if (!passport && !coin && !heartbeat && !feedPaths.contains(path)) {
       throw ArgumentError('Unsupported App destination');
     }
     if (!RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(buvid)) {
       throw ArgumentError('Invalid App device identity');
     }
     final feedback = path.startsWith('/x/feed/dislike');
-    if ((feedback || coin) && (accessToken == null || accessToken.isEmpty)) {
+    if ((feedback || coin || heartbeat) &&
+        (accessToken == null || accessToken.isEmpty)) {
       throw ApiFailure(ApiFailureCategory.authentication, endpoint);
     }
     if (appAccountMid != null &&
@@ -388,12 +390,16 @@ final class BiliApiClient {
         ),
     };
     final uri = Uri.https(
-      passport ? 'passport.bilibili.com' : 'app.bilibili.com',
+      passport
+          ? 'passport.bilibili.com'
+          : heartbeat
+          ? 'api.bilibili.com'
+          : 'app.bilibili.com',
       path,
     );
     _riskControl.check(uri, endpoint, epoch, _clock());
     ApiHttpResponse response;
-    if (passport || coin) {
+    if (passport || coin || heartbeat) {
       final transport = _transport;
       if (transport is! ApiFormTransport) {
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
@@ -453,7 +459,9 @@ final class BiliApiClient {
       }
     }
     final value = _decodeJson(response, endpoint);
-    return coin || value == null ? const {} : _map(value, endpoint);
+    return coin || heartbeat || value == null
+        ? const {}
+        : _map(value, endpoint);
   }
 
   /// Passport login responses retain explicit captcha and verification states.

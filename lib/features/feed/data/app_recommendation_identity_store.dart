@@ -178,10 +178,7 @@ final class AppRecommendationIdentityStore
     );
   }
 
-  Future<
-    ({String buvid, String? accessToken, String? accountMid, int revision})
-  >
-  requestIdentity() async {
+  Future<AppRecommendationRequestIdentity> requestIdentity() async {
     await _ensureLoaded();
     final current = _current;
     if (_storageFailure && current == null) {

@@ -5,6 +5,7 @@ import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/application/playback_history_reporter.dart';
 import 'package:bilisail/features/playback/domain/playback_history_repository.dart';
+import 'package:bilisail/domain/recommendation_playback_context.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -48,6 +49,55 @@ void main() {
         generation: 1,
         force: force,
       );
+
+  test('App authorization failure consumes the visit and preserves queued Web progress', () async {
+    final mobile = PlaybackHistoryRecord(
+      target: const PlaybackHistoryTarget(
+        VideoId('BV1234567890'),
+        '1',
+        aid: '42',
+      ),
+      position: const Duration(seconds: 8),
+      duration: const Duration(minutes: 2),
+      completed: false,
+      recommendation: RecommendationPlaybackContext(
+        videoId: 'BV1234567890',
+        appIdentityRevision: 3,
+        sessionEpoch: epoch,
+      ),
+      mobile: (
+        session: 'one-visit',
+        startedAtSeconds: 10,
+        elapsed: now,
+        played: now,
+        paused: now,
+        actualPlayed: now,
+        maxPosition: now,
+        quality: 64,
+        vertical: false,
+      ),
+    );
+    void submitApp() => reporter.submit(
+      mobile,
+      scope: scope,
+      epoch: epoch,
+      generation: 1,
+      force: true,
+    );
+    submitApp();
+    await _flush();
+    submit(9);
+    repository.calls.single.gate.completeError(
+      const AppFailure(AppFailureKind.authentication, 'expired'),
+    );
+    await _flush();
+    expect(repository.calls, hasLength(2));
+    expect(repository.calls.last.record.mobile, isNull);
+    repository.calls.last.gate.complete();
+    submitApp();
+    await _flush();
+    expect(repository.calls, hasLength(2));
+  });
 
   test(
     'serializes writes and keeps only the newest unsent backward seek',

@@ -82,6 +82,8 @@ class ApiFeedRepository
             cardType: e.card.cardType,
             cardGoto: e.card.cardGoto,
             freshType: e.card.freshType,
+            appCardFields: e.card.appReportFields,
+            viewport: e.viewport,
             position: e.card.responsePosition ?? e.position,
             row: e.row,
             column: e.column,
@@ -343,16 +345,21 @@ class ApiFeedRepository
               trackId: item.cardTrackId ?? trackId ?? '',
               clickTrackId: item.clickTrackId,
               responsePosition: item.responsePosition,
+              appReportFields: item.reportFields,
               cid: video.previewCid,
             ),
             recommendationTarget: target,
             recommendationPlayback:
-                trackId != null && (targetVideo != null || episodeId != null)
+                (trackId != null || identity.accountMid != null) &&
+                    (targetVideo != null || episodeId != null)
                 ? RecommendationPlaybackContext(
                     videoId: targetVideo ?? '',
                     episodeId: episodeId,
                     trackId: trackId,
-                    sessionEpoch: requests.sessionEpoch,
+                    sessionEpoch: epoch,
+                    appIdentityRevision: identity.accountMid == null
+                        ? null
+                        : identity.revision,
                   )
                 : null,
             title: video.title,

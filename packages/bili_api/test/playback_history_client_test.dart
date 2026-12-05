@@ -37,6 +37,89 @@ void main() {
     context: ApiRequestContext(sessionEpoch: session.sessionEpoch),
   );
 
+  Future<void> mobile({bool pgc = false}) => client.reportMobile(
+    aid: '42',
+    cid: _cid,
+    mid: '7',
+    buvid: 'fixture_device_0123456789',
+    accessToken: 'app-fixture',
+    session: '0123456789abcdef0123456789abcdef',
+    startedAtSeconds: 1700000000,
+    position: const Duration(seconds: 73),
+    duration: const Duration(seconds: 100),
+    maxPosition: const Duration(seconds: 80),
+    elapsed: const Duration(seconds: 22),
+    played: const Duration(seconds: 11),
+    actualPlayed: const Duration(seconds: 19),
+    paused: const Duration(seconds: 6),
+    quality: 80,
+    vertical: !pgc,
+    trackId: 'app%2Ftrack',
+    device: const AppDeviceInfo(),
+    episodeId: pgc ? '3' : null,
+    seasonId: pgc ? '4' : null,
+  );
+  for (final pgc in [false, true]) {
+    test(
+      'mobile heartbeat uses App identity and measured seconds (PGC=$pgc)',
+      () async {
+        await mobile(pgc: pgc);
+        final post = transport.posts.single;
+        expect(
+          post.uri.toString(),
+          'https://api.bilibili.com/x/report/heartbeat/mobile',
+        );
+        expect(post.fields, containsPair('sign', isNotEmpty));
+        expect(post.fields, containsPair('access_key', 'app-fixture'));
+        expect(
+          post.fields,
+          containsPair('session', '0123456789abcdef0123456789abcdef'),
+        );
+        expect(post.fields, containsPair('mid', '7'));
+        expect(post.fields, containsPair('cid', _cid));
+        expect(post.fields, containsPair('track_id', 'app%2Ftrack'));
+        expect(post.fields, containsPair('from_spmid', 'tm.recommend.0.0'));
+        expect(post.fields['type'], pgc ? '4' : '3');
+        expect(post.fields['play_type'], pgc ? '2' : '1');
+        expect(post.fields['epid'], pgc ? '3' : null);
+        expect(post.fields['sid'], pgc ? '4' : null);
+        expect(
+          post.fields['spmid'],
+          pgc
+              ? 'pgc.pgc-video-detail.0.0'
+              : 'main.ugc-video-detail-vertical.0.0',
+        );
+        expect(
+          [
+            for (final key in [
+              'played_time',
+              'actual_played_time',
+              'paused_time',
+              'total_time',
+              'last_play_progress_time',
+              'max_play_progress_time',
+              'video_duration',
+              'quality',
+            ])
+              post.fields[key],
+          ],
+          ['11', '19', '6', '22', '73', '80', '100', '80'],
+        );
+        expect(post.fields.containsKey('csrf'), isFalse);
+        expect(post.headers.containsKey('Cookie'), isFalse);
+        expect(post.headers['buvid'], 'fixture_device_0123456789');
+      },
+    );
+  }
+  for (final failure in ['network', 'timeout', 'http']) {
+    test('mobile $failure sends once without a Web replay', () async {
+      transport.failure = failure;
+      await expectLater(mobile(), throwsA(isA<ApiFailure>()));
+      expect(transport.posts.single.uri.path, '/x/report/heartbeat/mobile');
+      expect(transport.reads, isEmpty);
+    });
+  }
+
   test('WBI cloud read preserves large CID and millisecond progress', () async {
     expect(await client.read(_bvid, _cid), const Duration(milliseconds: 42678));
     final uri = transport.reads.last;
@@ -320,7 +403,8 @@ final class _Session implements ApiSessionProvider {
 final class _Transport implements ApiTransport, ApiFormTransport {
   Map<String, Object?> data = {'last_play_time': 42678, 'last_play_cid': _cid};
   final reads = <Uri>[];
-  final posts = <({Uri uri, Map<String, String> fields})>[];
+  final posts =
+      <({Uri uri, Map<String, String> fields, Map<String, String> headers})>[];
   String? failure;
   Completer<ApiHttpResponse>? pending;
   Completer<ApiHttpResponse>? pendingRead;
@@ -351,7 +435,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     required Duration timeout,
     ApiCancellation? cancellation,
   }) async {
-    posts.add((uri: uri, fields: Map.of(fields)));
+    posts.add((uri: uri, fields: Map.of(fields), headers: Map.of(headers)));
     if (failure == 'network') {
       throw const ApiFailure(ApiFailureCategory.network, 'fixture');
     }

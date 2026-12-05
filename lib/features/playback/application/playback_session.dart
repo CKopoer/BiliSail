@@ -27,6 +27,7 @@ import '../domain/playback_history_repository.dart';
 import 'card_preview_playback.dart';
 import 'featured_prepared_engine.dart';
 import 'playback_history_reporter.dart';
+import 'mobile_playback_timing.dart';
 import 'playback_rate_memory.dart';
 import 'playback_volume_memory.dart';
 import 'playback_listening_mode.dart';
@@ -85,6 +86,7 @@ class PlaybackSession extends ChangeNotifier {
     this.sleepTimer =
         sleepTimer ??
         ListeningSleepTimer(now: sleepTimerNow, onElapsed: pauseForSleepTimer);
+    _historyNow = historyNow ?? () => _clock.elapsed;
     final history = historyRepository;
     _historyReporter = history == null
         ? null
@@ -92,7 +94,7 @@ class PlaybackSession extends ChangeNotifier {
             repository: history,
             accountScope: accountScope,
             sessionEpoch: this.sessionEpoch,
-            now: historyNow ?? () => _clock.elapsed,
+            now: _historyNow,
             onResult: (generation, failure) {
               if (_disposed ||
                   generation != _generation ||
@@ -278,6 +280,8 @@ class PlaybackSession extends ChangeNotifier {
   final PlaybackStartupDiagnostics startupDiagnostics;
   final PlaybackHistoryRepository? historyRepository;
   late final PlaybackHistoryReporter? _historyReporter;
+  late final Duration Function() _historyNow;
+  MobilePlaybackTiming? _mobileTiming;
   final int Function() sessionEpoch;
   static int _zeroEpoch() => 0;
   int _epoch = 0;
@@ -841,7 +845,6 @@ class PlaybackSession extends ChangeNotifier {
       subtitleLabel: _subtitlePreference,
       voice: _voice,
       audioQuality: _audioQuality,
-      recommendation: _recommendation,
     );
     _checkpoints[owner] = checkpoint;
     _rememberFeaturedVisit(checkpoint);
@@ -879,13 +882,19 @@ class PlaybackSession extends ChangeNotifier {
         _epoch == sessionEpoch() &&
         (media != null || _resolving) &&
         (position == null || media != null)) {
-      if (recommendation?.matches(
-            video?.summary.id.value ?? '',
-            _epoch,
-            episode: target is PgcPlaybackTarget ? target.episodeId : null,
-          ) ==
-          true) {
-        _recommendation = recommendation;
+      final attribution =
+          recommendation?.matches(
+                video?.summary.id.value ?? '',
+                _epoch,
+                episode: target is PgcPlaybackTarget ? target.episodeId : null,
+              ) ==
+              true
+          ? recommendation
+          : null;
+      if (!identical(_recommendation, attribution)) {
+        _reportProgress(force: true);
+        _mobileTiming = null;
+        _recommendation = attribution;
       }
       final wasVisible = _ownerVisible;
       _ownerVisible = visible;
@@ -969,7 +978,8 @@ class PlaybackSession extends ChangeNotifier {
     await _open(
       video,
       selected,
-      recommendation: recommendation ?? restored?.recommendation,
+      recommendation: recommendation,
+      useRouteAttribution: true,
       force: true,
       quality:
           restored?.quality ??
@@ -1149,6 +1159,7 @@ class PlaybackSession extends ChangeNotifier {
     PlaybackMedia? retryMedia,
     PlaybackMedia? selectedLiveMedia,
     RecommendationPlaybackContext? recommendation,
+    bool useRouteAttribution = false,
     _FeaturedVisit? featuredVisit,
   }) async {
     if (_disposed || _closing) return;
@@ -1295,8 +1306,10 @@ class PlaybackSession extends ChangeNotifier {
     _liveStreamPreference = requestedLiveStream;
     final nextRecommendation =
         recommendation ??
-        (detail?.summary.id == video?.summary.id ? _recommendation : null);
-    _recommendation =
+        (!useRouteAttribution && detail?.summary.id == video?.summary.id
+            ? _recommendation
+            : null);
+    final attribution =
         nextRecommendation?.matches(
               video?.summary.id.value ?? '',
               sessionEpoch(),
@@ -1305,6 +1318,11 @@ class PlaybackSession extends ChangeNotifier {
             true
         ? nextRecommendation
         : null;
+    _mobileTiming?.suspend(_historyNow());
+    if (!samePart || !identical(_recommendation, attribution)) {
+      _mobileTiming = null;
+    }
+    _recommendation = attribution;
     detail = video;
     part = selected;
     contentTarget = target;
@@ -1937,6 +1955,7 @@ class PlaybackSession extends ChangeNotifier {
         value.phase == PlaybackPhase.ended &&
         snapshots.value.phase != PlaybackPhase.ended;
     snapshots.value = value;
+    if (!_resolving && media != null) _observeMobilePlayback(value);
     if (_featuredWaitingForBuffer && _canStartFeaturedPreparation(value)) {
       _prepareFeaturedNeighbor();
     }
@@ -2040,6 +2059,7 @@ class PlaybackSession extends ChangeNotifier {
     return PlaybackHistoryTarget(
       video.summary.id,
       selected.cid,
+      aid: video.aid,
       courseAid: contentTarget is CoursePlaybackTarget ? video.aid : null,
       episodeId: switch (contentTarget) {
         PgcPlaybackTarget(:final episodeId) ||
@@ -2181,11 +2201,24 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
+  void _observeMobilePlayback(PlaybackSnapshot snapshot) {
+    if (_recommendation?.appIdentityRevision == null ||
+        _historyReporter == null ||
+        snapshot.duration <= Duration.zero ||
+        _epoch != sessionEpoch() ||
+        _scope != accountScope()) {
+      return;
+    }
+    final now = _historyNow();
+    (_mobileTiming ??= MobilePlaybackTiming(now)).observe(snapshot, now);
+  }
+
   void _reportProgress({bool force = false}) {
     final target = _historyTarget;
     final snapshot = snapshots.value;
+    final currentMedia = media;
     if (target == null ||
-        media == null ||
+        currentMedia == null ||
         snapshot.duration <= Duration.zero ||
         _resolving ||
         _cloudResumeCancellation != null ||
@@ -2197,12 +2230,17 @@ class PlaybackSession extends ChangeNotifier {
       }
       return;
     }
+    _observeMobilePlayback(snapshot);
     _historyReporter?.submit(
       PlaybackHistoryRecord(
         target: target,
         position: snapshot.position,
         duration: snapshot.duration,
         completed: snapshot.phase == PlaybackPhase.ended,
+        mobile: _mobileTiming?.snapshot(
+          quality: currentMedia.quality,
+          vertical: _isFeaturedClip(detail, part),
+        ),
         recommendation:
             _recommendation?.matches(
                   target.video.value,
@@ -3715,6 +3753,7 @@ class PlaybackSession extends ChangeNotifier {
     // reopen during the write must advance generation instead of reusing it.
     final savedProgress = _saveProgress();
     _recommendation = null;
+    _mobileTiming = null;
     _cancelCloudResume();
     media = null;
     _resolving = false;
@@ -3794,7 +3833,6 @@ final class _PlaybackCheckpoint {
     this.target,
     this.voice = const PlaybackVoice.original(),
     this.audioQuality,
-    this.recommendation,
   });
   final VideoId? videoId;
   final (String, String?)? partKey;
@@ -3812,7 +3850,6 @@ final class _PlaybackCheckpoint {
   final String? subtitleLabel;
   final PlaybackVoice voice;
   final AudioQualityPreference? audioQuality;
-  final RecommendationPlaybackContext? recommendation;
 }
 
 String sponsorCategoryLabel(String category) => switch (category) {

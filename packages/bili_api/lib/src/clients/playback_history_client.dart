@@ -1,8 +1,9 @@
 import '../api_client.dart';
+import '../app_profile.dart';
 import '../models.dart';
 import 'pgc_client.dart';
 
-/// Web Cookie history. UGC reads use milliseconds; PGC and heartbeats use seconds.
+/// UGC history reads use milliseconds. PGC reads and playback writes use seconds.
 final class PlaybackHistoryClient {
   const PlaybackHistoryClient(this.api);
   final BiliApiClient api;
@@ -96,6 +97,96 @@ final class PlaybackHistoryClient {
         'from_spmid': ?fromSpmid,
         if (trackId != null) 'spmid': '333.788.0.0',
       },
+      context: context,
+    );
+  }
+
+  Future<void> reportMobile({
+    required String aid,
+    required String cid,
+    required String mid,
+    required String buvid,
+    required String accessToken,
+    required String session,
+    required int startedAtSeconds,
+    required Duration position,
+    required Duration duration,
+    required Duration maxPosition,
+    required Duration elapsed,
+    required Duration played,
+    required Duration actualPlayed,
+    required Duration paused,
+    required int quality,
+    required bool vertical,
+    String? episodeId,
+    String? seasonId,
+    String? trackId,
+    required AppDeviceInfo device,
+    ApiRequestContext? context,
+  }) async {
+    if ([
+          aid,
+          cid,
+          mid,
+          ?episodeId,
+          ?seasonId,
+        ].any((id) => !RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(id)) ||
+        !RegExp(r'^[a-f0-9]{32}$').hasMatch(session) ||
+        startedAtSeconds <= 0 ||
+        duration <= Duration.zero ||
+        [
+          position,
+          maxPosition,
+          elapsed,
+          played,
+          actualPlayed,
+          paused,
+        ].any((time) => time.isNegative) ||
+        trackId != null &&
+            (trackId.isEmpty ||
+                trackId.length > 2048 ||
+                RegExp(r'[\x00-\x1f\x7f]').hasMatch(trackId))) {
+      throw ArgumentError('Invalid mobile heartbeat');
+    }
+    final pgc = episodeId != null;
+    await api.requestAppJson(
+      '/x/report/heartbeat/mobile',
+      {
+        'mobi_app': AndroidPhoneProfile.mobiApp,
+        'build': AndroidPhoneProfile.build,
+        'platform': 'android',
+        'mid': mid,
+        'aid': aid,
+        'cid': cid,
+        'epid': ?episodeId,
+        'sid': ?seasonId,
+        'type': pgc ? '4' : '3',
+        'play_type': pgc ? '2' : '1',
+        'session': session,
+        'start_ts': '$startedAtSeconds',
+        'quality': '$quality',
+        'video_duration': '${duration.inSeconds}',
+        'total_time': '${elapsed.inSeconds}',
+        'played_time': '${played.inSeconds}',
+        'actual_played_time': '${actualPlayed.inSeconds}',
+        'paused_time': '${paused.inSeconds}',
+        'last_play_progress_time':
+            '${position.inSeconds.clamp(0, duration.inSeconds)}',
+        'max_play_progress_time':
+            '${maxPosition.inSeconds.clamp(0, duration.inSeconds)}',
+        'from_spmid': 'tm.recommend.0.0',
+        'spmid': pgc
+            ? 'pgc.pgc-video-detail.0.0'
+            : vertical
+            ? 'main.ugc-video-detail-vertical.0.0'
+            : 'main.ugc-video-detail.0.0',
+        'track_id': ?trackId,
+      },
+      endpoint: 'playback_history_mobile',
+      buvid: buvid,
+      accessToken: accessToken,
+      appAccountMid: mid,
+      deviceInfo: device,
       context: context,
     );
   }

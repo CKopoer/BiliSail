@@ -219,8 +219,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     if (_active == active) {
       if (active && featuredChanged) _configure();
       if (active &&
-          ((linkChanged && _linkPosition != null) ||
-              (recommendationChanged && recommendation != null))) {
+          ((linkChanged && _linkPosition != null) || recommendationChanged)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _active && _contentLink == link) {
             unawaited(

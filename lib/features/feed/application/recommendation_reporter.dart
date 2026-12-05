@@ -58,6 +58,7 @@ final class RecommendationReporter {
     required int position,
     required int row,
     required int column,
+    ({int width, int height})? viewport,
   }) {
     if (_disposed || !accepts(card)) return;
     if (interaction == RecommendationInteraction.exposure) {
@@ -74,6 +75,7 @@ final class RecommendationReporter {
       position: position,
       row: row,
       column: column,
+      viewport: viewport,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     ));
     _schedule();

@@ -131,13 +131,16 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
 
   void _report(RecommendationInteraction interaction) {
     final card = widget.video.recommendationCard;
-    if (card != null) {
-      widget.reporter?.record(
+    final reporter = widget.reporter;
+    if (card != null && reporter != null) {
+      final size = MediaQuery.sizeOf(context);
+      reporter.record(
         card,
         interaction,
         position: widget.position,
         row: widget.row,
         column: widget.column,
+        viewport: (width: size.width.round(), height: size.height.round()),
       );
     }
   }

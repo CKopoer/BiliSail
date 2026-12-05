@@ -210,6 +210,71 @@ void main() {
   );
 
   test(
+    'Android card context follows the event type and ignores arbitrary fields',
+    () async {
+      for (final click in [true, false]) {
+        await api.recommendationReports.send(
+          [
+            ApiRecommendationEvent(
+              click: click,
+              id: '42',
+              goto: 'av',
+              trackId: 'track',
+              position: 5,
+              row: 2,
+              column: 1,
+              timestamp: 1000,
+              appCardFields: const {
+                'style': '2',
+                'title': '推荐',
+                'up_id': '9',
+                'rid': '11',
+                'tid': '13',
+                'card_rel_id': 'card-12',
+                'card_material_id': '18',
+                'rcmd_reason': '已关注',
+                'access_key': 'excluded',
+              },
+              viewport: (width: 412, height: 800),
+            ),
+          ],
+          appBuvid: 'app-device',
+          context: const ApiRequestContext(),
+        );
+        final data = ByteData.sublistView(transport.body);
+        var offset = 9;
+        int length;
+        do {
+          offset += 1 + transport.body[offset];
+          length = data.getUint32(offset);
+          offset += 4 + (length & 0x7fffffff);
+        } while (length >> 31 == 1);
+        final fields = _map(_fields(transport.body.sublist(offset)), 13);
+        expect(fields, {
+          'style': '2',
+          'param': '42',
+          'goto': 'av',
+          'position': '5',
+          'track_id': 'track',
+          'card_rel_id': 'card-12',
+          'card_material_id': '18',
+          'rcmd_reason': '已关注',
+          if (click) ...{
+            'event': 'card_click',
+            'title': '推荐',
+            'up_id': '9',
+            'rid': '11',
+            'tid': '13',
+          } else ...{
+            'screen_width_dp': '412',
+            'screen_height_dp': '800',
+          },
+        });
+      }
+    },
+  );
+
+  test(
     'redirects and server failures stop after one attempt; cancellation sends nothing',
     () async {
       for (final status in [302, 503]) {

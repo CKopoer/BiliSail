@@ -978,6 +978,7 @@ void main() {
     final attribution = RecommendationPlaybackContext(
       videoId: video.summary.id.value,
       trackId: 'from-feed',
+      appIdentityRevision: 1,
       sessionEpoch: 0,
     );
     final owner = Object();
@@ -990,9 +991,11 @@ void main() {
     );
     await _flush();
     expect(history.reports.last.recommendation, same(attribution));
+    final initialSession = history.reports.last.mobile!.session;
     final nextAttribution = RecommendationPlaybackContext(
       videoId: video.summary.id.value,
       trackId: 'from-next-feed-click',
+      appIdentityRevision: 1,
       sessionEpoch: 0,
     );
     final opens = engine.openOptions.length;
@@ -1010,6 +1013,15 @@ void main() {
     await session.pause();
     await _flush();
     expect(history.reports.last.recommendation, same(nextAttribution));
+    expect(history.reports.last.mobile!.session, isNot(initialSession));
+    await session.activate(owner, video, _part('11'));
+    engine.emit(
+      engine.currentSnapshot.copyWith(position: const Duration(seconds: 11)),
+    );
+    await session.pause();
+    await _flush();
+    expect(history.reports.last.mobile, isNull);
+    expect(history.reports.last.recommendation, isNull);
     await session.open(_detail('12'), _part('12'));
     await _flush();
     expect(history.reports.last.recommendation, isNull);

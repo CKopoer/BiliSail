@@ -235,7 +235,7 @@ Web／桌面端推荐使用 `api.bilibili.com` POST `/x/web-interface/feedback/d
 
 ## 5. 会话与凭据
 
-普通视频云端进度使用 Web GET `/x/player/wbi/v2`；2026-11-09 修复影视续播，PGC 改读 GET `/pgc/view/web/season` 的 `user_status.progress`（`last_ep_id` 十进制 ID，`last_time` 秒），仅恢复匹配剧集的位置。两类点播继续 POST `/x/click-interface/web/heartbeat`：本地优先、云端仅在本地缺失时补充，上报使用已有 Web Cookie/CSRF，单次写入不重放，不使用参考实现的 App 签名。字段单位、容量、取消和验证边界见 [云端播放进度](validation/cloud-playback-progress.md)和[番剧续播修复](validation/pgc-resume-2026-11-09.md)。上表 `/x/v2/history/report` 保留参考源码定位，不是本项目的 Web 上报端点。
+普通视频云端进度使用 Web GET `/x/player/wbi/v2`；2026-11-09 修复影视续播，PGC 改读 GET `/pgc/view/web/season` 的 `user_status.progress`（`last_ep_id` 十进制 ID，`last_time` 秒），仅恢复匹配剧集的位置。两类点播均优先使用本地续播位置，仅在本地缺失时读取云端。已授权的 App 推荐使用[移动播放心跳](#app-推荐播放心跳)，其他来源通过 Web Cookie/CSRF 单次提交到 `/x/click-interface/web/heartbeat`。字段单位、容量、取消和验证边界见 [云端播放进度](validation/cloud-playback-progress.md)和[番剧续播修复](validation/pgc-resume-2026-11-09.md)。上表 `/x/v2/history/report` 保留参考源码定位，不是本项目的 Web 上报端点。
 
 观看历史页面另由 `WatchHistoryClient` / `ApiLibraryRepository` 读取 Web Cookie GET `/x/web-interface/history/cursor`，使用服务端三字段游标分页，以视频详情补齐统计并显示观看日期。卡片菜单用 POST `/x/v2/history/delete` 按原始 `history.business + "_" + kid` 删除记录；顶部清空按钮经确认后用 POST `/x/v2/history/clear` 清空当前账号全部云端历史。两项写入均为 Web Cookie/CSRF 表单、JSON 响应，无 WBI/分页，单次提交不自动重试。该列表和写操作不改本地续播记录；端点、容量、来源和验证边界见 [云端观看历史](validation/cloud-watch-history.md)。
 
@@ -346,6 +346,14 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 
 各栏目直接返回 4:3 地址的覆盖率见[稍后再看与热门的列表实测](validation/shared-video-cards.md#稍后再看与热门的列表封面)。
 
+## App 推荐播放心跳
+
+自 2026-12-05 起，使用 App 身份取得的首页卡片进入普通视频、上下滑种子视频或番剧后，云端播放进度通过单次表单 POST 发到 `https://api.bilibili.com/x/report/heartbeat/mobile`。请求使用同一账号、推荐设备和 Android 手机签名，带上可用的播放 track ID。播放页按实际入口和内容选择 spmid。来源绑定卡片、目标和登录会话，切换推荐设置不会改写已经打开的播放来源。只有 Web Cookie 的卡片和其他来源继续使用 Web 云端进度。云端续播读取沿用原接口。
+
+移动心跳表单和 Pegasus 事件字段核对自官方 Android 9.22.0 的 `HeartbeatParams`、`ReportContext` 和卡片事件实现。定向测试使用本地传输替身。
+
+同一次观看的心跳共享 session 和开始时间。`played_time` 累计播放经过的秒数，`actual_played_time` 按当时的倍速折算。暂停另计，缓冲和拖动期间停止累计观看时长。`last_play_progress_time` 和 `max_play_progress_time` 分别记录当前位置与最高位置。移动心跳发送失败即消费该次观察，后续播放产生新的观察。
+
 ## 首页推荐卡片曝光与点击
 
 「设置 → 推荐流 → 上报推荐卡片曝光和点击」默认开启，缺少有效开关值的旧设置也使用此默认值。已保存的开关选择在升级时继续生效，恢复默认会重新开启。设置加载完成且开关开启后，按产生卡片的推荐来源选择协议。
@@ -353,7 +361,7 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 | 推荐来源 | HTTPS POST | 事件与身份 |
 | --- | --- | --- |
 | Web、桌面端 / PC | `data.bilibili.com/v2/log/web?content_type=pbrequest&logid=021436&disable_compression=true` | 官网 reporter-pb 的二进制请求。曝光合并为 `333.1007.tianma.feed-card.show` 的 `showlist`，每次点击保留独立的 `333.1007.tianma.feed-card.click`。沿用卡片的内容 ID、CID、track_id、对应来源的 feed_version 和 fresh_type，记录实际展示位置。Web 设备标识和用户 ID 取自适用于目标域的 Cookie。 |
-| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。 |
+| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均保留原始推荐版式（双列 2、单列 3）、可用的卡片关联 ID、素材 ID 和推荐理由。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
 
 两种 POST 都只发送一次，超时上限 3 秒。账号凭据不随请求转发。应用前台、推荐页可见且卡片可见面积达到一半时计一次曝光。点击早于可见性采样时同时记曝光。同一响应的卡片滚回或在刷新后保留时沿用曝光记录。点击、悬停预览和卡片菜单各自独立。
 

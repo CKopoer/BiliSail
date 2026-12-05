@@ -440,6 +440,8 @@ class AppDependencies {
           historyRepository: ApiPlaybackHistoryRepository(
             PlaybackHistoryClient(api),
             requests,
+            loadAppIdentity: () =>
+                dependencies.appRecommendationIdentity.requestIdentity(),
             accountScope: () => session.accountScope,
           ),
           sessionEpoch: () => requests.sessionEpoch,
