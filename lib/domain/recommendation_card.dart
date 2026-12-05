@@ -12,6 +12,7 @@ final class RecommendationCard {
     this.clickTrackId,
     this.responsePosition,
     this.appReportFields = const {},
+    this.appCoverBatch = const [],
     this.freshType,
     this.cardType,
     this.cardGoto,
@@ -25,6 +26,9 @@ final class RecommendationCard {
   final int? responsePosition;
 
   final Map<String, String> appReportFields;
+
+  /// Shared by video cards from the same App feed response for artwork lookup.
+  final List<String> appCoverBatch;
   final int? freshType;
 }
 

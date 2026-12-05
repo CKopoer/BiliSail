@@ -144,6 +144,13 @@ final class _RecommendationSettingsSectionState
           ],
         ),
         const SizedBox(height: 12),
+        _toggle(
+          'App 推荐使用原生 16:9 封面',
+          '首页封面比例为 16:9 时，按页批量查询视频宽封面。缺少宽封面时使用推荐列表原图。',
+          s.fetchAppWideCovers,
+          (current, value) => current.copyWith(fetchAppWideCovers: value),
+          enabled: s.source == RecommendationSource.app,
+        ),
         const Text('精选视频流来源'),
         Wrap(
           spacing: 8,

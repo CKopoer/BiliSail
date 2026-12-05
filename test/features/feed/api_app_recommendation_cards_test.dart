@@ -12,7 +12,7 @@ import 'package:bilisail/core/storage/credential_store.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/domain/video.dart';
-import 'package:bilisail/domain/recommendation_source.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/features/auth/domain/app_session_credentials.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/feed/application/feed_controller.dart';
@@ -21,6 +21,7 @@ import 'package:bilisail/features/feed/data/app_recommendation_identity_store.da
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/presentation/feed_video_grid.dart';
 import 'package:bilisail/shared/ui/app_cover_image.dart';
+import 'package:bilisail/shared/application/recommendation_filter_provider.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:drift/native.dart';
@@ -164,6 +165,143 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'wide covers follow the setting on loaded App pages without refetching the feed',
+    (tester) async {
+      const original = 'https://i0.hdslb.com/original.jpg';
+      const wide = 'https://i0.hdslb.com/wide.jpg';
+      Map<String, Object?> video(int aid) => {
+        ..._entry('av', param: '$aid'),
+        'player_args': {'aid': aid, 'cid': 99},
+        'card_type': 'small_cover_v2',
+        'cover': original,
+        'rcmd_reason_style': {'text': '3万点赞'},
+        'pubdate': 1793505600,
+      };
+      Future<List<VideoSummary>> loadPage(List<int> aids) async {
+        transport.entries = aids.map(video).toList();
+        final page = await tester.runAsync(
+          () => repository.loadAppRecommendations(
+            request: const AppRecommendationRequest(),
+            cancellation: RequestCancellation(),
+          ),
+        );
+        return page!.items;
+      }
+
+      final first = await loadPage([170001, 170002]);
+      final firstId = first.first.id.value;
+      transport.coverEntries = {
+        'av170001': {'bvid': firstId, 'pic': wide},
+      };
+      var settings = RecommendationSettings(source: RecommendationSource.app);
+      final container = ProviderContainer(
+        overrides: [
+          feedRepositoryProvider.overrideWithValue(repository),
+          recommendationSettingsProvider.overrideWith((ref) => settings),
+        ],
+      );
+      addTearDown(container.dispose);
+      Future<void> show(List<VideoSummary> items, CardCoverRatio ratio) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: ResponsiveLayoutScope(
+                  settings: ResponsiveLayoutSettings(
+                    cardCoverRatios: {CardCoverGroup.home: ratio},
+                  ),
+                  child: CustomScrollView(
+                    slivers: [
+                      FeedVideoGrid(
+                        items: items,
+                        channel: HomeChannel.recommended,
+                        onReject: (_, _) {},
+                        onUndo: (_) {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Iterable<Uri> batches() =>
+          transport.uris.where((u) => u.path == '/x/article/cards');
+      List<String> covers() => tester
+          .widgetList<AppCoverImage>(find.byType(AppCoverImage))
+          .map((image) => image.url)
+          .toList();
+      await show(first, CardCoverRatio.widescreen);
+      expect(batches(), isEmpty);
+      settings = settings.copyWith(fetchAppWideCovers: true);
+      container.invalidate(recommendationSettingsProvider);
+      await show(first, CardCoverRatio.standard);
+      expect(batches(), isEmpty);
+      await show(first, CardCoverRatio.widescreen);
+      expect(covers(), [wide, original]);
+      expect(
+        batches().single.queryParameters['ids'],
+        first.map((item) => item.id.value).join(','),
+      );
+      expect(find.text('3万点赞'), findsNWidgets(2));
+      await show(first, CardCoverRatio.standard);
+      expect(covers(), [original, original]);
+      await show(first, CardCoverRatio.widescreen);
+      expect(covers(), [wide, original]);
+      expect(batches(), hasLength(1));
+      final second = await loadPage([170003]);
+      transport.coverError = -352;
+      await show([...first, ...second], CardCoverRatio.widescreen);
+      expect(covers(), [wide, original, original]);
+      expect(batches().last.queryParameters['ids'], second.single.id.value);
+      expect(batches(), hasLength(2));
+      settings = settings.copyWith(fetchAppWideCovers: false);
+      container.invalidate(recommendationSettingsProvider);
+      await tester.pumpAndSettle();
+      expect(covers(), [original, original, original]);
+      expect(
+        transport.uris.where((u) => u.path == '/x/v2/feed/index'),
+        hasLength(2),
+      );
+    },
+  );
+
+  test(
+    'oversized App feed pages group only video BV IDs within the batch limit',
+    () async {
+      transport.entries = [
+        for (var aid = 1; aid <= 30; aid++)
+          {
+            ..._entry('av', param: '$aid'),
+            'player_args': {'aid': aid},
+          },
+        _entry('bangumi'),
+        {
+          ..._entry('vertical_av'),
+          'player_args': {'aid': 170001},
+        },
+      ];
+      final page = await repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(),
+        cancellation: RequestCancellation(),
+      );
+      final cards = page.items.map((v) => v.recommendationCard!).toList();
+      final batch = cards.first.appCoverBatch;
+      expect(batch, hasLength(30));
+      expect(cards[29].appCoverBatch, same(batch));
+      expect(cards[30].appCoverBatch, isEmpty);
+      expect(cards[31].appCoverBatch, [
+        page.items.last.recommendationTarget!.id,
+      ]);
+      expect(transport.uris, hasLength(1));
+    },
+  );
 
   testWidgets('App live recommendation shows the anchor and opens its room', (
     tester,
@@ -665,6 +803,8 @@ final class _Secure implements CredentialStore {
 final class _Transport implements ApiTransport {
   List<Map<String, Object?>> entries = [];
   List<Map<String, Object?>> webEntries = [];
+  Map<String, Object?> coverEntries = {};
+  int coverError = 0;
   final uris = <Uri>[];
   @override
   Future<ApiHttpResponse> get(
@@ -679,9 +819,10 @@ final class _Transport implements ApiTransport {
       Uint8List.fromList(
         utf8.encode(
           jsonEncode({
-            'code': 0,
+            'code': uri.path == '/x/article/cards' ? coverError : 0,
             'data': switch (uri.path) {
               '/x/v2/feed/index' => {'items': entries},
+              '/x/article/cards' => coverEntries,
               '/x/web-interface/nav' => {
                 'wbi_img': {
                   'img_url': 'https://i0.hdslb.com/bfs/wbi/${'a' * 32}.png',

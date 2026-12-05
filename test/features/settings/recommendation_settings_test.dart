@@ -73,6 +73,18 @@ void main() {
       );
     }
     expect((await mobile.load()).recommendations.keepPrevious, isTrue);
+    expect((await mobile.load()).recommendations.fetchAppWideCovers, isFalse);
+    await repository.save(
+      AppSettings(
+        recommendations: RecommendationSettings(fetchAppWideCovers: true),
+      ),
+    );
+    expect((await mobile.load()).recommendations.fetchAppWideCovers, isTrue);
+    expect(
+      RecommendationSettings.fromJson({'fetchAppWideCovers': 'true'})
+          .fetchAppWideCovers,
+      isFalse,
+    );
     expect(
       const RecommendationSettings.defaults().source,
       RecommendationSource.web,
@@ -204,6 +216,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('推荐流设置'), findsOneWidget);
+        final wideCovers = find.widgetWithText(
+          SwitchListTile,
+          'App 推荐使用原生 16:9 封面',
+        );
+        expect(tester.widget<SwitchListTile>(wideCovers).onChanged, isNull);
+        if (!failSave) {
+          await tester.tap(find.widgetWithText(ChoiceChip, 'App 推荐'));
+          await tester.pumpAndSettle();
+          await tester.tap(wideCovers);
+          await tester.pumpAndSettle();
+          expect(repository.value.recommendations.fetchAppWideCovers, isTrue);
+        }
         final desktop = find.widgetWithText(ChoiceChip, '桌面端 / PC');
         await tester.tap(desktop);
         await tester.pumpAndSettle();
@@ -213,6 +237,7 @@ void main() {
           failSave ? RecommendationSource.web : RecommendationSource.desktop,
         );
         final story = find.widgetWithText(SwitchListTile, '首页 Story 卡进入上下滑模式');
+        await tester.ensureVisible(story);
         expect(tester.widget<SwitchListTile>(story).value, isFalse);
         await tester.tap(story);
         await tester.pumpAndSettle();
@@ -251,6 +276,7 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
+          expect(repository.value.recommendations.fetchAppWideCovers, isFalse);
           expect(
             repository.value.recommendations.openStoryCardsInFeed,
             isFalse,

@@ -61,6 +61,34 @@ void main() {
   });
 
   test(
+    'wide artwork reads pic by BV ID and omits missing or invalid pics',
+    () async {
+      final transport = _Transport({
+        'av1': {
+          'bvid': _first,
+          'pic': '//i0.hdslb.com/wide.jpg',
+          'cover43': '//i0.hdslb.com/small.jpg',
+        },
+        'av2': {
+          'bvid': _second,
+          'cover43': '//i0.hdslb.com/small.jpg',
+          'pic': 'https:/invalid',
+        },
+        'av3': {'bvid': _unknown, 'pic': '//i0.hdslb.com/other.jpg'},
+      });
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      expect(await api.getVideoWideCoverUrls([_second, _first, _second]), {
+        _first: Uri.parse('https://i0.hdslb.com/wide.jpg'),
+      });
+      expect(
+        transport.requests.single.queryParameters['ids'],
+        '$_second,$_first',
+      );
+    },
+  );
+
+  test(
     'skips empty work, rejects invalid batches and does not retry failures',
     () async {
       final transport = _Transport(null, status: 503);

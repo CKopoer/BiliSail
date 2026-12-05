@@ -11,6 +11,7 @@ final class RecommendationSettings {
     this.source = RecommendationSource.web,
     this.featuredSource = FeaturedSource.automatic,
     this.openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
+    this.fetchAppWideCovers = false,
     this.reportInteractions = _defaultReportInteractions,
     this.keepPrevious = false,
     this.showPreviousMarker = true,
@@ -41,6 +42,7 @@ final class RecommendationSettings {
     this.source = RecommendationSource.web,
     this.featuredSource = FeaturedSource.automatic,
   }) : openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
+       fetchAppWideCovers = false,
        reportInteractions = _defaultReportInteractions,
        keepPrevious = false,
        showPreviousMarker = true,
@@ -64,6 +66,7 @@ final class RecommendationSettings {
   static const maximumPlayCount = 2147483647;
 
   final bool openStoryCardsInFeed, reportInteractions;
+  final bool fetchAppWideCovers;
   final bool keepPrevious, showPreviousMarker, exemptFollowed, filterRelated;
   final RecommendationSource source;
   final FeaturedSource featuredSource;
@@ -128,6 +131,7 @@ final class RecommendationSettings {
         'reportInteractions',
         _defaultReportInteractions,
       ),
+      fetchAppWideCovers: flag('fetchAppWideCovers', false),
       keepPrevious: flag('keepPrevious', false),
       showPreviousMarker: flag('showPreviousMarker', true),
       minimumLikeRatio: number('minimumLikeRatio'),
@@ -144,6 +148,7 @@ final class RecommendationSettings {
     'source': source.name,
     'featuredSource': featuredSource.name,
     'openStoryCardsInFeed': openStoryCardsInFeed,
+    'fetchAppWideCovers': fetchAppWideCovers,
     'reportInteractions': reportInteractions,
     'keepPrevious': keepPrevious,
     'showPreviousMarker': showPreviousMarker,
@@ -160,6 +165,7 @@ final class RecommendationSettings {
     RecommendationSource? source,
     FeaturedSource? featuredSource,
     bool? openStoryCardsInFeed,
+    bool? fetchAppWideCovers,
     bool? reportInteractions,
     bool? keepPrevious,
     bool? showPreviousMarker,
@@ -174,6 +180,7 @@ final class RecommendationSettings {
     source: source ?? this.source,
     featuredSource: featuredSource ?? this.featuredSource,
     openStoryCardsInFeed: openStoryCardsInFeed ?? this.openStoryCardsInFeed,
+    fetchAppWideCovers: fetchAppWideCovers ?? this.fetchAppWideCovers,
     reportInteractions: reportInteractions ?? this.reportInteractions,
     keepPrevious: keepPrevious ?? this.keepPrevious,
     showPreviousMarker: showPreviousMarker ?? this.showPreviousMarker,
