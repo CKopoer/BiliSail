@@ -346,6 +346,7 @@ class ApiFeedRepository
               clickTrackId: item.clickTrackId,
               responsePosition: item.responsePosition,
               appReportFields: item.reportFields,
+              visibleLikeCount: item.visibleLikeCount,
               cid: video.previewCid,
             ),
             recommendationTarget: target,

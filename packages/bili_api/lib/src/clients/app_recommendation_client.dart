@@ -215,9 +215,14 @@ final class AppRecommendationClient {
     const followLabels = {'已关注', '新关注'};
     String? displayReason(String? text) =>
         followLabels.contains(text) || text == '竖屏' ? null : text;
+    final singleCoverVideo =
+        !standardCover &&
+        isVideo &&
+        entry['card_type'] == 'large_cover_single_v9';
     final followed =
         entry['is_followed'] == 1 ||
         entry['is_followed'] == true ||
+        (singleCoverVideo && _singleCoverFollowed(entry, args)) ||
         followLabels.contains(styledReason) ||
         followLabels.contains(legacyReason);
     final trackValues = navigation?.queryParametersAll['trackid'];
@@ -230,6 +235,9 @@ final class AppRecommendationClient {
       goto: label(entry['goto']),
       cardType: label(entry['card_type']),
       responsePosition: position,
+      visibleLikeCount: singleCoverVideo
+          ? _visibleLikeCount(_map(entry['like_button']), aid)
+          : null,
       reportFields: Map.unmodifiable(<String, String>{
         'style': standardCover ? '2' : '3',
         'title': ?boundedText(title),
@@ -281,6 +289,29 @@ final class AppRecommendationClient {
             displayReason(styledReason) ?? displayReason(legacyReason),
       ),
     );
+  }
+
+  static bool _singleCoverFollowed(
+    Map<String, Object?> entry,
+    Map<String, Object?> args,
+  ) {
+    // Pegasus checks the uploader selection, then the card args, then is_atten.
+    for (final value in [
+      _map(entry['up_args'])['selected'],
+      args['is_follow'],
+      entry['is_atten'],
+    ]) {
+      if (value == true || value == 1) return true;
+      if (value == false || value == 0) return false;
+    }
+    return false;
+  }
+
+  static int? _visibleLikeCount(Map<String, Object?> button, String? aid) {
+    if (button['show_count'] != true && button['show_count'] != 1) return null;
+    if (button['aid'] != null && _id(button['aid']) != aid) return null;
+    final count = _id(button['count']);
+    return count == null ? null : int.tryParse(count);
   }
 
   static String? _liveRoomId(Uri? uri) {

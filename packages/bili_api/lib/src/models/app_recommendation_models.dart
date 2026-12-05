@@ -38,6 +38,7 @@ final class ApiAppRecommendation {
     this.liveRoomId,
     this.trackId,
     this.responsePosition,
+    this.visibleLikeCount,
     this.cardTrackId,
     this.reportFields = const {},
     this.clickTrackId,
@@ -51,6 +52,9 @@ final class ApiAppRecommendation {
   final String? liveRoomId;
   final String? trackId, goto, cardType, cardTrackId, clickTrackId;
   final int? responsePosition;
+
+  /// Positive count the App's single-cover card explicitly allows displaying.
+  final int? visibleLikeCount;
   final Map<String, String> reportFields;
   final List<ApiAppFeedbackReason> reasons;
 }

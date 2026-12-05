@@ -130,6 +130,14 @@ final class VideoCard extends StatefulWidget {
   final VideoCardFeedback? feedback;
   final bool showWatchLaterButton;
 
+  String? get _recommendationLabel {
+    if (!showRecommendationReason) return null;
+    final reason = video.recommendationReason;
+    if (reason != null && reason.trim().isNotEmpty) return reason;
+    final count = video.recommendationCard?.visibleLikeCount;
+    return count == null ? null : '${compactCount(count)}点赞';
+  }
+
   // Home/history mappings may recreate a summary without changing its content.
   // Compare everything consumed by this card and its preview, not callbacks:
   // actions forward through State to the current page/query and queue.
@@ -146,6 +154,7 @@ final class VideoCard extends StatefulWidget {
     video.authorAvatarUrl,
     video.authorId,
     video.recommendationReason,
+    video.recommendationCard?.visibleLikeCount,
     video.isFollowed,
     video.previewCid,
     video.access.kind,
@@ -446,9 +455,7 @@ final class _VideoCardState extends State<VideoCard> {
                         onHover: (value) =>
                             _update(() => _authorHovered = value),
                         showUpBadge: widget.showUpBadge,
-                        reason: widget.showRecommendationReason
-                            ? video.recommendationReason
-                            : null,
+                        reason: widget._recommendationLabel,
                         showFollowed:
                             widget.showRecommendationReason &&
                             video.isFollowed == true,

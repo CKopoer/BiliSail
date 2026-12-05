@@ -132,6 +132,68 @@ void main() {
     expect(right.dx, greaterThan(left.dx));
   });
 
+  testWidgets(
+    '16:9 single-cover cards show returned follow and like metadata when the reason is absent',
+    (tester) async {
+      transport.entries = [
+        {
+          ..._entry('av', param: '170001'),
+          'card_type': 'large_cover_single_v9',
+          'pubdate': 1793505600,
+          'up_args': {'up_id': 9, 'selected': 1},
+          'like_button': {'aid': 170001, 'count': 23100, 'show_count': true},
+        },
+        {
+          ..._entry('av', param: '170002'),
+          'player_args': {'aid': 170002, 'cid': 100},
+          'card_type': 'large_cover_single_v9',
+          'pubdate': 1793505600,
+          'rcmd_reason_style': {'text': '关注的人也在看'},
+          'like_button': {'aid': 170002, 'count': 17, 'show_count': true},
+        },
+      ];
+      final page = await tester.runAsync(
+        () => repository.loadAppRecommendations(
+          request: const AppRecommendationRequest(
+            coverRatio: CardCoverRatio.widescreen,
+          ),
+          cancellation: RequestCancellation(),
+        ),
+      );
+      expect(transport.uris.single.queryParameters['column'], '1');
+      final first = page!.items.first;
+      expect(first.recommendationReason, isNull);
+      expect(
+        first.recommendationCard!.appReportFields.containsKey('rcmd_reason'),
+        isFalse,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [feedRepositoryProvider.overrideWithValue(repository)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                slivers: [
+                  FeedVideoGrid(
+                    items: page.items,
+                    channel: HomeChannel.recommended,
+                    onReject: (_, _) {},
+                    onUndo: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已关注'), findsOneWidget);
+      expect(find.text('2.3万点赞'), findsOneWidget);
+      expect(find.text('关注的人也在看'), findsOneWidget);
+      expect(find.text('17点赞'), findsNothing);
+    },
+  );
+
   testWidgets('App live recommendation shows the anchor and opens its room', (
     tester,
   ) async {
