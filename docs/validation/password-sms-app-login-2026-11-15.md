@@ -12,7 +12,9 @@ RSA 使用项目已有的纯 Dart `pointycastle 4.0.0`（MIT），bili_api 增�
 
 ## 端点登记
 
-固定 host 为 `passport.bilibili.com`，JSON，无分页，不携带主账号 Cookie／旧 access_key。沿用 App HD UA、buvid、build=2001100、android_hd profile。GET 在单次 25 秒 deadline 内最多 3 次只读尝试；所有 POST 单次提交，结果不明不重放。整个登录尝试有效期 10 分钟。
+固定 host 为 `passport.bilibili.com`，JSON，无分页，不携带主账号 Cookie／旧 access_key。GET 在单次 25 秒 deadline 内最多 3 次只读尝试；所有 POST 单次提交，结果不明不重放。整个登录尝试有效期 10 分钟。
+
+自 2026-12-05 起，此流程的 App 请求使用与首页推荐相同的 Android 手机版身份（9.21.0、build 9210300、`mobi_app=android`、请求头 `app-key: android64`）。密码登录、短信发送及短信登录表单共用手机版统计参数。安全中心确认手机号后，使用同一手机版签名和本次登录的 buvid 交换授权码。下表中的验证码 Web 注册仍单独发送。升级时直接恢复已有会话，扫码继续使用专用扫码签名。
 
 | method / path | 鉴权／签名及结果 |
 | --- | --- |

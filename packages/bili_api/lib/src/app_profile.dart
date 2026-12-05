@@ -47,6 +47,7 @@ abstract final class AndroidPhoneProfile {
   static const version = '9.21.0';
   static const build = '9210300';
   static const mobiApp = 'android';
+  static const appKeyHeader = 'android64';
   static const appId = 1;
   static const platformId = 3;
   static const statistics =

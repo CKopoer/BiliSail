@@ -60,19 +60,19 @@ void main() {
     session.api.close();
     await database.close();
   });
-  Future<void> oldSession() async {
+  String savedSession({Map<String, Object?>? app}) {
     final jar = ApiCookieJar()
       ..receive(Uri.https('passport.bilibili.com', '/'), [
         'SESSDATA=fixture; Domain=.bilibili.com; Path=/; Secure',
         'bili_jct=fixture-csrf; Domain=.bilibili.com; Path=/; Secure',
       ]);
-    secure.value = jsonEncode({
-      'version': 1,
+    return jsonEncode({
+      'version': app == null ? 1 : 2,
       'mid': '42',
       'name': 'fixture',
       'cookies': jar.exportForSecureStorage(),
+      'app': ?app,
     });
-    await session.restore();
   }
 
   test(
@@ -190,7 +190,7 @@ void main() {
         expect(transport.verificationSmsForm!['gee_challenge'], 'sms-proof');
         expect(transport.verificationSmsForm!['tmp_code'], 'fixture-temp');
         expect(transport.verificationSmsForm!['sms_type'], 'loginTelCheck');
-        expect(transport.verificationSmsHeaders!['app-key'], 'android_hd');
+        expect(transport.verificationSmsHeaders!['app-key'], 'android64');
         expect(transport.verificationSmsHeaders!['buvid'], _device);
         expect(transport.verificationSmsHeaders!['Referer'], _verificationUrl);
         final complete = await session.verifyLoginPhone(attempt, '123456');
@@ -416,9 +416,37 @@ void main() {
     expect(secure.value, saved);
   });
   test(
+    'restoring a pre-upgrade App session keeps its token and device',
+    () async {
+      final saved = savedSession(
+        app: {
+          'mid': '42',
+          'accessToken': 'fixture-old-app',
+          'refreshToken': 'fixture-old-refresh',
+          'expiresAtMillis': DateTime.now()
+              .add(const Duration(days: 30))
+              .millisecondsSinceEpoch,
+          'buvid': _device,
+          'invalid': false,
+        },
+      );
+      secure.value = saved;
+      await session.restore();
+      expect(session.current.isSignedIn, isTrue);
+      expect(session.current.appSessionAvailable, isTrue);
+      expect((await identity.requestIdentity()).accessToken, 'fixture-old-app');
+      expect(session.appCredentials?.refreshToken, 'fixture-old-refresh');
+      expect(session.appCredentials?.buvid, _device);
+      expect(secure.value, saved);
+      expect(secure.writes, 0);
+      expect(transport.paths, ['/x/web-interface/nav']);
+    },
+  );
+  test(
     'old Web session remains usable and does not obtain a token automatically',
     () async {
-      await oldSession();
+      secure.value = savedSession();
+      await session.restore();
       final previous = secure.value;
       await session.signIn();
       expect(session.current.isSignedIn, isTrue);

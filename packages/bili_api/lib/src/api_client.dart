@@ -376,7 +376,7 @@ final class BiliApiClient {
       'Accept': 'application/json',
       'User-Agent': AndroidPhoneProfile.userAgentFor(device),
       'buvid': buvid,
-      'app-key': 'android64',
+      'app-key': AndroidPhoneProfile.appKeyHeader,
       'env': 'prod',
       if (coin) ...{
         'referer': 'https://www.bilibili.com/',
@@ -508,14 +508,14 @@ final class BiliApiClient {
       'Accept': 'application/json',
       'User-Agent': device == null
           ? webUserAgent
-          : AppProfile.userAgentFor(device),
+          : AndroidPhoneProfile.userAgentFor(device),
       // This Web registration endpoint chooses Geetest 4 when given App buvid
       // headers. Like the reference flow, request its Web/fullpage registration
       // separately, then use that registration's token for the signed SMS form.
       if (!isCaptchaRegistration) ...{
         'buvid': buvid,
         'env': 'prod',
-        'app-key': 'android_hd',
+        'app-key': AndroidPhoneProfile.appKeyHeader,
         'x-bili-trace-id': '${_appRandomHex(16)}:${_appRandomHex(8)}:0:0',
         'x-bili-aurora-eid': '',
         'x-bili-aurora-zone': '',
@@ -535,7 +535,7 @@ final class BiliApiClient {
               uri,
               fields: isCaptchaRegistration
                   ? parameters
-                  : AppProfile.sign(parameters, _clock()),
+                  : AndroidPhoneProfile.sign(parameters, _clock()),
               headers: headers,
               timeout: budget,
               cancellation: active.cancellation,
