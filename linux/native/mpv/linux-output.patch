@@ -276,15 +276,18 @@ index ab2b30c..878ccb1 100644
      M_PROPERTY_ALIAS("video-codec", "current-tracks/video/codec-desc"),
      M_PROPERTY_ALIAS("dwidth", "video-out-params/dw"),
 diff --git a/player/video.c b/player/video.c
-index be4d803..2f8b038 100644
+index be4d803..a167732 100644
 --- a/player/video.c
 +++ b/player/video.c
-@@ -566,6 +566,38 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
+@@ -566,6 +566,41 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
              mp_frame_unref(&frame);
              return VD_ERROR;
          }
-+        if (img && mpctx->opts->bilisail_linux_dovi &&
-+            !mp_image_mapped_dovi_rpu(img) && vo_c->track && vo_c->track->stream && vo_c->track->dec)
++        if (img && mpctx->opts->bilisail_linux_dovi && vo_c->track &&
++            vo_c->track->stream && vo_c->track->dec &&
++            (vo_c->track->stream->codec->dv_profile == 5 ||
++             vo_c->track->stream->codec->dv_profile == 8) &&
++            !mp_image_mapped_dovi_rpu(img))
 +        {
 +            struct mp_decoder_wrapper *dec = vo_c->track->dec;
 +            char *method = NULL;

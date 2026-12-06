@@ -640,6 +640,12 @@ final class MediaKitBackend
         : null;
     final fileOptions = {
       if (appleJoc != null) 'audio-spdif': appleJoc.option,
+      // The native guard reads the selected track's profile before its first
+      // frame enters the VO. This also covers paused and preloaded sources.
+      if (Platform.isLinux &&
+          !audioOnly &&
+          player.getProperty('user-data/bilisail-renderer') == '"gpu-next"')
+        'bilisail-linux-dovi': 'yes',
       'force-media-title': 'BiliSail',
       'user-agent': ?liveHeaders?.userAgent,
       'referrer': ?liveHeaders?.referer,
@@ -816,14 +822,6 @@ final class MediaKitBackend
         _embeddedGpuNext =
             (Platform.isWindows || Platform.isLinux) &&
             player.getProperty('user-data/bilisail-renderer') == '"gpu-next"';
-        if (Platform.isLinux && _embeddedGpuNext) {
-          final profile = player.getProperty(
-            'current-tracks/video/dolby-vision-profile',
-          );
-          if (profile == '5' || profile == '8') {
-            player.setProperty('file-local-options/bilisail-linux-dovi', 'yes');
-          }
-        }
         _requiresVideoColorMapping =
             !usesAppleMetalOutput &&
             configureNativeVideoColor(

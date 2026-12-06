@@ -16,6 +16,8 @@ Linux x64 沿用同一份 `MediaKitEngine`、音轨和播放时钟。GTK runner 
 
 [分支工作流](../../.github/workflows/linux-playback.yml)使用固定版本的 Linux 播放器、Dolby 官方 P5＋JOC 样片及仓库内的 P8.4、HDR10、HLG。Xvfb 对照使用软件解码：按帧 PTS 与来源 NAL 核对 RPU 的 SHA-256；移除 P8.4 后半段的 RPU，检查 HLG 基础层及回跳后的映射恢复。音频回归拆开 IEC 61937 载波比对原始 E-AC-3 数据，并验证 PCM／编码切换。应用探针另走正式 GTK runner、VideoSurface 及 DASH 分轨路径。
 
+2026-12-06 在 Ubuntu 24.04 上另用 Weston 16.0.2 的 headless 后端配置 BT.2020／PQ 输出。分别播放 HDR10、HLG、P5 和 P8.4，GTK 宿主与实际 libmpv 的 EGL 子表面均收到 `wp_presentation_feedback.presented`。协议跟踪显示视频缓冲区为 XRGB2101010。该合成器提供 PQ，四项实际目标曲线均为 PQ，两个杜比片段保留对应帧的原始 RPU。该次使用 llvmpipe。8 秒的 5.1 JOC 和带依赖子流的 7.1 JOC 各产生 250 个载波突发，分别还原出与片源完全相同的 640,000 和 1,664,000 字节。
+
 实体 Linux 机器可在已登录的 Wayland 桌面运行同一个[应用探针](../../tool/validation/linux_playback_probe.dart)，或作为带有 `bilisail-hdr-atmos` 标签的自托管 runner，通过工作流的 `physical` 参数执行。runner 进程须能访问该用户的 Wayland 与音频会话。严格模式要求实际硬解器、已呈现的 HDR surface、带 RPU 的暂停定位帧及 JOC 的编码输出。
 
 | 实体设备项目 | 通过依据 |

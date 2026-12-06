@@ -248,7 +248,8 @@ final class NativeHdrOutput {
           }
           // A compositor can discard an occluded drawable. Reveal the
           // negotiated layer before waiting for presentation feedback.
-          if (usesPresentationFeedback && !exposed) {
+          final revealing = usesPresentationFeedback && !exposed;
+          if (revealing) {
             exposed = true;
             if (Platform.isLinux) mountNativeLayer?.call(target);
             showNegotiatedLayer?.call();
@@ -256,18 +257,19 @@ final class NativeHdrOutput {
               const Duration(milliseconds: 300),
               onTimeout: () {},
             );
-            if (player.getProperty('pause') == 'yes') {
-              // Updating and removing our empty overlay repaints the paused
-              // image without a seek, a time step, or touching user subtitles.
-              final overlay = id.toString();
-              await player.native.command([
-                'osd-overlay',
-                overlay,
-                'ass-events',
-                '',
-              ]);
-              await player.native.command(['osd-overlay', overlay, 'none', '']);
-            }
+          }
+          if ((revealing || (Platform.isLinux && i % 8 == 0)) &&
+              player.getProperty('pause') == 'yes') {
+            // A newly placed Wayland buffer can be discarded. Repaint the
+            // paused frame without moving the clock or changing subtitles.
+            final overlay = id.toString();
+            await player.native.command([
+              'osd-overlay',
+              overlay,
+              'ass-events',
+              '',
+            ]);
+            await player.native.command(['osd-overlay', overlay, 'none', '']);
           }
           if (usesPresentationFeedback &&
               await _channel.invokeMethod<bool>('matches', {
