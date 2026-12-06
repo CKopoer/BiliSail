@@ -827,14 +827,20 @@ final class MediaKitVideoOutput
                   ? ValueListenableBuilder<bool>(
                       valueListenable: _appleLayerVisible,
                       child: child,
-                      builder: (_, visible, surface) => Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ?surface,
-                          if (!ready && !visible)
-                            const ColoredBox(color: Color(0xff000000)),
-                        ],
-                      ),
+                      builder: (_, visible, surface) => Platform.isLinux
+                          ? _VideoFrameMask(
+                              key: const ValueKey('video-first-frame-mask'),
+                              ready: ready || (visible && _hdr.value != null),
+                              child: surface,
+                            )
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ?surface,
+                                if (!ready && !visible)
+                                  const ColoredBox(color: Color(0xff000000)),
+                              ],
+                            ),
                     )
                   : _VideoFrameMask(
                       key: const ValueKey('video-first-frame-mask'),
