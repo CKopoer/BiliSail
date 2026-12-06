@@ -56,12 +56,12 @@ dependency_overrides:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit
-      ref: 3bffdad42162d85efa7261a31d397c56a9472590
+      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
   media_kit_video:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit_video
-      ref: 3bffdad42162d85efa7261a31d397c56a9472590
+      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
 
 dev_dependencies:
   flutter_driver:

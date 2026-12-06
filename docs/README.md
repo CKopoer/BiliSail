@@ -91,7 +91,7 @@
 | [Android fvp 原生进程隔离](validation/android-fvp-process-isolation-2026-11-07.md) | 子进程崩溃保留主界面、脱敏诊断、显式重新打开及受控故障验证 |
 | [两后端统一缓冲窗口](validation/unified-buffer-window-2026-11-07.md) | 普通播放最多 2 分钟、预览 5 秒、相同素材的原生对照验证 |
 | [Predidit 播放链路](validation/predidit-playback-2026-11-23.md) | 当前依赖、每源加载和跨平台生命周期修复 |
-| [Windows FFmpeg 9.1 候选库](validation/windows-ffmpeg-9.1-seek.md) | 分片 MP4 回跳对照、HLS 补丁移植、10 位 HDR 与 DD+ 透传验证 |
+| [Windows FFmpeg 9.1 播放库](validation/windows-ffmpeg-9.1-seek.md) | 分片 MP4 回跳对照、HLS 补丁移植、10 位 HDR 与 DD+ 透传验证 |
 | [Windows 与 Android 原生 HDR 输出](validation/windows-android-native-hdr.md) | 杜比视界 RPU、10 位视频面、SDR 回退与实机合成层验证 |
 | [杜比全景声播放方案](dolby-atmos-playback.md) | Windows、Android 首期及 Linux、iOS、macOS 路线，片源与设备验收条件 |
 | [Linux 原生 HDR 与 HDMI 全景声](validation/linux-hdr-atmos.md) | Wayland 10 位呈现、P5／P8 逐帧 RPU、HDMI DD+ 与实机验收 |

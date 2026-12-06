@@ -11,16 +11,20 @@ from media_kit_sources import package_source, stage
 class WindowsVideoAssetsTests(unittest.TestCase):
     def test_both_architectures_use_the_reviewed_render_api_build(self):
         catalog = json.loads((package_source("media_kit") / "hook/native_bundles.json").read_text())
-        archives = {
-            "windows_x64": ("zip", "9468eb761f58e6f9397f5962f05c0712c643f7584e019e95181caf785192725a"),
-            "windows_arm64": ("zip", "dc7dd1e8505f18d47d7f5373a980603e1ff7eb231ee78a9d16559e69e51a328c"),
+        release = (
+            "https://github.com/CKopoer/libmpv-win32-video-cmake/releases/download/"
+            "windows-ddp-ffmpeg-9.1-2026-12-06"
+        )
+        digests = {
+            "x64": "25d58df76b80e5f3044f892a8709f0f86ce6964b3c353d42ba93564575e0a12f",
+            "arm64": "9523f62d16d07cc1ef41c3682d139eb5f0ae145565357c56571443f901121612",
         }
-        for target, (archive_format, digest) in archives.items():
-            bundle = catalog["bundles"][target]
-            self.assertEqual(bundle["format"], archive_format)
+        for arch, digest in digests.items():
+            bundle = catalog["bundles"][f"windows_{arch}"]
+            self.assertEqual(bundle["url"], f"{release}/mpv-dev-windows-{arch}.zip")
+            self.assertEqual(bundle["format"], "zip")
             self.assertEqual(bundle["sha256"], digest)
             self.assertEqual(bundle["library"], "libmpv-2.dll")
-            self.assertIn("/CKopoer/libmpv-win32-video-cmake/releases/download/windows-ddp-2026-11-25/", bundle["url"])
 
     def test_patched_renderer_keeps_upstream_d3d11_and_owns_retired_textures(self):
         with tempfile.TemporaryDirectory() as directory:
