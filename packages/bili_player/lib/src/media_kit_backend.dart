@@ -73,7 +73,7 @@ final class MediaKitBackend
   NativeLoadObserver? _nativeLoad;
   Future<NativeLoadObserver>? _attachingLoad;
   NativeAudioGain? _audioGain;
-  WindowsDolbyOutput? _dolbyOutput;
+  DesktopDolbyOutput? _dolbyOutput;
   AppleJocOutput? _appleJocOutput;
   Future<mk.Player>? _creating;
   Future<void>? _disposal;
@@ -330,7 +330,7 @@ final class MediaKitBackend
     final vo = identifier(await read('current-vo'));
     final targetTransfer = identifier(await read('video-target-params/gamma'));
     final outputMatrix = identifier(await read('video-out-params/colormatrix'));
-    final dolbyFrame = usesAppleMetalOutput
+    final dolbyFrame = usesAppleMetalOutput || Platform.isLinux
         ? await read('bilisail-dovi-frame')
         : null;
     final dolbyGuard = usesAppleMetalOutput
@@ -779,11 +779,26 @@ final class MediaKitBackend
         'DASH audio track did not become ready.',
       );
     }
-    if (Platform.isWindows &&
+    if ((Platform.isWindows || Platform.isLinux) &&
         !plan.silent &&
         !plan.live &&
         isDolbyDigitalPlus(player.getProperty('current-tracks/audio/codec'))) {
-      final output = _dolbyOutput = WindowsDolbyOutput(
+      final output = _dolbyOutput = DesktopDolbyOutput(
+        probe: Platform.isLinux
+            ? () async {
+                if (await player.getPropertyAsync('current-ao') != 'pulse') {
+                  return false;
+                }
+                final value = await player.getPropertyAsync(
+                  'bilisail-hdmi-eac3',
+                );
+                return switch (value) {
+                  'yes' => true,
+                  'no' => false,
+                  _ => null,
+                };
+              }
+            : null,
         write: (name, value) => _setAudioTransport(player, name, value),
         isCurrent: () =>
             !_disposed && _generation == generation && !operation.isCancelled,
@@ -801,6 +816,14 @@ final class MediaKitBackend
         _embeddedGpuNext =
             (Platform.isWindows || Platform.isLinux) &&
             player.getProperty('user-data/bilisail-renderer') == '"gpu-next"';
+        if (Platform.isLinux && _embeddedGpuNext) {
+          final profile = player.getProperty(
+            'current-tracks/video/dolby-vision-profile',
+          );
+          if (profile == '5' || profile == '8') {
+            player.setProperty('file-local-options/bilisail-linux-dovi', 'yes');
+          }
+        }
         _requiresVideoColorMapping =
             !usesAppleMetalOutput &&
             configureNativeVideoColor(

@@ -49,7 +49,7 @@ final class MediaKitVideoOutput
   bool _appleTextureMapped = false;
 
   Future<void> get _videoFramePresented =>
-      usesAppleMetalOutput && hasNativeSurface && _sourceFrame != null
+      usesPresentationFeedback && hasNativeSurface && _sourceFrame != null
       ? _sourceFrame!.future
       : _presentation ?? Future.error(StateError('No video output is bound.'));
 
@@ -105,13 +105,13 @@ final class MediaKitVideoOutput
       final rect = controller.rect.value;
       final state = controller.player.state;
       // Match Video's visibility gate and its mask over the initial 1px texture.
-      if (usesAppleMetalOutput) {
+      if (usesPresentationFeedback) {
         if (_hdr.value != null) {
           return hasNativeSurface &&
               !_selectingHdr &&
               _sourceFrame?.isCompleted == true;
         }
-        if (_hdrDolby && !_appleTextureMapped) {
+        if (usesAppleMetalOutput && _hdrDolby && !_appleTextureMapped) {
           return false;
         }
       }
@@ -250,7 +250,10 @@ final class MediaKitVideoOutput
 
   void identifyHdrSource({required bool hinted}) {
     final player = _player;
-    if ((!Platform.isAndroid && !Platform.isWindows && !usesAppleMetalOutput) ||
+    if ((!Platform.isAndroid &&
+            !Platform.isWindows &&
+            !Platform.isLinux &&
+            !usesAppleMetalOutput) ||
         player == null ||
         _hdrRetired ||
         _disposed) {
@@ -318,15 +321,25 @@ final class MediaKitVideoOutput
     final views = WidgetsBinding.instance.platformDispatcher.views;
     final view = _viewId ?? (views.length == 1 ? views.first.viewId : null);
     if (player == null || view == null || _hdrRetired || _disposed) return;
-    final transfer = await NativeHdrOutput.supportedTransfer(view);
+    final transfer = await NativeHdrOutput.supportedTransfer(
+      view,
+      sourceTransfer: Platform.isLinux && !_hdrDolby
+          ? player.getProperty('video-params/gamma')
+          : null,
+    );
     if (_hdrRetired || _disposed || !identical(player, _player)) return;
     final display = (view: view, transfer: transfer);
-    if (display == _hdrDisplay) return;
+    final old = _hdr.value;
+    if (display == _hdrDisplay) {
+      if (!Platform.isLinux || old == null || await old.stillPresented()) {
+        return;
+      }
+      if (_hdrRetired || _disposed || !identical(player, _player)) return;
+    }
     final size = nativeVideoSurfaceDimensions(player.getProperty) ?? dimensions;
     if (size == null || size.width < 2 || size.height < 2) return;
     _hdrDisplay = display;
-    final old = _hdr.value;
-    if (usesAppleMetalOutput && (old != null || transfer != null)) {
+    if (usesPresentationFeedback && (old != null || transfer != null)) {
       _frameReady.value = false;
     }
     if (old != null) {
@@ -346,11 +359,11 @@ final class MediaKitVideoOutput
             dolby: _hdrDolby,
             decoding: _decoding,
             profile: _hdrProfile,
-            mountAppleLayer: (target) {
+            mountNativeLayer: (target) {
               _appleLayerVisible.value = false;
               _hdr.value = target;
             },
-            showNegotiatedAppleLayer: () => _appleLayerVisible.value = true,
+            showNegotiatedLayer: () => _appleLayerVisible.value = true,
           );
       _hdr.value = await open(transfer);
       if (usesAppleMetalOutput &&
@@ -360,10 +373,12 @@ final class MediaKitVideoOutput
         _hdr.value = await open('srgb');
       }
     }
-    if (usesAppleMetalOutput && !_hdrRetired) {
+    if (usesPresentationFeedback && !_hdrRetired) {
       if (_hdr.value == null) {
         _appleLayerVisible.value = false;
-        if (_hdrDolby) configureAppleTextureColor(player);
+        if (usesAppleMetalOutput && _hdrDolby) {
+          configureAppleTextureColor(player);
+        }
       } else {
         _appleTextureMapped = false;
       }
@@ -712,7 +727,7 @@ final class MediaKitVideoOutput
     _appleTextureMapped = appleTextureMapped;
     final frame = _sourceFrame;
     if (frame != null && !frame.isCompleted) frame.complete();
-    if (usesAppleMetalOutput && hasNativeSurface) _refreshReadiness?.call();
+    if (usesPresentationFeedback && hasNativeSurface) _refreshReadiness?.call();
   }
 
   void resetSource() {
@@ -808,7 +823,7 @@ final class MediaKitVideoOutput
                   ),
                 ),
               ),
-              builder: (_, ready, child) => usesAppleMetalOutput
+              builder: (_, ready, child) => usesPresentationFeedback
                   ? ValueListenableBuilder<bool>(
                       valueListenable: _appleLayerVisible,
                       child: child,
@@ -832,7 +847,10 @@ final class MediaKitVideoOutput
 
   @override
   void attach(Object owner) {
-    if ((!Platform.isWindows && !Platform.isAndroid && !usesAppleMetalOutput) ||
+    if ((!Platform.isWindows &&
+            !Platform.isAndroid &&
+            !Platform.isLinux &&
+            !usesAppleMetalOutput) ||
         _disposed) {
       return;
     }

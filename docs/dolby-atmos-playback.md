@@ -24,7 +24,7 @@ AAudio 遇到不受支持的声道布局时逐级尝试，最低可到立体声�
 | --- | --- | --- |
 | Windows，首期 | media_kit 保持现有视频、时钟和渲染。确认实际 WASAPI 默认播放端点接受 E-AC-3 的 IEC 61937 载波后，启用 mpv 的 E-AC-3 透传。普通 DD+ 子格式亦能承载 JOC。 | HDMI 接 Atmos 功放或回音壁，比对 JOC 与无 JOC 两条音轨的接收端输入格式。拔线、独占失败、静音、调音量和切倍速验证 PCM 回退。 |
 | Android，首期 | 杜比候选源交由单个 Media3 ExoPlayer 准备音视频，分轨合并到同一时间线。系统 MediaCodec 负责本机杜比解码，Media3 的音频接收器负责外接路由协商。无匹配解码器、片源不适配或视频不能正确呈现时回到 media_kit。 | 小米 13 分别记录实际音轨 MIME、系统解码器或编码输出、首帧、暂停及 seek。扬声器、耳机及 HDMI 分别记结果。HDMI 需接收端输入格式，手机渲染需系统或厂商可观测证据。 |
-| Linux，后续 | 复用 mpv 透传策略，按实际 ALSA HDMI 或支持编码格式的音频栈协商。 | 实体 Linux 主机、发行包和 HDMI 功放。检查沙箱中的可用输出与热插拔。 |
+| Linux | mpv 经 PulseAudio 或 PipeWire-Pulse 探测实际 HDMI 端口的 E-AC-3 能力，输出保留 JOC 的 IEC 61937 载波。 | [Linux 实施与验收](validation/linux-hdr-atmos.md)，接收端 Atmos 指示、热插拔、AppImage 与 Flatpak 实机检查。 |
 | iOS | 正式 media_kit 会话将所选 E-AC-3 JOC 音轨的原始压缩包交给 Apple 样本渲染器。 | 在线 DASH、离线分轨、MP4、MKV 和设备路由的验证范围见 [Apple 验证记录](validation/apple-edr-joc.md)。 |
 | macOS | 正式播放器使用相同的压缩音频输出，保留 mpv 播放时钟与 Metal 视频输出。 | 内建扬声器、空间音频耳机和 HDMI 接收端分别验收。见 [Apple 验证记录](validation/apple-edr-joc.md)。 |
 

@@ -1,0 +1,59 @@
+name: Linux HDR and Atmos
+on:
+  push:
+    branches: [codex/linux-hdr-atmos]
+  workflow_dispatch:
+    inputs:
+      physical:
+        description: '在已登录 Wayland 桌面且连接 HDR 屏与 Atmos 功放的自托管 runner 上运行'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  playback:
+    runs-on: ${{ inputs.physical && fromJSON('["self-hosted","linux","x64","bilisail-hdr-atmos"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Linux media build and probe dependencies
+        run: |
+          bash tool/setup-linux-build.sh --media-only
+          sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri pulseaudio-utils
+      - name: Build the pinned player and generated Wayland protocols
+        run: bash linux/native/mpv/build.sh build/linux-media
+      - name: Fetch the checked Dolby Vision and Atmos sample
+        run: |
+          curl --fail --retry 3 --silent --show-error -L --range 0-33554431 --max-time 180 'https://media.developer.dolby.com/DolbyVision_Atmos/mp4/iOS_P5_GlassBlowing2_1920x1080%4059.94fps_15200kbps.mp4' -o build/sample-prefix.mp4
+          echo '2e1a62c39519ccef267353672aff6c2985b7ef145739fb60b56029fa91ec6fac  build/sample-prefix.mp4' | sha256sum -c -
+          ffmpeg -v error -i build/sample-prefix.mp4 -t 8 -map 0:a:0 -c copy build/joc.m4a
+      - name: Verify gpu-next frame RPUs, HDR controls and missing-RPU recovery
+        run: xvfb-run -a python3 tool/validation/linux_hdr_frames.py build/linux-media/libmpv.so.2 build/sample-prefix.mp4 test/fixtures/media
+      - name: Verify the original JOC payload after IEC 61937 packing
+        run: python3 tool/validation/windows_ddp_carrier.py --require-joc build/linux-media/libmpv.so.2 build/joc.m4a
+      - uses: ./.github/actions/restore-flutter
+        with:
+          architecture: x64
+      - name: Build the GTK application playback probe
+        shell: bash
+        run: |
+          pwsh -File tool/build-download-mux.ps1 -Target linux-x64
+          flutter pub get --enforce-lockfile
+          flutter build linux --release --no-pub -t tool/validation/linux_playback_probe.dart
+          mkdir -p build/fixtures
+          cp test/fixtures/media/{hdr10.mp4,hlg.mp4,p84.mp4,audio.m4a} build/fixtures/
+          cp build/sample-prefix.mp4 build/fixtures/p5-joc.mp4
+      - if: ${{ !inputs.physical }}
+        name: Verify application playback and SDR/PCM fallback
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          export BILISAIL_MEDIA_FIXTURES="$PWD/build/fixtures"
+          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- timeout 180 build/linux/x64/release/bundle/bilisail
+      - if: ${{ inputs.physical }}
+        name: Require hardware decoding, Wayland HDR presentation and HDMI JOC transport
+        run: |
+          export BILISAIL_MEDIA_FIXTURES="$PWD/build/fixtures"
+          GDK_BACKEND=wayland BILISAIL_REQUIRE_HDR_HDMI=1 timeout 180 build/linux/x64/release/bundle/bilisail

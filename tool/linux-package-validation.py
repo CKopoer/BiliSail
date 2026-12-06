@@ -116,8 +116,14 @@ def main() -> None:
     ]
     native_notice = appdir / "usr/share/doc/bilisail/native-mpv.json"
     native_notice.parent.mkdir(parents=True, exist_ok=True)
+    notices = mpv_source.parent / "linux"
+    revisions = {name: commit for commit, name in (
+        line.split() for line in (notices / "revisions").read_text().splitlines()
+    )}
+    build_hash = (notices / "build.sha256").read_text().split()[0]
     native_notice.write_text(
-        json.dumps({"source": source, "libraries": native_records}, indent=2) + "\n",
+        json.dumps({"baselineArchive": source, "sourceRevisions": revisions,
+                    "buildSha256": build_hash, "libraries": native_records}, indent=2) + "\n",
         encoding="utf-8",
     )
     packages = find_distro_packages(

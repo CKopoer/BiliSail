@@ -139,6 +139,35 @@ void main() {
     }
   });
 
+  testWidgets('pending Linux sink queries preserve the current transport', (
+    tester,
+  ) async {
+    bool? accepts;
+    final writes = <String>[];
+    final output = DesktopDolbyOutput(
+      probe: () async => accepts,
+      write: (_, value) => writes.add(value),
+      isCurrent: () => true,
+      rate: 1,
+      volume: 100,
+      gain: 0,
+    );
+    try {
+      await output.start();
+      expect(writes, isEmpty);
+      accepts = true;
+      await tester.pump(const Duration(seconds: 3));
+      accepts = null;
+      await tester.pump(const Duration(seconds: 3));
+      expect(writes, ['eac3']);
+      accepts = false;
+      await tester.pump(const Duration(seconds: 3));
+      expect(writes, ['eac3', '']);
+    } finally {
+      output.stop();
+    }
+  });
+
   testWidgets('encoded output follows endpoint, volume, gain and speed', (
     tester,
   ) async {
@@ -149,7 +178,7 @@ void main() {
       (_) async => capable,
     );
     final writes = <String>[];
-    final output = WindowsDolbyOutput(
+    final output = DesktopDolbyOutput(
       write: (key, value) => writes.add('$key=$value'),
       isCurrent: () => true,
       rate: 1,

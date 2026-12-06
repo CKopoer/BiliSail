@@ -123,7 +123,15 @@ endforeach(bundled_library)
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-   COMPONENT Runtime)
+  COMPONENT Runtime PATTERN "libmpv.so.2" EXCLUDE)
+if(TARGET bilisail_linux_media)
+  install(FILES "${BILISAIL_LINUX_MEDIA_DIR}/libmpv.so.2"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/native/mpv/"
+    DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/licenses/mpv/linux" COMPONENT Runtime)
+  install(DIRECTORY "${BILISAIL_LINUX_MEDIA_DIR}/licenses/"
+    DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/licenses/mpv/linux" COMPONENT Runtime)
+endif()
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.

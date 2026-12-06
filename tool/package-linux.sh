@@ -43,7 +43,8 @@ cp "$work/tools/gtk-LICENSE.txt" "$work/tools/linuxdeploy-plugin-gtk.sh" "$gtk_n
 
 export APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 DEPLOY_GTK_VERSION=3
 export LD_LIBRARY_PATH="$bundle/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-# Native Assets supplies libmpv and its immutable archive catalog.
+# Verify the built library before linuxdeploy rewrites ELF paths in the AppDir.
+(cd "$bundle/lib"; sha256sum --check ../data/licenses/mpv/linux/build.sha256)
 mpv="$bundle/lib/libmpv.so.2"
 [[ -f "$mpv" && -f "$bundle/data/licenses/mpv/native_bundles.json" ]] || {
   echo 'Missing native libmpv or bundle catalog' >&2; exit 1;

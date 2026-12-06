@@ -93,6 +93,7 @@
 | [Predidit 播放链路](validation/predidit-playback-2026-11-23.md) | 当前依赖、每源加载和跨平台生命周期修复 |
 | [Windows 与 Android 原生 HDR 输出](validation/windows-android-native-hdr.md) | 杜比视界 RPU、10 位视频面、SDR 回退与实机合成层验证 |
 | [杜比全景声播放方案](dolby-atmos-playback.md) | Windows、Android 首期及 Linux、iOS、macOS 路线，片源与设备验收条件 |
+| [Linux 原生 HDR 与 HDMI 全景声](validation/linux-hdr-atmos.md) | Wayland 10 位呈现、P5／P8 逐帧 RPU、HDMI DD+ 与实机验收 |
 | [个人媒体 fork 统一维护](validation/media-kit-personal-fork-2026-11-07.md) | 官方基线、八个固定 Git 包、libmpv 源码／资产、平台修复和验证边界 |
 | [整体架构](architecture.md) | 产品范围、技术栈、模块依赖、目录、状态管理、存储和平台适配 |
 | [设置页日志压缩导出](validation/log-export-2026-11-06.md) | 核心与播放日志、脱敏和容量限制、各平台默认保存位置及验证边界 |

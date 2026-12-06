@@ -109,6 +109,10 @@ class PackageValidationTests(unittest.TestCase):
         )
         source = root / "usr/bin/data/licenses/mpv/native_bundles.json"
         source.parent.mkdir(parents=True)
+        build = source.parent / "linux"
+        build.mkdir()
+        (build / "revisions").write_text("a" * 40 + " mpv\n")
+        (build / "build.sha256").write_text("b" * 64 + "  libmpv.so.2\n")
         source.write_text(json.dumps({"bundles": {"linux_x64": {"url": repository, "sha256": "717d510a480baec2e939b6fc619d348a419e51e9b13b55643cff2e833bf367f3"}}}), encoding="utf-8")
         with (
             patch.object(validation.sys, "argv", ["validate", str(root), "1.2.1+3"]),
@@ -123,7 +127,9 @@ class PackageValidationTests(unittest.TestCase):
             root = Path(directory)
             self.validate(root)
             notice = json.loads((root / "usr/share/doc/bilisail/native-mpv.json").read_text(encoding="utf-8"))
-            self.assertEqual(notice["source"]["url"], "https://github.com/Predidit/libmpv-linux-build/releases/download/20261122/libmpv_x86_64.zip")
+            self.assertEqual(notice["sourceRevisions"]["mpv"], "a" * 40)
+            self.assertEqual(notice["buildSha256"], "b" * 64)
+            self.assertEqual(notice["baselineArchive"]["url"], "https://github.com/Predidit/libmpv-linux-build/releases/download/20261122/libmpv_x86_64.zip")
             self.assertEqual(len(notice["libraries"]), 1)
 
     def test_unmaintained_mpv_source_is_rejected(self):

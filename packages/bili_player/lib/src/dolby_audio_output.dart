@@ -14,20 +14,20 @@ bool isAtmosProfile(String? profile) =>
     profile?.toLowerCase().contains('dolby atmos') == true ||
     profile?.toLowerCase() == 'audio/eac3-joc';
 
-/// mpv owns the bitstream decoder and automatically retries decoded audio
-/// when WASAPI cannot acquire exclusive access. Only opt in on an exact
-/// carrier match: mpv otherwise also tries advertising DD+ as plain AC-3.
-final class WindowsDolbyOutput {
-  WindowsDolbyOutput({
+/// Selects encoded output only on an endpoint that accepts the DD+ carrier.
+final class DesktopDolbyOutput {
+  DesktopDolbyOutput({
     required this.write,
     required this.isCurrent,
     required this.rate,
     required this.volume,
     required this.gain,
+    this.probe,
   });
   static const _channel = MethodChannel('bilisail/audio_passthrough');
   final void Function(String, String) write;
   final bool Function() isCurrent;
+  final Future<bool?> Function()? probe;
   double rate, volume, gain;
   bool _accepts = false, _enabled = false, _checking = false, _stopped = false;
   Timer? _routes;
@@ -44,11 +44,15 @@ final class WindowsDolbyOutput {
     _checking = true;
     try {
       try {
-        _accepts =
-            await _channel
-                .invokeMethod<bool>('acceptsEac3')
-                .timeout(const Duration(seconds: 1)) ==
-            true;
+        final accepts =
+            await (probe?.call() ?? _channel.invokeMethod<bool>('acceptsEac3'))
+                .timeout(const Duration(seconds: 1));
+        // A new Pulse stream needs one mainloop turn to identify its sink.
+        // Preserve the transport while that same route is being queried.
+        if (accepts == null && probe != null) return;
+        _accepts = accepts == true;
+      } on StateError {
+        return;
       } on MissingPluginException {
         _accepts = false;
       } on PlatformException {
