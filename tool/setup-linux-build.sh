@@ -36,8 +36,12 @@ run_stage 'APT dependency install' sudo apt-get "${apt_options[@]}" -o "Dir::Cac
   libass-dev libplacebo-dev libegl1-mesa-dev libgl-dev libva-dev libvdpau-dev libdrm-dev libgbm-dev \
   libx11-dev libxrandr-dev libxpresent-dev libxss-dev libpulse-dev libasound2-dev \
   libwayland-dev wayland-protocols libxkbcommon-dev \
+  libgnutls28-dev libdav1d-dev libdisplay-info-dev librubberband-dev libuchardet-dev \
+  libexpat1-dev libffi-dev libxml2-dev python3-jinja2 liblcms2-dev nasm \
   gobject-introspection libgirepository1.0-dev librsvg2-common glib-networking \
   patchelf desktop-file-utils flatpak flatpak-builder
+
+if [[ ${1:-} == --media-only ]]; then exit 0; fi
 
 flatpak_refs="$(python3 - "$repo/linux/packaging/dev.bilisail.bilisail.json" <<'PY'
 import json, sys

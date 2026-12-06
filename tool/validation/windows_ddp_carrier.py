@@ -1,6 +1,7 @@
 """Check the packaged libmpv's IEC 61937 output against the original DD+ payload."""
 
 import argparse
+from contextlib import nullcontext
 import ctypes
 import hashlib
 import os
@@ -11,10 +12,10 @@ import tempfile
 import time
 
 
-def capture(library, source, destination):
+def capture(library, source, destination, require_joc=False):
     handle_type = ctypes.c_void_p
     string = ctypes.c_char_p
-    with os.add_dll_directory(str(library.parent)):
+    with os.add_dll_directory(str(library.parent)) if os.name == "nt" else nullcontext():
         dll = ctypes.CDLL(str(library))
     for name, arguments, result in (
         ("mpv_create", [], handle_type),
@@ -68,6 +69,12 @@ def capture(library, source, destination):
             raise RuntimeError("libmpv could not open the fixture")
         # Exercise the application's actual file-local option after demux.
         await_format(False)
+        def verify_profile():
+            if require_joc and b"Dolby Atmos" not in (
+                    property_value(b"current-tracks/audio/codec-profile") or b""):
+                raise RuntimeError("The actual audio track did not identify JOC")
+
+        verify_profile()
         for mode in (b"eac3", b"", b"eac3"):
             position = property_value(b"time-pos")
             if dll.mpv_set_property_string(handle, b"file-local-options/audio-spdif", mode) < 0:
@@ -75,6 +82,7 @@ def capture(library, source, destination):
             if not position or dll.mpv_set_property_string(handle, b"time-pos", position) < 0:
                 raise RuntimeError("Could not restore the playback clock after switching audio")
             await_format(bool(mode))
+            verify_profile()
         if dll.mpv_set_property_string(handle, b"pause", b"no") < 0:
             raise RuntimeError("Could not start encoded playback")
         deadline = time.monotonic() + 20
@@ -110,6 +118,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("library", type=Path)
     parser.add_argument("source", type=Path)
+    parser.add_argument("--require-joc", action="store_true")
     args = parser.parse_args()
     original = subprocess.check_output([
         "ffmpeg", "-v", "error", "-i", str(args.source), "-map", "0:a:0",
@@ -117,7 +126,8 @@ if __name__ == "__main__":
     ])
     with tempfile.TemporaryDirectory() as temporary:
         output = Path(temporary) / "ddp.iec61937"
-        capture(args.library.resolve(strict=True), args.source.resolve(strict=True), output)
+        capture(args.library.resolve(strict=True), args.source.resolve(strict=True), output,
+                require_joc=args.require_joc)
         carrier = output.read_bytes()
     payload = unpack(carrier)
     if payload != original:

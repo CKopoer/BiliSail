@@ -1,0 +1,382 @@
+diff --git a/audio/decode/ad_lavc.c b/audio/decode/ad_lavc.c
+index 92b7af8..8e7705b 100644
+--- a/audio/decode/ad_lavc.c
++++ b/audio/decode/ad_lavc.c
+@@ -15,6 +15,7 @@
+  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "joc_dependent.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <stdbool.h>
+@@ -50,6 +51,7 @@ struct priv {
+     uint32_t skip_samples, trim_samples;
+     bool preroll_done;
+     double next_pts;
++    struct mp_codec_params *track_codec;
+     AVRational codec_timebase;
+     struct lavc_state state;
+ 
+@@ -89,6 +91,7 @@ static bool init(struct mp_filter *da, struct mp_codec_params *codec,
+         mp_get_config_group(ctx, da->global, &ad_lavc_conf);
+     const AVCodec *lavc_codec;
+ 
++    ctx->track_codec = codec;
+     ctx->codec_timebase = mp_get_codec_timebase(codec);
+ 
+     if (codec->force_channels)
+@@ -193,6 +196,9 @@ static int send_packet(struct mp_filter *da, struct demux_packet *mpkt)
+ 
+     mp_set_av_packet(priv->avpkt, mpkt, &priv->codec_timebase);
+ 
++    if (mpkt && avctx->codec_id == AV_CODEC_ID_EAC3 &&
++        joc_access_unit(priv->avpkt->data, priv->avpkt->size))
++        priv->track_codec->codec_profile = "Dolby Digital Plus + Dolby Atmos";
+     int ret = avcodec_send_packet(avctx, mpkt ? priv->avpkt : NULL);
+     if (ret < 0)
+         MP_ERR(da, "Error decoding audio.\n");
+@@ -227,6 +233,9 @@ static int receive_frame(struct mp_filter *da, struct mp_frame *out)
+ 
+     double out_pts = mp_pts_from_av(priv->avframe->pts, &priv->codec_timebase);
+ 
++    if (avctx->codec_id == AV_CODEC_ID_EAC3 && avctx->profile == AV_PROFILE_EAC3_DDP_ATMOS)
++        priv->track_codec->codec_profile = "Dolby Digital Plus + Dolby Atmos";
++
+     struct mp_aframe *mpframe = mp_aframe_from_avframe(priv->avframe);
+     if (!mpframe) {
+         MP_ERR(da, "Converting libavcodec frame to mpv frame failed.\n");
+diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
+index 0bce4c6..5bb0f6f 100644
+--- a/audio/decode/ad_spdif.c
++++ b/audio/decode/ad_spdif.c
+@@ -17,6 +17,7 @@
+  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "joc_dependent.h"
+ #include <string.h>
+ #include <assert.h>
+ 
+@@ -144,6 +145,8 @@ static void determine_codec_params(struct mp_filter *da, AVPacket *pkt,
+             *out_profile = profile = ctx->profile;
+             *out_rate = ctx->sample_rate;
+             spdif_ctx->codec->codec_profile = avcodec_profile_name(spdif_ctx->codec_id, profile);
++            if (spdif_ctx->codec_id == AV_CODEC_ID_EAC3 && profile == AV_PROFILE_EAC3_DDP_ATMOS)
++                spdif_ctx->codec->codec_profile = "Dolby Digital Plus + Dolby Atmos";
+         }
+ 
+         avcodec_free_context(&ctx);
+@@ -180,6 +183,8 @@ static void determine_codec_params(struct mp_filter *da, AVPacket *pkt,
+     c->codec_profile = av_get_profile_name(ctx->codec, ctx->profile);
+     if (!c->codec_profile)
+         c->codec_profile = avcodec_profile_name(ctx->codec_id, ctx->profile);
++    if (ctx->codec_id == AV_CODEC_ID_EAC3 && ctx->profile == AV_PROFILE_EAC3_DDP_ATMOS)
++        c->codec_profile = "Dolby Digital Plus + Dolby Atmos";
+     c->codec = ctx->codec_descriptor->name;
+     c->codec_desc = ctx->codec_descriptor->long_name;
+     mp_chmap_from_av_layout(&c->channels, &ctx->ch_layout);
+@@ -403,6 +408,9 @@ static void ad_spdif_process(struct mp_filter *da)
+         mp_assert(spdif_ctx->lavf_ctx);
+     }
+ 
++    if (spdif_ctx->codec_id == AV_CODEC_ID_EAC3 &&
++        joc_access_unit(spdif_ctx->avpkt->data, spdif_ctx->avpkt->size))
++        spdif_ctx->codec->codec_profile = "Dolby Digital Plus + Dolby Atmos";
+     spdif_ctx->out_buffer_len  = 0;
+     int ret = av_write_frame(spdif_ctx->lavf_ctx, spdif_ctx->avpkt);
+     avio_flush(spdif_ctx->lavf_ctx->pb);
+diff --git a/audio/out/ao.h b/audio/out/ao.h
+index ce044fd..ee308b3 100644
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -30,6 +30,7 @@ enum aocontrol {
+     AOCONTROL_GET_VOLUME,
+     AOCONTROL_SET_VOLUME,
+     // _MUTE commands take a pointer to bool
++    AOCONTROL_BILISAIL_HDMI_EAC3,
+     AOCONTROL_GET_MUTE,
+     AOCONTROL_SET_MUTE,
+     // Has char* as argument, which contains the desired stream title.
+diff --git a/audio/out/ao_pulse.c b/audio/out/ao_pulse.c
+index 2f79ea6..44571d7 100644
+--- a/audio/out/ao_pulse.c
++++ b/audio/out/ao_pulse.c
+@@ -44,6 +44,10 @@ struct priv {
+     struct pa_context *context;
+ 
+     // Main event loop object
++    // Protected by the Pulse threaded mainloop. The callback inspects the
++    // sink actually serving this stream (including per-application routing).
++    bool hdmi_query, hdmi_known, hdmi_accepts;
++    uint32_t hdmi_index;
+     struct pa_threaded_mainloop *mainloop;
+ 
+     // temporary during control()
+@@ -722,10 +726,46 @@ static void info_func(struct pa_context *c, const struct pa_sink_input_info *i,
+     pa_threaded_mainloop_signal(priv->mainloop, 0);
+ }
+ 
++static void hdmi_info(pa_context *c, const pa_sink_info *sink, int end, void *data)
++{
++    struct priv *p = data;
++    if (end) {
++        p->hdmi_query = false;
++        if (end < 0) p->hdmi_known = p->hdmi_accepts = false;
++        return;
++    }
++    if (!sink || !p->stream || sink->index != pa_stream_get_device_index(p->stream)) return;
++    const pa_sink_port_info *port = sink->active_port;
++    bool hdmi = port && port->available != PA_PORT_AVAILABLE_NO &&
++        (port->type == PA_DEVICE_PORT_TYPE_HDMI || strstr(port->name, "hdmi"));
++    p->hdmi_known = true;
++    p->hdmi_accepts = false;
++    p->hdmi_index = sink->index;
++    for (unsigned int i = 0; hdmi && i < sink->n_formats; i++) {
++        if (sink->formats[i]->encoding == PA_ENCODING_EAC3_IEC61937)
++            p->hdmi_accepts = true;
++    }
++}
++
+ static int control(struct ao *ao, enum aocontrol cmd, void *arg)
+ {
+     struct priv *priv = ao->priv;
+     switch (cmd) {
++    case AOCONTROL_BILISAIL_HDMI_EAC3: {
++        pa_threaded_mainloop_lock(priv->mainloop);
++        uint32_t index = pa_stream_get_device_index(priv->stream);
++        bool known = priv->hdmi_known && priv->hdmi_index == index;
++        *(bool *)arg = known && priv->hdmi_accepts;
++        if (!priv->hdmi_query && index != PA_INVALID_INDEX) {
++            pa_operation *op = pa_context_get_sink_info_by_index(priv->context, index, hdmi_info, priv);
++            if (op) {
++                priv->hdmi_query = true;
++                pa_operation_unref(op);
++            }
++        }
++        pa_threaded_mainloop_unlock(priv->mainloop);
++        return known ? CONTROL_OK : CONTROL_UNKNOWN;
++    }
+     case AOCONTROL_GET_MUTE:
+     case AOCONTROL_GET_VOLUME: {
+         uint32_t devidx = pa_stream_get_index(priv->stream);
+diff --git a/meson.build b/meson.build
+index 656d156..9b22c6e 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1302,7 +1302,7 @@ features += {'egl-wayland': egl_wayland.found()}
+ if features['egl-wayland']
+     dependencies += egl_wayland
+     features += {'gl': true}
+-    sources += files('video/out/opengl/context_wayland.c')
++    sources += files('video/out/opengl/context_wayland.c', 'video/out/opengl/context_bilisail_wayland.c')
+ endif
+ 
+ egl_x11 = get_option('egl-x11').require(
+diff --git a/options/options.c b/options/options.c
+index dcce4a9..064d247 100644
+--- a/options/options.c
++++ b/options/options.c
+@@ -769,6 +769,7 @@ static const m_option_t mp_opts[] = {
+     {"audio-fallback-to-null", OPT_BOOL(ao_null_fallback)},
+     {"audio-stream-silence", OPT_BOOL(audio_stream_silence)},
+     {"audio-wait-open", OPT_FLOAT(audio_wait_open), M_RANGE(0, 60)},
++    {"bilisail-linux-dovi", OPT_BOOL(bilisail_linux_dovi)},
+     {"force-window", OPT_CHOICE(force_vo,
+         {"no", 0}, {"yes", 1}, {"immediate", 2})},
+ 
+diff --git a/options/options.h b/options/options.h
+index 1f8e7cb..41009dd 100644
+--- a/options/options.h
++++ b/options/options.h
+@@ -209,6 +209,7 @@ typedef struct MPOpts {
+     bool ao_null_fallback;
+     bool audio_stream_silence;
+     float audio_wait_open;
++    bool bilisail_linux_dovi;
+     int force_vo;
+     float softvol_volume;
+     int rgain_mode;
+diff --git a/player/command.c b/player/command.c
+index ab2b30c..878ccb1 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -34,6 +34,7 @@
+ #include <libavutil/avstring.h>
+ #include <libavutil/common.h>
+ #include <libavutil/timecode.h>
++#include <libavutil/hash.h>
+ 
+ #include "mpv_talloc.h"
+ #include "client.h"
+@@ -1832,6 +1833,16 @@ static int mp_property_volume_gain(void *ctx, struct m_property *prop,
+     return mp_property_generic_option(mpctx, prop, action, arg);
+ }
+ 
++static int mp_property_hdmi_eac3(void *ctx, struct m_property *prop, int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    bool accepts = false;
++    if (action == M_PROPERTY_GET && (!mpctx->ao ||
++        ao_control(mpctx->ao, AOCONTROL_BILISAIL_HDMI_EAC3, &accepts) != CONTROL_OK))
++        return M_PROPERTY_UNAVAILABLE;
++    return m_property_bool_ro(action, arg, accepts);
++}
++
+ static int mp_property_ao_volume(void *ctx, struct m_property *prop,
+                                  int action, void *arg)
+ {
+@@ -2774,6 +2785,32 @@ static int mp_property_vd_imgparams(void *ctx, struct m_property *prop,
+     return M_PROPERTY_UNAVAILABLE;
+ }
+ 
++// Hash on explicit diagnostic reads only. The PTS and the RPU must come
++// from the same retained VO frame, including when playback is paused.
++static int mp_property_bilisail_dovi_frame(void *ctx, struct m_property *prop,
++                                          int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    struct mp_image *img = mpctx->video_out ? vo_get_current_frame(mpctx->video_out) : NULL;
++    const AVBufferRef *rpu = mp_image_mapped_dovi_rpu(img);
++    int ret = M_PROPERTY_UNAVAILABLE;
++    if (rpu) {
++        struct AVHashContext *hash = NULL;
++        if (av_hash_alloc(&hash, "sha256") >= 0) {
++            uint8_t digest[65];
++            av_hash_init(hash);
++            av_hash_update(hash, rpu->data, rpu->size);
++            av_hash_final_hex(hash, digest, sizeof(digest));
++            char result[128];
++            snprintf(result, sizeof(result), "%.6f/%s", img->pts, (char *)digest);
++            ret = m_property_strdup_ro(action, arg, result);
++            av_hash_freep(&hash);
++        }
++    }
++    talloc_free(img);
++    return ret;
++}
++
+ static int mp_property_video_frame_info(void *ctx, struct m_property *prop,
+                                         int action, void *arg)
+ {
+@@ -4793,6 +4830,7 @@ static const struct m_property mp_properties_base[] = {
+     {"mixer-active", mp_property_mixer_active},
+     {"volume", mp_property_volume},
+     {"volume-gain", mp_property_volume_gain},
++    {"bilisail-hdmi-eac3", mp_property_hdmi_eac3},
+     {"ao-volume", mp_property_ao_volume},
+     {"ao-mute", mp_property_ao_mute},
+     {"audio-delay", mp_property_audio_delay},
+@@ -4811,6 +4849,7 @@ static const struct m_property mp_properties_base[] = {
+     {"video-dec-params", mp_property_dec_imgparams},
+     {"video-params", mp_property_vd_imgparams},
+     {"video-frame-info", mp_property_video_frame_info},
++    {"bilisail-dovi-frame", mp_property_bilisail_dovi_frame},
+     M_PROPERTY_ALIAS("video-format", "current-tracks/video/codec"),
+     M_PROPERTY_ALIAS("video-codec", "current-tracks/video/codec-desc"),
+     M_PROPERTY_ALIAS("dwidth", "video-out-params/dw"),
+diff --git a/player/video.c b/player/video.c
+index be4d803..2f8b038 100644
+--- a/player/video.c
++++ b/player/video.c
+@@ -566,6 +566,38 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
+             mp_frame_unref(&frame);
+             return VD_ERROR;
+         }
++        if (img && mpctx->opts->bilisail_linux_dovi &&
++            !mp_image_mapped_dovi_rpu(img) && vo_c->track && vo_c->track->stream && vo_c->track->dec)
++        {
++            struct mp_decoder_wrapper *dec = vo_c->track->dec;
++            char *method = NULL;
++            mp_decoder_wrapper_control(dec, VDCTRL_GET_HWDEC, &method);
++            if (img->params.hw_subfmt || method)
++            {
++                // Reject the incomplete frame before the hardware queue reaches the VO.
++                double pts = hrseek ? hrseek_pts : img->pts;
++                talloc_free(img);
++                MP_WARN(mpctx, "Hardware decoder lost Dolby Vision frame metadata; retrying in software.\n");
++                if (mp_decoder_wrapper_control(dec, VDCTRL_FORCE_HWDEC_FALLBACK,
++                                               NULL) != CONTROL_OK)
++                    return VD_ERROR;
++                mp_output_chain_reset_harder(vo_c->filter);
++                if (mpctx->demuxer && mpctx->demuxer->seekable &&
++                    pts != MP_NOPTS_VALUE && isfinite(pts))
++                    queue_seek(mpctx, MPSEEK_ABSOLUTE, pts * mpctx->play_dir, MPSEEK_EXACT, 0);
++                mp_notify(mpctx, MPV_EVENT_VIDEO_RECONFIG, NULL);
++                mp_wakeup_core(mpctx);
++                return VD_PROGRESS;
++            }
++            const struct mp_image_params *p = &img->params;
++            if (vo_c->track->stream->codec->dv_profile != 8 ||
++                p->color.primaries != PL_COLOR_PRIM_BT_2020 ||
++                (p->repr.sys != PL_COLOR_SYSTEM_BT_2020_NC && p->repr.sys != PL_COLOR_SYSTEM_BT_2020_C) ||
++                (p->color.transfer != PL_COLOR_TRC_PQ && p->color.transfer != PL_COLOR_TRC_HLG)) {
++                talloc_free(img);
++                return VD_ERROR;
++            }
++        }
+         if (img) {
+             double endpts = get_play_end_pts(mpctx);
+             if (endpts != MP_NOPTS_VALUE)
+diff --git a/video/mp_image.c b/video/mp_image.c
+index a90c127..e07f11b 100644
+--- a/video/mp_image.c
++++ b/video/mp_image.c
+@@ -42,6 +42,22 @@
+ #include "sws_utils.h"
+ #include "out/placebo/utils.h"
+ 
++const AVBufferRef *mp_image_mapped_dovi_rpu(const struct mp_image *img)
++{
++    if (!img || !img->dovi || !img->params.repr.dovi ||
++        img->params.repr.sys != PL_COLOR_SYSTEM_DOLBYVISION)
++        return NULL;
++
++    // FFmpeg attaches the unmodified HEVC RPU, independently of the
++    // parsed metadata used for reshaping. Require both on this frame.
++    for (int i = 0; i < img->num_ff_side_data; i++) {
++        const struct mp_ff_side_data *sd = &img->ff_side_data[i];
++        if (sd->type == AV_FRAME_DATA_DOVI_RPU_BUFFER && sd->buf->size > 0)
++            return sd->buf;
++    }
++    return NULL;
++}
++
+ // Determine strides, plane sizes, and total required size for an image
+ // allocation. Returns total size on success, <0 on error. Unused planes
+ // have out_stride/out_plane_size to 0, and out_plane_offset set to -1 up
+diff --git a/video/mp_image.h b/video/mp_image.h
+index f5c1562..1102f88 100644
+--- a/video/mp_image.h
++++ b/video/mp_image.h
+@@ -138,6 +138,9 @@ struct mp_ff_side_data {
+     struct AVBufferRef *buf;
+ };
+ 
++// Original RPU and parsed libplacebo reshape data on this same image.
++const struct AVBufferRef *mp_image_mapped_dovi_rpu(const struct mp_image *img);
++
+ int mp_chroma_div_up(int size, int shift);
+ 
+ int mp_image_get_alloc_size(int imgfmt, int w, int h, int stride_align);
+diff --git a/video/out/gpu/context.c b/video/out/gpu/context.c
+index 60c0641..72fb732 100644
+--- a/video/out/gpu/context.c
++++ b/video/out/gpu/context.c
+@@ -37,7 +37,7 @@
+ extern const struct ra_ctx_fns ra_ctx_glx;
+ extern const struct ra_ctx_fns ra_ctx_x11_egl;
+ extern const struct ra_ctx_fns ra_ctx_drm_egl;
+-extern const struct ra_ctx_fns ra_ctx_wayland_egl;
++extern const struct ra_ctx_fns ra_ctx_wayland_egl, ra_ctx_bilisail_wayland;
+ extern const struct ra_ctx_fns ra_ctx_wgl;
+ extern const struct ra_ctx_fns ra_ctx_angle;
+ extern const struct ra_ctx_fns ra_ctx_dxgl;
+@@ -113,6 +113,7 @@ static const struct ra_ctx_fns *const contexts[] = {
+ #endif
+ #if HAVE_EGL_WAYLAND
+     &ra_ctx_wayland_egl,
++    &ra_ctx_bilisail_wayland,
+ #endif
+ #if HAVE_EGL_X11
+     &ra_ctx_x11_egl,

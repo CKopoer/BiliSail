@@ -14,6 +14,7 @@ import 'player_contract.dart';
 const _channel = MethodChannel('bilisail/hdr_video');
 
 bool get usesAppleMetalOutput => Platform.isIOS || Platform.isMacOS;
+bool get usesPresentationFeedback => usesAppleMetalOutput || Platform.isLinux;
 
 bool hasCompatibleHdrBase({
   required String profile,
@@ -58,10 +59,19 @@ final class NativeHdrOutput {
   bool verified = false;
   final Map<String, String> _original;
 
-  static Future<String?> supportedTransfer(int viewId) async {
+  Future<bool> stillPresented() async =>
+      await _channel.invokeMethod<bool>('matches', {'id': id}) == true;
+
+  static Future<String?> supportedTransfer(
+    int viewId, {
+    String? sourceTransfer,
+  }) async {
     try {
       return await _channel
-          .invokeMethod<String>('supported', {'view': viewId})
+          .invokeMethod<String>('supported', {
+            'view': viewId,
+            'transfer': ?sourceTransfer,
+          })
           .timeout(const Duration(seconds: 2), onTimeout: () => null);
     } on MissingPluginException {
       return null;
@@ -78,8 +88,8 @@ final class NativeHdrOutput {
     required bool dolby,
     required VideoDecodingMode decoding,
     required String profile,
-    void Function(NativeHdrOutput)? mountAppleLayer,
-    VoidCallback? showNegotiatedAppleLayer,
+    void Function(NativeHdrOutput)? mountNativeLayer,
+    VoidCallback? showNegotiatedLayer,
   }) async {
     int? id;
     try {
@@ -128,7 +138,11 @@ final class NativeHdrOutput {
         original['vf'] = player.getProperty('vf');
         await player.native.command(['vf', 'remove', '@bilisail_dovi']);
       }
-      if (Platform.isAndroid || usesAppleMetalOutput) {
+      if (Platform.isLinux) {
+        set('wid', id.toString());
+        if (dolby) set('bilisail-linux-dovi', 'yes');
+        if (decoding == VideoDecodingMode.automatic) set('hwdec', 'auto');
+      } else if (Platform.isAndroid || usesAppleMetalOutput) {
         set('wid', id.toString());
         if (appleDolby &&
             decoding == VideoDecodingMode.automatic &&
@@ -146,10 +160,19 @@ final class NativeHdrOutput {
         set('d3d11-output-format', 'rgb10_a2');
         set('d3d11-composition-size', '${size.width}x${size.height}');
       }
-      set('gpu-api', Platform.isWindows ? 'd3d11' : 'vulkan');
+      set(
+        'gpu-api',
+        Platform.isLinux
+            ? 'opengl'
+            : Platform.isWindows
+            ? 'd3d11'
+            : 'vulkan',
+      );
       set(
         'gpu-context',
-        usesAppleMetalOutput
+        Platform.isLinux
+            ? 'bilisail-wayland'
+            : usesAppleMetalOutput
             ? 'moltenvk'
             : Platform.isAndroid
             ? 'androidvk'
@@ -163,7 +186,7 @@ final class NativeHdrOutput {
       }
       set('target-colorspace-hint', 'yes');
       if (usesAppleMetalOutput) {
-        mountAppleLayer?.call(target);
+        mountNativeLayer?.call(target);
         // A paused frame submitted to an unattached layer may never appear.
         var attached = false;
         for (var i = 0; i < 50 && !attached; i++) {
@@ -192,6 +215,8 @@ final class NativeHdrOutput {
             matrix == 'dolbyvision' ||
             (i >= 60 &&
                 software &&
+                (!Platform.isLinux ||
+                    player.getProperty('hwdec-current') == 'no') &&
                 hasCompatibleHdrBase(
                   profile: profile,
                   matrix: matrix,
@@ -221,11 +246,12 @@ final class NativeHdrOutput {
               break;
             }
           }
-          // Core Animation can drop a fully occluded drawable. Reveal only
-          // color-verified output, then wait for actual presentation.
-          if (usesAppleMetalOutput && !exposed) {
+          // A compositor can discard an occluded drawable. Reveal the
+          // negotiated layer before waiting for presentation feedback.
+          if (usesPresentationFeedback && !exposed) {
             exposed = true;
-            showNegotiatedAppleLayer?.call();
+            if (Platform.isLinux) mountNativeLayer?.call(target);
+            showNegotiatedLayer?.call();
             await WidgetsBinding.instance.endOfFrame.timeout(
               const Duration(milliseconds: 300),
               onTimeout: () {},
@@ -243,7 +269,7 @@ final class NativeHdrOutput {
               await player.native.command(['osd-overlay', overlay, 'none', '']);
             }
           }
-          if (usesAppleMetalOutput &&
+          if (usesPresentationFeedback &&
               await _channel.invokeMethod<bool>('matches', {
                     'id': id,
                     'transfer': transfer,
@@ -257,7 +283,8 @@ final class NativeHdrOutput {
         }
         // Some Android MediaCodec/Vulkan combinations cannot import HDR frames.
         // Retain hardware decode whenever it supplies usable HDR color.
-        if (!appleDolby &&
+        if (!Platform.isLinux &&
+            !appleDolby &&
             i == 30 &&
             !usableColor &&
             player.getProperty('hwdec') != 'no') {
@@ -326,7 +353,7 @@ final class NativeHdrOutput {
           creationParamsCodec: const StandardMessageCodec(),
           hitTestBehavior: PlatformViewHitTestBehavior.transparent,
         ),
-        _ => _WindowsHdrSurface(key: ValueKey(id), target: id),
+        _ => _DesktopHdrSurface(key: ValueKey(id), target: id),
       },
     ),
   );
@@ -353,21 +380,21 @@ Widget buildAndroidDecoderSurface(int id) => PlatformViewLink(
   },
 );
 
-final class _WindowsHdrSurface extends LeafRenderObjectWidget {
-  const _WindowsHdrSurface({super.key, required this.target});
+final class _DesktopHdrSurface extends LeafRenderObjectWidget {
+  const _DesktopHdrSurface({super.key, required this.target});
   final int target;
   @override
   RenderBox createRenderObject(BuildContext context) =>
-      _WindowsHdrBox(target, View.of(context).devicePixelRatio);
+      _DesktopHdrBox(target, View.of(context).devicePixelRatio);
   @override
-  void updateRenderObject(BuildContext context, _WindowsHdrBox renderObject) {
+  void updateRenderObject(BuildContext context, _DesktopHdrBox renderObject) {
     renderObject.dpr = View.of(context).devicePixelRatio;
     renderObject.markNeedsPaint();
   }
 }
 
-final class _WindowsHdrBox extends RenderBox {
-  _WindowsHdrBox(this.target, this.dpr);
+final class _DesktopHdrBox extends RenderBox {
+  _DesktopHdrBox(this.target, this.dpr);
   static int _nextOwner = 0;
   final int placementId = ++_nextOwner;
   final int target;

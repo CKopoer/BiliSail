@@ -1,4 +1,6 @@
 #include "my_application.h"
+#include "linux_media.h"
+#include <gdk/gdkwayland.h>
 
 #include <flutter_linux/flutter_linux.h>
 
@@ -112,6 +114,17 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_show(header_bar);
 
   gtk_window_set_default_size(window, 1280, 720);
+  const bool wayland = GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)));
+  if (wayland) {
+    auto* visual = gdk_screen_get_rgba_visual(gtk_widget_get_screen(GTK_WIDGET(window)));
+    if (visual) gtk_widget_set_visual(GTK_WIDGET(window), visual);
+    gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+    g_autoptr(GtkCssProvider) css = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(css, "window.background { background: transparent; }",
+                                    -1, nullptr);
+    gtk_style_context_add_provider(gtk_widget_get_style_context(GTK_WIDGET(window)),
+                                   GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  }
   // The destroy signal releases this adapter with its native window.
   new WindowGeometry(window);
 
@@ -124,7 +137,7 @@ static void my_application_activate(GApplication* application) {
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  gdk_rgba_parse(&background_color, wayland ? "rgba(0,0,0,0)" : "#000000");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
@@ -136,6 +149,7 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  register_wayland_hdr(view);
   g_autoptr(FlStandardMethodCodec) icon_codec = fl_standard_method_codec_new();
   FlMethodChannel* icon_channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)),
