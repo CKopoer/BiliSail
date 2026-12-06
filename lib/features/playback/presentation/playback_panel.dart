@@ -49,6 +49,8 @@ import 'player_bounds_builder.dart';
 import 'player_control_labels.dart';
 import 'player_loading_indicator.dart';
 import 'casting_dialog.dart';
+import 'casting_player_view.dart';
+import '../domain/casting.dart';
 import '../application/casting_controller.dart';
 import 'player_swipe_controls.dart';
 import 'player_seek_controls.dart';
@@ -99,6 +101,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   late FlutterView _view;
   late final PlaybackShortcutController _shortcuts;
   late final ValueNotifier<AppSettings> _settings;
+  CastingController? _casting;
+  bool _devicePickerOpen = false;
+  final _remote = ValueNotifier<CastingController?>(null);
   final _pageCommands = ValueNotifier<PlaybackPageCommands?>(null);
   final _navigation = ValueNotifier<PlaybackNavigation?>(null);
   final _danmakuDraft = TextEditingController();
@@ -165,7 +170,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _shortcuts = PlaybackShortcutController(
       session: _session,
       settings: () => widget.settings.shortcuts,
-      active: () => mounted && _active,
+      active: () => mounted && _active && _remote.value == null,
       fullscreen: () => _fullScreen || _miniPlayer,
       toggleFullscreen: () {
         if (_miniPlayer) {
@@ -302,6 +307,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   }
 
   void _onPlaybackCompleted() {
+    if (_remote.value != null) return;
     if (!_isFeatured &&
         widget.target == null &&
         widget.detail?.isInteractive == true) {
@@ -429,6 +435,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final featured = _featuredInline;
     if (featured != null) scheduleMicrotask(() => featured.setSuspended(false));
     _panelPicture.dispose();
+    _casting?.removeListener(_syncCasting);
+    _casting?.dispose();
+    _session.setRemotePlayback(this, false);
+    _remote.dispose();
     _shortcuts.dispose();
     _session.detach(this);
     _settings.dispose();
@@ -833,6 +843,169 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _deviceOrientationSubscription = null;
   }
 
+  Future<void> _openCasting(BuildContext origin) async {
+    if (!mounted || !_active || _devicePickerOpen) return;
+    final request = castRequestFor(_session);
+    if (request == null) return;
+    _shortcuts.cancel();
+    var controller = _casting;
+    if (controller == null || !controller.isCasting || controller.invalidated) {
+      controller?.removeListener(_syncCasting);
+      controller?.dispose();
+      final generation = _session.sourceGeneration;
+      final epoch = _session.sessionEpoch();
+      controller = CastingController(
+        request: request,
+        initialRequest: () => castRequestFor(_session),
+        title: _session.title,
+        mediaRepository: ref.read(castMediaRepositoryProvider),
+        deviceRepository: ref.read(castDeviceRepositoryFactoryProvider)(),
+        source: _session,
+        isCurrent: () =>
+            mounted &&
+            _session.ownsPlayback(this) &&
+            _session.sourceGeneration == generation &&
+            _session.sessionEpoch() == epoch,
+        pauseLocal: _session.pause,
+        trackLifetime: ref.read(castLifetimeTrackerProvider),
+        onCompleted: _onCastingCompleted,
+      );
+      _casting = controller;
+      controller.addListener(_syncCasting);
+    }
+    _devicePickerOpen = true;
+    try {
+      unawaited(controller.search());
+      await showCastingDialog(origin, controller);
+    } finally {
+      if (mounted && identical(_casting, controller)) controller.closePicker();
+      _devicePickerOpen = false;
+    }
+  }
+
+  void _syncCasting() {
+    final controller = _casting;
+    final active =
+        controller != null && controller.isCasting && !controller.invalidated
+        ? controller
+        : null;
+    if (_remote.value == active) return;
+    final lostControl =
+        active == null &&
+        controller != null &&
+        !controller.invalidated &&
+        !_devicePickerOpen;
+    final message = lostControl ? controller.message : null;
+    if (_active && message != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _active && _remote.value == null) {
+          showAppNotice(context, message);
+        }
+      });
+    }
+    _remote.value = active;
+    _session.setRemotePlayback(this, active != null);
+    _syncFeaturedSurface();
+  }
+
+  Future<void> _onCastingCompleted(CastMediaRequest current) async {
+    final controller = _remote.value;
+    if (controller == null ||
+        current.isLive ||
+        controller.receiverOwnsContinuousPlayback ||
+        (_session.detail?.isInteractive == true &&
+            _session.detail?.summary.id.value == current.bvid)) {
+      return;
+    }
+    final generation = controller.generation;
+    final settings = widget.settings;
+    final mode = settings.playbackMode;
+    bool valid() =>
+        mounted &&
+        identical(_remote.value, controller) &&
+        controller.generation == generation &&
+        !controller.busy &&
+        _session.canAutoAdvance &&
+        widget.settings.playbackMode == mode &&
+        controller.transport == CastingTransport.ended &&
+        settings.continuousPlayback == widget.settings.continuousPlayback &&
+        settings.continuousRelatedPlayback ==
+            widget.settings.continuousRelatedPlayback;
+    if (!valid() || mode == PlaybackMode.pause) return;
+    final episodes = _pageCommands.value?.castingEpisodes;
+    final target =
+        mode == PlaybackMode.singleLoop ||
+            (mode == PlaybackMode.listLoop && episodes == null)
+        ? (request: current, title: controller.title)
+        : await episodes?.next(
+            current,
+            mode: mode,
+            continuousPlayback: settings.continuousPlayback,
+            continuousRelatedPlayback: settings.continuousRelatedPlayback,
+            isCurrent: valid,
+          );
+    if (target == null || !valid()) return;
+    await controller.replaceMedia(
+      target.request.copyWith(position: Duration.zero),
+      target.title,
+      expectedGeneration: generation,
+    );
+  }
+
+  Future<CommandOutcome> _playerShortcut(
+    ShortcutAction action,
+    InputStroke stroke,
+  ) async {
+    final remote = _remote.value;
+    if (remote == null) return _shortcuts.execute(action, stroke);
+    if (!_active || stroke.phase != InputPhase.down) return CommandOutcome.noOp;
+    switch (action) {
+      case ShortcutAction.fullscreen:
+        await (_fullScreen ? _exitFullScreen() : _enterFullScreen());
+      case ShortcutAction.exitFullscreen when _fullScreen:
+        await _exitFullScreen();
+      case ShortcutAction.playPause when !remote.busy:
+        await remote.control(
+          remote.transport == CastingTransport.playing
+              ? CastCommand.pause
+              : CastCommand.play,
+        );
+      case ShortcutAction.seekBack ||
+              ShortcutAction.seekForward ||
+              ShortcutAction.seekLarge
+          when !remote.busy && remote.canSeek:
+        final position = remote.position;
+        if (position == null) return CommandOutcome.noOp;
+        final seconds = widget.settings.shortcuts.seekSeconds;
+        final step = switch (action) {
+          ShortcutAction.seekBack => -seconds,
+          ShortcutAction.seekForward => seconds,
+          _ => 90,
+        };
+        await remote.seek(
+          Duration(seconds: math.max(0, position.inSeconds + step)),
+        );
+      default:
+        return CommandOutcome.noOp;
+    }
+    return CommandOutcome.completed;
+  }
+
+  Widget _castOrLocal({required bool fullScreen, required Widget child}) =>
+      ValueListenableBuilder<CastingController?>(
+        valueListenable: _remote,
+        child: child,
+        builder: (context, controller, local) => controller == null || !_active
+            ? local!
+            : CastingPlayerView(
+                controller: controller,
+                pageCommands: _pageCommands,
+                fullScreen: fullScreen,
+                onDevices: () => unawaited(_openCasting(context)),
+                onFullScreen: fullScreen ? _exitFullScreen : _enterFullScreen,
+              ),
+      );
+
   void _syncPicture() {
     if (_pictureGeneration != _session.sourceGeneration || _session.audioOnly) {
       _pictureGeneration = _session.sourceGeneration;
@@ -920,7 +1093,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
               listenable: _session,
               builder: (_, child) => MobilePlaybackStatusBar(
                 enabled: true,
-                fullScreenVideo: !_session.audioOnly,
+                fullScreenVideo:
+                    !_session.audioOnly && !_session.isCastingRemotely,
                 builder: (_) => child!,
               ),
               child: _fullScreenPage(
@@ -931,35 +1105,39 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                   brightness: Brightness.dark,
                   child: Dialog.fullscreen(
                     backgroundColor: Colors.black,
-                    child: _PlayerView(
-                      session: _session,
-                      settings: _settings,
-                      controlsVisible: _controlsVisible,
-                      picture: _picture,
-                      shortcuts: _shortcuts,
-                      onToggleComments: () => widget.onToggleComments(),
-                      danmakuComposerBuilder:
-                          widget.danmakuComposerBuilder == null
-                          ? null
-                          : (context) => _buildDanmakuComposer(context),
-                      danmakuOverlayBuilder:
-                          widget.danmakuOverlayBuilder == null
-                          ? null
-                          : (context) =>
-                                widget.danmakuOverlayBuilder?.call(context) ??
-                                const SizedBox.shrink(),
-                      pageCommands: _pageCommands,
-                      navigation: _navigation,
-                      onNavigate: _navigateFromPlayer,
+                    child: _castOrLocal(
                       fullScreen: true,
-                      onFullScreen: () {
-                        if (identical(
-                          _fullScreenRoute,
-                          ModalRoute.of(dialogContext),
-                        )) {
-                          unawaited(_exitFullScreen());
-                        }
-                      },
+                      child: _PlayerView(
+                        onCast: _openCasting,
+                        session: _session,
+                        settings: _settings,
+                        controlsVisible: _controlsVisible,
+                        picture: _picture,
+                        shortcuts: _shortcuts,
+                        onToggleComments: () => widget.onToggleComments(),
+                        danmakuComposerBuilder:
+                            widget.danmakuComposerBuilder == null
+                            ? null
+                            : (context) => _buildDanmakuComposer(context),
+                        danmakuOverlayBuilder:
+                            widget.danmakuOverlayBuilder == null
+                            ? null
+                            : (context) =>
+                                  widget.danmakuOverlayBuilder?.call(context) ??
+                                  const SizedBox.shrink(),
+                        pageCommands: _pageCommands,
+                        navigation: _navigation,
+                        onNavigate: _navigateFromPlayer,
+                        fullScreen: true,
+                        onFullScreen: () {
+                          if (identical(
+                            _fullScreenRoute,
+                            ModalRoute.of(dialogContext),
+                          )) {
+                            unawaited(_exitFullScreen());
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -1040,7 +1218,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     if (!_active || _miniPlayer || _fullScreen || _session.media == null) {
       return;
     }
-    if (_miniRequest != null) return;
+    if (_miniRequest != null || _remote.value != null) return;
     if (_session.audioOnly) {
       showAppNotice(context, '请先退出听视频，再打开小窗');
       return;
@@ -1179,7 +1357,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     // the new owner before the next painted frame, outside the build stack.
     scheduleMicrotask(() {
       if (mounted && identical(inline, _featuredInline)) {
-        inline.setSuspended(_fullScreen || _miniPlayer);
+        inline.setSuspended(
+          _fullScreen || _miniPlayer || _remote.value != null,
+        );
       }
     });
   }
@@ -1199,7 +1379,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       },
       commands: {
         for (final action in _shortcuts.capabilities)
-          action: (stroke) => _shortcuts.execute(action, stroke),
+          action: (stroke) => _playerShortcut(action, stroke),
         ShortcutAction.toggleMiniPlayer: _toggleMiniPlayer,
         ShortcutAction.returnToBrowser: (stroke) {
           final navigation = _navigation.value;
@@ -1228,23 +1408,27 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       },
       child: _fullScreen || _miniPlayer
           ? const ColoredBox(color: Colors.black)
-          : _PlayerView(
-              session: _session,
-              settings: _settings,
-              controlsVisible: _controlsVisible,
-              picture: _picture,
-              shortcuts: _shortcuts,
-              onToggleComments: widget.onToggleComments,
-              danmakuComposerBuilder: widget.danmakuComposerBuilder == null
-                  ? null
-                  : _buildDanmakuComposer,
-              danmakuOverlayBuilder: widget.danmakuOverlayBuilder,
-              onFullScreen: _enterFullScreen,
-              pageCommands: _pageCommands,
-              navigation: _navigation,
-              onNavigate: _navigateFromPlayer,
+          : _castOrLocal(
               fullScreen: false,
-              active: _active && _surfaceReady,
+              child: _PlayerView(
+                onCast: _openCasting,
+                session: _session,
+                settings: _settings,
+                controlsVisible: _controlsVisible,
+                picture: _picture,
+                shortcuts: _shortcuts,
+                onToggleComments: widget.onToggleComments,
+                danmakuComposerBuilder: widget.danmakuComposerBuilder == null
+                    ? null
+                    : _buildDanmakuComposer,
+                danmakuOverlayBuilder: widget.danmakuOverlayBuilder,
+                onFullScreen: _enterFullScreen,
+                pageCommands: _pageCommands,
+                navigation: _navigation,
+                onNavigate: _navigateFromPlayer,
+                fullScreen: false,
+                active: _active && _surfaceReady,
+              ),
             ),
     ),
   );
@@ -1286,6 +1470,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 class _PlayerView extends StatefulWidget {
   const _PlayerView({
     required this.session,
+    required this.onCast,
     required this.settings,
     required this.controlsVisible,
     required this.picture,
@@ -1301,6 +1486,7 @@ class _PlayerView extends StatefulWidget {
     this.danmakuOverlayBuilder,
   });
   final PlaybackSession session;
+  final Future<void> Function(BuildContext) onCast;
   final ValueListenable<AppSettings> settings;
   final ValueNotifier<bool> controlsVisible;
   final PlayerPictureController picture;
@@ -2519,6 +2705,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                       visible: controls,
                                       retainDynamicPress: true,
                                       child: _PlayerTopBar(
+                                        onCast: () =>
+                                            unawaited(widget.onCast(context)),
                                         navigation: widget.navigation,
                                         workspaceNavigationOverride:
                                             workspaceNavigationOverride,
@@ -4332,6 +4520,7 @@ class _PlayerRateButton extends StatelessWidget {
 class _PlayerTopBar extends StatelessWidget {
   const _PlayerTopBar({
     required this.navigation,
+    required this.onCast,
     required this.workspaceNavigationOverride,
     required this.onRestoreFeaturedBottomNavigation,
     required this.onOpenDetails,
@@ -4353,7 +4542,7 @@ class _PlayerTopBar extends StatelessWidget {
   final bool smallWindow;
   final bool showSleepTimer;
   final ValueChanged<bool> onMenuChanged;
-  final VoidCallback onMore;
+  final VoidCallback onMore, onCast;
   final bool fullScreen;
   final VoidCallback onExitFullScreen;
   final ValueChanged<VoidCallback> onNavigate;
@@ -4463,11 +4652,7 @@ class _PlayerTopBar extends StatelessWidget {
                 ),
               ),
             if (castRequestFor(session) != null)
-              _action(
-                '投屏',
-                Icons.cast_rounded,
-                () => unawaited(showCastingDialog(context, session)),
-              ),
+              _action('投屏', Icons.cast_rounded, onCast),
             if (session.canListen)
               _action(
                 '听视频',

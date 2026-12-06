@@ -1,0 +1,460 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/playback_navigation.dart';
+import '../../../shared/ui/playback_page_commands.dart';
+import '../../../shared/ui/playback_sidebar_toggle.dart';
+import '../application/casting_controller.dart';
+import '../domain/casting.dart';
+import 'playback_timeline_bar.dart' show formatPlaybackTime;
+import 'player_control_labels.dart';
+
+/// Inline and fullscreen presentations use the same page-owned receiver.
+class CastingPlayerView extends StatefulWidget {
+  const CastingPlayerView({
+    super.key,
+    required this.controller,
+    required this.pageCommands,
+    required this.fullScreen,
+    required this.onFullScreen,
+    required this.onDevices,
+  });
+  final CastingController controller;
+  final ValueListenable<PlaybackPageCommands?> pageCommands;
+  final bool fullScreen;
+  final VoidCallback onFullScreen, onDevices;
+
+  @override
+  State<CastingPlayerView> createState() => _CastingPlayerViewState();
+}
+
+class _CastingPlayerViewState extends State<CastingPlayerView> {
+  ModalRoute<void>? _episodesRoute;
+
+  @override
+  void dispose() {
+    final route = _episodesRoute;
+    scheduleMicrotask(() {
+      if (route != null && route.isActive) route.navigator?.removeRoute(route);
+    });
+    super.dispose();
+  }
+
+  Future<void> _openEpisodes() async {
+    final controller = widget.controller;
+    final request = controller.request;
+    final generation = controller.generation;
+    final container = ProviderScope.containerOf(context);
+    bool current() =>
+        mounted &&
+        controller.isCasting &&
+        !controller.invalidated &&
+        controller.generation == generation;
+    void dismissStale() {
+      final route = _episodesRoute;
+      if (!current() && route != null && route.isActive) {
+        scheduleMicrotask(() {
+          if (route.isActive) route.navigator?.removeRoute(route);
+        });
+      }
+    }
+
+    controller.addListener(dismissStale);
+    try {
+      await showAppDialog<void>(
+        context: context,
+        builder: (context) {
+          _episodesRoute = ModalRoute.of<void>(context);
+          return UncontrolledProviderScope(
+            container: container,
+            child: Dialog(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 440,
+                  maxHeight: 560,
+                ),
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('投屏选集'),
+                      trailing: IconButton(
+                        tooltip: '关闭选集',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                    Expanded(
+                      child: ValueListenableBuilder(
+                        valueListenable: widget.pageCommands,
+                        builder: (_, commands, _) =>
+                            commands?.castingEpisodes?.picker(request, (
+                              episode,
+                            ) {
+                              if (!current() ||
+                                  controller.busy ||
+                                  ModalRoute.of(context)?.isCurrent != true) {
+                                return;
+                              }
+                              Navigator.of(context).pop();
+                              unawaited(
+                                controller.replaceMedia(
+                                  episode.request,
+                                  episode.title,
+                                  expectedGeneration: generation,
+                                ),
+                              );
+                            }) ??
+                            const Center(child: Text('暂无其他选集')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      controller.removeListener(dismissStale);
+      _episodesRoute = null;
+    }
+  }
+
+  CastingController get controller => widget.controller;
+  bool get ready => !controller.busy && !controller.invalidated;
+
+  Future<void> _toggleDanmaku() async {
+    if (controller.canSetReceiverDanmaku) {
+      await controller.setReceiverDanmaku(
+        controller.receiverDanmakuEnabled != true,
+      );
+      return;
+    }
+    await controller.enableReceiverDanmaku();
+  }
+
+  Widget _header(CastDevice device, bool compact) {
+    final nav = PlaybackNavigation.maybeOf(context);
+    return Row(
+      children: [
+        if (nav case PlaybackNavigation(showInPlayer: true, :final onBack)
+            when !widget.fullScreen)
+          PlaybackBackButton(onPressed: onBack),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: ready ? widget.onDevices : null,
+              icon: const Icon(Icons.cast_connected_rounded, size: 20),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      device.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(Icons.expand_more_rounded, size: 16),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (compact)
+          IconButton(
+            tooltip: '结束投屏',
+            onPressed: ready
+                ? () => controller.control(CastCommand.stop)
+                : null,
+            icon: const Icon(Icons.stop_circle_outlined),
+          )
+        else
+          TextButton(
+            onPressed: ready
+                ? () => controller.control(CastCommand.stop)
+                : null,
+            child: const Text('结束投屏'),
+          ),
+        const PlaybackSidebarToggle(),
+        IconButton(
+          tooltip: widget.fullScreen ? '退出全屏' : '全屏',
+          onPressed: widget.onFullScreen,
+          icon: Icon(
+            widget.fullScreen
+                ? Icons.fullscreen_exit_rounded
+                : Icons.fullscreen_rounded,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _nowPlaying(ThemeData theme, {required bool expanded}) {
+    final status = switch (controller.transport) {
+      CastingTransport.playing => controller.request.isLive ? '直播投屏中' : '正在投屏',
+      CastingTransport.paused => '投屏已暂停',
+      CastingTransport.ended => '播放完毕',
+      CastingTransport.stopped => '电视已停止播放',
+      CastingTransport.transitioning => '电视正在准备播放',
+      null => '正在连接电视',
+    };
+    return Column(
+      children: [
+        if (expanded)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Icon(
+              Icons.connected_tv_rounded,
+              size: 44,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        Text(
+          widget.pageCommands.value?.castingEpisodes?.titleFor(
+                controller.request,
+              ) ??
+              controller.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleMedium,
+        ),
+        Text(
+          controller.receiverOwnsContinuousPlayback &&
+                  !controller.request.isLive
+              ? '$status · 连播由电视控制'
+              : status,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        if (controller.message case final message?)
+          Text(
+            message,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        if (controller.canDisconnectLocally)
+          TextButton(
+            onPressed: controller.disconnect,
+            child: const Text('仅断开控制（电视可能继续播放）'),
+          ),
+      ],
+    );
+  }
+
+  Widget _qualityMenu(ThemeData theme) {
+    final options = controller.qualities;
+    final quality = controller.quality;
+    String labelFor(CastQuality item) =>
+        !controller.request.isLive && item.label == '${item.quality}'
+        ? playbackQualityLabel(item.quality)
+        : item.label;
+    final selected = options
+        .where((item) => item.quality == quality)
+        .firstOrNull;
+    final enabled = ready && controller.canChangeQuality;
+    final generation = controller.generation;
+    return PopupMenuButton<int>(
+      tooltip: '投屏清晰度',
+      enabled: enabled,
+      onSelected: (value) {
+        if (mounted && generation == controller.generation) {
+          unawaited(controller.changeQuality(value));
+        }
+      },
+      itemBuilder: (_) => [
+        for (final item in options)
+          CheckedPopupMenuItem(
+            value: item.quality,
+            checked: item.quality == quality,
+            child: Text(labelFor(item)),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        child: Text(
+          selected == null
+              ? (quality == null ? '清晰度' : playbackQualityLabel(quality))
+              : labelFor(selected),
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: enabled ? theme.colorScheme.primary : theme.disabledColor,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _controls(ThemeData theme, bool compact) {
+    final playing = controller.transport == CastingTransport.playing;
+    final activeDanmaku = controller.receiverDanmakuEnabled == true;
+    final danmakuAvailable =
+        controller.canSetReceiverDanmaku || controller.canEnableReceiverDanmaku;
+    return Column(
+      children: [
+        if (!controller.request.isLive)
+          _RemoteTimeline(
+            key: ValueKey(controller.generation),
+            position: controller.position,
+            duration: controller.duration,
+            onSeek: ready && controller.canSeek ? controller.seek : null,
+          ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Wrap(
+            spacing: compact ? 2 : 10,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              IconButton.filled(
+                tooltip: playing ? '暂停投屏' : '继续投屏',
+                onPressed: ready
+                    ? () => controller.control(
+                        playing ? CastCommand.pause : CastCommand.play,
+                      )
+                    : null,
+                icon: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+              Tooltip(
+                message: danmakuAvailable
+                    ? (activeDanmaku ? '关闭电视弹幕' : '开启电视弹幕')
+                    : '此设备未提供电视弹幕',
+                child: TextButton.icon(
+                  onPressed: ready && danmakuAvailable ? _toggleDanmaku : null,
+                  icon: Icon(
+                    activeDanmaku
+                        ? Icons.subtitles_rounded
+                        : Icons.subtitles_off_outlined,
+                    size: 18,
+                  ),
+                  label: const Text('弹幕'),
+                ),
+              ),
+              _qualityMenu(theme),
+              if (widget.pageCommands.value?.castingEpisodes?.canPick(
+                    controller.request,
+                  ) ==
+                  true)
+                TextButton.icon(
+                  onPressed: ready ? _openEpisodes : null,
+                  icon: const Icon(Icons.video_library_outlined, size: 18),
+                  label: const Text('选集'),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      key: const ValueKey('casting-player-view'),
+      color: theme.colorScheme.surfaceContainer,
+      child: SafeArea(
+        top: widget.fullScreen,
+        bottom: widget.fullScreen,
+        left: widget.fullScreen,
+        right: widget.fullScreen,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([controller, widget.pageCommands]),
+          builder: (context, _) {
+            final device = controller.selected;
+            if (device == null) return const SizedBox.expand();
+            return LayoutBuilder(
+              builder: (context, bounds) {
+                final compact = bounds.maxWidth < 420;
+                return SingleChildScrollView(
+                  primary: false,
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: bounds.maxHeight),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _header(device, compact),
+                        _nowPlaying(theme, expanded: bounds.maxHeight > 290),
+                        _controls(theme, compact),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _RemoteTimeline extends StatefulWidget {
+  const _RemoteTimeline({
+    super.key,
+    required this.position,
+    required this.duration,
+    required this.onSeek,
+  });
+  final Duration? position, duration;
+  final ValueChanged<Duration>? onSeek;
+
+  @override
+  State<_RemoteTimeline> createState() => _RemoteTimelineState();
+}
+
+class _RemoteTimelineState extends State<_RemoteTimeline> {
+  double? _dragging;
+
+  @override
+  Widget build(BuildContext context) {
+    final maximum = widget.duration?.inSeconds ?? 0;
+    final position = _dragging?.round() ?? widget.position?.inSeconds;
+    final enabled = widget.onSeek != null && maximum > 0;
+    final labelStyle = Theme.of(context).textTheme.labelSmall;
+    return Row(
+      children: [
+        Text(
+          position == null
+              ? '--:--'
+              : formatPlaybackTime(Duration(seconds: position)),
+          style: labelStyle,
+        ),
+        Expanded(
+          child: Slider(
+            semanticFormatterCallback: (value) =>
+                formatPlaybackTime(Duration(seconds: value.round())),
+            value: (position ?? 0).clamp(0, maximum).toDouble(),
+            max: maximum > 0 ? maximum.toDouble() : 1,
+            onChanged: enabled
+                ? (value) => setState(() => _dragging = value)
+                : null,
+            onChangeEnd: enabled
+                ? (value) {
+                    setState(() => _dragging = null);
+                    widget.onSeek?.call(Duration(seconds: value.round()));
+                  }
+                : null,
+          ),
+        ),
+        Text(
+          maximum > 0
+              ? formatPlaybackTime(Duration(seconds: maximum))
+              : '--:--',
+          style: labelStyle,
+        ),
+      ],
+    );
+  }
+}

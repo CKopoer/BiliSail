@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../domain/app_failure.dart';
 import '../../../core/platform/casting_support.dart';
+import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../domain/casting.dart';
 import '../domain/content_playback.dart';
@@ -61,59 +61,110 @@ CastMediaRequest? castRequestFor(PlaybackSession session) {
   };
 }
 
-enum CastingTransport { playing, paused, stopped }
+enum CastingTransport { playing, paused, stopped, transitioning, ended }
 
 class CastingController extends ChangeNotifier {
   CastingController({
-    required this.request,
-    required this.title,
+    required CastMediaRequest request,
+    required String title,
     required this.mediaRepository,
     required this.deviceRepository,
     required this.pauseLocal,
     required this.isCurrent,
     required this.source,
     required void Function() Function(RequestCancellation) trackLifetime,
-  }) {
+    this.initialRequest,
+    this.onCompleted,
+    this.pollInterval = const Duration(seconds: 1),
+    Duration Function()? monotonicNow,
+  }) : _initialRequest = request,
+       _initialTitle = title,
+       _now = monotonicNow ?? _monotonicClock() {
     _untrack = trackLifetime(_lifetime);
     _lifetime.onCancel(_invalidate);
     source.addListener(_sourceChanged);
   }
-  final CastMediaRequest request;
-  final String title;
+
+  final CastMediaRequest _initialRequest;
+  final String _initialTitle;
+  final CastMediaRequest? Function()? initialRequest;
   final CastMediaRepository mediaRepository;
   final CastDeviceRepository deviceRepository;
   final Future<void> Function() pauseLocal;
   final bool Function() isCurrent;
   final Listenable source;
+  final Future<void> Function(CastMediaRequest)? onCompleted;
+  final Duration pollInterval;
+  final Duration Function() _now;
   final _lifetime = RequestCancellation();
   late final void Function() _untrack;
-  RequestCancellation? _search, _operation;
+  RequestCancellation? _search, _operation, _poll;
+  Timer? _pollTimer;
+  bool _pickerOperation = false, _stopUnconfirmed = false;
+  int _generation = 0, _failedPolls = 0;
+  int? _preferredQuality;
+  String? _pollMessage;
+
+  static Duration Function() _monotonicClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
+
   final _devices = <String, CastDevice>{};
   List<CastDevice> get devices => List.unmodifiable(_devices.values);
-  CastDevice? selected;
-  CastingTransport? transport;
-  bool _televisionDanmaku = false, _selectedReceiverResolves = false;
-  bool get televisionDanmaku => _televisionDanmaku;
+  _CastHandoff? _handoff;
+  CastDevice? get selected => _handoff?.device;
+  CastMediaRequest get request => _handoff?.request ?? _initialRequest;
+  String get title => _handoff?.title ?? _initialTitle;
+  CastingTransport? get transport => _handoff?.transport;
+  Duration? get position => _handoff?.position;
+  Duration? get duration => _handoff?.duration;
+  int? get quality => _handoff?.quality;
+  List<CastQuality> get qualities => _handoff?.qualities ?? const [];
+  bool get isCasting => _handoff != null;
+  int get generation => _generation;
+  bool get canDisconnectLocally =>
+      isCasting && (_stopUnconfirmed || _failedPolls >= 3);
+  bool get receiverOwnsContinuousPlayback =>
+      _handoff?.media.receiverResolves == true;
+  bool get receiverDanmakuPrepared =>
+      _handoff?.media.receiverDanmaku == true || receiverOwnsContinuousPlayback;
+  bool get canSeek => !request.isLive && _handoff?.canSeek == true;
+  bool get canChangeQuality =>
+      qualities.any((option) => option.quality != quality) &&
+      (receiverOwnsContinuousPlayback ||
+          request.isLive ||
+          position != null && (position == Duration.zero || canSeek));
+  bool get canEnableReceiverDanmaku =>
+      selected?.bilibiliService != null && !receiverDanmakuPrepared;
+  bool get canSetReceiverDanmaku =>
+      selected?.bilibiliService != null && receiverDanmakuPrepared;
+  bool? get receiverDanmakuEnabled => _handoff?.danmakuEnabled;
+
+  bool _receiverResolvesOnConnect = false;
+  bool get receiverResolvesOnConnect => _receiverResolvesOnConnect;
   bool get needsReconnect {
-    final device = selected;
-    return device != null &&
-        _selectedReceiverResolves != _receiverResolvesFor(device);
+    final current = _handoff;
+    return current != null &&
+        current.media.receiverResolves != _receiverResolvesFor(current.device);
   }
 
   bool _receiverResolvesFor(CastDevice device) =>
-      _televisionDanmaku && device.bilibiliService != null;
+      _receiverResolvesOnConnect && device.bilibiliService != null;
 
-  void setTelevisionDanmaku(bool enabled) {
-    if (!_current || busy || enabled == _televisionDanmaku) return;
-    _televisionDanmaku = enabled;
-    message = null;
+  void setReceiverResolvesOnConnect(bool enabled) {
+    if (!_current || busy || enabled == _receiverResolvesOnConnect) return;
+    _receiverResolvesOnConnect = enabled;
+    _message = null;
     _notify();
   }
 
   bool searching = false, busy = false, invalidated = false, _disposed = false;
-  String? message;
+  String? _message;
+  String? get message => _message ?? _pollMessage;
 
   bool get _current => !_disposed && !_lifetime.isCancelled && isCurrent();
+  bool _accept(RequestCancellation token) => _current && !token.isCancelled;
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -123,13 +174,16 @@ class CastingController extends ChangeNotifier {
   }
 
   void _invalidate() {
+    _generation++;
     _search?.cancel();
     _operation?.cancel();
+    _cancelPoll();
     deviceRepository.dispose();
+    _handoff = null;
     invalidated = true;
     searching = false;
     busy = false;
-    message = '播放内容或账号已变化，请关闭后重新打开投屏';
+    _message = '播放内容或账号已变化，请关闭后重新打开投屏';
     _notify();
   }
 
@@ -139,24 +193,24 @@ class CastingController extends ChangeNotifier {
     _search = token;
     _devices.clear();
     searching = true;
-    message = null;
+    _message = null;
     _notify();
     try {
       await for (final device in deviceRepository.discover(
         cancellation: token,
       )) {
-        if (!_current || token.isCancelled) break;
+        if (!_accept(token)) break;
         if (_devices.length < 64 || _devices.containsKey(device.id)) {
           _devices[device.id] = device;
           _notify();
         }
       }
     } on AppFailure catch (error) {
-      if (_current && error.kind != AppFailureKind.cancelled) {
-        message = error.message;
+      if (_accept(token) && error.kind != AppFailureKind.cancelled) {
+        _message = error.message;
       }
     } catch (_) {
-      if (_current) message = '搜索设备失败，请检查网络后重试';
+      if (_accept(token)) _message = '搜索设备失败，请检查网络后重试';
     } finally {
       token.cancel();
       if (identical(_search, token)) {
@@ -167,94 +221,611 @@ class CastingController extends ChangeNotifier {
     }
   }
 
-  Future<void> connect(CastDevice device) => _run((token) async {
+  void closePicker() {
+    _search?.cancel();
+    _search = null;
+    searching = false;
+    if (_pickerOperation && !isCasting) _operation?.cancel();
+    _notify();
+  }
+
+  void disconnect() {
+    if (!isCasting) return;
+    _generation++;
+    _operation?.cancel();
+    _operation = null;
+    _pickerOperation = false;
+    _cancelPoll();
+    _handoff = null;
+    busy = false;
+    _stopUnconfirmed = false;
+    _preferredQuality = null;
+    _pollMessage = null;
+    _message = '已断开投屏控制，电视可能仍在播放';
+    _notify();
+  }
+
+  Future<void> connect(CastDevice device) async {
     final receiverResolves = _receiverResolvesFor(device);
-    if (selected?.id == device.id &&
-        _selectedReceiverResolves == receiverResolves) {
+    final previous = _handoff;
+    if (previous != null &&
+        previous.device.id == device.id &&
+        previous.media.receiverResolves == receiverResolves &&
+        previous.transport != CastingTransport.stopped &&
+        previous.transport != CastingTransport.ended) {
       return;
     }
-    // Resolve again on each selection so an expired signed URL is not reused.
+    final latest = initialRequest;
+    final next = previous == null
+        ? (latest == null ? _initialRequest : latest())
+        : _requestAtRemotePosition(previous);
+    if (next == null) return;
+    await _run((token) async {
+      final changed = await _load(
+        device,
+        next,
+        previous?.title ?? _initialTitle,
+        token,
+        receiverResolves: receiverResolves,
+        includeReceiverDanmaku:
+            !receiverResolves &&
+            device.bilibiliService != null &&
+            previous?.media.receiverDanmaku == true,
+        play: previous?.intendsPlay ?? true,
+        pauseLocalAfterHandoff: true,
+      );
+      if (changed && previous != null) _reportUnconfirmedPosition(previous);
+      return changed;
+    }, picker: previous == null);
+  }
+
+  CastMediaRequest _requestAtRemotePosition(_CastHandoff previous) =>
+      previous.request.copyWith(
+        position:
+            previous.position ??
+            previous.lastConfirmedPosition ??
+            previous.request.position,
+        quality: _preferredQuality ?? previous.quality,
+        danmakuEnabled: previous.danmakuEnabled,
+      );
+
+  void _reportUnconfirmedPosition(_CastHandoff previous) {
+    if (!previous.request.isLive && previous.position == null) {
+      _message ??= '电视的最新播放位置未确认，已尝试从上一次已知位置继续';
+    }
+  }
+
+  Future<bool> replaceMedia(
+    CastMediaRequest next,
+    String title, {
+    int? expectedGeneration,
+  }) async {
+    final current = _handoff;
+    if (current == null ||
+        current.request.isLive ||
+        next.isLive ||
+        expectedGeneration != null && expectedGeneration != generation) {
+      return false;
+    }
+    return _run(
+      (token) => _load(
+        current.device,
+        next.copyWith(
+          quality:
+              _preferredQuality ?? current.quality ?? current.request.quality,
+          danmakuEnabled: current.danmakuEnabled,
+        ),
+        title,
+        token,
+        receiverResolves: current.media.receiverResolves,
+        includeReceiverDanmaku: current.media.receiverDanmaku,
+        play: current.intendsPlay,
+      ),
+    );
+  }
+
+  Future<void> enableReceiverDanmaku() async {
+    final current = _handoff;
+    if (current == null || !canEnableReceiverDanmaku) return;
+    await _run((token) async {
+      final receiverResolves = current.request.isLive;
+      final changed = await _load(
+        current.device,
+        _requestAtRemotePosition(current).copyWith(danmakuEnabled: true),
+        current.title,
+        token,
+        receiverResolves: receiverResolves,
+        includeReceiverDanmaku: !receiverResolves,
+        play: current.intendsPlay,
+      );
+      if (changed && _accept(token)) {
+        _receiverResolvesOnConnect = receiverResolves;
+        _reportUnconfirmedPosition(current);
+      }
+      return changed;
+    });
+  }
+
+  Future<void> setReceiverDanmaku(bool enabled) async {
+    final current = _handoff;
+    if (current == null ||
+        !canSetReceiverDanmaku ||
+        current.danmakuEnabled == enabled) {
+      return;
+    }
+    await _run((token) async {
+      await deviceRepository.setDanmaku(
+        current.device,
+        enabled,
+        cancellation: token,
+      );
+      if (!_accept(token)) return false;
+      current.danmakuEnabled = enabled;
+      return true;
+    });
+  }
+
+  Future<void> changeQuality(int quality) async {
+    final current = _handoff;
+    if (current == null ||
+        !canChangeQuality ||
+        current.quality == quality ||
+        !qualities.any((option) => option.quality == quality)) {
+      return;
+    }
+    if (current.media.receiverResolves) {
+      await _run((token) async {
+        await deviceRepository.setQuality(
+          current.device,
+          quality,
+          cancellation: token,
+        );
+        if (!_accept(token)) return false;
+        _preferredQuality = quality;
+        return true;
+      });
+      return;
+    }
+    await _run((token) async {
+      final changed = await _load(
+        current.device,
+        _requestAtRemotePosition(current).copyWith(quality: quality),
+        current.title,
+        token,
+        receiverResolves: false,
+        includeReceiverDanmaku: current.media.receiverDanmaku,
+        play: current.intendsPlay,
+      );
+      if (changed) _preferredQuality = quality;
+      return changed;
+    });
+  }
+
+  Future<bool> _load(
+    CastDevice device,
+    CastMediaRequest request,
+    String title,
+    RequestCancellation token, {
+    required bool receiverResolves,
+    bool includeReceiverDanmaku = false,
+    required bool play,
+    bool pauseLocalAfterHandoff = false,
+  }) async {
+    // Resolve before stopping the current renderer. A failed read leaves its
+    // transport intact and old signed media addresses are never reused.
     final media = await mediaRepository.resolve(
       request,
       receiverResolves: receiverResolves,
+      includeReceiverDanmaku: includeReceiverDanmaku,
       cancellation: token,
     );
-    if (!_current || token.isCancelled) return;
-    if (selected case final previous?) {
-      await deviceRepository.command(
-        previous,
-        CastCommand.stop,
-        cancellation: token,
-      );
-      if (!_current || token.isCancelled) return;
-      selected = null;
-      transport = null;
+    if (!_accept(token)) return false;
+    if (_handoff case final previous?) {
+      if (previous.transport != CastingTransport.ended &&
+          previous.transport != CastingTransport.stopped) {
+        await _stop(previous.device, token);
+        if (!_accept(token)) return false;
+      }
+      _handoff = null;
     }
     await deviceRepository.setMedia(device, media, title, cancellation: token);
-    if (!_current || token.isCancelled) return;
+    if (!_accept(token)) return false;
     await deviceRepository.command(
       device,
       CastCommand.play,
       cancellation: token,
     );
-    if (!_current || token.isCancelled) return;
-    selected = device;
-    _selectedReceiverResolves = receiverResolves;
-    transport = CastingTransport.playing;
-    await pauseLocal();
-    if (receiverResolves && _current && !token.isCancelled) {
-      // Apply the actual switch as well as the saved preference in metadata.
-      // A settings failure must not erase an already-confirmed media handoff.
+    if (!_accept(token)) return false;
+    final current = _CastHandoff(device, media, title);
+    _handoff = current;
+    _failedPolls = 0;
+    _stopUnconfirmed = false;
+    _pollMessage = null;
+    if (pauseLocalAfterHandoff) await pauseLocal();
+    if (!_accept(token)) return false;
+
+    if (!receiverResolves &&
+        !request.isLive &&
+        request.position > Duration.zero) {
+      try {
+        await deviceRepository.seek(
+          device,
+          request.position,
+          cancellation: token,
+        );
+      } catch (_) {
+        if (_accept(token)) {
+          _message = '投屏已开始，电视未确认恢复到原播放位置';
+        }
+      }
+    }
+    if (!_accept(token)) return false;
+    if (!play) {
+      try {
+        await deviceRepository.command(
+          device,
+          CastCommand.pause,
+          cancellation: token,
+        );
+        if (!_accept(token)) return false;
+        current.transport = CastingTransport.paused;
+        current.intendsPlay = false;
+      } catch (_) {
+        if (_accept(token)) _message = '投屏已开始，电视未确认暂停';
+      }
+    }
+    if ((media.receiverResolves || media.receiverDanmaku) && _accept(token)) {
       try {
         await deviceRepository.setDanmaku(
           device,
           request.danmakuEnabled,
           cancellation: token,
         );
+        if (_accept(token)) current.danmakuEnabled = request.danmakuEnabled;
       } catch (_) {
-        if (_current && !token.isCancelled) {
-          message = '投屏已开始，电视弹幕设置未确认，请使用电视遥控器调整';
+        if (_accept(token)) {
+          _message ??= '投屏已开始，电视弹幕设置未确认，请使用电视遥控器调整';
         }
       }
     }
-  });
+    return _accept(token);
+  }
 
-  Future<void> control(CastCommand command) => _run((token) async {
-    final device = selected;
-    if (device == null) return;
-    await deviceRepository.command(device, command, cancellation: token);
-    if (!_current || token.isCancelled) return;
-    transport = switch (command) {
-      CastCommand.play => CastingTransport.playing,
-      CastCommand.pause => CastingTransport.paused,
-      CastCommand.stop => CastingTransport.stopped,
-    };
-    if (command == CastCommand.stop) selected = null;
-  });
+  Future<void> seek(Duration position) async {
+    final current = _handoff;
+    if (current == null || !canSeek || position < Duration.zero) return;
+    final end = duration;
+    if (end != null && position > end) position = end;
+    await _run((token) async {
+      await deviceRepository.seek(
+        current.device,
+        position,
+        cancellation: token,
+      );
+      if (!_accept(token)) return false;
+      current.position = null;
+      current.needsForwardProgress = true;
+      return true;
+    });
+  }
 
-  Future<void> _run(Future<void> Function(RequestCancellation) action) async {
-    if (!_current || busy) return;
+  Future<void> control(CastCommand command) async {
+    final current = _handoff;
+    if (current == null) return;
+    await _run((token) async {
+      if (command == CastCommand.stop) {
+        await _stop(current.device, token);
+      } else {
+        await deviceRepository.command(
+          current.device,
+          command,
+          cancellation: token,
+        );
+      }
+      if (!_accept(token)) return false;
+      switch (command) {
+        case CastCommand.play:
+          current.transport = CastingTransport.playing;
+          current.intendsPlay = true;
+          current.completionSent = false;
+        case CastCommand.pause:
+          current.transport = CastingTransport.paused;
+          current.intendsPlay = false;
+        case CastCommand.stop:
+          _handoff = null;
+          _pollMessage = null;
+          _preferredQuality = null;
+      }
+      return true;
+    });
+  }
+
+  Future<void> _stop(CastDevice device, RequestCancellation token) async {
+    _stopUnconfirmed = true;
+    await deviceRepository.command(
+      device,
+      CastCommand.stop,
+      cancellation: token,
+    );
+    if (_accept(token)) _stopUnconfirmed = false;
+  }
+
+  Future<bool> _run(
+    Future<bool> Function(RequestCancellation) action, {
+    bool picker = false,
+  }) async {
+    if (!_current || busy) return false;
     final token = RequestCancellation();
     _operation = token;
+    _pickerOperation = picker;
+    _generation++;
+    _handoff?.lastPlaying = null;
+    _cancelPoll();
     busy = true;
-    message = null;
+    _message = null;
     _notify();
     try {
-      await action(token);
+      if (!_accept(token)) return false;
+      return await action(token);
     } on AppFailure catch (error) {
-      if (_current && error.kind != AppFailureKind.cancelled) {
-        message = error.message;
+      if (_accept(token) && error.kind != AppFailureKind.cancelled) {
+        _message = error.message;
       }
+      return false;
     } catch (_) {
-      if (_current) message = '投屏操作失败，请在电视上检查播放状态后重试';
+      if (_accept(token)) _message = '投屏操作失败，请在电视上检查播放状态后重试';
+      return false;
     } finally {
       token.cancel();
       if (identical(_operation, token)) {
         _operation = null;
+        _pickerOperation = false;
         busy = false;
+        _schedulePoll();
         _notify();
       }
     }
+  }
+
+  void _cancelPoll() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _poll?.cancel();
+  }
+
+  void _schedulePoll() {
+    if (!_current ||
+        !isCasting ||
+        busy ||
+        _poll != null ||
+        _pollTimer != null) {
+      return;
+    }
+    final delay = switch (_failedPolls) {
+      0 => pollInterval,
+      1 => pollInterval * 2,
+      2 => pollInterval * 4,
+      _ => const Duration(seconds: 15),
+    };
+    _pollTimer = Timer(delay, () {
+      _pollTimer = null;
+      unawaited(_readRemoteStatus());
+    });
+  }
+
+  Future<void> _readRemoteStatus() async {
+    final current = _handoff;
+    if (!_current || current == null || busy || _poll != null) return;
+    final token = RequestCancellation();
+    final generation = _generation;
+    _poll = token;
+    var completed = false;
+    try {
+      final status = await deviceRepository.readStatus(
+        current.device,
+        receiverResolves: current.media.receiverResolves,
+        includeReceiverDanmaku: current.media.receiverDanmaku,
+        cancellation: token,
+      );
+      if (!_accept(token) || _generation != generation) return;
+      _failedPolls = 0;
+      _pollMessage = null;
+      completed = _applyStatus(current, status);
+    } on AppFailure catch (error) {
+      if (_accept(token) && error.kind != AppFailureKind.cancelled) {
+        _statusReadFailed(current);
+      }
+    } catch (_) {
+      if (_accept(token)) _statusReadFailed(current);
+    } finally {
+      token.cancel();
+      _poll = null;
+      _schedulePoll();
+      _notify();
+    }
+    if (completed && _current && _generation == generation) {
+      try {
+        await onCompleted?.call(current.request);
+      } catch (_) {
+        if (_current && _generation == generation) {
+          _message = '无法继续投屏下一集，请手动选集';
+          _notify();
+        }
+      }
+    }
+  }
+
+  void _statusReadFailed(_CastHandoff current) {
+    current.lastPlaying = null;
+    if (_failedPolls < 3) _failedPolls++;
+    if (_failedPolls == 3) _pollMessage = '暂时无法读取电视播放状态，请检查设备连接';
+  }
+
+  bool _applyStatus(_CastHandoff current, CastRemoteStatus status) {
+    final sameUri =
+        status.currentUri != null && status.currentUri == current.media.uri;
+    if (!current.media.receiverResolves &&
+        status.currentUri != null &&
+        !sameUri) {
+      current.lastPlaying = null;
+      if (current.verifiedUri) {
+        _generation++;
+        _handoff = null;
+        _message = '电视已切换到其他内容，当前投屏已断开';
+      }
+      return false;
+    }
+    if (current.media.receiverResolves) {
+      _updateReceiverIdentity(current, status);
+      current.quality = status.quality ?? current.quality;
+      current.qualities = status.qualities ?? current.qualities;
+    }
+    if (current.media.receiverResolves || current.media.receiverDanmaku) {
+      current.danmakuEnabled = status.danmakuEnabled ?? current.danmakuEnabled;
+    }
+    current.verifiedUri |= sameUri;
+    current.canSeek = status.canSeek;
+    if (status.duration case final total? when total > Duration.zero) {
+      current.duration = total;
+    }
+    final last = current.lastPlaying;
+    final now = _now();
+    final activePosition = status.position;
+    final activeDuration = current.duration;
+    current.lastPlaying = null;
+    if (activePosition != null &&
+        (status.transport == CastTransportState.playing ||
+            status.transport == CastTransportState.paused)) {
+      current.lastConfirmedPosition = activePosition;
+    }
+    switch (status.transport) {
+      case CastTransportState.playing:
+        current.transport = CastingTransport.playing;
+        current.intendsPlay = true;
+        current.position = activePosition ?? current.position;
+        if (sameUri && activePosition != null && activeDuration != null) {
+          _samplePlaying(
+            current,
+            last,
+            position: activePosition,
+            duration: activeDuration,
+            now: now,
+          );
+        }
+      case CastTransportState.paused:
+        current.transport = CastingTransport.paused;
+        current.intendsPlay = false;
+        current.position = activePosition ?? current.position;
+      case CastTransportState.transitioning:
+        current.transport = CastingTransport.transitioning;
+      case CastTransportState.stopped || CastTransportState.noMedia:
+        if (current.transport == CastingTransport.ended) return false;
+        if (!current.completionSent &&
+            !current.needsForwardProgress &&
+            !current.media.receiverResolves &&
+            !current.request.isLive &&
+            (sameUri || status.currentUri == null) &&
+            status.transport == CastTransportState.stopped &&
+            last != null &&
+            current.duration == last.duration &&
+            _reachedEnd(last, activePosition, now)) {
+          current.transport = CastingTransport.ended;
+          current.intendsPlay = true;
+          current.position = last.duration;
+          current.completionSent = true;
+          return true;
+        }
+        current.transport = CastingTransport.stopped;
+        current.position = activePosition;
+      case CastTransportState.unknown:
+        current.position = activePosition ?? current.position;
+    }
+    return false;
+  }
+
+  void _updateReceiverIdentity(_CastHandoff current, CastRemoteStatus status) {
+    final previous = current.request;
+    if (previous.isLive || status.cid == null && status.episodeId == null) {
+      return;
+    }
+    final previousAid =
+        previous.aid ??
+        (identical(previous, current.media.request) ? current.media.aid : null);
+    final sameItem =
+        (status.cid == null || status.cid == previous.cid) &&
+        (status.episodeId == null || status.episodeId == previous.episodeId) &&
+        (status.aid == null || status.aid == previousAid);
+    if (sameItem) return;
+    current.request = CastMediaRequest(
+      aid: status.aid,
+      cid: status.cid,
+      bvid: status.aid != null && status.aid == previousAid
+          ? previous.bvid
+          : null,
+      episodeId: status.episodeId,
+      seasonId: status.seasonId,
+      quality: status.quality ?? previous.quality,
+      speed: previous.speed,
+      danmakuEnabled:
+          status.danmakuEnabled ??
+          current.danmakuEnabled ??
+          previous.danmakuEnabled,
+    );
+    current.title = '电视正在播放其他节目';
+    current.position = null;
+    current.lastConfirmedPosition = null;
+    current.duration = null;
+    current.quality = null;
+    current.qualities = const [];
+    _generation++;
+  }
+
+  void _samplePlaying(
+    _CastHandoff current,
+    _PlayingSample? last, {
+    required Duration position,
+    required Duration duration,
+    required Duration now,
+  }) {
+    var advanced = false;
+    if (last != null && last.duration == duration) {
+      final elapsed = now - last.time;
+      final progress = position - last.position;
+      if (elapsed <= pollInterval * 2) {
+        if (progress.isNegative ||
+            progress > elapsed + const Duration(seconds: 1)) {
+          // An outside seek or a discontinuous read breaks the EOF evidence.
+          current.needsForwardProgress = true;
+          return;
+        }
+        advanced = progress > Duration.zero;
+      }
+    }
+    if (advanced) current.needsForwardProgress = false;
+    current.lastPlaying = _PlayingSample(
+      position: position,
+      duration: duration,
+      time: now,
+      advanced: advanced,
+    );
+  }
+
+  bool _reachedEnd(_PlayingSample last, Duration? position, Duration now) {
+    final remaining = last.duration - last.position;
+    final elapsed = now - last.time;
+    if (elapsed.isNegative || elapsed > pollInterval * 2) return false;
+    if (remaining <= Duration.zero) return true;
+    if (position != null && position >= last.duration) {
+      // RelTime may be reported in whole seconds. A final sample can verify a
+      // small rounding difference, but cannot explain a large forward jump.
+      return remaining <= elapsed + const Duration(seconds: 1);
+    }
+    // Some renderers reset RelTime on STOPPED. Only infer the end when the
+    // immediately preceding samples advanced and elapsed playback covers the
+    // final interval. No inference after paused, missing or unrelated samples.
+    return last.advanced &&
+        (position == null || position == Duration.zero) &&
+        remaining <= elapsed;
   }
 
   @override
@@ -265,4 +836,37 @@ class CastingController extends ChangeNotifier {
     _lifetime.cancel();
     super.dispose();
   }
+}
+
+final class _CastHandoff {
+  _CastHandoff(this.device, this.media, this.title)
+    : request = media.request,
+      quality = media.quality,
+      qualities = media.qualities,
+      duration = media.duration;
+
+  final CastDevice device;
+  final CastMedia media;
+  CastMediaRequest request;
+  String title;
+  int? quality;
+  List<CastQuality> qualities;
+  CastingTransport transport = CastingTransport.playing;
+  Duration? position, duration, lastConfirmedPosition;
+  bool? danmakuEnabled;
+  bool intendsPlay = true, canSeek = false, verifiedUri = false;
+  bool completionSent = false, needsForwardProgress = false;
+  _PlayingSample? lastPlaying;
+}
+
+final class _PlayingSample {
+  const _PlayingSample({
+    required this.position,
+    required this.duration,
+    required this.time,
+    required this.advanced,
+  });
+
+  final Duration position, duration, time;
+  final bool advanced;
 }

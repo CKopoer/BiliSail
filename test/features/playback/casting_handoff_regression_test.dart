@@ -127,11 +127,17 @@ void main() {
                   : seek.toInt();
             }
           }
+          if (action == 'Seek') {
+            expect(value('Unit'), 'REL_TIME');
+            final fields = value('Target').split(':').map(num.parse).toList();
+            televisionPosition = (fields[0] * 3600 + fields[1] * 60 + fields[2])
+                .toInt();
+          }
           message.response.write('<Envelope><${action}Response/></Envelope>');
           await message.response.close();
         });
 
-        controller.setTelevisionDanmaku(enhanced);
+        controller.setReceiverResolvesOnConnect(enhanced);
         await controller.connect(device);
 
         expect(
@@ -155,7 +161,12 @@ void main() {
             'https://cdn.example/video.mp4?sign=fixture',
           );
           expect(metadata, isNot(contains('longDescription')));
-          expect(actions, ['SetAVTransportURI', 'Play']);
+          expect(televisionPosition, request.position.inSeconds);
+          expect(actions, [
+            'SetAVTransportURI',
+            'Play',
+            if (request.position > Duration.zero) 'Seek',
+          ]);
         }
         expect(localPauses, 1);
         expect(controller.message, isNull);

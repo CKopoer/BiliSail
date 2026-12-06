@@ -733,6 +733,16 @@ class PlaybackSession extends ChangeNotifier {
   bool get isRecovering =>
       _recoveryTimer != null || _roomStatusRequest != null || _reopening;
   int get sourceGeneration => _generation;
+  int? _remoteGeneration;
+  bool get isCastingRemotely => _remoteGeneration == _generation;
+
+  /// Keep system and local play commands from starting audio behind the remote.
+  void setRemotePlayback(Object owner, bool enabled) {
+    if (!ownsPlayback(owner) || enabled == isCastingRemotely) return;
+    _remoteGeneration = enabled ? _generation : null;
+    scheduleMicrotask(_notify);
+  }
+
   String get sourceAccountScope => _scope;
   bool get sourceMatchesAccount =>
       _scope == accountScope() && _epoch == sessionEpoch();
@@ -3017,7 +3027,7 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> togglePlaying() async {
-    if (_featuredWaitingForPanel) return;
+    if (isCastingRemotely || _featuredWaitingForPanel) return;
     ++_audioIntentRevision;
     final reclaimFocus = audioFocus != null && !_desiredPlaying;
     _interruptedGeneration = null;
@@ -3066,7 +3076,7 @@ class PlaybackSession extends ChangeNotifier {
 
   /// Idempotent system play commands must never toggle a playing source off.
   Future<void> play() async {
-    if (_featuredWaitingForPanel) return;
+    if (isCastingRemotely || _featuredWaitingForPanel) return;
     final intentChanged = !_desiredPlaying;
     final reclaimFocus = audioFocus != null && intentChanged;
     if (intentChanged) ++_audioIntentRevision;
@@ -3152,7 +3162,7 @@ class PlaybackSession extends ChangeNotifier {
       if (_disposed || generation != _generation) return;
       sleepTimer.checkDeadline();
       if (sleepTimer.elapsed) _desiredPlaying = false;
-      if (!_playbackAllowed || _featuredWaitingForPanel) {
+      if (isCastingRemotely || !_playbackAllowed || _featuredWaitingForPanel) {
         if (engine.currentSnapshot.desiredPlaying ||
             engine.currentSnapshot.phase == PlaybackPhase.playing) {
           await engine.pause();

@@ -7,6 +7,35 @@ import '../../core/input/shortcut_dispatcher.dart';
 import '../../domain/shortcut_command.dart';
 import '../../core/presentation/input_scope.dart';
 import '../../core/presentation/workspace_activity.dart';
+import '../../domain/playback_mode.dart';
+import '../../features/playback/domain/casting.dart';
+
+typedef CastingEpisode = ({CastMediaRequest request, String title});
+
+final class CastingEpisodes {
+  const CastingEpisodes({
+    required this.canPick,
+    required this.titleFor,
+    required this.picker,
+    required this.next,
+  });
+
+  final bool Function(CastMediaRequest current) canPick;
+  final String? Function(CastMediaRequest current) titleFor;
+  final Widget? Function(
+    CastMediaRequest current,
+    ValueChanged<CastingEpisode> onSelect,
+  )
+  picker;
+  final Future<CastingEpisode?> Function(
+    CastMediaRequest current, {
+    required PlaybackMode mode,
+    required bool continuousPlayback,
+    required bool continuousRelatedPlayback,
+    required bool Function() isCurrent,
+  })
+  next;
+}
 
 class PlaybackPageCommands extends StatelessWidget {
   const PlaybackPageCommands({
@@ -21,6 +50,7 @@ class PlaybackPageCommands extends StatelessWidget {
     this.onLoopCompleted,
     this.completedOverlay,
     this.episodePicker,
+    this.castingEpisodes,
     this.toggleDescription,
     this.toggleComments,
   });
@@ -33,6 +63,7 @@ class PlaybackPageCommands extends StatelessWidget {
       onLoopCompleted;
   final Widget? completedOverlay;
   final Widget Function(VoidCallback close)? episodePicker;
+  final CastingEpisodes? castingEpisodes;
   static PlaybackPageCommands? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PageCommands>()?.commands;
   @override

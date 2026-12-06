@@ -9,6 +9,7 @@ VideoSequenceTarget? adjacentVideoSource(
   String cid,
   int direction, {
   WatchLaterQueue? queue,
+  VideoCollection? collection,
   bool reverseQueue = false,
   bool reverseCollection = false,
 }) {
@@ -26,7 +27,7 @@ VideoSequenceTarget? adjacentVideoSource(
     );
     return next == null ? null : (id: next.video.id, cid: null);
   }
-  final entries = video.collection?.entries;
+  final entries = (collection ?? video.collection)?.entries;
   if (entries == null) return null;
   final current = entries.indexWhere((entry) => entry.id == video.summary.id);
   final next = current + (reverseCollection ? -direction : direction);
@@ -39,6 +40,7 @@ VideoSequenceTarget? adjacentVideoSource(
 VideoSequenceTarget? firstVideoSource(
   VideoDetail video, {
   WatchLaterQueue? queue,
+  VideoCollection? collection,
   bool reverseQueue = false,
   bool reverseCollection = false,
 }) {
@@ -49,13 +51,13 @@ VideoSequenceTarget? firstVideoSource(
         : queue.items.firstOrNull;
     return first == null ? null : (id: first.video.id, cid: null);
   }
-  if (video.collection case final collection?) {
-    if (!collection.entries.any((entry) => entry.id == video.summary.id)) {
+  if ((collection ?? video.collection) case final available?) {
+    if (!available.entries.any((entry) => entry.id == video.summary.id)) {
       return null;
     }
     final first = reverseCollection
-        ? collection.entries.lastOrNull
-        : collection.entries.firstOrNull;
+        ? available.entries.lastOrNull
+        : available.entries.firstOrNull;
     return first == null
         ? null
         : (id: first.id, cid: first.parts.firstOrNull?.cid);

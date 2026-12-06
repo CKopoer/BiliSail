@@ -1,3 +1,4 @@
+import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/features/playback/presentation/casting_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,7 @@ void main() {
       h.devices.found = [castDevice('tv', bilibili: true)];
       await h.controller.search();
       await h.controller.connect(h.devices.found.single);
-      h.controller.setTelevisionDanmaku(true);
+      h.controller.setReceiverResolvesOnConnect(true);
       tester.view.physicalSize = const Size(320, 280);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -32,6 +33,7 @@ void main() {
       await tester.tap(reconnect);
       await tester.pumpAndSettle();
       expect(h.media.receiversResolve, [false, true]);
+      await h.controller.control(CastCommand.stop);
       expect(tester.takeException(), isNull);
     },
   );
@@ -49,7 +51,7 @@ void main() {
           home: Scaffold(body: CastingDialog(controller: h.controller)),
         ),
       );
-      final toggle = find.widgetWithText(SwitchListTile, '电视弹幕（实验）');
+      final toggle = find.widgetWithText(SwitchListTile, '由电视取流（实验）');
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       await tester.ensureVisible(find.text('客厅电视 tv'));
       await tester.tap(find.text('客厅电视 tv'));
@@ -69,13 +71,14 @@ void main() {
       await tester.tap(find.text('按当前设置重新投屏'));
       await tester.pumpAndSettle();
       expect(h.media.receiversResolve, [false, true, false]);
+      await h.controller.control(CastCommand.stop);
       expect(tester.takeException(), isNull);
     },
   );
 
   for (final brightness in Brightness.values) {
     testWidgets(
-      'device selection and controls adapt to narrow $brightness dialog',
+      'device selection opens the remote only after handoff on narrow $brightness dialog',
       (tester) async {
         final h = CastingHarness();
         addTearDown(h.dispose);
@@ -84,28 +87,32 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         await h.controller.search();
+        var connected = false;
         await tester.pumpWidget(
           MaterialApp(
             theme: brightness == Brightness.dark
                 ? BiliTheme.dark()
                 : BiliTheme.light(),
-            home: Scaffold(body: CastingDialog(controller: h.controller)),
+            home: Scaffold(
+              body: CastingDialog(
+                controller: h.controller,
+                onConnected: () => connected = true,
+              ),
+            ),
           ),
         );
-        expect(find.text('客厅电视 a'), findsOneWidget);
+        h.devices.failCommand = CastCommand.play;
         await tester.tap(find.text('客厅电视 a'));
         await tester.pumpAndSettle();
-        expect(find.text('正在投屏'), findsOneWidget);
+        expect(connected, isFalse);
+        expect(h.localPauses, 0);
+        h.devices.failCommand = null;
+        await tester.tap(find.text('客厅电视 a'));
+        await tester.pumpAndSettle();
+        expect(connected, isTrue);
         expect(h.localPauses, 1);
-        await tester.tap(find.text('暂停'));
-        await tester.pumpAndSettle();
-        expect(find.text('投屏已暂停'), findsOneWidget);
-        await tester.tap(find.text('继续'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('停止投屏'));
-        await tester.pumpAndSettle();
-        expect(find.text('正在投屏'), findsNothing);
         expect(tester.takeException(), isNull);
+        await h.controller.control(CastCommand.stop);
       },
     );
   }

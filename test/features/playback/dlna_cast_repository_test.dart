@@ -170,6 +170,273 @@ void main() {
   });
 
   test(
+    'standard status and seek use AVTransport without vendor commands',
+    () async {
+      final renderer = await _StatusRenderer.start({
+        'GetTransportInfo': '''
+<CurrentTransportState>PLAYING</CurrentTransportState>
+<CurrentTransportStatus>OK</CurrentTransportStatus>''',
+        'GetPositionInfo': '''
+<TrackURI>https://cdn.example/media.mp4?sign=a%2Bb&amp;deadline=1</TrackURI>
+<TrackDuration>1:02:03.500</TrackDuration>
+<RelTime>0:02:12.125</RelTime>
+<AbsTime>NOT_IMPLEMENTED</AbsTime>''',
+        'GetCurrentTransportActions': '<Actions>Pause, Stop, Seek</Actions>',
+        'Seek': '',
+      });
+      final status = await renderer.repository.readStatus(
+        renderer.device,
+        cancellation: RequestCancellation(),
+      );
+      expect(status.transport, CastTransportState.playing);
+      expect(
+        status.position,
+        const Duration(minutes: 2, seconds: 12, milliseconds: 125),
+      );
+      expect(
+        status.duration,
+        const Duration(hours: 1, minutes: 2, seconds: 3, milliseconds: 500),
+      );
+      expect(
+        status.currentUri,
+        Uri.parse('https://cdn.example/media.mp4?sign=a%2Bb&deadline=1'),
+      );
+      expect(status.canSeek, isTrue);
+      expect(status.quality, isNull);
+      expect(status.qualities, isNull);
+      await renderer.repository.seek(
+        renderer.device,
+        const Duration(hours: 1, minutes: 2, seconds: 3, milliseconds: 500),
+        cancellation: RequestCancellation(),
+      );
+      expect(renderer.messages['Seek']?.path, '/control');
+      expect(renderer.messages['Seek']?.arguments, {
+        'InstanceID': '0',
+        'Unit': 'REL_TIME',
+        'Target': '01:02:03',
+      });
+      expect(
+        renderer.messages.entries.every((e) => e.value.path == '/control'),
+        isTrue,
+      );
+    },
+  );
+
+  test('optional status failures and missing times leave ordinary controls available', () async {
+    final renderer = await _StatusRenderer.start({
+      'GetTransportInfo':
+          '<CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>',
+      'GetPositionInfo':
+          '<RelTime>NOT_IMPLEMENTED</RelTime><AbsTime>00:00:21</AbsTime>'
+          '<TrackDuration>1:67:00</TrackDuration><TrackURI>NOT_IMPLEMENTED</TrackURI>',
+    });
+    final status = await renderer.repository.readStatus(
+      renderer.device,
+      cancellation: RequestCancellation(),
+    );
+    expect(status.transport, CastTransportState.paused);
+    expect(status.position, const Duration(seconds: 21));
+    expect(status.duration, isNull);
+    expect(status.currentUri, isNull);
+    expect(status.canSeek, isFalse);
+    renderer.responses['GetPositionInfo'] =
+        '<RelTime>00:00:21</RelTime><TrackDuration>00:01:00</TrackDuration>';
+    Future<CastRemoteStatus> read() => renderer.repository.readStatus(
+      renderer.device,
+      cancellation: RequestCancellation(),
+    );
+    expect((await read()).canSeek, isTrue);
+    renderer.responses['GetCurrentTransportActions'] =
+        '<Actions>Stop,Play</Actions>';
+    expect((await read()).canSeek, isFalse);
+    renderer.responses['GetTransportInfo'] = '''
+<CurrentTransportState>STOPPED</CurrentTransportState>
+<CurrentTransportStatus>ERROR_OCCURRED</CurrentTransportStatus>''';
+    await expectLater(
+      renderer.repository.readStatus(
+        renderer.device,
+        cancellation: RequestCancellation(),
+      ),
+      throwsA(
+        isA<AppFailure>().having(
+          (failure) => failure.kind,
+          'kind',
+          AppFailureKind.playback,
+        ),
+      ),
+    );
+  });
+
+  test('Nirvana reports actual playback, part and quality before an in-place quality command', () async {
+    final metadata = XmlText(
+      jsonEncode({
+        'playerStatus': 5,
+        'aid': '170001',
+        'cid': '456',
+        'epId': '111',
+        'seasonId': '222',
+        'danmakuStatus': 0,
+        'position': '37',
+        'duration': '95000',
+        'qn': {
+          'currentQn': {'quality': 64},
+          'userDesireQn': 80,
+          'supportQnList': [
+            {'quality': 80, 'description': '1080P & 高清'},
+            {'quality': 64, 'displayDesc': '720P'},
+            {'quality': 120, 'needVip': true},
+            {'quality': 125, 'live_hdr': 1},
+          ],
+        },
+      }),
+    ).toXmlString();
+    final renderer = await _StatusRenderer.start({
+      'GetPlayInfo': '<Content>$metadata</Content>',
+      'SwitchQuality': '',
+    });
+    final status = await renderer.repository.readStatus(
+      renderer.device,
+      receiverResolves: true,
+      cancellation: RequestCancellation(),
+    );
+    expect(status.transport, CastTransportState.paused);
+    expect(status.position, const Duration(seconds: 37));
+    expect(status.duration, const Duration(seconds: 95));
+    expect(status.aid, '170001');
+    expect(status.cid, '456');
+    expect(status.episodeId, '111');
+    expect(status.seasonId, '222');
+    expect(status.danmakuEnabled, isFalse);
+    expect(status.quality, 64);
+    expect(status.qualities?.map((item) => (item.quality, item.label)), [
+      (80, '1080P & 高清'),
+      (64, '720P'),
+      (120, '120'),
+    ]);
+    expect(renderer.messages['GetPlayInfo']?.arguments, {'Params': ''});
+    await renderer.repository.setQuality(
+      renderer.device,
+      80,
+      cancellation: RequestCancellation(),
+    );
+    expect(renderer.messages['SwitchQuality']?.path, '/nirvana');
+    expect(renderer.messages['SwitchQuality']?.arguments, {'Qn': '80'});
+  });
+
+  test(
+    'Nirvana part changes keep their clock and identity in one sample',
+    () async {
+      final renderer = await _StatusRenderer.start({
+        'GetTransportInfo':
+            '<CurrentTransportState>PLAYING</CurrentTransportState>',
+        'GetPositionInfo': '''
+<TrackDuration>00:10:00</TrackDuration>
+<RelTime>00:09:59</RelTime>''',
+        'GetCurrentTransportActions': '<Actions>Seek</Actions>',
+        'GetPlayInfo': '<Content>{"cid":"991","playerStatus":4}</Content>',
+      });
+      Future<CastRemoteStatus> read() => renderer.repository.readStatus(
+        renderer.device,
+        receiverResolves: true,
+        cancellation: RequestCancellation(),
+      );
+      final changing = await read();
+      expect(changing.cid, '991');
+      expect(changing.position, isNull);
+      expect(changing.duration, isNull);
+      expect(changing.canSeek, isFalse);
+
+      renderer.responses['GetPlayInfo'] = '''
+<Content>{"cid":"991","playerStatus":4,"position":1375,"duration":100000}</Content>''';
+      final ready = await read();
+      expect(ready.position, const Duration(milliseconds: 1375));
+      expect(ready.duration, const Duration(seconds: 100));
+      expect(ready.canSeek, isTrue);
+
+      renderer.responses.remove('GetPlayInfo');
+      final fallback = await read();
+      expect(fallback.cid, isNull);
+      expect(fallback.position, const Duration(minutes: 9, seconds: 59));
+    },
+  );
+
+  for (final episodeId in [null, '123']) {
+    test(
+      'direct TV danmaku keeps the signed URI and disables receiver auto-next, ep=$episodeId',
+      () async {
+        final renderer = await _StatusRenderer.start({
+          'SetAVTransportURI': '',
+          'GetTransportInfo':
+              '<CurrentTransportState>PLAYING</CurrentTransportState>',
+          'GetPositionInfo': '''
+<TrackDuration>00:10:00</TrackDuration>
+<RelTime>00:00:20</RelTime>''',
+          'GetCurrentTransportActions': '<Actions>Seek</Actions>',
+          'GetPlayInfo': '''
+<Content>{"cid":"991","playerStatus":5,"position":1375,"duration":100000,"danmakuStatus":1,"qn":{"currentQn":{"quality":120}}}</Content>''',
+        });
+        final uri = Uri.parse(
+          'https://cdn.example/video.mp4?sign=a%2Bb&deadline=1',
+        );
+        await renderer.repository.setMedia(
+          renderer.device,
+          CastMedia(
+            request: CastMediaRequest(
+              aid: '170001',
+              cid: '991',
+              episodeId: episodeId,
+              seasonId: episodeId == null ? null : '456',
+              position: const Duration(seconds: 20),
+              quality: 80,
+            ),
+            quality: 64,
+            uri: uri,
+            receiverDanmaku: true,
+          ),
+          '电视弹幕',
+          cancellation: RequestCancellation(),
+        );
+        final arguments = renderer.messages['SetAVTransportURI']!.arguments;
+        expect(arguments['CurrentURI'], uri.toString());
+        final xml = XmlDocument.parse(arguments['CurrentURIMetaData']!);
+        final elements = xml.descendants.whereType<XmlElement>();
+        expect(
+          elements
+              .singleWhere((element) => element.name.local == 'res')
+              .innerText,
+          uri.toString(),
+        );
+        final payload = decodeCastProjection(
+          elements
+              .singleWhere((element) => element.name.local == 'longDescription')
+              .innerText,
+        );
+        expect(payload['an'], isFalse);
+        expect(payload['io'], isTrue);
+        expect(payload['aid'], 170001);
+        expect(payload['cid'], 991);
+        expect(payload['epId'], episodeId == null ? 0 : 123);
+        expect(payload['ct'], episodeId == null ? 0 : 1);
+        expect(payload['qn'], 64);
+        expect(payload['seekTs'], 0);
+
+        final status = await renderer.repository.readStatus(
+          renderer.device,
+          includeReceiverDanmaku: true,
+          cancellation: RequestCancellation(),
+        );
+        expect(status.transport, CastTransportState.playing);
+        expect(status.position, const Duration(seconds: 20));
+        expect(status.duration, const Duration(minutes: 10));
+        expect(status.cid, isNull);
+        expect(status.quality, isNull);
+        expect(status.danmakuEnabled, isTrue);
+        expect(status.canSeek, isTrue);
+      },
+    );
+  }
+
+  test(
     'Bilibili capability requires an advertised service on the same host',
     () {
       final location = Uri.parse('http://192.168.1.2:9958/bilibili/device.xml');
@@ -480,4 +747,49 @@ void main() {
       await check;
     },
   );
+}
+
+final class _StatusRenderer {
+  _StatusRenderer(this.responses, this.device);
+
+  final Map<String, String> responses;
+  final CastDevice device;
+  final repository = DlnaCastRepository();
+  final messages = <String, ({String path, Map<String, String> arguments})>{};
+
+  static Future<_StatusRenderer> start(Map<String, String> responses) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final device = DlnaCastRepository.parseDescription(
+      _description(bilibiliControl: '/nirvana'),
+      Uri.parse('http://127.0.0.1:${server.port}/device.xml'),
+    ).single;
+    final renderer = _StatusRenderer(responses, device);
+    addTearDown(() async {
+      renderer.repository.dispose();
+      await server.close(force: true);
+    });
+    server.listen((request) async {
+      final xml = XmlDocument.parse(await utf8.decoder.bind(request).join());
+      final action = xml.rootElement.childElements.single.childElements.single;
+      final name = action.name.local;
+      renderer.messages[name] = (
+        path: request.uri.path,
+        arguments: {
+          for (final argument in action.childElements)
+            argument.name.local: argument.innerText,
+        },
+      );
+      final response = responses[name];
+      if (response == null) {
+        request.response.statusCode = 500;
+      } else {
+        request.response.write(
+          '<Envelope><Body><${name}Response>'
+          '$response</${name}Response></Body></Envelope>',
+        );
+      }
+      await request.response.close();
+    });
+    return renderer;
+  }
 }

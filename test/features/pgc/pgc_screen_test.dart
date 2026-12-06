@@ -4,6 +4,7 @@ import '../../support/input_test_app.dart';
 import '../../support/playback_layout_session_fake.dart';
 
 import 'package:bilisail/features/playback/application/playback_session.dart';
+import 'package:bilisail/features/playback/domain/casting.dart';
 
 import '../../support/text_selection.dart';
 
@@ -70,6 +71,75 @@ final _season = PgcSeason(
 );
 
 void main() {
+  testWidgets(
+    'PGC cast advances from the remote episode without changing local selection',
+    (tester) async {
+      final auth = _Auth();
+      addTearDown(auth.dispose);
+      final localSelections = <String>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pgcRepositoryProvider.overrideWithValue(_Repo()),
+            authRepositoryProvider.overrideWithValue(auth),
+          ],
+          child: InputTestApp(
+            home: Scaffold(
+              body: PgcScreen(
+                seasonId: 's1',
+                onEpisodeChanged: (episode) =>
+                    localSelections.add(episode.episodeId),
+                playerBuilder: (_, _, episode) =>
+                    Text('本地播放 ${episode.episodeId}'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final commands = tester.widget<PlaybackPageCommands>(
+        find.byType(PlaybackPageCommands),
+      );
+      final episodes = commands.castingEpisodes!;
+      const request = CastMediaRequest(
+        episodeId: 'e1',
+        seasonId: 's1',
+        cid: '101',
+        quality: 64,
+      );
+      Future<String?> next(CastMediaRequest current) async =>
+          (await episodes.next(
+            current,
+            mode: PlaybackMode.continuous,
+            continuousPlayback: true,
+            continuousRelatedPlayback: true,
+            isCurrent: () => true,
+          ))?.request.episodeId;
+
+      expect(episodes.canPick(request), isTrue);
+      expect(await next(request), 'e2');
+      expect(
+        episodes.titleFor(
+          const CastMediaRequest(episodeId: 'e2', cid: null, quality: 64),
+        ),
+        '测试番剧 · 第 2 集 继续',
+      );
+      expect(
+        await next(
+          const CastMediaRequest(
+            episodeId: 'e2',
+            seasonId: 's1',
+            cid: '102',
+            quality: 64,
+          ),
+        ),
+        isNull,
+      );
+      expect(find.text('本地播放 e1'), findsOneWidget);
+      expect(localSelections, isEmpty);
+    },
+  );
+
   testWidgets('course player switches lessons and stops at a locked lesson', (
     tester,
   ) async {

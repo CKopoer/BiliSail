@@ -21,10 +21,12 @@ class VideoCollectionPicker extends StatelessWidget {
     required this.video,
     required this.selected,
     required this.onSelect,
+    this.collection,
     this.reversed = false,
   });
   final VideoDetail video;
   final VideoPart selected;
+  final VideoCollection? collection;
   final bool reversed;
   final void Function(VideoId, VideoPart?) onSelect;
 
@@ -34,7 +36,7 @@ class VideoCollectionPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = video.summary.id;
-    final entries = video.collection?.entries ?? const [];
+    final entries = (collection ?? video.collection)?.entries ?? const [];
     if (entries.isEmpty) {
       final height = episodeTitleHeight(context);
       return EpisodeList(

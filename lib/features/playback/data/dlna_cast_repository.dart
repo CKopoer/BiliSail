@@ -347,17 +347,18 @@ final class DlnaCastRepository implements CastDeviceRepository {
     CastMedia media,
     String title, {
     required RequestCancellation cancellation,
-  }) {
-    // NirvanaControl discovery does not prove that a TV can load an
-    // identity-only projection using this sender's metadata and session.
-    final enhanced = media.receiverResolves;
-    if (enhanced && device.bilibiliService == null) {
+  }) async {
+    final enhanced = media.receiverResolves || media.receiverDanmaku;
+    if (enhanced && _bilibiliService(device) == null) {
       throw const AppFailure(AppFailureKind.protocol, '投屏设备不支持电视弹幕模式');
     }
-    final uri = enhanced
+    if (media.receiverDanmaku && media.request.isLive) {
+      throw const AppFailure(AppFailureKind.protocol, '直播弹幕需要由电视解析内容');
+    }
+    final uri = media.receiverResolves
         ? Uri.parse('bilibili://projection?proj_source=bilibili&_nva_ext_=')
         : media.uri;
-    if (uri == null || (!enhanced && !isDlnaHttpUri(uri))) {
+    if (uri == null || (!media.receiverResolves && !isDlnaHttpUri(uri))) {
       throw const AppFailure(AppFailureKind.protocol, '未取得可投屏的媒体地址');
     }
     final projection = enhanced ? encodeBilibiliCastProjection(media) : null;
@@ -405,7 +406,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
       ],
     );
     root.children.add(item);
-    return _action(
+    await _action(
       device,
       'SetAVTransportURI',
       {'CurrentURI': uri.toString(), 'CurrentURIMetaData': root.toXmlString()},
@@ -419,29 +420,198 @@ final class DlnaCastRepository implements CastDeviceRepository {
     CastDevice device,
     CastCommand command, {
     required RequestCancellation cancellation,
-  }) => _action(
-    device,
-    switch (command) {
-      CastCommand.play => 'Play',
-      CastCommand.pause => 'Pause',
-      CastCommand.stop => 'Stop',
-    },
-    {if (command == CastCommand.play) 'Speed': '1'},
-    cancellation,
-  );
+  }) async {
+    await _action(
+      device,
+      switch (command) {
+        CastCommand.play => 'Play',
+        CastCommand.pause => 'Pause',
+        CastCommand.stop => 'Stop',
+      },
+      {if (command == CastCommand.play) 'Speed': '1'},
+      cancellation,
+    );
+  }
+
+  @override
+  Future<CastRemoteStatus> readStatus(
+    CastDevice device, {
+    bool receiverResolves = false,
+    bool includeReceiverDanmaku = false,
+    required RequestCancellation cancellation,
+  }) async {
+    AppFailure? firstFailure;
+    Future<XmlElement?> read(
+      String action, {
+      Map<String, String> arguments = const {},
+      CastService? service,
+    }) async {
+      try {
+        return await _action(
+          device,
+          action,
+          arguments,
+          cancellation,
+          service: service,
+        );
+      } on AppFailure catch (failure) {
+        if (failure.kind == AppFailureKind.cancelled) rethrow;
+        firstFailure ??= failure;
+        return null;
+      }
+    }
+
+    final service = receiverResolves || includeReceiverDanmaku
+        ? _bilibiliService(device)
+        : null;
+    final results = await Future.wait([
+      read('GetTransportInfo'),
+      read('GetPositionInfo'),
+      read('GetCurrentTransportActions'),
+      if (service != null)
+        read('GetPlayInfo', arguments: const {'Params': ''}, service: service),
+    ]);
+    _check(cancellation);
+    final transport = results[0];
+    final position = results[1];
+    final vendorStatus = results.length > 3
+        ? _projectionStatus(_childOrNull(results[3], 'Content'))
+        : const <String, Object?>{};
+    final projection = receiverResolves
+        ? vendorStatus
+        : const <String, Object?>{};
+    if (transport == null && position == null && projection.isEmpty) {
+      throw firstFailure ??
+          const AppFailure(AppFailureKind.protocol, '设备没有返回可读的投屏状态');
+    }
+    if (_childOrNull(transport, 'CurrentTransportStatus') == 'ERROR_OCCURRED') {
+      throw const AppFailure(AppFailureKind.playback, '投屏设备报告播放错误');
+    }
+    final transportState = switch (_statusInt(projection['playerStatus'])) {
+      4 => CastTransportState.playing,
+      5 => CastTransportState.paused,
+      7 => CastTransportState.stopped,
+      _ => switch (_childOrNull(transport, 'CurrentTransportState')) {
+        'PLAYING' => CastTransportState.playing,
+        'PAUSED_PLAYBACK' => CastTransportState.paused,
+        'STOPPED' => CastTransportState.stopped,
+        'TRANSITIONING' => CastTransportState.transitioning,
+        'NO_MEDIA_PRESENT' => CastTransportState.noMedia,
+        _ => CastTransportState.unknown,
+      },
+    };
+    final aid = _idFromStatus(projection['aid']);
+    final cid = _idFromStatus(projection['cid']);
+    final episodeId = _idFromStatus(projection['epId']);
+    final seasonId = _idFromStatus(projection['seasonId']);
+    final roomId = _idFromStatus(projection['roomId']);
+    // The TV can change parts between the two SOAP replies. If it identifies
+    // the new content in GetPlayInfo, keep its clock and identity together.
+    final hasProjectionIdentity =
+        aid != null ||
+        cid != null ||
+        episodeId != null ||
+        seasonId != null ||
+        roomId != null;
+    final projectedDuration = _statusInt(projection['duration']);
+    final duration = hasProjectionIdentity
+        ? projectedDuration == null || projectedDuration == 0
+              ? null
+              : Duration(milliseconds: projectedDuration)
+        : _dlnaTime(_childOrNull(position, 'TrackDuration'));
+    final elapsed = hasProjectionIdentity
+        ? _projectionPosition(projection['position'])
+        : _dlnaTime(_childOrNull(position, 'RelTime')) ??
+              _dlnaTime(_childOrNull(position, 'AbsTime'));
+    final actions = _childOrNull(results[2], 'Actions');
+    final seekReported = actions
+        ?.split(',')
+        .any((action) => action.trim().toLowerCase() == 'seek');
+    final qn = projection['qn'];
+    final currentQn = qn is Map<String, Object?> ? qn['currentQn'] : null;
+    final quality = currentQn is Map<String, Object?>
+        ? _statusInt(currentQn['quality'])
+        : null;
+    final seekable =
+        transportState == CastTransportState.playing ||
+        transportState == CastTransportState.paused;
+    return CastRemoteStatus(
+      transport: transportState,
+      position: elapsed,
+      duration: duration == Duration.zero ? null : duration,
+      currentUri: _castStatusUri(_childOrNull(position, 'TrackURI')),
+      canSeek:
+          seekable &&
+          duration != null &&
+          duration > Duration.zero &&
+          elapsed != null &&
+          // AVTransport requires Seek but makes GetCurrentTransportActions optional.
+          // A renderer can still reject REL_TIME for the specific track.
+          (seekReported ?? true),
+      quality: quality != null && quality > 0 ? quality : null,
+      qualities: qn is Map<String, Object?>
+          ? _projectionQualities(qn['supportQnList'])
+          : null,
+      danmakuEnabled: switch (_statusInt(vendorStatus['danmakuStatus'])) {
+        1 => true,
+        0 => false,
+        _ => null,
+      },
+      aid: aid,
+      cid: cid,
+      episodeId: episodeId,
+      seasonId: seasonId,
+    );
+  }
+
+  @override
+  Future<void> seek(
+    CastDevice device,
+    Duration position, {
+    required RequestCancellation cancellation,
+  }) async {
+    if (position.isNegative) {
+      throw const AppFailure(AppFailureKind.protocol, '投屏进度无效');
+    }
+    final hours = position.inHours.toString().padLeft(2, '0');
+    final minutes = (position.inMinutes % 60).toString().padLeft(2, '0');
+    final seconds = (position.inSeconds % 60).toString().padLeft(2, '0');
+    await _action(device, 'Seek', {
+      'Unit': 'REL_TIME',
+      'Target': '$hours:$minutes:$seconds',
+    }, cancellation);
+  }
+
+  @override
+  Future<void> setQuality(
+    CastDevice device,
+    int quality, {
+    required RequestCancellation cancellation,
+  }) async {
+    final service = _bilibiliService(device);
+    if (service == null || quality <= 0) {
+      throw const AppFailure(AppFailureKind.protocol, '投屏设备不支持画质控制');
+    }
+    await _action(
+      device,
+      'SwitchQuality',
+      {'Qn': '$quality'},
+      cancellation,
+      service: service,
+    );
+  }
 
   @override
   Future<void> setDanmaku(
     CastDevice device,
     bool enabled, {
     required RequestCancellation cancellation,
-  }) {
-    final service = device.bilibiliService;
-    if (service == null ||
-        !sameDlnaHost(service.controlUri, device.controlUri)) {
+  }) async {
+    final service = _bilibiliService(device);
+    if (service == null) {
       throw const AppFailure(AppFailureKind.protocol, '投屏设备不支持弹幕控制');
     }
-    return _action(
+    await _action(
       device,
       'SetDanmakuSwitch',
       {'DesiredSwitch': enabled ? '1' : '0'},
@@ -450,7 +620,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
     );
   }
 
-  Future<void> _action(
+  Future<XmlElement> _action(
     CastDevice device,
     String action,
     Map<String, String> arguments,
@@ -487,15 +657,17 @@ final class DlnaCastRepository implements CastDeviceRepository {
     AppFailure? failure;
     for (final endpoint in candidates) {
       _check(cancellation);
-      if (requiresBilibili && endpoint.device.bilibiliService == null) continue;
+      if (requiresBilibili && _bilibiliService(endpoint.device) == null) {
+        continue;
+      }
       final targetService = service == null
           ? null
-          : endpoint.device.bilibiliService;
+          : _bilibiliService(endpoint.device);
       if (service != null && targetService == null) continue;
       final remaining = const Duration(seconds: 5) - elapsed.elapsed;
       if (remaining <= Duration.zero) break;
       try {
-        await _performAction(
+        final response = await _performAction(
           endpoint,
           action,
           arguments,
@@ -504,7 +676,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
           timeout: remaining,
         );
         _preferred[device.id] = endpoint.key;
-        return;
+        return response;
       } on _DlnaConnectionFailure catch (error) {
         // Only a failure before a TCP connection exists can try another address.
         // A SOAP request with an uncertain result must never be replayed.
@@ -515,7 +687,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
         const AppFailure(AppFailureKind.network, '无法连接投屏设备，请重新搜索后重试');
   }
 
-  Future<void> _performAction(
+  Future<XmlElement> _performAction(
     _DlnaEndpoint endpoint,
     String action,
     Map<String, String> arguments,
@@ -566,16 +738,22 @@ final class DlnaCastRepository implements CastDeviceRepository {
     );
     try {
       final document = XmlDocument.parse(xml);
-      final names = document.descendants
-          .whereType<XmlElement>()
-          .map((node) => node.name.local)
-          .toSet();
-      if (names.contains('Fault') || !names.contains('${action}Response')) {
+      final root = document.rootElement;
+      final body = root.childElements
+          .where((node) => node.name.local == 'Body')
+          .firstOrNull;
+      final elements = (body ?? root).childElements;
+      final response = elements
+          .where((node) => node.name.local == '${action}Response')
+          .firstOrNull;
+      if (elements.any((node) => node.name.local == 'Fault') ||
+          response == null) {
         throw const AppFailure(
           AppFailureKind.playback,
           '设备未接受投屏操作，请在电视上检查播放状态后重试',
         );
       }
+      return response;
     } on XmlException {
       throw const AppFailure(AppFailureKind.protocol, '投屏设备返回了无法识别的数据');
     }
@@ -599,6 +777,8 @@ final class DlnaCastRepository implements CastDeviceRepository {
         ? uri
         : uri.replace(host: host!.address.address);
     var connected = false;
+    var closed = false;
+    void Function()? removeTaskCancellation;
     final client = HttpClient()
       ..connectionTimeout = timeout < const Duration(seconds: 3)
           ? timeout
@@ -614,7 +794,11 @@ final class DlnaCastRepository implements CastDeviceRepository {
         url.port,
         sourceAddress: network?.source,
       );
-      cancellation.onCancel(task.cancel);
+      if (closed) {
+        task.cancel();
+        throw const SocketException('投屏连接已关闭');
+      }
+      removeTaskCancellation = cancellation.onCancel(task.cancel);
       return ConnectionTask.fromSocket(
         task.socket.then((socket) {
           if (cancellation.isCancelled || _disposed) {
@@ -627,7 +811,9 @@ final class DlnaCastRepository implements CastDeviceRepository {
         task.cancel,
       );
     };
-    cancellation.onCancel(() => client.close(force: true));
+    final removeClientCancellation = cancellation.onCancel(
+      () => client.close(force: true),
+    );
     _clients.add(client);
     try {
       return await (() async {
@@ -681,6 +867,9 @@ final class DlnaCastRepository implements CastDeviceRepository {
     } on FormatException {
       throw const AppFailure(AppFailureKind.protocol, '投屏设备返回了无法识别的数据');
     } finally {
+      closed = true;
+      removeTaskCancellation?.call();
+      removeClientCancellation();
       client.close(force: true);
       _clients.remove(client);
     }
@@ -729,9 +918,107 @@ Uri? _resolveControlUri(Uri base, String path) {
 }
 
 String _child(XmlElement element, String name) =>
-    element.childElements
-        .where((node) => node.name.local == name)
-        .firstOrNull
-        ?.innerText
-        .trim() ??
-    '';
+    _childOrNull(element, name) ?? '';
+
+String? _childOrNull(XmlElement? element, String name) => element?.childElements
+    .where((node) => node.name.local == name)
+    .firstOrNull
+    ?.innerText
+    .trim();
+
+CastService? _bilibiliService(CastDevice device) {
+  final service = device.bilibiliService;
+  return service != null && sameDlnaHost(service.controlUri, device.controlUri)
+      ? service
+      : null;
+}
+
+final _dlnaTimePattern = RegExp(
+  r'^(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.(\d{1,6}))?$',
+);
+
+Duration? _dlnaTime(String? value) {
+  final parts = value == null ? null : _dlnaTimePattern.firstMatch(value);
+  if (parts == null) return null;
+  return Duration(
+    hours: int.parse(parts[1]!),
+    minutes: int.parse(parts[2]!),
+    seconds: int.parse(parts[3]!),
+    microseconds: int.parse((parts[4] ?? '').padRight(6, '0')),
+  );
+}
+
+Uri? _castStatusUri(String? value) {
+  final uri = value == null ? null : Uri.tryParse(value);
+  return uri != null &&
+          const {'http', 'https', 'bilibili'}.contains(uri.scheme) &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty
+      ? uri
+      : null;
+}
+
+Map<String, Object?> _projectionStatus(String? content) {
+  if (content != null && content.isNotEmpty) {
+    try {
+      final data = jsonDecode(content);
+      if (data is Map<String, Object?>) return data;
+    } on FormatException {
+      // A legacy receiver can respond to AVTransport without GetPlayInfo.
+    }
+  }
+  return const {};
+}
+
+int? _statusInt(Object? value) {
+  final number = switch (value) {
+    final int value => value,
+    final String value => int.tryParse(value),
+    _ => null,
+  };
+  return number != null && number >= 0 && number <= 1000000000000
+      ? number
+      : null;
+}
+
+Duration? _projectionPosition(Object? value) {
+  final position = _statusInt(value);
+  if (position == null) return null;
+  // TV 1.9.0 serializes the raw millisecond counter as an integer. The
+  // official Android Nirvana client parses legacy string positions as seconds.
+  return value is int
+      ? Duration(milliseconds: position)
+      : Duration(seconds: position);
+}
+
+String? _idFromStatus(Object? value) {
+  final text = switch (value) {
+    int() => '$value',
+    String() => value,
+    _ => '',
+  };
+  return RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(text) ? text : null;
+}
+
+List<CastQuality>? _projectionQualities(Object? value) {
+  if (value is! List) return null;
+  final qualities = <int, CastQuality>{};
+  for (final item in value.take(32).whereType<Map<String, Object?>>()) {
+    final quality = _statusInt(item['quality']);
+    if (quality == null ||
+        quality == 0 ||
+        (_statusInt(item['live_hdr']) ?? 0) != 0) {
+      continue;
+    }
+    final label = [item['description'], item['displayDesc']]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .firstOrNull;
+    qualities[quality] = CastQuality(
+      quality: quality,
+      label: label ?? '$quality',
+    );
+  }
+  return List.unmodifiable(qualities.values);
+}

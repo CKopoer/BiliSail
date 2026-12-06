@@ -23,16 +23,22 @@ class FakeCastMedia implements CastMediaRepository {
   Completer<Uri>? pending;
   RequestCancellation? token;
   int calls = 0;
+  int? quality;
+  List<CastQuality> qualities = const [];
+  Duration? duration;
   final receiversResolve = <bool>[];
+  final receiversWithDanmaku = <bool>[];
   final requests = <CastMediaRequest>[];
   @override
   Future<CastMedia> resolve(
     CastMediaRequest request, {
     bool receiverResolves = false,
+    bool includeReceiverDanmaku = false,
     required RequestCancellation cancellation,
   }) async {
     calls++;
     receiversResolve.add(receiverResolves);
+    receiversWithDanmaku.add(includeReceiverDanmaku);
     requests.add(request);
     token = cancellation;
     final uri =
@@ -45,6 +51,10 @@ class FakeCastMedia implements CastMediaRepository {
       uri: uri,
       aid: request.aid,
       receiverResolves: receiverResolves,
+      receiverDanmaku: includeReceiverDanmaku,
+      quality: quality,
+      qualities: qualities,
+      duration: duration,
     );
   }
 }
@@ -58,6 +68,15 @@ class FakeCastDevices implements CastDeviceRepository {
   RequestCancellation? searchToken;
   final media = <CastMedia>[];
   bool failDanmaku = false;
+  CastRemoteStatus status = const CastRemoteStatus(
+    transport: CastTransportState.unknown,
+  );
+  Completer<CastRemoteStatus>? pendingStatus;
+  RequestCancellation? statusToken;
+  int statusReads = 0;
+  bool failStatus = false;
+  bool failSeek = false;
+  bool failQuality = false;
   @override
   Stream<CastDevice> discover({required RequestCancellation cancellation}) {
     searchToken = cancellation;
@@ -96,6 +115,40 @@ class FakeCastDevices implements CastDeviceRepository {
   }) async {
     calls.add('danmaku:${device.id}:$enabled');
     if (failDanmaku) throw const AppFailure(AppFailureKind.playback, '不支持弹幕设置');
+  }
+
+  @override
+  Future<CastRemoteStatus> readStatus(
+    CastDevice device, {
+    bool receiverResolves = false,
+    bool includeReceiverDanmaku = false,
+    required RequestCancellation cancellation,
+  }) async {
+    statusReads++;
+    statusToken = cancellation;
+    if (failStatus) throw const AppFailure(AppFailureKind.playback, '无法获取状态');
+    final pending = pendingStatus;
+    return pending == null ? status : pending.future;
+  }
+
+  @override
+  Future<void> seek(
+    CastDevice device,
+    Duration position, {
+    required RequestCancellation cancellation,
+  }) async {
+    calls.add('seek:${device.id}:${position.inMilliseconds}');
+    if (failSeek) throw const AppFailure(AppFailureKind.playback, '不支持跳转');
+  }
+
+  @override
+  Future<void> setQuality(
+    CastDevice device,
+    int quality, {
+    required RequestCancellation cancellation,
+  }) async {
+    calls.add('quality:${device.id}:$quality');
+    if (failQuality) throw const AppFailure(AppFailureKind.playback, '不支持切换画质');
   }
 
   @override

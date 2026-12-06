@@ -58,6 +58,61 @@ void main() {
     );
   }
   test(
+    'TV metadata keeps negotiated quality and available direct streams',
+    () async {
+      final transport = _Transport();
+      transport.data = {
+        'quality': '64',
+        'timelength': 125500,
+        'accept_quality': [120, 80, '64', 32, 'bad', 16],
+        'accept_description': ['', '1080P 高清', '720P 高清'],
+        'support_formats': [
+          {'quality': 32, 'new_description': '480P 清晰'},
+          {'quality': 125, 'new_description': 'HDR'},
+        ],
+        'qn_extras': [
+          {'qn': 120, 'yst_only': true},
+          {'qn': 80, 'need_vip': true},
+          {'qn': 16, 'need_login': 1},
+        ],
+        'durl': [
+          {'url': 'https://cdn.example/video.mp4', 'length': 125000},
+        ],
+      };
+      final info = await CastClient(
+        BiliApiClient(transport: transport),
+      ).playInfo(objectId: '1', cid: '2', episode: false, quality: 80);
+      expect(info.quality, 64);
+      expect(info.duration, const Duration(milliseconds: 125500));
+      expect(info.qualities, {
+        80: '1080P 高清',
+        64: '720P 高清',
+        32: '480P 清晰',
+        16: '16',
+      });
+    },
+  );
+
+  test(
+    'missing TV quality stays unknown while segment length is available',
+    () async {
+      final transport = _Transport();
+      transport.data = {
+        'timelength': -1,
+        'durl': [
+          {'url': 'https://cdn.example/video.mp4', 'length': '24000'},
+        ],
+      };
+      final info = await CastClient(
+        BiliApiClient(transport: transport),
+      ).playInfo(objectId: '1', cid: '2', episode: false, quality: 80);
+      expect(info.quality, isNull);
+      expect(info.qualities, isEmpty);
+      expect(info.duration, const Duration(seconds: 24));
+    },
+  );
+
+  test(
     'guest omits credentials and rejects DASH-only or segmented media',
     () async {
       final transport = _Transport();

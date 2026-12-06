@@ -45,6 +45,7 @@ final class PlaybackSystemMediaController {
       session != null &&
       _listeners.containsKey(session) &&
       session.sourceMatchesAccount &&
+      !session.isCastingRemotely &&
       _suppressed[session] != session.sourceGeneration &&
       (session.isResolving ||
           (session.media != null &&

@@ -36,6 +36,7 @@ import '../application/video_controller.dart';
 import '../application/video_extras_controller.dart';
 import '../application/featured_video_preparation.dart';
 import 'featured_video_overlay.dart';
+import 'video_casting_episodes.dart';
 import 'video_comments_panel.dart';
 import 'video_introduction.dart';
 import 'video_screen.dart' show VideoPlayerBuilder;
@@ -189,6 +190,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   }
 
   late final feed = screen.createController()..addListener(_changed);
+  final _castingEpisodes = VideoCastingEpisodes();
   late final PageController pages = PageController(
     keepPage: false,
     // Media permission can detach the viewport while the feed stays mounted.
@@ -746,6 +748,12 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
               ? null
               : () => _openDetails(item.id, part.cid, seed: seed),
           child: PlaybackPageCommands(
+            castingEpisodes: _castingEpisodes.bind(
+              ref: ref,
+              seed: detail,
+              isOwnerCurrent: () =>
+                  mounted && feed.at(feed.selected)?.id == item.id,
+            ),
             episodePicker:
                 screen.onOpenDetails == null ||
                     !VideoCollectionPicker.available(detail)

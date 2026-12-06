@@ -7,8 +7,8 @@ import 'package:pointycastle/export.dart';
 import '../../../domain/app_failure.dart';
 import '../domain/casting.dart';
 
-/// Bilibili's UPnP extension identifies the content so the receiver can fetch
-/// its own streams and danmaku. This fixed protocol key is not account security.
+/// Bilibili's UPnP extension identifies content for TV-side danmaku and
+/// optionally stream resolution. This fixed protocol key is not account security.
 /// Wire format reviewed against NeoBV's MIT NvaExtDecoder; routing and initial
 /// state checked against the 1.8.9 receiver. See dlna-casting.md.
 String encodeBilibiliCastProjection(CastMedia media) {
@@ -29,7 +29,10 @@ String encodeBilibiliCastProjection(CastMedia media) {
     throw const AppFailure(AppFailureKind.protocol, '当前内容缺少有效的 B站投屏信息');
   }
   final contentType = request.isLive ? 3 : (episodeId == null ? 0 : 1);
-  final position = request.isLive ? 0 : request.position.inSeconds;
+  final position = request.isLive || !media.receiverResolves
+      ? 0
+      : request.position.inSeconds;
+  final quality = media.quality ?? request.quality;
   final payload = <String, Object>{
     'aid': aid ?? 0,
     'cid': cid ?? 0,
@@ -42,16 +45,16 @@ String encodeBilibiliCastProjection(CastMedia media) {
     if (request.isLive) 'roomId': roomId!,
     // The TV's autoNext flag also selects content resolution. Without it an
     // identity-only projection is downgraded to an empty direct media URL.
-    'an': true,
+    'an': media.receiverResolves,
     'io': request.danmakuEnabled,
     // Protocol discriminator: receivers before mobile version 6.24.0 used ms.
     // This identifies the seconds-based wire format, not this app's version.
     'mv': 6240000,
     'sk': '$position',
     'seekTs': position,
-    'qn': request.quality,
-    'userDesireQn': request.quality,
-    'userDesireSpeed': request.speed,
+    'qn': quality,
+    'userDesireQn': quality,
+    'userDesireSpeed': media.receiverResolves ? request.speed : 1,
     'danmakuSwitchSave': request.danmakuEnabled,
     'proj_type': 1,
     // Credentials are deliberately absent; the TV uses its own account.

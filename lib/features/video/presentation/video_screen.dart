@@ -37,6 +37,7 @@ import '../application/playback_queue_controller.dart';
 import '../domain/video_actions_repository.dart';
 import '../domain/video_card_interactions.dart';
 import 'video_collection_panel.dart';
+import 'video_casting_episodes.dart';
 import 'video_episode_list.dart';
 import 'video_introduction.dart';
 import '../application/video_controller.dart';
@@ -123,6 +124,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   WatchLaterQueueRegistry? _retainedRegistry;
   PlaybackSession? _queueSession;
   final WatchLaterQueuePlayback _queuePlayback = WatchLaterQueuePlayback();
+  final _castingEpisodes = VideoCastingEpisodes();
   ({
     VideoId id,
     int generation,
@@ -365,6 +367,26 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     final hasEpisodes = queue != null
         ? queue.items.isNotEmpty
         : VideoCollectionPicker.available(video);
+    final queueId = widget.queue?.id;
+    final queueOrderRevision = _queueOrderRevision;
+    final reversedPlaybackCollectionId = _reversedCollectionId;
+    final castingEpisodes = transitioning
+        ? null
+        : _castingEpisodes.bind(
+            ref: ref,
+            seed: video,
+            queue: widget.queue,
+            reverseQueue: _queueReversed,
+            reversedPlaybackCollectionId: reversedPlaybackCollectionId,
+            reversedDisplayCollectionId: _reversedDisplayCollectionId,
+            isOwnerCurrent: () =>
+                mounted &&
+                widget.id == video.summary.id &&
+                widget.queue?.id == queueId &&
+                _queueOrderRevision == queueOrderRevision &&
+                _reversedCollectionId == reversedPlaybackCollectionId &&
+                (queueId == null || _validQueue?.id == queueId),
+          );
     final page = Stack(
       children: [
         WidthLayoutBuilder(
@@ -375,6 +397,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
             bool showInfo() => _infoVisibilityOverride.value ?? defaultShowInfo;
             void toggleInfo() => _infoVisibilityOverride.value = !showInfo();
             return PlaybackPageCommands(
+              castingEpisodes: castingEpisodes,
               episodePicker: transitioning || !hasEpisodes
                   ? null
                   : (close) => queue == null

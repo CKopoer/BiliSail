@@ -20,9 +20,13 @@ final class ApiCastMediaRepository implements CastMediaRepository {
   Future<CastMedia> resolve(
     CastMediaRequest request, {
     bool receiverResolves = false,
+    bool includeReceiverDanmaku = false,
     required RequestCancellation cancellation,
   }) => requests.run((context) async {
     if (request.roomId case final roomId?) {
+      if (includeReceiverDanmaku && !receiverResolves) {
+        throw const AppFailure(AppFailureKind.protocol, '直播弹幕需要由电视解析内容');
+      }
       final info = await LiveClient(api)
           .getPlayInfo(roomId, qn: request.quality, context: context);
       if (info.liveStatus != 1) {
@@ -48,10 +52,20 @@ final class ApiCastMediaRepository implements CastMediaRepository {
       if (streams.isEmpty) {
         throw const AppFailure(AppFailureKind.playback, '未取得可投屏的 H.264 直播流');
       }
+      final stream = streams.first;
       return CastMedia(
         request: request,
         roomId: info.roomId,
-        uri: streams.first.urls.first,
+        uri: stream.urls.first,
+        quality: stream.quality > 0 ? stream.quality : null,
+        qualities: List.unmodifiable([
+          for (final quality in stream.qualities)
+            if (quality > 0)
+              CastQuality(
+                quality: quality,
+                label: info.qualityLabels[quality] ?? '$quality',
+              ),
+        ]),
       );
     }
     var objectId = request.episodeId ?? request.aid;
@@ -64,7 +78,13 @@ final class ApiCastMediaRepository implements CastMediaRepository {
     if (objectId == null) {
       throw const AppFailure(AppFailureKind.playback, '当前内容暂不支持投屏');
     }
-    final aid = request.episodeId == null ? objectId : request.aid;
+    var aid = request.episodeId == null ? objectId : request.aid;
+    if (includeReceiverDanmaku &&
+        !receiverResolves &&
+        aid == null &&
+        request.bvid != null) {
+      aid = (await api.getVideoDetail(request.bvid!, context: context)).aid;
+    }
     if (receiverResolves) {
       return CastMedia(request: request, aid: aid, receiverResolves: true);
     }
@@ -80,7 +100,7 @@ final class ApiCastMediaRepository implements CastMediaRepository {
         ? credential.accessToken
         : null;
     try {
-      final uri = await CastClient(api).playUrl(
+      final playInfo = await CastClient(api).playInfo(
         objectId: objectId,
         cid: cid,
         episode: request.episodeId != null,
@@ -88,7 +108,18 @@ final class ApiCastMediaRepository implements CastMediaRepository {
         accessToken: token,
         context: context,
       );
-      return CastMedia(request: request, aid: aid, uri: uri);
+      return CastMedia(
+        request: request,
+        aid: aid,
+        uri: playInfo.uri,
+        receiverDanmaku: includeReceiverDanmaku,
+        quality: playInfo.quality,
+        qualities: List.unmodifiable([
+          for (final entry in playInfo.qualities.entries)
+            CastQuality(quality: entry.key, label: entry.value),
+        ]),
+        duration: playInfo.duration,
+      );
     } on ApiFailure catch (error) {
       if (error.category == ApiFailureCategory.unavailable) {
         throw const AppFailure(
