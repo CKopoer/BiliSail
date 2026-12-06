@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <unistd.h>
 
 namespace {
@@ -31,14 +32,15 @@ struct Plane {
   wp_viewport *viewport = nullptr;
   wp_color_management_surface_v1 *color = nullptr;
   wp_presentation *presentation = nullptr;
-  Feedback *pending = nullptr;
+  std::set<Feedback *> pending;
   int width, height;
   bool use_hlg, has_drm;
-  std::atomic<bool> presented{false}, swapped{false}, failed{false};
+  std::atomic<bool> placed{false}, presented{false}, swapped{false},
+      failed{false};
   std::mutex feedback_lock;
   ~Plane() {
-    if (pending)
-      wp_presentation_feedback_destroy(pending);
+    for (auto *f : pending)
+      wp_presentation_feedback_destroy(f);
     if (color)
       wp_color_management_surface_v1_destroy(color);
     if (viewport)
@@ -50,9 +52,11 @@ struct Plane {
   }
   void Arm() {
     std::lock_guard<std::mutex> lock(feedback_lock);
-    if (pending || presented || failed)
+    // A compositor can discard one swap while already presenting its
+    // successor. Track each candidate until GTK dispatches its feedback.
+    if (!placed || pending.size() >= 8 || presented || failed)
       return;
-    pending = wp_presentation_feedback(presentation, surface);
+    auto *f = wp_presentation_feedback(presentation, surface);
     static const wp_presentation_feedback_listener listener = {
         [](void *, Feedback *, wl_output *) {},
         [](void *data, Feedback *f, uint32_t, uint32_t, uint32_t, uint32_t,
@@ -61,12 +65,13 @@ struct Plane {
         [](void *data, Feedback *f) {
           static_cast<Plane *>(data)->Finish(f, false);
         }};
-    wp_presentation_feedback_add_listener(pending, &listener, this);
+    pending.insert(f);
+    wp_presentation_feedback_add_listener(f, &listener, this);
   }
   void Finish(Feedback *f, bool visible) {
     std::lock_guard<std::mutex> lock(feedback_lock);
+    pending.erase(f);
     wp_presentation_feedback_destroy(f);
-    pending = nullptr;
     if (visible)
       presented = true;
   }
@@ -353,9 +358,9 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
       if (!strcmp(name, "release")) {
         Host::Retire(iter->second);
         host->planes.erase(iter);
-      } else if (!strcmp(name, "matches"))
+      } else if (!strcmp(name, "matches")) {
         result = fl_value_new_bool(p.presented && p.swapped && !p.failed);
-      else if (!strcmp(name, "place") && Integer(args, "owner") >= p.owner) {
+      } else if (!strcmp(name, "place") && Integer(args, "owner") >= p.owner) {
         p.owner = Integer(args, "owner");
         GtkWidget *view = GTK_WIDGET(host->view);
         gint x = 0, y = 0;
@@ -368,9 +373,11 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
         wp_viewport_set_destination(
             p.viewport, std::max(1L, lround(Integer(args, "width") / scale)),
             std::max(1L, lround(Integer(args, "height") / scale)));
+        p.placed = true;
         wl_surface_commit(p.surface);
         gtk_widget_queue_draw(view);
       } else if (!strcmp(name, "hide") && Integer(args, "owner") == p.owner) {
+        p.placed = false;
         wl_subsurface_set_position(p.sub, -20000, -20000);
         gtk_widget_queue_draw(GTK_WIDGET(host->view));
       }

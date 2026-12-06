@@ -48,7 +48,7 @@ def exercise(library, path, *, transfer=None, dolby=False, missing=False):
             "config": "no", "idle": "yes", "pause": "yes", "audio": "no",
             "vo": "gpu-next", "gpu-context": "x11egl", "gpu-api": "opengl",
             "gpu-sw": "yes", "hwdec": "no", "target-trc": "srgb",
-            "bilisail-linux-dovi": "yes" if dolby else "no",
+            "bilisail-linux-dovi": "yes",
         }.items():
             if lib.mpv_set_option_string(player, key.encode(), value.encode()) < 0:
                 raise ValueError(f"Rejected option {key}")
