@@ -483,8 +483,14 @@ final class DlnaCastRepository implements CastDeviceRepository {
     final vendorStatus = results.length > 3
         ? _projectionStatus(_childOrNull(results[3], 'Content'))
         : const <String, Object?>{};
+    final vendorPlayerStatus = _statusInt(vendorStatus['playerStatus']);
     final directUri = media?.uri;
-    final reportedUri = _castStatusUri(_childOrNull(position, 'TrackURI'));
+    final trackUri = _childOrNull(position, 'TrackURI');
+    final reportedUri = _castStatusUri(trackUri);
+    final standardState = _childOrNull(transport, 'CurrentTransportState');
+    final trackDuration = _dlnaTime(_childOrNull(position, 'TrackDuration'));
+    final relativeTime = _dlnaTime(_childOrNull(position, 'RelTime'));
+    final absoluteTime = _dlnaTime(_childOrNull(position, 'AbsTime'));
     final currentUri =
         service != null &&
             directUri != null &&
@@ -506,7 +512,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
     if (_childOrNull(transport, 'CurrentTransportStatus') == 'ERROR_OCCURRED') {
       throw const AppFailure(AppFailureKind.playback, '投屏设备报告播放错误');
     }
-    final playerStatus = _statusInt(projection['playerStatus']);
+    final playerStatus = useProjection ? vendorPlayerStatus : null;
     if (playerStatus == 8) {
       throw const AppFailure(AppFailureKind.playback, '投屏设备报告播放错误');
     }
@@ -516,7 +522,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
       5 => CastTransportState.paused,
       6 => CastTransportState.completed,
       7 => CastTransportState.stopped,
-      _ => switch (_childOrNull(transport, 'CurrentTransportState')) {
+      _ => switch (standardState) {
         'PLAYING' => CastTransportState.playing,
         'PAUSED_PLAYBACK' => CastTransportState.paused,
         'STOPPED' => CastTransportState.stopped,
@@ -541,14 +547,11 @@ final class DlnaCastRepository implements CastDeviceRepository {
     final duration = projectedDuration != null && projectedDuration > 0
         ? Duration(milliseconds: projectedDuration)
         : canUseStandardClock
-        ? _dlnaTime(_childOrNull(position, 'TrackDuration'))
+        ? trackDuration
         : null;
     final elapsed =
         _projectionPosition(projection['position']) ??
-        (canUseStandardClock
-            ? _dlnaTime(_childOrNull(position, 'RelTime')) ??
-                  _dlnaTime(_childOrNull(position, 'AbsTime'))
-            : null);
+        (canUseStandardClock ? relativeTime ?? absoluteTime : null);
     final actions = _childOrNull(results[2], 'Actions');
     final seekReported = actions == 'NOT_IMPLEMENTED'
         ? null
@@ -571,6 +574,19 @@ final class DlnaCastRepository implements CastDeviceRepository {
       currentUri: currentUri,
       matchesMedia: matchesMedia,
       explicitlyStopped: playerStatus == 7,
+      // Nirvana can publish stopped or still report the earlier player state
+      // while AVTransport clears the completed track.
+      avTransportSlotCleared:
+          service != null &&
+          media?.request.isLive == false &&
+          matchesMedia != false &&
+          vendorPlayerStatus != 5 &&
+          vendorPlayerStatus != 8 &&
+          standardState == 'NO_MEDIA_PRESENT' &&
+          trackUri == '' &&
+          trackDuration == Duration.zero &&
+          (relativeTime ?? absoluteTime) == Duration.zero &&
+          (absoluteTime == null || absoluteTime == Duration.zero),
       canSeek:
           media?.request.isLive != true &&
           seekable &&

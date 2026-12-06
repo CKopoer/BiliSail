@@ -750,6 +750,241 @@ void main() {
     }
   });
 
+  testWidgets('cloud TV empty backend slot completes verified playback', (
+    tester,
+  ) async {
+    final completed = <CastMediaRequest>[];
+    final h = _PollingHarness(
+      tester,
+      onCompleted: (request) async {
+        completed.add(request);
+      },
+    );
+    try {
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      for (final position in [48, 49]) {
+        h.devices.status = _playing(position);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.noMedia,
+        avTransportSlotCleared: true,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(completed, [h.controller.request]);
+      expect(h.controller.transport, CastingTransport.ended);
+      await tester.pump(const Duration(seconds: 1));
+      expect(completed, hasLength(1));
+    } finally {
+      h.dispose();
+    }
+  });
+
+  for (final staleState in [
+    CastTransportState.playing,
+    CastTransportState.stopped,
+  ]) {
+    testWidgets('cloud TV cleared slot wins over stale ${staleState.name}', (
+      tester,
+    ) async {
+      final completed = <CastMediaRequest>[];
+      final resolveNext = Completer<void>();
+      final h = _PollingHarness(
+        tester,
+        onCompleted: (request) async {
+          completed.add(request);
+          await resolveNext.future;
+        },
+      );
+      try {
+        h.localRequest = const CastMediaRequest(
+          aid: '1',
+          cid: '2',
+          quality: 80,
+          speed: 2,
+        );
+        await h.controller.connect(castDevice('tv', bilibili: true));
+        for (final elapsed in [46, 48]) {
+          h.devices.status = _playing(elapsed);
+          await tester.pump(const Duration(seconds: 1));
+        }
+        h.devices.status = const CastRemoteStatus(
+          transport: CastTransportState.stopped,
+          matchesMedia: true,
+          explicitlyStopped: true,
+          position: Duration(seconds: 48),
+          duration: _castDuration,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(completed, isEmpty);
+        h.devices.status = CastRemoteStatus(
+          transport: staleState,
+          matchesMedia: true,
+          explicitlyStopped: staleState == CastTransportState.stopped,
+          avTransportSlotCleared: true,
+          position: const Duration(seconds: 48),
+          duration: _castDuration,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(completed, [h.controller.request]);
+        expect(h.controller.transport, CastingTransport.ended);
+        final generation = h.controller.generation;
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.transport, CastingTransport.ended);
+        h.devices.status = const CastRemoteStatus(
+          transport: CastTransportState.transitioning,
+          matchesMedia: true,
+          avTransportSlotCleared: true,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.transport, CastingTransport.ended);
+        expect(h.controller.generation, generation);
+        expect(completed, hasLength(1));
+      } finally {
+        resolveNext.complete();
+        h.dispose();
+      }
+    });
+  }
+
+  for (final gap in [
+    'brief gap',
+    'stale gap',
+    'partial slot transition',
+    'repeated progress',
+    'repeated progress beyond deadline',
+    'read error',
+    'foreign identity',
+    'missing remote duration',
+    'missing slot evidence',
+    'early TV Stop',
+    'manual pause',
+    'manual Stop',
+    'disconnect',
+    'pending seek',
+  ]) {
+    testWidgets(
+      'cloud TV cleared slot uses only trustworthy tail evidence ($gap)',
+      (tester) async {
+        final completed = <CastMediaRequest>[];
+        final h = _PollingHarness(
+          tester,
+          onCompleted: (request) async {
+            completed.add(request);
+          },
+        );
+        try {
+          h.media.duration = _castDuration;
+          await h.controller.connect(castDevice('tv', bilibili: true));
+          final positions = gap == 'early TV Stop' ? [46, 47] : [47, 48];
+          for (final seconds in positions) {
+            h.devices.status = CastRemoteStatus(
+              transport: CastTransportState.playing,
+              matchesMedia: true,
+              position: Duration(seconds: seconds),
+              duration: gap == 'missing remote duration' ? null : _castDuration,
+              canSeek: true,
+            );
+            await tester.pump(const Duration(seconds: 1));
+          }
+          switch (gap) {
+            case 'brief gap' || 'stale gap':
+              h.devices.status = const CastRemoteStatus(
+                transport: CastTransportState.unknown,
+              );
+              for (var i = 0; i < (gap == 'brief gap' ? 1 : 3); i++) {
+                await tester.pump(const Duration(seconds: 1));
+              }
+            case 'partial slot transition':
+              h.devices.status = const CastRemoteStatus(
+                transport: CastTransportState.noMedia,
+              );
+              await tester.pump(const Duration(seconds: 1));
+            case 'repeated progress' || 'repeated progress beyond deadline':
+              for (var i = 0; i < (gap == 'repeated progress' ? 1 : 3); i++) {
+                await tester.pump(const Duration(seconds: 1));
+              }
+            case 'read error':
+              h.devices.failStatus = true;
+              await tester.pump(const Duration(seconds: 1));
+              h.devices.failStatus = false;
+            case 'foreign identity':
+              h.devices.status = const CastRemoteStatus(
+                transport: CastTransportState.playing,
+                matchesMedia: false,
+              );
+              await tester.pump(const Duration(seconds: 1));
+            case 'early TV Stop':
+              h.devices.status = const CastRemoteStatus(
+                transport: CastTransportState.stopped,
+                matchesMedia: true,
+                explicitlyStopped: true,
+                position: Duration(seconds: 47),
+                duration: _castDuration,
+              );
+              await tester.pump(const Duration(seconds: 1));
+            case 'manual pause':
+              await h.controller.control(CastCommand.pause);
+            case 'manual Stop':
+              await h.controller.control(CastCommand.stop);
+            case 'disconnect':
+              h.controller.disconnect();
+            case 'pending seek':
+              await h.controller.seek(_castDuration);
+              expect(h.controller.isSeeking, isTrue);
+          }
+          expect(completed, isEmpty);
+          h.devices.status = CastRemoteStatus(
+            transport: CastTransportState.noMedia,
+            avTransportSlotCleared: gap != 'missing slot evidence',
+          );
+          await tester.pump(Duration(seconds: gap == 'read error' ? 2 : 1));
+          expect(
+            completed,
+            hasLength(
+              gap == 'brief gap' ||
+                      gap == 'partial slot transition' ||
+                      gap == 'repeated progress'
+                  ? 1
+                  : 0,
+            ),
+          );
+        } finally {
+          h.dispose();
+        }
+      },
+    );
+  }
+
+  testWidgets('explicit cloud completion survives one failed status read', (
+    tester,
+  ) async {
+    final completed = <CastMediaRequest>[];
+    final h = _PollingHarness(
+      tester,
+      onCompleted: (request) async {
+        completed.add(request);
+      },
+    );
+    try {
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _playing(47);
+      await tester.pump(const Duration(seconds: 1));
+      h.devices.failStatus = true;
+      await tester.pump(const Duration(seconds: 1));
+      expect(completed, isEmpty);
+      h.devices.failStatus = false;
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.completed,
+        matchesMedia: true,
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(completed, [h.controller.request]);
+    } finally {
+      h.dispose();
+    }
+  });
+
   for (final caseName in [
     'early Stop',
     'paused before Stop',

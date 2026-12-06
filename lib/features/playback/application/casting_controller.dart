@@ -557,6 +557,7 @@ class CastingController extends ChangeNotifier {
     _pickerOperation = picker;
     _generation++;
     _handoff?.lastPlaying = null;
+    _handoff?.receiverTail = null;
     _cancelPoll();
     busy = true;
     _message = null;
@@ -653,6 +654,7 @@ class CastingController extends ChangeNotifier {
 
   void _statusReadFailed(_CastHandoff current) {
     current.lastPlaying = null;
+    current.receiverTail = null;
     if (_failedPolls < 3) _failedPolls++;
     if (_failedPolls == 3) _pollMessage = '暂时无法读取电视播放状态，请检查设备连接';
   }
@@ -663,6 +665,7 @@ class CastingController extends ChangeNotifier {
         status.matchesMedia ?? (uri == null ? null : uri == current.media.uri);
     if (matches == false) {
       current.lastPlaying = null;
+      current.receiverTail = null;
       current.sawPlayback = false;
       if (current.verifiedMedia) {
         _generation++;
@@ -676,10 +679,11 @@ class CastingController extends ChangeNotifier {
     if (current.awaitingStartUntil case final deadline?) {
       // Immediately after Play some receivers still report an empty old slot.
       // Keep the pause action until the new player appears or setup times out.
-      if (matches == null &&
-          now < deadline &&
-          (status.transport == CastTransportState.noMedia ||
-              status.transport == CastTransportState.stopped)) {
+      if (now < deadline &&
+          (status.avTransportSlotCleared ||
+              matches == null &&
+                  (status.transport == CastTransportState.noMedia ||
+                      status.transport == CastTransportState.stopped))) {
         current.transport = CastingTransport.transitioning;
         return false;
       }
@@ -693,6 +697,30 @@ class CastingController extends ChangeNotifier {
     if (current.media.receiverDanmaku) {
       current.danmakuEnabled = status.danmakuEnabled ?? current.danmakuEnabled;
     }
+    final last = current.lastPlaying;
+    current.lastPlaying = null;
+    final receiverTail = _recentReceiverTail(current, now);
+    current.receiverTail = null;
+    // GetPlayInfo can still report the previous active state or return Stop
+    // during the same poll in which AVTransport has cleared its media slot.
+    if (status.avTransportSlotCleared) {
+      if (receiverTail != null &&
+          !current.completionSent &&
+          _couldReachTail(receiverTail, now)) {
+        return _complete(current);
+      }
+      if (status.transport != CastTransportState.completed) {
+        if (current.transport != CastingTransport.ended &&
+            current.pendingSeek == null &&
+            current.pendingTransport == null) {
+          current.transport = CastingTransport.stopped;
+          current.canSeek = false;
+          current.position = null;
+          current.sawPlayback = false;
+        }
+        return false;
+      }
+    }
     if (status.transport == CastTransportState.playing ||
         status.transport == CastTransportState.paused ||
         status.transport == CastTransportState.stopped ||
@@ -703,14 +731,16 @@ class CastingController extends ChangeNotifier {
     if (status.duration case final total? when total > Duration.zero) {
       current.duration = total;
     }
-    final last = current.lastPlaying;
     final position = _confirmPosition(
       current,
       status,
       now,
       identityConfirmed: matches == true,
     );
-    current.lastPlaying = null;
+    final emptyTimeline =
+        uri == null &&
+        (status.position == null || status.position == Duration.zero) &&
+        (status.duration == null || status.duration == Duration.zero);
     if (position != null &&
         (status.transport == CastTransportState.playing ||
             status.transport == CastTransportState.paused)) {
@@ -741,7 +771,15 @@ class CastingController extends ChangeNotifier {
             position: position,
             duration: duration,
             now: now,
+            remoteDuration: status.duration == duration,
           );
+          if (receiverTail != null &&
+              receiverTail.sample.position == position &&
+              receiverTail.sample.duration == status.duration) {
+            // Whole-second clocks can repeat their final position. Keep the
+            // previous proof at its original time rather than refreshing it.
+            current.receiverTail ??= receiverTail;
+          }
         }
       case CastTransportState.paused:
         current.transport = CastingTransport.paused;
@@ -749,6 +787,9 @@ class CastingController extends ChangeNotifier {
         current.sawPlayback = false;
       case CastTransportState.transitioning:
         current.transport = CastingTransport.transitioning;
+        if (emptyTimeline && !status.explicitlyStopped) {
+          current.receiverTail = receiverTail;
+        }
       case CastTransportState.stopped ||
           CastTransportState.noMedia ||
           CastTransportState.completed:
@@ -759,33 +800,68 @@ class CastingController extends ChangeNotifier {
         final explicitCompletion =
             status.transport == CastTransportState.completed &&
             matches == true &&
-            current.sawPlayback;
+            (current.sawPlayback || receiverTail != null);
         final inferredCompletion =
             status.transport == CastTransportState.stopped &&
             !status.explicitlyStopped &&
             last != null &&
             current.duration == last.duration &&
+            (!current.media.receiverDanmaku ||
+                matches == true &&
+                    position != null &&
+                    position >= last.duration) &&
             _reachedEnd(last, position, now);
         current.sawPlayback = false;
         if (!current.completionSent &&
             !current.needsForwardProgress &&
             !current.request.isLive &&
             (explicitCompletion || inferredCompletion)) {
-          current.transport = CastingTransport.ended;
-          current.intendsPlay = true;
-          current.position = current.duration ?? current.position;
-          current.completionSent = true;
-          return true;
+          return _complete(current);
+        }
+        final possibleRelease =
+            status.transport == CastTransportState.stopped ||
+            status.transport == CastTransportState.noMedia && emptyTimeline;
+        if (possibleRelease &&
+            receiverTail != null &&
+            _couldReachTail(receiverTail, now) &&
+            (status.duration == null ||
+                status.duration == Duration.zero ||
+                status.duration == receiverTail.sample.duration) &&
+            (position == null ||
+                position == Duration.zero ||
+                position >=
+                        receiverTail.sample.position -
+                            const Duration(seconds: 1) &&
+                    position <=
+                        receiverTail.sample.duration +
+                            const Duration(seconds: 1))) {
+          current.receiverTail = (
+            sample: receiverTail.sample,
+            rate: receiverTail.rate,
+            stoppedAt: receiverTail.stoppedAt ?? now,
+          );
         }
         current.transport = CastingTransport.stopped;
         current.position = position;
       case CastTransportState.unknown:
+        if (emptyTimeline && !status.explicitlyStopped) {
+          current.receiverTail = receiverTail;
+        }
         if (position != null) {
           current.position = position;
           current.verifiedPositionAt = null;
         }
     }
     return false;
+  }
+
+  bool _complete(_CastHandoff current) {
+    current.transport = CastingTransport.ended;
+    current.canSeek = false;
+    current.intendsPlay = true;
+    current.position = current.duration ?? current.position;
+    current.completionSent = true;
+    return true;
   }
 
   Duration? _confirmPosition(
@@ -853,12 +929,14 @@ class CastingController extends ChangeNotifier {
     required Duration position,
     required Duration duration,
     required Duration now,
+    required bool remoteDuration,
   }) {
     var advanced = false;
+    var measuredRate = 1.0;
     if (last != null && last.duration == duration) {
       final elapsed = now - last.time;
       final progress = position - last.position;
-      if (elapsed <= pollInterval * 2) {
+      if (!elapsed.isNegative && elapsed <= pollInterval * 2) {
         if (progress.isNegative ||
             progress >
                 elapsed * current.maximumExpectedRate +
@@ -868,15 +946,60 @@ class CastingController extends ChangeNotifier {
           return;
         }
         advanced = progress > Duration.zero;
+        if (advanced && elapsed > Duration.zero) {
+          measuredRate = (progress.inMicroseconds / elapsed.inMicroseconds)
+              .clamp(1.0, current.maximumExpectedRate);
+        }
       }
     }
     if (advanced) current.needsForwardProgress = false;
-    current.lastPlaying = _PlayingSample(
+    final sample = _PlayingSample(
       position: position,
       duration: duration,
       time: now,
       advanced: advanced,
+      remoteDuration: remoteDuration,
     );
+    current.lastPlaying = sample;
+    if (current.media.receiverDanmaku &&
+        advanced &&
+        remoteDuration &&
+        last?.remoteDuration == true) {
+      current.receiverTail = (
+        sample: sample,
+        rate: measuredRate,
+        stoppedAt: null,
+      );
+    }
+  }
+
+  _ReceiverTail? _recentReceiverTail(_CastHandoff current, Duration now) {
+    final tail = current.receiverTail;
+    if (tail == null ||
+        current.request.isLive ||
+        current.needsForwardProgress ||
+        current.pendingSeek != null ||
+        current.pendingTransport != null) {
+      return null;
+    }
+    final age = now - tail.sample.time;
+    final remaining = tail.sample.duration - tail.sample.position;
+    // Allow the STOPPED-to-empty transition and SOAP latency. Carrying the
+    // sample through a transition does not make the observation newer.
+    return !age.isNegative &&
+            age <= pollInterval * 3 &&
+            remaining >= const Duration(seconds: -1) &&
+            remaining <= const Duration(seconds: 3)
+        ? tail
+        : null;
+  }
+
+  bool _couldReachTail(_ReceiverTail tail, Duration now) {
+    final remaining = tail.sample.duration - tail.sample.position;
+    final playbackTime = (tail.stoppedAt ?? now) - tail.sample.time;
+    // The transport may report positions in whole seconds. Time spent in
+    // STOPPED before its slot is cleared cannot count as playback.
+    return remaining <= playbackTime * tail.rate + const Duration(seconds: 1);
   }
 
   bool _reachedEnd(_PlayingSample last, Duration? position, Duration now) {
@@ -936,6 +1059,7 @@ final class _CastHandoff {
   Duration? awaitingStartUntil;
   bool completionSent = false, needsForwardProgress = false;
   _PlayingSample? lastPlaying;
+  _ReceiverTail? receiverTail;
   _CastConfirmation<Duration>? pendingSeek;
   _CastConfirmation<CastingTransport>? pendingTransport;
 
@@ -964,8 +1088,15 @@ final class _PlayingSample {
     required this.duration,
     required this.time,
     required this.advanced,
+    required this.remoteDuration,
   });
 
   final Duration position, duration, time;
-  final bool advanced;
+  final bool advanced, remoteDuration;
 }
+
+typedef _ReceiverTail = ({
+  _PlayingSample sample,
+  double rate,
+  Duration? stoppedAt,
+});

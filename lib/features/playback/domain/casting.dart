@@ -139,6 +139,7 @@ final class CastRemoteStatus {
     this.matchesMedia,
     this.canSeek = false,
     this.explicitlyStopped = false,
+    this.avTransportSlotCleared = false,
     this.danmakuEnabled,
     this.aid,
     this.cid,
@@ -154,6 +155,9 @@ final class CastRemoteStatus {
   final bool? matchesMedia;
   final bool canSeek;
   final bool explicitlyStopped;
+
+  /// The TV's AVTransport reported an empty slot and a cleared timeline.
+  final bool avTransportSlotCleared;
   final bool? danmakuEnabled;
   final String? aid, cid, episodeId, seasonId;
 }

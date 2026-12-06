@@ -421,6 +421,7 @@ void main() {
       final completed = await read();
       expect(completed.transport, CastTransportState.completed);
       expect(completed.explicitlyStopped, isFalse);
+      expect(completed.avTransportSlotCleared, isTrue);
       expect(completed.currentUri, isNull);
       expect(completed.matchesMedia, isTrue);
       expect(completed.position, const Duration(seconds: 100));
@@ -430,8 +431,79 @@ void main() {
       final stopped = await read();
       expect(stopped.transport, CastTransportState.stopped);
       expect(stopped.explicitlyStopped, isTrue);
+      expect(stopped.avTransportSlotCleared, isTrue);
     },
   );
+
+  test('Nirvana reports a cleared AVTransport slot only with explicit zero times', () async {
+    const emptyTrack = '<TrackURI/><TrackDuration>00:00:00</TrackDuration>';
+    const zeroClock = '<RelTime>00:00:00</RelTime><AbsTime>00:00:00</AbsTime>';
+    final renderer = await _StatusRenderer.start({
+      'GetTransportInfo':
+          '<CurrentTransportState>NO_MEDIA_PRESENT</CurrentTransportState>',
+      'GetPositionInfo': '$emptyTrack$zeroClock',
+      'GetPlayInfo': '<Content>{"cid":"991","playerStatus":4,"position":100000,"duration":100000}</Content>',
+    });
+    final uri = Uri.parse('https://cdn.example/current.mp4');
+    Future<CastRemoteStatus> read({bool enhanced = true}) =>
+        renderer.repository.readStatus(
+          renderer.device,
+          media: CastMedia(
+            request: const CastMediaRequest(aid: '1', cid: '991', quality: 80),
+            uri: uri,
+            receiverDanmaku: enhanced,
+          ),
+          cancellation: RequestCancellation(),
+        );
+
+    final beforeUnbinding = await read();
+    expect(beforeUnbinding.transport, CastTransportState.playing);
+    expect(beforeUnbinding.avTransportSlotCleared, isTrue);
+    expect((await read(enhanced: false)).avTransportSlotCleared, isFalse);
+
+    renderer.responses['GetPlayInfo'] = '<Content/>';
+    final unbound = await read();
+    expect(unbound.transport, CastTransportState.noMedia);
+    expect(unbound.matchesMedia, isNull);
+    expect(unbound.avTransportSlotCleared, isTrue);
+
+    for (final invalid in [
+      '$emptyTrack<RelTime>NOT_IMPLEMENTED</RelTime>',
+      '$emptyTrack<RelTime>00:00:00</RelTime><AbsTime>00:00:01</AbsTime>',
+      '<TrackURI/><TrackDuration>00:00:01</TrackDuration>$zeroClock',
+      '<TrackDuration>00:00:00</TrackDuration>$zeroClock',
+      '<TrackURI>NOT_IMPLEMENTED</TrackURI><TrackDuration>00:00:00</TrackDuration>$zeroClock',
+      '<TrackURI>$uri</TrackURI><TrackDuration>00:00:00</TrackDuration>$zeroClock',
+      '<TrackURI>file:///other.mp4</TrackURI><TrackDuration>00:00:00</TrackDuration>$zeroClock',
+      '<TrackURI>https://cdn.example/other.mp4</TrackURI><TrackDuration>00:00:00</TrackDuration>$zeroClock',
+    ]) {
+      renderer.responses['GetPositionInfo'] = invalid;
+      expect((await read()).avTransportSlotCleared, isFalse, reason: invalid);
+    }
+
+    renderer.responses.remove('GetPositionInfo');
+    expect((await read()).avTransportSlotCleared, isFalse);
+    renderer.responses['GetPositionInfo'] = '$emptyTrack$zeroClock';
+    renderer.responses['GetPlayInfo'] =
+        '<Content>{"cid":"992","playerStatus":7}</Content>';
+    final unrelated = await read();
+    expect(unrelated.matchesMedia, isFalse);
+    expect(unrelated.avTransportSlotCleared, isFalse);
+
+    for (final vendorState in [5, 8]) {
+      renderer.responses['GetPlayInfo'] =
+          '<Content>{"playerStatus":$vendorState}</Content>';
+      final status = await read();
+      expect(status.transport, CastTransportState.noMedia);
+      expect(status.matchesMedia, isNull);
+      expect(status.avTransportSlotCleared, isFalse);
+    }
+
+    renderer.responses['GetPlayInfo'] = '<Content/>';
+    renderer.responses['GetTransportInfo'] =
+        '<CurrentTransportState>STOPPED</CurrentTransportState>';
+    expect((await read()).avTransportSlotCleared, isFalse);
+  });
 
   test(
     'Nirvana status is attributable and either read protocol can fall back',
