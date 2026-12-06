@@ -1,9 +1,4 @@
 enum RecommendationSource { web, app, desktop }
 
-enum AppRecommendationColumn {
-  single(1),
-  dual(2);
-
-  const AppRecommendationColumn(this.count);
-  final int count;
-}
+const defaultAppRecommendationColumn = 2;
+const appRecommendationColumns = [1, 2, 3, 4];

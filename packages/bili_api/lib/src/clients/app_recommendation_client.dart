@@ -8,11 +8,14 @@ final class AppRecommendationClient {
   AppRecommendationClient(this.api);
   final BiliApiClient api;
 
+  /// [column] selects the request layout. [standardCover] defaults it to 2 or 1
+  /// for callers that omit the explicit column.
   Future<ApiPage<ApiAppRecommendation>> load({
     String cursor = '0',
     ApiAppRecommendationLoadReason reason =
         ApiAppRecommendationLoadReason.initial,
     bool standardCover = true,
+    int? column,
     required String buvid,
     String? accessToken,
     String? appAccountMid,
@@ -22,6 +25,10 @@ final class AppRecommendationClient {
         BigInt.parse(cursor) < -(BigInt.one << 63) ||
         BigInt.parse(cursor) >= (BigInt.one << 63)) {
       throw ArgumentError.value(cursor, 'cursor');
+    }
+    final requestedColumn = column ?? (standardCover ? 2 : 1);
+    if (requestedColumn < 1) {
+      throw ArgumentError.value(requestedColumn, 'column', 'Must be positive');
     }
     final active = api.boundedReadContext(context);
     final device = await api.appDeviceInfo(context: active);
@@ -35,7 +42,7 @@ final class AppRecommendationClient {
         's_locale': 'zh_CN',
         'splash_id': '',
         'channel': 'master',
-        'column': standardCover ? '2' : '1',
+        'column': '$requestedColumn',
         'device': 'phone',
         'device_name': AndroidPhoneProfile.deviceName(device),
         'device_type': '0',
@@ -69,6 +76,11 @@ final class AppRecommendationClient {
     if (entries is! List || entries.length > 100) {
       throw const ApiFailure(ApiFailureCategory.protocol, 'app_recommended');
     }
+    final responseColumn = _map(data['config'])['column'];
+    final effectiveColumn = responseColumn is int && responseColumn > 0
+        ? responseColumn
+        : requestedColumn;
+    final singleColumn = effectiveColumn == 1 || effectiveColumn == 3;
     final items = <ApiAppRecommendation>[];
     String? anchor;
     for (final (index, entry) in entries.indexed) {
@@ -91,7 +103,7 @@ final class AppRecommendationClient {
           entry['can_play'] != 1) {
         continue;
       }
-      final item = _parse(entry, index + 1, standardCover: standardCover);
+      final item = _parse(entry, index + 1, standardCover: !singleColumn);
       if (item != null) items.add(item);
     }
     return ApiPage(

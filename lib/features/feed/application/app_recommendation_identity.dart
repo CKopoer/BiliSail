@@ -48,7 +48,7 @@ final class AppRecommendationIdentityController
 typedef RecommendationQueryKey = ({
   RecommendationSource source,
   int identity,
-  AppRecommendationColumn appColumn,
+  int appColumn,
 });
 
 final recommendationQueryKeyProvider = Provider<RecommendationQueryKey>((ref) {
@@ -58,7 +58,7 @@ final recommendationQueryKeyProvider = Provider<RecommendationQueryKey>((ref) {
         value.source,
         value.source == RecommendationSource.app
             ? value.appColumn
-            : AppRecommendationColumn.dual,
+            : defaultAppRecommendationColumn,
       ),
     ),
   );

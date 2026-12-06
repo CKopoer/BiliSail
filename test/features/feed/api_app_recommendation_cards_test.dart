@@ -80,12 +80,13 @@ void main() {
   });
 
   for (final (column, ratio) in [
-    for (final column in AppRecommendationColumn.values)
+    for (final column in appRecommendationColumns)
       for (final ratio in CardCoverRatio.values) (column, ratio),
   ]) {
     testWidgets(
       '$column uses the feed artwork and report style with $ratio cards',
       (tester) async {
+        final singleColumn = column == 1 || column == 3;
         await tester.binding.setSurfaceSize(const Size(390, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         const cover = 'https://i0.hdslb.com/bfs/archive/cover.jpg';
@@ -98,9 +99,9 @@ void main() {
           ])
             {
               ..._entry('av', param: aid),
-              'card_type': column == AppRecommendationColumn.dual
-                  ? 'small_cover_v2'
-                  : 'large_cover_single_v9',
+              'card_type': singleColumn
+                  ? 'large_cover_single_v9'
+                  : 'small_cover_v2',
               'title': '视频 $aid',
               'player_args': {'aid': aid, 'cid': 99},
               'cover': cover,
@@ -116,13 +117,10 @@ void main() {
             cancellation: RequestCancellation(),
           ),
         );
-        expect(
-          transport.uris.single.queryParameters['column'],
-          '${column.count}',
-        );
+        expect(transport.uris.single.queryParameters['column'], '$column');
         expect(
           page!.items.first.recommendationCard!.appReportFields['style'],
-          column == AppRecommendationColumn.dual ? '2' : '3',
+          singleColumn ? '3' : '2',
         );
         expect(page.items.last.recommendationReason, isNull);
         expect(

@@ -255,7 +255,7 @@ class ApiFeedRepository
     try {
       result = await AppRecommendationClient(api).load(
         cursor: request.cursor,
-        standardCover: request.column == AppRecommendationColumn.dual,
+        column: request.column,
         reason: switch (request.reason) {
           AppRecommendationLoadReason.initial =>
             ApiAppRecommendationLoadReason.initial,

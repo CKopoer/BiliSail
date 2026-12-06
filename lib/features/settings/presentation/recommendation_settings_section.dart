@@ -146,15 +146,13 @@ final class _RecommendationSettingsSectionState
         const SizedBox(height: 12),
         const Text('App 推荐请求列数'),
         Wrap(
+          key: const ValueKey('recommendation-app-column'),
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final column in AppRecommendationColumn.values)
+            for (final column in appRecommendationColumns)
               ChoiceChip(
-                label: Text(switch (column) {
-                  AppRecommendationColumn.single => '单列（column=1）',
-                  AppRecommendationColumn.dual => '双列（column=2）',
-                }),
+                label: Text('$column'),
                 selected: s.appColumn == column,
                 onSelected: s.source == RecommendationSource.app
                     ? (selected) {

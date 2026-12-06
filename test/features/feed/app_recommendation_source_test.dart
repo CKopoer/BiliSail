@@ -41,10 +41,7 @@ void main() {
     container.dispose();
     await identity.events.close();
   });
-  Future<void> source(
-    RecommendationSource value, {
-    AppRecommendationColumn column = AppRecommendationColumn.dual,
-  }) async {
+  Future<void> source(RecommendationSource value, {int column = 2}) async {
     await container
         .read(settingsControllerProvider.notifier)
         .setRecommendations(
@@ -211,21 +208,18 @@ void main() {
     'changing App columns discards pending pages and restarts pagination',
     () async {
       await source(RecommendationSource.app);
-      expect(feed.appRequests.last.column, AppRecommendationColumn.dual);
+      expect(feed.appRequests.last.column, 2);
       complete('dual', cursor: '123');
       await container.pump();
 
       final load = controller.loadMore();
       final oldPage = feed.calls.last;
       expect(feed.appRequests.last.cursor, '123');
-      expect(feed.appRequests.last.column, AppRecommendationColumn.dual);
+      expect(feed.appRequests.last.column, 2);
 
-      await source(
-        RecommendationSource.app,
-        column: AppRecommendationColumn.single,
-      );
+      await source(RecommendationSource.app, column: 3);
       expect(oldPage.cancellation.isCancelled, isTrue);
-      expect(feed.appRequests.last.column, AppRecommendationColumn.single);
+      expect(feed.appRequests.last.column, 3);
       expect(feed.appRequests.last.reason, AppRecommendationLoadReason.initial);
       expect(feed.appRequests.last.cursor, '0');
       complete('single', cursor: '456');
@@ -249,7 +243,7 @@ void main() {
       expect(ids(), ['single']);
 
       final next = controller.loadMore();
-      expect(feed.appRequests.last.column, AppRecommendationColumn.single);
+      expect(feed.appRequests.last.column, 3);
       expect(feed.appRequests.last.cursor, '456');
       complete('single-next');
       await next;
@@ -263,17 +257,11 @@ void main() {
       final web = controller.refresh();
       complete('web');
       await web;
-      await source(
-        RecommendationSource.web,
-        column: AppRecommendationColumn.single,
-      );
+      await source(RecommendationSource.web, column: 1);
       expect(feed.calls, hasLength(1));
       expect(ids(), ['web']);
 
-      await source(
-        RecommendationSource.app,
-        column: AppRecommendationColumn.single,
-      );
+      await source(RecommendationSource.app, column: 1);
       complete('app-single', cursor: '123');
       await container.pump();
       final popular = controller.selectPopular();
@@ -281,14 +269,11 @@ void main() {
       await popular;
       final count = feed.calls.length;
 
-      await source(
-        RecommendationSource.app,
-        column: AppRecommendationColumn.dual,
-      );
+      await source(RecommendationSource.app, column: 4);
       expect(feed.calls, hasLength(count));
       expect(ids(), ['popular']);
       final back = controller.selectRecommended();
-      expect(feed.appRequests.last.column, AppRecommendationColumn.dual);
+      expect(feed.appRequests.last.column, 4);
       expect(feed.appRequests.last.cursor, '0');
       complete('app-dual');
       await back;

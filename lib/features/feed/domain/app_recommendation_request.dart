@@ -14,11 +14,11 @@ final class AppRecommendationRequest {
   const AppRecommendationRequest({
     this.cursor = '0',
     this.reason = AppRecommendationLoadReason.initial,
-    this.column = AppRecommendationColumn.dual,
+    this.column = defaultAppRecommendationColumn,
   });
 
   /// Server card index anchoring this recommendation batch, never a page number.
   final String cursor;
   final AppRecommendationLoadReason reason;
-  final AppRecommendationColumn column;
+  final int column;
 }

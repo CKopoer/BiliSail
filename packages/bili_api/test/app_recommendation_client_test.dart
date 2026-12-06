@@ -550,6 +550,38 @@ void main() {
     },
   );
 
+  test(
+    'explicit columns are sent and response layout determines style',
+    () async {
+      final transport = _Transport()
+        ..entries = [
+          _entry(extra: {'card_type': 'large_cover_single_v9'}),
+        ];
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final client = AppRecommendationClient(api);
+
+      final single = await client.load(buvid: _device, column: 3);
+      expect(transport.uris.last.queryParameters['column'], '3');
+      expect(single.items.single.reportFields['style'], '3');
+
+      transport
+        ..configColumn = 4
+        ..entries = [
+          _entry(extra: {'card_type': 'small_cover_v2'}),
+        ];
+      final dual = await client.load(buvid: _device, column: 3);
+      expect(transport.uris.last.queryParameters['column'], '3');
+      expect(dual.items.single.reportFields['style'], '2');
+
+      await expectLater(
+        client.load(buvid: _device, column: 0),
+        throwsArgumentError,
+      );
+      expect(transport.uris, hasLength(2));
+    },
+  );
+
   test('phone small card supplies its own 4:3 URL per card', () async {
     final transport = _Transport()
       ..entries = [
@@ -977,6 +1009,7 @@ final class _Session implements ApiSessionProvider {
 
 final class _Transport implements ApiTransport, ApiFormTransport {
   List<Map<String, Object?>> entries = [];
+  int? configColumn;
   final uris = <Uri>[];
   final headers = <Map<String, String>>[];
   final posts = <Map<String, String>>[];
@@ -994,7 +1027,13 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     this.headers.add(headers);
     return pending?.future ??
         _response(
-          uri.path == '/x/v2/feed/index' ? {'items': entries} : null,
+          uri.path == '/x/v2/feed/index'
+              ? {
+                  'items': entries,
+                  if (configColumn case final column?)
+                    'config': {'column': column},
+                }
+              : null,
           status: status,
         );
   }
