@@ -25,7 +25,7 @@
 
 PowerShell 7 是跨平台 shell；Ubuntu 上复用 `.ps1` 不要求 Windows。Windows 原生构建需要对应架构的 Windows 主机与 Visual Studio 工具链，macOS 构建需要 macOS/Xcode 主机。`enable_macos` 同时控制 arm64 和 x64；两项现在均使用 Apple Silicon runner 及 ARM64 Flutter SDK，产物和 mux 按目标架构隔离，SDK／Pub 按宿主 ABI 共享。arm64 启用 `--enable-macos-arm64-only`，x64 显式关闭；两者通过固定 SDK 的 `FLUTTER_XCODE_ARCHS` 指定 `arm64`／`x86_64`，mux 同步交叉编译对应切片。Intel Mac 上的本地 x64 打包入口仍保留。参见 [Flutter Windows 构建](https://docs.flutter.dev/platform-integration/windows/building)、[GitHub runner 范围](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
 
-Flutter 使用 main channel。所有构建从[项目 SDK 固定值](../../.flutter-version)读取同一完整 Git 提交，通过[安装脚本](../../tool/setup-flutter-main.ps1)签出 main 并下载对应引擎。发布复用校验检查构建信息中的频道和提交。根及各包保留各自 `pubspec.lock`，pub 缓存键包含锁文件哈希。Actions 使用已查询的提交 SHA，并以注释标明主版本。Android SDK/NDK 由该 SDK 的 Flutter Gradle 配置选择，AGP/Gradle 版本沿用工程。Apple 构建按目标从矩阵读取 Xcode 版本，在 Flutter 和 mux 编译前通过 `DEVELOPER_DIR` 选择工具链，并打印 Xcode、Swift 和 SDK 版本。系统映像仍由对应 runner 提供，不能据此宣称完全可重现的原生工具链。
+Flutter 使用 stable channel。所有构建从[项目 SDK 固定值](../../.flutter-version)读取同一完整 Git 提交，通过[安装脚本](../../tool/setup-flutter-stable.ps1)签出该版本并下载对应引擎。发布复用校验检查构建信息中的频道和提交。根及各包保留各自 `pubspec.lock`，pub 缓存键包含锁文件哈希。Actions 使用已查询的提交 SHA，并以注释标明主版本。Android SDK/NDK 由该 SDK 的 Flutter Gradle 配置选择，AGP/Gradle 版本沿用工程。Apple 构建按目标从矩阵读取 Xcode 版本，在 Flutter 和 mux 编译前通过 `DEVELOPER_DIR` 选择工具链，并打印 Xcode、Swift 和 SDK 版本。系统映像仍由对应 runner 提供，不能据此宣称完全可重现的原生工具链。
 
 iOS 使用 27.1 SDK，让系统在 iPhone Duo 展开时提供完整内屏窗口。CI 从最终 IPA 读取 `DTSDKName` 和 `MinimumOSVersion`，检查打包使用的 SDK 和 iOS 15.0 部署下限。[GitHub runner 镜像清单](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) · [Apple 适配说明](https://developer.apple.com/iphone-duo/prepare/)
 
@@ -54,6 +54,15 @@ macOS 原生插件按根 `pubspec.yaml` 的项目级开关统一使用 CocoaPods
 本地临时使用镜像运行 `pub get` 可能改写锁文件中的 hosted URL；不要将这类改动混入提交。恢复官方源后重新验证五份锁文件，并确认依赖版本、约束、内容哈希没有意外变化。`FLUTTER_STORAGE_BASE_URL` 控制 Flutter SDK 下载，与 Pub 包源是不同设置。
 
 Dart 3.13.5 内置的 [Pub 源码](https://github.com/dart-lang/pub/blob/ec276d10a7fa0f6c6ec005340fb9ad29f3b012d0/lib/src/source/hosted.dart#L40) 会将官方旧域名 `https://pub.dartlang.org` 规范化为 `https://pub.dev`，再用于 hosted 来源身份比较；两者的文本差异不等于来源冲突。`pub.flutter-io.cn` 是另一来源，不能依赖这种官方别名规范化消除镜像冲突。验证以固定 Flutter 3.47.6 的实际解析、内容哈希与 `--enforce-lockfile` 为准。
+
+## Flutter 3.50.2 stable（2026-12-06）
+
+项目固定 Flutter stable 提交 `7ba05ddf9b7af365a5d690bd7c42718d74a17a75`，随 SDK 使用 Dart 3.14.2。发布标签指定的引擎 `243fd893673d44defeb76ee3f6d310a5f386b419` 同时包含以下两个回移提交。[Flutter 3.50.2 更新记录](https://github.com/flutter/flutter/blob/3.50.2/CHANGELOG.md#3502)
+
+- Windows 的 `ec45c676296` 在 ANGLE 使用的 D3D11 immediate context 上启用多线程保护，包含此前切换到 main 所需的修复。[Flutter #196991](https://github.com/flutter/flutter/pull/196991)
+- Linux 的 `87209c93024` 在可能等待 GTK 提交的 EGL 呈帧前释放帧互斥锁，并添加 `ResizeWhilePresentIsBlocked` 回归用例，覆盖调整大小时光栅线程正阻塞于呈帧的情况。[Flutter #197353](https://github.com/flutter/flutter/pull/197353) 的发布说明列出相关的子表面死锁，此前跟踪重复调整窗口大小的 [Flutter #196663](https://github.com/flutter/flutter/issues/196663) 仍开放。[BiliSail #214](https://github.com/CKopoer/BiliSail/issues/214) 的报告者使用 3.50.2 重编译 BiliSail 后，连续调整六次窗口未再卡死。
+
+Windows x64 本地验证确认 SDK 频道、提交和 Dart 版本。格式、静态分析、打包脚本检查以及五份锁文件的严格和普通解析一致性检查均通过。Flutter SDK 将四份锁文件的传递测试依赖 `test_api` 固定到 0.7.14。全量检查按要求在根应用测试阶段停止，两个原生故障场景的本机复验仍待进行。
 
 ## 2026-12-03：Android Gradle 依赖下载限流
 
@@ -247,7 +256,7 @@ Windows MSVC／Visual Studio 下，CI 的 runner 与 WebView 私有 `/MP` 并行
 
 2026-11-07 新增 `windows-arm64`。现有 `enable_windows` 同时选择 x64 和 ARM64；push／PR 默认构建两种架构，复用调用方的 `build_targets` 可单独选择其中一种。目标、产物名、诊断目录、Release 缺失目标重建和 SHA-256 校验均独立。
 
-Windows ARM64 使用 `windows-11-arm` runner。Flutter main 从源码签出后用 SDK 自带的脚本下载原生 Dart。安装脚本校验 Dart PE 架构，打包时再次按目标检查，防止将 x64 应用作为 ARM64 产物发布。
+Windows ARM64 使用 `windows-11-arm` runner。Flutter stable 从源码签出后用 SDK 自带的脚本下载原生 Dart。安装脚本校验 Dart PE 架构，打包时再次按目标检查，防止将 x64 应用作为 ARM64 产物发布。
 
 - mux 使用 MSYS2 CLANGARM64 的 Clang／LLVM，从既定 FFmpeg n9.0.2 源码构建，输出到 `native/prebuilt/windows-arm64`。
 - media-kit 的库插件按 `FLUTTER_TARGET_PLATFORM` 选择完整 SDK 和 ANGLE，镜像、归档和逐文件 SHA-256 均由个人 fork 维护，详见[媒体来源](media-kit-personal-fork-2026-11-07.md)。ARM64 mpv 使用 7-Zip 解压 ARM64 BCJ 过滤器，保留标准 OpenGL render API。

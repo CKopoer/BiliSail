@@ -30,12 +30,12 @@ runs:
         SDK_ARCH: ${{ inputs.architecture }}
       run: |
         $revision = (Get-Content -LiteralPath .flutter-version -Raw).Trim()
-        if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Expected a full Flutter main Git revision.' }
+        if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Expected a full Flutter stable Git revision.' }
         $platform = $env:RUNNER_OS.ToLowerInvariant()
         $arch = $env:SDK_ARCH.ToLowerInvariant()
-        $root = Join-Path $env:RUNNER_TOOL_CACHE "flutter-main/$revision/$arch"
+        $root = Join-Path $env:RUNNER_TOOL_CACHE "flutter-stable/$revision/$arch"
         $pub = Join-Path $env:RUNNER_TOOL_CACHE 'bilisail-pub'
-        "CACHE-KEY=flutter-$platform-main-$revision-$arch" >> $env:GITHUB_OUTPUT
+        "CACHE-KEY=flutter-$platform-stable-$revision-$arch" >> $env:GITHUB_OUTPUT
         "CACHE-PATH=$root" >> $env:GITHUB_OUTPUT
         "PUB-CACHE-PATH=$pub" >> $env:GITHUB_OUTPUT
         "PUB-CACHE-KEY=bilisail-pub-v2-$platform-$env:RUNNER_ARCH-$revision" >> $env:GITHUB_OUTPUT
@@ -57,6 +57,6 @@ runs:
         key: ${{ steps.metadata.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}
         restore-keys: |
           ${{ steps.metadata.outputs.PUB-CACHE-KEY }}-
-    - name: Bootstrap pinned Flutter main
+    - name: Bootstrap pinned Flutter stable
       shell: pwsh
-      run: ./tool/setup-flutter-main.ps1 -Destination $env:FLUTTER_ROOT
+      run: ./tool/setup-flutter-stable.ps1 -Destination $env:FLUTTER_ROOT

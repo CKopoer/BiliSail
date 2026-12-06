@@ -75,8 +75,8 @@ try {
   # A cold Windows SDK can emit pub bootstrap output before the machine JSON.
   Invoke-Check flutter @('--version')
   $sdk = (& flutter --version --machine | ConvertFrom-Json)
-  if ($sdk.channel -cne 'main' -or $sdk.frameworkRevision -cne $flutterRevision) {
-    throw "This checkout requires Flutter main at $flutterRevision. Found $($sdk.channel) at $($sdk.frameworkRevision)."
+  if ($sdk.channel -cne 'stable' -or $sdk.frameworkRevision -cne $flutterRevision) {
+    throw "This checkout requires Flutter stable at $flutterRevision. Found $($sdk.channel) at $($sdk.frameworkRevision)."
   }
   if ($runLint) {
     & (Join-Path $PSScriptRoot 'test-android-toolchain.ps1') -FlutterSdkPath $sdk.flutterRoot

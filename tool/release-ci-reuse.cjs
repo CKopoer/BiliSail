@@ -115,7 +115,7 @@ async function verifyReleaseAssets({ directory, version, targets, sourceRevision
       .replace(/^\uFEFF/, ''));
     if (metadata.version !== version || metadata.target !== target ||
         metadata.sourceRevision !== sourceRevision || metadata.sourceDirty !== false ||
-        metadata.flutterChannel !== 'main' || metadata.flutterRevision !== flutterRevision ||
+        metadata.flutterChannel !== 'stable' || metadata.flutterRevision !== flutterRevision ||
         !pubspecLockSha256s.includes(metadata.pubspecLockSha256)) {
       throw new Error(`Build provenance does not match this release for ${target}.`);
     }

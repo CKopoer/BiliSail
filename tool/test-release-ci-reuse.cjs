@@ -260,7 +260,7 @@ async function makeAssets(t, targets = allTargets) {
   for (const target of targets) {
     const prefix = `BiliSail-${version}-${target}`;
     const metadata = { version, target, sourceRevision: context.sha, sourceDirty: false,
-      flutterChannel: 'main', flutterRevision: expected.flutterRevision, pubspecLockSha256: expected.pubspecLockSha256s[0],
+      flutterChannel: 'stable', flutterRevision: expected.flutterRevision, pubspecLockSha256: expected.pubspecLockSha256s[0],
       signing: target === 'android-arm64' ? 'configured-keystore' : 'ad-hoc-not-notarized' };
     await writeChecksummed(directory, prefix + '.build-info.json', '\uFEFF' + JSON.stringify(metadata));
     for (const suffix of [...suffixes[allTargets.indexOf(target)], '.mux-source.zip']) {
@@ -450,7 +450,7 @@ test('rejects missing files, unexpected platforms and tampered archives before d
 test('rejects mismatched provenance even when the metadata checksum is valid', async (t) => {
   for (const change of [
     { version: '1.2.5+1' }, { target: 'ios-arm64' }, { sourceRevision: 'b'.repeat(40) },
-    { sourceDirty: true }, { flutterChannel: 'stable' }, { flutterRevision: 'a'.repeat(40) }, { pubspecLockSha256: 'd'.repeat(64) },
+    { sourceDirty: true }, { flutterChannel: 'main' }, { flutterRevision: 'a'.repeat(40) }, { pubspecLockSha256: 'd'.repeat(64) },
     { signing: 'temporary-debug-key' },
   ]) {
     await t.test(JSON.stringify(change), async (t) => {

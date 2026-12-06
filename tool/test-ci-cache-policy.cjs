@@ -41,15 +41,16 @@ test('only trusted default-branch pushes and dispatches write or delete caches',
 });
 
 test('cleanup preserves other refs, unknown caches and current useful large SDKs', () => {
-  const caches = [cache(1, `flutter-linux-main-${flutterRevision}-x64-sdk`),
-    cache(2, `flutter-macos-main-${flutterRevision}-arm64-sdk`),
-    cache(3, `flutter-macos-main-${flutterRevision}-x64-sdk`),
-    cache(4, `flutter-windows-main-${flutterRevision}-x64-sdk`),
+  const caches = [cache(1, `flutter-linux-stable-${flutterRevision}-x64-sdk`),
+    cache(2, `flutter-macos-stable-${flutterRevision}-arm64-sdk`),
+    cache(3, `flutter-macos-stable-${flutterRevision}-x64-sdk`),
+    cache(4, `flutter-windows-stable-${flutterRevision}-x64-sdk`),
     cache(5, 'flutter-linux-stable-1.0.0-x64-sdk'),
     cache(6, 'unknown-large-cache'),
-    cache(7, `flutter-windows-main-${flutterRevision}-x64-sdk`, { ref: 'refs/heads/active' }),
-    cache(8, pubPrefix + 'old', { ref: 'refs/pull/42/merge' })];
-  assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [3, 4, 5]);
+    cache(7, `flutter-windows-stable-${flutterRevision}-x64-sdk`, { ref: 'refs/heads/active' }),
+    cache(8, pubPrefix + 'old', { ref: 'refs/pull/42/merge' }),
+    cache(9, 'flutter-linux-main-a7c861f6b2e720aed2d93a7d5fbea844a3322636-x64')];
+  assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [3, 4, 5, 9]);
 });
 
 test('new complete Pub replaces legacy partial snapshots; last access cannot keep an old generation', () => {
@@ -100,14 +101,14 @@ test('MSYS2 keeps one package snapshot per compiler configuration', () => {
 
 test('native mux rotates only its own target and does not evict a useful SDK', () => {
   const prefix = 'bilisail-mux-v1-windows-arm64-';
-  const caches = [cache(1, `flutter-linux-main-${flutterRevision}-x64-sdk`),
+  const caches = [cache(1, `flutter-linux-stable-${flutterRevision}-x64-sdk`),
     cache(2, prefix + 'a'.repeat(64)), cache(3, prefix + 'b'.repeat(64)),
     cache(4, 'bilisail-mux-v1-macos-x64-' + 'c'.repeat(64))];
   assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [2]);
 });
 
 test('space reservations skip low-priority writes rather than deleting another useful family', async () => {
-  const supplied = fixture([cache(1, `flutter-linux-main-${flutterRevision}-x64-sdk`, { size_in_bytes: 8_500_000_000 })]);
+  const supplied = fixture([cache(1, `flutter-linux-stable-${flutterRevision}-x64-sdk`, { size_in_bytes: 8_500_000_000 })]);
   assert.equal(await prepareCacheSave({ ...supplied, key: pubPrefix + 'new', reserveBytes: 600_000_000 }), false);
   assert.deepEqual(supplied.deleted, []);
   assert.match(supplied.warnings[0], /Skipping cache save/);
@@ -144,7 +145,7 @@ test('API failure prevents unbudgeted writes and cache deletion races tolerate 4
   supplied.github.paginate = async () => { throw new Error('No Actions permission'); };
   assert.equal(await prepareCacheSave({ ...supplied, key: pubPrefix + 'new', reserveBytes: 1 }), false);
   assert.match(supplied.warnings[0], /maintenance failed/);
-  const race = fixture([cache(1, `flutter-windows-main-${flutterRevision}-x64-sdk`)]);
+  const race = fixture([cache(1, `flutter-windows-stable-${flutterRevision}-x64-sdk`)]);
   race.github.rest.actions.deleteActionsCacheById = async () => { throw Object.assign(new Error('Evicted'), { status: 404 }); };
   assert.deepEqual(await cleanupCaches(race), []);
 });
@@ -153,6 +154,8 @@ test('restore jobs cannot automatically publish SDK or partial Pub caches', () =
   const action = readFileSync('.github/actions/restore-flutter/action.yml', 'utf8');
   assert.doesNotMatch(action, /uses: actions\/cache@|uses: actions\/cache\/save@/);
   assert.equal((action.match(/uses: actions\/cache\/restore@/g) ?? []).length, 2);
+  assert.match(action, /flutter-\$platform-stable-\$revision-\$arch/);
+  assert.match(action, /\.\/tool\/setup-flutter-stable\.ps1/);
   assert.match(action, /bilisail-pub-v2-\$platform-\$env:RUNNER_ARCH-\$revision/);
   assert.match(action, /restore-keys:/);
 });
