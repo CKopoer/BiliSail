@@ -45,14 +45,27 @@ final class AppRecommendationIdentityController
   Future<void> randomizeBuvid() => _update(_repository.randomizeBuvid);
 }
 
-final recommendationQueryKeyProvider = Provider((ref) {
-  final source = ref.watch(
-    recommendationSettingsProvider.select((value) => value.source),
+typedef RecommendationQueryKey = ({
+  RecommendationSource source,
+  int identity,
+  AppRecommendationColumn appColumn,
+});
+
+final recommendationQueryKeyProvider = Provider<RecommendationQueryKey>((ref) {
+  final (source, appColumn) = ref.watch(
+    recommendationSettingsProvider.select(
+      (value) => (
+        value.source,
+        value.source == RecommendationSource.app
+            ? value.appColumn
+            : AppRecommendationColumn.dual,
+      ),
+    ),
   );
   final identity = source == RecommendationSource.app
       ? ref.watch(appRecommendationIdentityChangesProvider).asData?.value ??
             ref.watch(appRecommendationIdentityRepositoryProvider)?.revision ??
             0
       : 0;
-  return (source: source, identity: identity);
+  return (source: source, identity: identity, appColumn: appColumn);
 });

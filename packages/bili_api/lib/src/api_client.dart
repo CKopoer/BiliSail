@@ -2260,7 +2260,6 @@ final class BiliApiClient {
   }
 
   Uri get _videoCoverCardsUri => _api.replace(path: '/x/article/cards');
-  static const maximumVideoCoverBatchSize = 30;
 
   Duration get videoCover43Cooldown => _riskControl.remaining(
     _videoCoverCardsUri,
@@ -2271,23 +2270,12 @@ final class BiliApiClient {
   Future<Map<String, Uri>> getVideoCover43Urls(
     Iterable<String> bvids, {
     ApiRequestContext? context,
-  }) => _getVideoCoverUrls(bvids, wide: false, context: context);
-
-  Future<Map<String, Uri>> getVideoWideCoverUrls(
-    Iterable<String> bvids, {
-    ApiRequestContext? context,
-  }) => _getVideoCoverUrls(bvids, wide: true, context: context);
-
-  Future<Map<String, Uri>> _getVideoCoverUrls(
-    Iterable<String> bvids, {
-    required bool wide,
-    ApiRequestContext? context,
   }) async {
-    final endpoint = wide ? 'video_covers_wide' : 'video_covers_43';
+    const endpoint = 'video_covers_43';
     const maxBytes = 512 * 1024;
     final requested = bvids.toSet();
     if (requested.isEmpty) return const {};
-    if (requested.length > maximumVideoCoverBatchSize ||
+    if (requested.length > 30 ||
         requested.any((id) => !RegExp(r'^BV[0-9A-Za-z]{10}$').hasMatch(id))) {
       throw ArgumentError('Expected up to 30 valid BV IDs');
     }
@@ -2310,7 +2298,7 @@ final class BiliApiClient {
       includeWebIdentity: false,
     );
     if (response.body.length > maxBytes) {
-      throw ApiFailure(ApiFailureCategory.protocol, endpoint);
+      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
     final value = _decodeJson(response, endpoint);
     if (value == null) return const {};
@@ -2319,7 +2307,7 @@ final class BiliApiClient {
       final card = _optionalMap(entry);
       final id = _string(card?['bvid']);
       if (id == null || !requested.contains(id)) continue;
-      final cover = _coverUri(card?[wide ? 'pic' : 'cover43']);
+      final cover = _cover43Uri(card?['cover43']);
       if (cover != null) covers[id] = cover;
     }
     return Map.unmodifiable(covers);
@@ -3919,8 +3907,8 @@ final class BiliApiClient {
       ).replaceAll(RegExp(r'<[^>]*>'), ''),
       coverUrl: _uri(data['pic']),
       cover43Url:
-          _coverUri(data['cover43']) ??
-          (endpoint == 'recommended' ? _coverUri(data['pic_4_3']) : null),
+          _cover43Uri(data['cover43']) ??
+          (endpoint == 'recommended' ? _cover43Uri(data['pic_4_3']) : null),
       ownerName: _string(owner?['name']) ?? _string(data['author']) ?? '',
       ownerMid: _userMid(owner?['mid'] ?? data['mid']),
       ownerAvatarUrl: _uri(owner?['face'] ?? data['upic']),
@@ -4063,7 +4051,7 @@ final class BiliApiClient {
     return null;
   }
 
-  static Uri? _coverUri(Object? value) {
+  static Uri? _cover43Uri(Object? value) {
     final url = _uri(value);
     return url != null && url.host.isNotEmpty && url.userInfo.isEmpty
         ? url

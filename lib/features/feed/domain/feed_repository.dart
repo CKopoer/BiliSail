@@ -86,13 +86,6 @@ abstract interface class DesktopRecommendationFeedRepository {
   });
 }
 
-abstract interface class AppRecommendationCoverRepository {
-  Future<Map<String, Uri>> loadWideCovers(
-    List<String> bvids, {
-    required RequestCancellation cancellation,
-  });
-}
-
 /// Optional metadata for recommendation sources that omit publication times.
 abstract interface class RecommendationPublicationTimeRepository {
   Future<DateTime?> loadPublicationTime(

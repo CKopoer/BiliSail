@@ -102,7 +102,6 @@ final class VideoCard extends StatefulWidget {
     this.onOpenUser,
     this.showUpBadge = false,
     this.showRecommendationReason = false,
-    this.wideCoverUrl,
     this.highlightQuery = '',
     this.playCountText = '',
     this.danmakuCountText = '',
@@ -120,7 +119,6 @@ final class VideoCard extends StatefulWidget {
   final double? progress;
   final bool showUpBadge;
   final bool showRecommendationReason;
-  final Uri? wideCoverUrl;
   final String highlightQuery;
   // Counts may arrive as decimal text or server-provided abbreviations.
   final String playCountText;
@@ -140,7 +138,6 @@ final class VideoCard extends StatefulWidget {
     video.title,
     video.coverUrl,
     video.cover43Url,
-    wideCoverUrl,
     video.author,
     video.duration,
     video.playCount,
@@ -601,7 +598,7 @@ final class _VideoCardState extends State<VideoCard> {
     final video = widget.video;
     final url = standardCover
         ? video.cover43Url?.toString() ?? video.coverUrl
-        : widget.wideCoverUrl?.toString() ?? video.coverUrl;
+        : video.coverUrl;
     final placeholder = _coverFallback(context);
     if (url.isEmpty) return placeholder;
     final normalCard = widget.feedback == null;

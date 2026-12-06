@@ -41,11 +41,18 @@ void main() {
     container.dispose();
     await identity.events.close();
   });
-  Future<void> source(RecommendationSource value) async {
+  Future<void> source(
+    RecommendationSource value, {
+    AppRecommendationColumn column = AppRecommendationColumn.dual,
+  }) async {
     await container
         .read(settingsControllerProvider.notifier)
         .setRecommendations(
-          RecommendationSettings(source: value, keepPrevious: true),
+          RecommendationSettings(
+            source: value,
+            appColumn: column,
+            keepPrevious: true,
+          ),
         );
     await container.pump();
   }
@@ -197,6 +204,95 @@ void main() {
       complete('new-device');
       await container.pump();
       expect(ids(), ['new-device']);
+    },
+  );
+
+  test(
+    'changing App columns discards pending pages and restarts pagination',
+    () async {
+      await source(RecommendationSource.app);
+      expect(feed.appRequests.last.column, AppRecommendationColumn.dual);
+      complete('dual', cursor: '123');
+      await container.pump();
+
+      final load = controller.loadMore();
+      final oldPage = feed.calls.last;
+      expect(feed.appRequests.last.cursor, '123');
+      expect(feed.appRequests.last.column, AppRecommendationColumn.dual);
+
+      await source(
+        RecommendationSource.app,
+        column: AppRecommendationColumn.single,
+      );
+      expect(oldPage.cancellation.isCancelled, isTrue);
+      expect(feed.appRequests.last.column, AppRecommendationColumn.single);
+      expect(feed.appRequests.last.reason, AppRecommendationLoadReason.initial);
+      expect(feed.appRequests.last.cursor, '0');
+      complete('single', cursor: '456');
+      await container.pump();
+      oldPage.result.complete(
+        const PageResult(
+          items: [
+            VideoSummary(
+              id: VideoId('stale'),
+              title: 'stale',
+              coverUrl: '',
+              author: '',
+              duration: Duration.zero,
+            ),
+          ],
+          hasMore: false,
+          nextCursor: '789',
+        ),
+      );
+      await load;
+      expect(ids(), ['single']);
+
+      final next = controller.loadMore();
+      expect(feed.appRequests.last.column, AppRecommendationColumn.single);
+      expect(feed.appRequests.last.cursor, '456');
+      complete('single-next');
+      await next;
+      expect(ids(), ['single', 'single-next']);
+    },
+  );
+
+  test(
+    'changing App columns preserves Web and visible popular pages',
+    () async {
+      final web = controller.refresh();
+      complete('web');
+      await web;
+      await source(
+        RecommendationSource.web,
+        column: AppRecommendationColumn.single,
+      );
+      expect(feed.calls, hasLength(1));
+      expect(ids(), ['web']);
+
+      await source(
+        RecommendationSource.app,
+        column: AppRecommendationColumn.single,
+      );
+      complete('app-single', cursor: '123');
+      await container.pump();
+      final popular = controller.selectPopular();
+      complete('popular');
+      await popular;
+      final count = feed.calls.length;
+
+      await source(
+        RecommendationSource.app,
+        column: AppRecommendationColumn.dual,
+      );
+      expect(feed.calls, hasLength(count));
+      expect(ids(), ['popular']);
+      final back = controller.selectRecommended();
+      expect(feed.appRequests.last.column, AppRecommendationColumn.dual);
+      expect(feed.appRequests.last.cursor, '0');
+      complete('app-dual');
+      await back;
+      expect(ids(), ['app-dual']);
     },
   );
 

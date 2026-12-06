@@ -24,7 +24,6 @@ class ApiFeedRepository
         RankingFeedRepository,
         RecommendationPublicationTimeRepository,
         AppRecommendationFeedRepository,
-        AppRecommendationCoverRepository,
         DesktopRecommendationFeedRepository,
         FeaturedFeedRepository,
         RecommendationReportingRepository,
@@ -256,8 +255,7 @@ class ApiFeedRepository
     try {
       result = await AppRecommendationClient(api).load(
         cursor: request.cursor,
-        // The homepage uses the Pegasus double-column feed for both display ratios.
-        standardCover: true,
+        standardCover: request.column == AppRecommendationColumn.dual,
         reason: switch (request.reason) {
           AppRecommendationLoadReason.initial =>
             ApiAppRecommendationLoadReason.initial,
@@ -288,20 +286,11 @@ class ApiFeedRepository
     if (identity.revision != store.revision) {
       throw const ApiFailure(ApiFailureCategory.cancelled, 'app_recommended');
     }
-    const batchSize = BiliApiClient.maximumVideoCoverBatchSize;
-    final coverBatches = [
-      for (var start = 0; start < result.items.length; start += batchSize)
-        List<String>.unmodifiable({
-          for (final item in result.items.skip(start).take(batchSize))
-            if (item.video.bvid.isNotEmpty) item.video.bvid,
-        }),
-    ];
     return PageResult(
       hasMore: result.hasMore,
       nextCursor: result.nextCursor,
       items: List.unmodifiable(
-        result.items.indexed.map((entry) {
-          final (index, item) = entry;
+        result.items.map((item) {
           final video = item.video;
           final trackId = item.trackId;
           final isVideo = video.bvid.isNotEmpty;
@@ -352,9 +341,6 @@ class ApiFeedRepository
               goto: item.goto ?? item.cardGoto,
               cardGoto: item.cardGoto,
               cardType: item.cardType,
-              appCoverBatch: isVideo
-                  ? coverBatches[index ~/ batchSize]
-                  : const [],
               trackId: item.cardTrackId ?? trackId ?? '',
               clickTrackId: item.clickTrackId,
               responsePosition: item.responsePosition,
@@ -414,15 +400,6 @@ class ApiFeedRepository
       ),
     );
   }, cancellation: cancellation);
-
-  @override
-  Future<Map<String, Uri>> loadWideCovers(
-    List<String> bvids, {
-    required RequestCancellation cancellation,
-  }) => requests.run(
-    (context) => api.getVideoWideCoverUrls(bvids, context: context),
-    cancellation: cancellation,
-  );
 
   @override
   Future<DateTime?> loadPublicationTime(

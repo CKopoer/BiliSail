@@ -144,13 +144,31 @@ final class _RecommendationSettingsSectionState
           ],
         ),
         const SizedBox(height: 12),
-        _toggle(
-          'App 推荐使用原生 16:9 封面',
-          '首页封面比例为 16:9 时，按页批量查询视频宽封面。缺少宽封面时使用推荐列表原图。',
-          s.fetchAppWideCovers,
-          (current, value) => current.copyWith(fetchAppWideCovers: value),
-          enabled: s.source == RecommendationSource.app,
+        const Text('App 推荐请求列数'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final column in AppRecommendationColumn.values)
+              ChoiceChip(
+                label: Text(switch (column) {
+                  AppRecommendationColumn.single => '单列（column=1）',
+                  AppRecommendationColumn.dual => '双列（column=2）',
+                }),
+                selected: s.appColumn == column,
+                onSelected: s.source == RecommendationSource.app
+                    ? (selected) {
+                        if (selected) {
+                          _save(
+                            (current) => current.copyWith(appColumn: column),
+                          );
+                        }
+                      }
+                    : null,
+              ),
+          ],
         ),
+        const SizedBox(height: 12),
         const Text('精选视频流来源'),
         Wrap(
           spacing: 8,

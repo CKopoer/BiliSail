@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../../domain/recommendation_card.dart';
-import '../../../domain/recommendation_source.dart';
 import '../application/recommendation_reporter.dart';
 
 import '../../../core/platform/external_links.dart';
@@ -22,7 +21,6 @@ import '../../../shared/ui/responsive_layout_scope.dart';
 import '../../../shared/ui/video_card.dart';
 import '../../../shared/ui/workspace_link.dart';
 import '../application/feed_controller.dart';
-import '../application/app_recommendation_covers.dart';
 import '../application/recommendation_publication_time.dart';
 import '../domain/home_channel.dart';
 
@@ -130,7 +128,6 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
   VideoCard? _card;
   _FeedbackState? _feedback;
   DateTime? _publicationTime;
-  Uri? _wideCover;
 
   void _report(RecommendationInteraction interaction) {
     final card = widget.video.recommendationCard;
@@ -249,29 +246,6 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
     final videoRecommendation = widget.recommended && widget.video.id.isValid;
     final standardCover =
         CardCoverScope.ratioOf(context) == CardCoverRatio.standard;
-    final card = widget.video.recommendationCard;
-    Uri? wideCover;
-    if (widget.recommended &&
-        !standardCover &&
-        card != null &&
-        card.appCoverBatch.isNotEmpty &&
-        WorkspaceActivity.isActive(context) &&
-        ref.watch(
-          recommendationSettingsProvider.select(
-            (s) => s.source == RecommendationSource.app && s.fetchAppWideCovers,
-          ),
-        )) {
-      final bvid =
-          widget.video.recommendationTarget?.id ?? widget.video.id.value;
-      wideCover = ref
-          .watch(appRecommendationWideCoversProvider(card.appCoverBatch))
-          .asData
-          ?.value[bvid];
-    }
-    if (_wideCover != wideCover) {
-      _wideCover = wideCover;
-      _card = null;
-    }
     final visibleRecommendation =
         videoRecommendation && WorkspaceActivity.isActive(context);
     if (visibleRecommendation &&
@@ -314,7 +288,6 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
     final child = _card ??= VideoCard(
       key: ValueKey(widget.video.id),
       video: widget.video,
-      wideCoverUrl: wideCover,
       onTap: _open,
       onOpenUser: (id) => context.openWorkspaceLink('/user/${id.value}'),
       showRecommendationReason: widget.recommended,
@@ -353,6 +326,7 @@ final class _FeedVideoCardState extends ConsumerState<_FeedVideoCard> {
           : null,
     );
     final reporter = widget.reporter;
+    final card = widget.video.recommendationCard;
     if (card == null || !widget.recommended) return child;
     final observe =
         reporter != null && feedbackTarget == null && !reporter.seen(card);

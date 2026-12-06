@@ -2,7 +2,7 @@
 
 2026-12-05 密码登录、短信登录和安全中心二次验证后的授权码交换统一使用 App 推荐的 Android 手机版身份。扫码继续使用专用扫码签名。升级时照常恢复已保存的 Cookie 和 App 凭据，新身份在下次主动使用密码或短信登录时生效。详见[密码／短信登录端点登记](validation/password-sms-app-login-2026-11-15.md#端点登记)。
 
-2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`，自 2026-12-05 起，4:3 和 16:9 均请求双列（`column=2`）。切换显示比例沿用当前列表与服务端首卡游标。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
+2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`。自 2026-12-06 起，`column` 可选单列（1）或双列（2，默认）。切换请求列数时从首屏重新加载。切换显示比例时沿用当前列表与服务端首卡游标。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
 
 2026-11-24 课程（PUGV）以 Web Cookie 读取 `api.bilibili.com` 的 JSON 接口。`GET /pugv/view/web/season` 接受 `ep_id` 或 `season_id`，返回课程、章节及课时目录；`GET /pugv/player/web/playurl` 使用 `ep_id/cid/qn/fnver/fnval/fourk` 获取可播放的 DASH 音视频分轨。两者无 WBI、CSRF 或客户端翻页，沿用 25 秒总期限、账号 epoch、取消与有界读重试。课时时长以秒计，目录保留不可播项。每一课时的评论用 `oid=课时 ID, type=33`。登录账号沿用原有心跳设置和单次 CSRF POST，课程使用 `type=10, aid, cid, epid, sid`。课程与影视详情分开缓存，本地 SQLite v4 为课时新增可空列。
 
@@ -344,7 +344,7 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 
 - 稍后再看和热门四个子栏目从视频条目读取 `cover43`，普通封面取 `pic`。稍后再看的「全部」和「未看完」共用同一份列表，进入播放队列时保留两个封面地址。
 - Web 和桌面推荐优先读取 `cover43`，其次读取 `pic_4_3`，普通封面取 `pic`。服务端可以在两个字段返回同一地址。
-- Android 手机版 App 推荐的两种比例均请求双列。4:3 优先读取显式 `cover43`。16:9 默认使用同一响应中的 `cover`，可在推荐流设置中开启批量补查宽封面。补查通过 `GET api.bilibili.com/x/article/cards` 传入逗号分隔的 BV 号，每批最多 30 个，不带账号 Cookie、App token 或签名。按响应中的 `bvid` 对应 `pic`，使用 2 秒期限和单次尝试，失败或缺项时保留列表封面。
+- Android 手机版 App 推荐直接使用推荐响应中的封面。4:3 优先读取有效的 `cover43`，其余情况使用 `cover`。设置中的请求列数决定服务端返回的卡片版式，本地封面比例决定显示尺寸。2026-12-06 移除 App 推荐宽封面批量补查。
 
 各栏目直接返回 4:3 地址的覆盖率见[稍后再看与热门的列表实测](validation/shared-video-cards.md#稍后再看与热门的列表封面)。
 
@@ -363,11 +363,11 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 | 推荐来源 | HTTPS POST | 事件与身份 |
 | --- | --- | --- |
 | Web、桌面端 / PC | `data.bilibili.com/v2/log/web?content_type=pbrequest&logid=021436&disable_compression=true` | 官网 reporter-pb 的二进制请求。曝光合并为 `333.1007.tianma.feed-card.show` 的 `showlist`，每次点击保留独立的 `333.1007.tianma.feed-card.click`。沿用卡片的内容 ID、CID、track_id、对应来源的 feed_version 和 fresh_type，记录实际展示位置。Web 设备标识和用户 ID 取自适用于目标域的 Cookie。 |
-| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均保留首页的双列推荐版式（`style=2`）、可用的卡片关联 ID、素材 ID 和推荐理由。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
+| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均携带推荐请求对应的版式（双列 `style=2`、单列 `style=3`）、可用的卡片关联 ID、素材 ID 和推荐理由。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
 
 两种 POST 都只发送一次，超时上限 3 秒。账号凭据不随请求转发。应用前台、推荐页可见且卡片可见面积达到一半时计一次曝光。点击早于可见性采样时同时记曝光。同一响应的卡片滚回或在刷新后保留时沿用曝光记录。点击、悬停预览和卡片菜单各自独立。
 
-发送器在 300 毫秒窗口内合批，一次只发送一批，内存中最多等待 32 条事件。队列已满时优先保留新点击，失败的批次直接释放。关闭开关、切换来源或 App 推荐身份会清理等待队列并取消在途请求。账号切换沿用会话取消与 epoch 校验。
+发送器在 300 毫秒窗口内合批，一次只发送一批，内存中最多等待 32 条事件。队列已满时优先保留新点击，失败的批次直接释放。关闭开关、切换来源、App 推荐身份或请求列数时会清理等待队列并取消在途请求。账号切换沿用会话取消与 epoch 校验。
 
 网页字段与消息结构核对自[首页推荐脚本](https://s1.hdslb.com/bfs/static/shanks/laputa-home/assets/index-a5f8e5ab.js)和[官方 reporter-pb](https://s1.hdslb.com/bfs/seed/jinkela/short/reporter-pb/index.js)。移动端参考[官方下载中心](https://app.bilibili.com/)的 Android 9.21.0（9210200）中 Pegasus、Neuron RemotePoster 和 InfocProto。协议测试通过传输替身解码请求，覆盖批量、位置归因、失败单次发送与取消。线上入库与推荐排序效果未验证。
 

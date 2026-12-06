@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 71;
+  static const _snapshotVersion = 72;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(

@@ -73,18 +73,20 @@ void main() {
       );
     }
     expect((await mobile.load()).recommendations.keepPrevious, isTrue);
-    expect((await mobile.load()).recommendations.fetchAppWideCovers, isFalse);
-    await repository.save(
-      AppSettings(
-        recommendations: RecommendationSettings(fetchAppWideCovers: true),
-      ),
-    );
-    expect((await mobile.load()).recommendations.fetchAppWideCovers, isTrue);
     expect(
-      RecommendationSettings.fromJson({'fetchAppWideCovers': 'true'})
-          .fetchAppWideCovers,
-      isFalse,
+      (await mobile.load()).recommendations.appColumn,
+      AppRecommendationColumn.dual,
     );
+    for (final column in AppRecommendationColumn.values) {
+      await repository.save(
+        AppSettings(recommendations: RecommendationSettings(appColumn: column)),
+      );
+      expect((await mobile.load()).recommendations.appColumn, column);
+    }
+    for (final invalid in <Object?>[null, '1', 1.0, false, 0, 3]) {
+      final restored = RecommendationSettings.fromJson({'appColumn': invalid});
+      expect(restored.appColumn, AppRecommendationColumn.dual);
+    }
     expect(
       const RecommendationSettings.defaults().source,
       RecommendationSource.web,
@@ -141,7 +143,10 @@ void main() {
         jsonEncode({
           'theme': 'dark',
           'navigationMode': 'singlePage',
-          'recommendations': {'keepPrevious': false},
+          'recommendations': {
+            'keepPrevious': false,
+            'fetchAppWideCovers': true,
+          },
         }),
       );
       final legacy = await repository.load();
@@ -151,6 +156,7 @@ void main() {
         const RecommendationSettings.defaults().toJson(),
       );
       final selected = RecommendationSettings(
+        appColumn: AppRecommendationColumn.single,
         openStoryCardsInFeed: true,
         reportInteractions: false,
         keepPrevious: true,
@@ -165,6 +171,10 @@ void main() {
       await repository.save(legacy.copyWith(recommendations: selected));
       final restored = await repository.load();
       expect(restored.recommendations.toJson(), selected.toJson());
+      expect(
+        restored.recommendations.toJson(),
+        isNot(contains('fetchAppWideCovers')),
+      );
       expect(restored.theme, AppThemePreference.dark);
       expect(restored.navigationMode, WorkspaceNavigationMode.singlePage);
       expect(database.schemaVersion, 4);
@@ -184,16 +194,16 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        71,
+        72,
       );
     },
   );
 
   for (final failSave in [false, true]) {
     testWidgets(
-      'recommendation tab saves or rolls back its toggle: $failSave',
+      'recommendation tab saves or rolls back its preferences: $failSave',
       (tester) async {
-        final repository = _Settings()..failSave = failSave;
+        final repository = _Settings();
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -216,26 +226,29 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('推荐流设置'), findsOneWidget);
-        final wideCovers = find.widgetWithText(
-          SwitchListTile,
-          'App 推荐使用原生 16:9 封面',
-        );
-        expect(tester.widget<SwitchListTile>(wideCovers).onChanged, isNull);
-        if (!failSave) {
-          await tester.tap(find.widgetWithText(ChoiceChip, 'App 推荐'));
-          await tester.pumpAndSettle();
-          await tester.tap(wideCovers);
-          await tester.pumpAndSettle();
-          expect(repository.value.recommendations.fetchAppWideCovers, isTrue);
-        }
+        final single = find.widgetWithText(ChoiceChip, '单列（column=1）');
+        final dual = find.widgetWithText(ChoiceChip, '双列（column=2）');
+        expect(tester.widget<ChoiceChip>(single).onSelected, isNull);
+        expect(tester.widget<ChoiceChip>(dual).selected, isTrue);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'App 推荐'));
+        await tester.pumpAndSettle();
+        repository.failSave = failSave;
+        await tester.tap(single);
+        await tester.pumpAndSettle();
+        final selectedColumn = failSave
+            ? AppRecommendationColumn.dual
+            : AppRecommendationColumn.single;
+        expect(repository.value.recommendations.appColumn, selectedColumn);
+        expect(tester.widget<ChoiceChip>(single).selected, !failSave);
         final desktop = find.widgetWithText(ChoiceChip, '桌面端 / PC');
         await tester.tap(desktop);
         await tester.pumpAndSettle();
         expect(tester.widget<ChoiceChip>(desktop).selected, !failSave);
         expect(
           repository.value.recommendations.source,
-          failSave ? RecommendationSource.web : RecommendationSource.desktop,
+          failSave ? RecommendationSource.app : RecommendationSource.desktop,
         );
+        expect(repository.value.recommendations.appColumn, selectedColumn);
         final story = find.widgetWithText(SwitchListTile, '首页 Story 卡进入上下滑模式');
         await tester.ensureVisible(story);
         expect(tester.widget<SwitchListTile>(story).value, isFalse);
@@ -276,7 +289,10 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
-          expect(repository.value.recommendations.fetchAppWideCovers, isFalse);
+          expect(
+            repository.value.recommendations.appColumn,
+            AppRecommendationColumn.dual,
+          );
           expect(
             repository.value.recommendations.openStoryCardsInFeed,
             isFalse,

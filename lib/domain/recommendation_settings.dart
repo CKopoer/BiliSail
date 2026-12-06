@@ -9,9 +9,9 @@ enum RecommendationSurface { recommended, discovery, related }
 final class RecommendationSettings {
   RecommendationSettings({
     this.source = RecommendationSource.web,
+    this.appColumn = AppRecommendationColumn.dual,
     this.featuredSource = FeaturedSource.automatic,
     this.openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
-    this.fetchAppWideCovers = false,
     this.reportInteractions = _defaultReportInteractions,
     this.keepPrevious = false,
     this.showPreviousMarker = true,
@@ -40,9 +40,9 @@ final class RecommendationSettings {
 
   const RecommendationSettings.defaults({
     this.source = RecommendationSource.web,
+    this.appColumn = AppRecommendationColumn.dual,
     this.featuredSource = FeaturedSource.automatic,
   }) : openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
-       fetchAppWideCovers = false,
        reportInteractions = _defaultReportInteractions,
        keepPrevious = false,
        showPreviousMarker = true,
@@ -66,9 +66,9 @@ final class RecommendationSettings {
   static const maximumPlayCount = 2147483647;
 
   final bool openStoryCardsInFeed, reportInteractions;
-  final bool fetchAppWideCovers;
   final bool keepPrevious, showPreviousMarker, exemptFollowed, filterRelated;
   final RecommendationSource source;
+  final AppRecommendationColumn appColumn;
   final FeaturedSource featuredSource;
   final int minimumLikeRatio, minimumDurationSeconds, minimumPlayCount;
   final List<String> titleKeywords, categoryKeywords;
@@ -118,6 +118,9 @@ final class RecommendationSettings {
               .where((item) => item.name == value['source'])
               .firstOrNull ??
           defaultSource,
+      appColumn: number('appColumn') == AppRecommendationColumn.single.count
+          ? AppRecommendationColumn.single
+          : AppRecommendationColumn.dual,
       featuredSource:
           FeaturedSource.values
               .where((s) => s.name == value['featuredSource'])
@@ -131,7 +134,6 @@ final class RecommendationSettings {
         'reportInteractions',
         _defaultReportInteractions,
       ),
-      fetchAppWideCovers: flag('fetchAppWideCovers', false),
       keepPrevious: flag('keepPrevious', false),
       showPreviousMarker: flag('showPreviousMarker', true),
       minimumLikeRatio: number('minimumLikeRatio'),
@@ -146,9 +148,9 @@ final class RecommendationSettings {
 
   Map<String, Object?> toJson() => {
     'source': source.name,
+    'appColumn': appColumn.count,
     'featuredSource': featuredSource.name,
     'openStoryCardsInFeed': openStoryCardsInFeed,
-    'fetchAppWideCovers': fetchAppWideCovers,
     'reportInteractions': reportInteractions,
     'keepPrevious': keepPrevious,
     'showPreviousMarker': showPreviousMarker,
@@ -163,9 +165,9 @@ final class RecommendationSettings {
 
   RecommendationSettings copyWith({
     RecommendationSource? source,
+    AppRecommendationColumn? appColumn,
     FeaturedSource? featuredSource,
     bool? openStoryCardsInFeed,
-    bool? fetchAppWideCovers,
     bool? reportInteractions,
     bool? keepPrevious,
     bool? showPreviousMarker,
@@ -178,9 +180,9 @@ final class RecommendationSettings {
     bool? filterRelated,
   }) => RecommendationSettings(
     source: source ?? this.source,
+    appColumn: appColumn ?? this.appColumn,
     featuredSource: featuredSource ?? this.featuredSource,
     openStoryCardsInFeed: openStoryCardsInFeed ?? this.openStoryCardsInFeed,
-    fetchAppWideCovers: fetchAppWideCovers ?? this.fetchAppWideCovers,
     reportInteractions: reportInteractions ?? this.reportInteractions,
     keepPrevious: keepPrevious ?? this.keepPrevious,
     showPreviousMarker: showPreviousMarker ?? this.showPreviousMarker,

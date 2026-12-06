@@ -131,7 +131,7 @@ final class FeedController extends Notifier<FeedState> {
   final _rejectWrites = <VideoId, RequestCancellation>{};
   // Undo uses the exact context that was accepted, even after a refresh.
   final _rejected = <VideoId, RecommendationFeedback>{};
-  late ({RecommendationSource source, int identity}) _recommendationKey;
+  late RecommendationQueryKey _recommendationKey;
   String _appRecommendationCursor = '0';
   AppRecommendationRequest? _failedAppRefresh;
 
@@ -223,7 +223,9 @@ final class FeedController extends Notifier<FeedState> {
     _recommendationKey = ref.read(recommendationQueryKeyProvider);
     ref.listen(recommendationQueryKeyProvider, (_, next) {
       if (_recommendationKey == next) return;
-      final identityChanged = _recommendationKey.source == next.source;
+      final identityChanged =
+          _recommendationKey.source == next.source &&
+          _recommendationKey.identity != next.identity;
       _recommendationKey = next;
       _appRecommendationCursor = '0';
       _failedAppRefresh = null;
@@ -541,6 +543,7 @@ final class FeedController extends Notifier<FeedState> {
         ? failedAppRefresh
         : AppRecommendationRequest(
             cursor: _appRecommendationCursor,
+            column: _recommendationKey.appColumn,
             reason:
                 appReason ??
                 (_page == 0
@@ -739,6 +742,7 @@ final class FeedController extends Notifier<FeedState> {
                 AppRecommendationRequest(
                   cursor: _appRecommendationCursor,
                   reason: AppRecommendationLoadReason.loadMore,
+                  column: _recommendationKey.appColumn,
                 ),
             cancellation: cancellation,
           );
