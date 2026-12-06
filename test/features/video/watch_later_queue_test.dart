@@ -11,13 +11,16 @@ import 'package:bilisail/shared/ui/horizontal_video_card.dart';
 import 'package:bilisail/shared/ui/video_card_cover.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/material_tooltip_finder.dart';
 
 const _firstId = VideoId('BV1abc123456');
 const _secondId = VideoId('BV2abc123456');
 
-WatchLaterQueueItem _item(int number) => WatchLaterQueueItem(
+WatchLaterQueueItem _item(int number, {int? partCount}) => WatchLaterQueueItem(
   entryId: 'entry-$number',
   aid: '${number + 1}',
   video: VideoSummary(
@@ -31,6 +34,7 @@ WatchLaterQueueItem _item(int number) => WatchLaterQueueItem(
     author: '测试 UP 主',
     authorId: const UserId('7'),
     duration: const Duration(minutes: 4, seconds: 33),
+    partCount: partCount,
   ),
   playCountText: '64.5万',
   danmakuCountText: '539',
@@ -132,6 +136,92 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+
+  for (final titlesOnly in [false, true]) {
+    testWidgets(
+      'submissions expand only known multipart videos, titlesOnly=$titlesOnly',
+      (tester) async {
+        final queue = WatchLaterQueue(
+          id: 'submissions',
+          scope: 'guest',
+          sessionEpoch: 0,
+          profileSource: const ProfileVideoQueueSource(
+            userId: UserId('27492426'),
+            name: '测试 UP 主',
+            order: 'pubdate',
+          ),
+          items: [
+            _item(0),
+            _item(1),
+            _item(2, partCount: 0),
+            _item(3, partCount: 2),
+          ],
+        );
+        const firstPart = VideoPart(
+          cid: '1',
+          page: 1,
+          title: '第一段',
+          duration: Duration(minutes: 1),
+        );
+        const secondPart = VideoPart(
+          cid: '2',
+          page: 2,
+          title: '第二段',
+          duration: Duration(minutes: 1),
+        );
+        var current = _firstId;
+        (VideoId, VideoPart)? selectedPart;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 380,
+                  height: 600,
+                  child: StatefulBuilder(
+                    builder: (context, setState) => WatchLaterQueuePanel(
+                      queue: queue,
+                      current: current,
+                      currentCid: firstPart.cid,
+                      currentParts: current == _firstId
+                          ? const [firstPart]
+                          : const [firstPart, secondPart],
+                      onSelectPart: (id, part) => selectedPart = (id, part),
+                      expanded: true,
+                      titlesOnly: titlesOnly,
+                      onToggle: () {},
+                      onSelect: (id) => setState(() => current = id),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final expand = findMaterialTooltip('展开分 P');
+        final collapse = findMaterialTooltip('收起分 P');
+        final secondVideo = find.text(queue.items[1].video.title);
+        expect(find.text(queue.items[2].video.title), findsOneWidget);
+        expect(find.text(queue.items[3].video.title), findsOneWidget);
+        expect(expand, findsOneWidget);
+        expect(collapse, findsNothing);
+
+        await tester.tap(secondVideo);
+        await tester.pumpAndSettle();
+        expect(current, _secondId);
+        expect(collapse, findsOneWidget);
+        await tester.tap(find.text(secondPart.title));
+        expect(selectedPart, (_secondId, secondPart));
+
+        await tester.tap(find.text(queue.items.first.video.title));
+        await tester.pumpAndSettle();
+        expect(expand, findsNWidgets(2));
+        expect(collapse, findsNothing);
+      },
+    );
+  }
 
   testWidgets(
     'scrolling both edges requests adjacent pages and retains the visible anchor',

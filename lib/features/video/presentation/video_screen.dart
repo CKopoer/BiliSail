@@ -325,7 +325,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     }) => WatchLaterQueuePanel(
       queue: queue,
       current: widget.id,
-      currentParts: video.parts,
+      currentParts: transitioning ? const [] : video.parts,
       currentCid: selected.cid,
       titlesOnly: close != null,
       onSelectPart: (id, part) {

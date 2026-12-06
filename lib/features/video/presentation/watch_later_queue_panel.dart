@@ -262,6 +262,7 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
   );
 
   Widget _list(int index, {double? rowHeight}) {
+    final profileSource = widget.queue.profileSource;
     final items = widget.reversed
         ? widget.queue.items.reversed.toList(growable: false)
         : widget.queue.items;
@@ -272,6 +273,9 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
       ),
       current: widget.current,
       cid: widget.currentCid,
+      // The space submissions list can omit the part count for every video.
+      allowUnknownPartExpansion:
+          profileSource == null || profileSource.folderId != null,
       items: [
         for (final item in items)
           (

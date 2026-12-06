@@ -86,6 +86,7 @@ class VideoEpisodeList extends StatefulWidget {
     required this.current,
     required this.cid,
     required this.onSelect,
+    this.allowUnknownPartExpansion = true,
     this.headerBuilder,
     this.headerHeight,
     this.leading,
@@ -98,6 +99,7 @@ class VideoEpisodeList extends StatefulWidget {
   final VideoId current;
   final String? cid;
   final void Function(VideoId, VideoPart?) onSelect;
+  final bool allowUnknownPartExpansion;
   final Widget Function(int index, Widget? expandButton, int? partCount)?
   headerBuilder;
   final double? headerHeight;
@@ -112,6 +114,10 @@ class VideoEpisodeList extends StatefulWidget {
 class _VideoEpisodeListState extends State<VideoEpisodeList> {
   late VideoId? _expanded = widget.current;
   final _partCounts = <VideoId, int>{};
+
+  bool _canExpand(int? count) => count == null || count <= 0
+      ? widget.allowUnknownPartExpansion
+      : count > 1;
 
   @override
   void didUpdateWidget(VideoEpisodeList oldWidget) {
@@ -136,7 +142,7 @@ class _VideoEpisodeListState extends State<VideoEpisodeList> {
         if (entry != null &&
             entry.id != widget.current &&
             entry.parts.isEmpty &&
-            (_partCounts[entry.id] ?? entry.partCount) != 1) {
+            _canExpand(_partCounts[entry.id] ?? entry.partCount)) {
           final provider = videoDetailProvider(entry.id);
           final detail = ref.watch(provider);
           final parts = detail.asData?.value.parts;
@@ -173,10 +179,13 @@ class _VideoEpisodeListState extends State<VideoEpisodeList> {
       final selected = item.id == widget.current;
       final expanded = item.id == _expanded;
       final parts = expanded && loaded != null ? loaded : item.parts;
+      if (selected && parts.isNotEmpty) {
+        _partCounts[item.id] = parts.length;
+      }
       final count = parts.isNotEmpty
           ? parts.length
           : _partCounts[item.id] ?? item.partCount;
-      final expandable = count == null || count <= 0 ? !selected : count > 1;
+      final expandable = (!selected || parts.isNotEmpty) && _canExpand(count);
       rows.add((
         id: item.id,
         height: headerHeight,
