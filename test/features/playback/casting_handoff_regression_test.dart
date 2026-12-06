@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/playback/application/casting_controller.dart';
 import 'package:bilisail/features/playback/data/dlna_cast_repository.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
@@ -62,17 +65,7 @@ void main() {
             source.dispose();
             await server.close(force: true);
           });
-          final device = DlnaCastRepository.parseDescription(
-            '''
-<root><device>
-<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
-<friendlyName>我的小电视</friendlyName><UDN>uuid:tv</UDN>
-<serviceList>
-<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/av</controlURL></service>
-${enhanced ? '<service><serviceType>urn:app-bilibili-com:service:NirvanaControl:3</serviceType><controlURL>/nirvana</controlURL></service>' : ''}
-</serviceList></device></root>''',
-            Uri.parse('http://127.0.0.1:${server.port}/device.xml'),
-          ).single;
+          final device = _renderer(server, enhanced: enhanced);
           server.listen((message) async {
             final xml = XmlDocument.parse(
               await utf8.decoder.bind(message).join(),
@@ -157,4 +150,238 @@ ${enhanced ? '<service><serviceType>urn:app-bilibili-com:service:NirvanaControl:
       );
     }
   }
+
+  test('a cloud TV that ignores AVTransport Seek changes position on its NVA session', () async {
+    final soap = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final nva = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final source = ValueNotifier(0);
+    const initial = Duration(minutes: 2);
+    const target = Duration(minutes: 10);
+    var position = initial;
+    final seeks = <int>[];
+    final media = FakeCastMedia();
+    final devices = DlnaCastRepository();
+    final controller = CastingController(
+      request: const CastMediaRequest(aid: '170001', cid: '99', quality: 80),
+      title: '云视听跳转回归',
+      mediaRepository: media,
+      deviceRepository: devices,
+      source: source,
+      isCurrent: () => true,
+      pauseLocal: () async {},
+      trackLifetime: (_) => () {},
+      pollInterval: const Duration(milliseconds: 150),
+    );
+    addTearDown(() async {
+      controller.dispose();
+      source.dispose();
+      devices.dispose();
+      await nva.close();
+      await soap.close(force: true);
+    });
+
+    final soapWrites = <String>[];
+    soap.listen((message) async {
+      final xml = XmlDocument.parse(await utf8.decoder.bind(message).join());
+      final name =
+          xml.rootElement.childElements.single.childElements.single.name.local;
+      if (!name.startsWith('Get')) soapWrites.add(name);
+      final output = switch (name) {
+        'GetPlayInfo' =>
+          '<Content>${jsonEncode({'cid': '99', 'playerStatus': 5, 'duration': 1200000, 'position': position.inMilliseconds})}</Content>',
+        'GetTransportInfo' =>
+          '<CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>',
+        'GetCurrentTransportActions' => '<Actions>Seek,Play,Stop</Actions>',
+        _ => '',
+      };
+      // This receiver acknowledges a SOAP Seek but never applies it.
+      message.response.write(
+        '<Envelope><Body><${name}Response>$output</${name}Response></Body></Envelope>',
+      );
+      await message.response.close();
+    });
+    final handled = nva.first.then(
+      (socket) => _serveCloudSeek(socket, (seconds) {
+        seeks.add(seconds);
+        position = Duration(seconds: seconds);
+      }),
+    );
+    await controller.connect(
+      _renderer(soap, enhanced: true, nvaPort: nva.port),
+    );
+    await _waitForStatus(
+      controller,
+      () => controller.canSeek && controller.confirmedPosition == initial,
+    );
+    await controller.seek(target);
+    await _waitForStatus(
+      controller,
+      () => !controller.isSeeking && controller.confirmedPosition == target,
+    );
+    await handled;
+    expect(seeks, [target.inSeconds]);
+    expect(position, target);
+    expect(controller.transport, CastingTransport.paused);
+    expect(soapWrites, ['SetAVTransportURI', 'Play', 'SetDanmakuSwitch']);
+    expect(media.calls, 1);
+  });
+
+  for (final linkAvailable in [false, true]) {
+    test(
+      linkAvailable
+          ? 'a lost NVA Seek reply never causes a second seek over DLNA'
+          : 'unavailable NVA before Seek falls back to one standard DLNA Seek',
+      () async {
+        final soap = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final nva = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final devices = DlnaCastRepository();
+        addTearDown(() async {
+          devices.dispose();
+          await nva.close();
+          await soap.close(force: true);
+        });
+        final soapTargets = <String>[];
+        soap.listen((message) async {
+          final body = XmlDocument.parse(
+            await utf8.decoder.bind(message).join(),
+          );
+          soapTargets.add(body.findAllElements('Target').single.innerText);
+          message.response.write('<Envelope><SeekResponse/></Envelope>');
+          await message.response.close();
+        });
+        final nvaTargets = <int>[];
+        final handled = nva.first.then((socket) async {
+          if (linkAvailable) {
+            await _serveCloudSeek(socket, nvaTargets.add, dropSeekReply: true);
+          } else {
+            socket.destroy();
+          }
+        });
+        final seek = devices.seek(
+          _renderer(soap, enhanced: true, nvaPort: nva.port),
+          const Duration(minutes: 10),
+          media: const CastMedia(
+            request: CastMediaRequest(aid: '170001', cid: '99', quality: 80),
+            receiverDanmaku: true,
+          ),
+          cancellation: RequestCancellation(),
+        );
+        if (linkAvailable) {
+          await expectLater(seek, throwsA(isA<AppFailure>()));
+        } else {
+          await seek;
+        }
+        await handled;
+        expect(nvaTargets, linkAvailable ? [600] : isEmpty);
+        expect(soapTargets, linkAvailable ? isEmpty : ['00:10:00']);
+      },
+    );
+  }
 }
+
+// This peer decodes the two commands independently of the sender and moves its
+// clock only on the NVA Seek, as opposed to acknowledging a SOAP action.
+Future<void> _serveCloudSeek(
+  Socket socket,
+  void Function(int) seek, {
+  bool dropSeekReply = false,
+}) async {
+  final input = StreamIterator(socket.expand((chunk) => chunk));
+  Future<Uint8List> read(int count) async {
+    final bytes = Uint8List(count);
+    for (var i = 0; i < count; i++) {
+      if (!await input.moveNext()) throw StateError('Incomplete NVA message');
+      bytes[i] = input.current;
+    }
+    return bytes;
+  }
+
+  try {
+    final header = StringBuffer();
+    while (!header.toString().endsWith('\r\n\r\n') && header.length < 4096) {
+      header.writeCharCode((await read(1)).single);
+    }
+    final lines = header.toString().split('\r\n');
+    expect(lines.first, 'SETUP /nva/projection NVA/1.0');
+    final session = lines
+        .singleWhere((line) => line.toLowerCase().startsWith('session:'))
+        .split(':')
+        .last
+        .trim();
+    socket.write(
+      'NVA/1.0 200 OK\r\nUUID: tv\r\nSession: $session\r\nNvaVersion: 1\r\nContent-Length: 0\r\n\r\n',
+    );
+    await socket.flush();
+    for (final name in ['GetPlayInfo', 'Seek']) {
+      final frame = await read(7);
+      expect(frame.first, 0xe0);
+      expect(frame[6], 1);
+      expect(ascii.decode(await read((await read(1)).single)), 'Command');
+      expect(ascii.decode(await read((await read(1)).single)), name);
+      final sequence = frame.sublist(2, 6);
+      if (name == 'GetPlayInfo') {
+        final body = utf8.encode(
+          jsonEncode({
+            'playState': 5,
+            'position': 120000,
+            'duration': 1200000,
+            'playItem': {'aid': 170001, 'cid': 99, 'contentType': 1},
+          }),
+        );
+        socket.add([
+          0xc0,
+          1,
+          ...sequence,
+          ...(ByteData(4)..setUint32(0, body.length)).buffer.asUint8List(),
+          ...body,
+        ]);
+      } else {
+        final length = ByteData.sublistView(await read(4)).getUint32(0);
+        final data =
+            jsonDecode(utf8.decode(await read(length))) as Map<String, Object?>;
+        seek(data['seekTs'] as int);
+        if (dropSeekReply) return;
+        socket.add([0xc0, 0, ...sequence]);
+      }
+      await socket.flush();
+    }
+  } finally {
+    await input.cancel();
+    await socket.close();
+  }
+}
+
+Future<void> _waitForStatus(
+  CastingController controller,
+  bool Function() ready,
+) async {
+  final completion = Completer<void>();
+  void check() {
+    if (!completion.isCompleted && ready()) completion.complete();
+  }
+
+  controller.addListener(check);
+  try {
+    check();
+    await completion.future.timeout(const Duration(seconds: 16));
+  } finally {
+    controller.removeListener(check);
+  }
+}
+
+CastDevice _renderer(
+  HttpServer server, {
+  required bool enhanced,
+  int? nvaPort,
+}) => DlnaCastRepository.parseDescription(
+  '''
+<root>${nvaPort == null ? '' : '<URLBase>http://127.0.0.1:$nvaPort/</URLBase>'}<device>
+<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+<friendlyName>我的小电视</friendlyName><UDN>uuid:tv</UDN>
+${nvaPort == null ? '' : '<ottVersion>108900</ottVersion>'}
+<serviceList>
+<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>http://127.0.0.1:${server.port}/av</controlURL></service>
+${enhanced ? '<service><serviceType>urn:app-bilibili-com:service:NirvanaControl:3</serviceType><controlURL>http://127.0.0.1:${server.port}/nirvana</controlURL></service>' : ''}
+</serviceList></device></root>''',
+  Uri.parse('http://127.0.0.1:${server.port}/device.xml'),
+).single;

@@ -110,10 +110,12 @@ final class CastDevice {
     required this.controlUri,
     required this.serviceType,
     this.bilibiliService,
+    this.nvaEndpoint,
   });
   final String id, name, serviceType;
   final Uri controlUri;
   final CastService? bilibiliService;
+  final Uri? nvaEndpoint;
 }
 
 enum CastCommand { play, pause, stop }
@@ -177,6 +179,7 @@ abstract interface class CastDeviceRepository {
   Future<void> seek(
     CastDevice device,
     Duration position, {
+    CastMedia? media,
     required RequestCancellation cancellation,
   });
   Future<void> setDanmaku(

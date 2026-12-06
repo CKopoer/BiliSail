@@ -401,6 +401,69 @@ void main() {
     );
   }
 
+  testWidgets(
+    'a verified Nirvana seek can settle at a slightly earlier keyframe',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      try {
+        await h.controller.connect(castDevice('tv', bilibili: true));
+        h.devices.status = _remoteStatus(
+          CastTransportState.paused,
+          20,
+          seek: true,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await h.controller.seek(const Duration(seconds: 40));
+
+        const landed = Duration(milliseconds: 39400);
+        h.devices.status = const CastRemoteStatus(
+          transport: CastTransportState.paused,
+          position: landed,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.isSeeking, isTrue);
+        expect(h.controller.position, const Duration(seconds: 40));
+
+        h.devices.status = const CastRemoteStatus(
+          transport: CastTransportState.paused,
+          position: landed,
+          matchesMedia: true,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.isSeeking, isFalse);
+        expect(h.controller.confirmedPosition, landed);
+        expect(h.devices.calls.where((call) => call.startsWith('seek:')), [
+          'seek:tv:40000',
+        ]);
+      } finally {
+        h.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ordinary advancement near the Nirvana target does not confirm early',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      try {
+        await h.controller.connect(castDevice('tv', bilibili: true));
+        h.devices.status = _playing(37, canSeek: true);
+        await tester.pump(const Duration(seconds: 1));
+        await h.controller.seek(const Duration(seconds: 40));
+        h.devices.status = _playing(39);
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.isSeeking, isTrue);
+        expect(h.controller.confirmedPosition, const Duration(seconds: 37));
+        h.devices.status = _playing(41);
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.isSeeking, isFalse);
+        expect(h.controller.confirmedPosition, const Duration(seconds: 41));
+      } finally {
+        h.dispose();
+      }
+    },
+  );
+
   testWidgets('a failed or unconfirmed seek rolls back to reported progress', (
     tester,
   ) async {

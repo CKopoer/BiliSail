@@ -130,6 +130,7 @@ class FakeCastDevices implements CastDeviceRepository {
   Future<void> seek(
     CastDevice device,
     Duration position, {
+    CastMedia? media,
     required RequestCancellation cancellation,
   }) async {
     calls.add('seek:${device.id}:${position.inMilliseconds}');

@@ -452,7 +452,13 @@ class CastingController extends ChangeNotifier {
     current.needsForwardProgress = true;
     _notify();
     try {
-      await deviceRepository.seek(current.device, target, cancellation: token);
+      if (!_accept(token) || !identical(_handoff, current)) return;
+      await deviceRepository.seek(
+        current.device,
+        target,
+        media: current.media,
+        cancellation: token,
+      );
       if (_accept(token)) _watchSeek(current, pending);
     } catch (_) {
       if (identical(current.pendingSeek, pending)) current.clearSeek();
@@ -698,13 +704,19 @@ class CastingController extends ChangeNotifier {
       current.duration = total;
     }
     final last = current.lastPlaying;
-    final position = _confirmPosition(current, status, now);
+    final position = _confirmPosition(
+      current,
+      status,
+      now,
+      identityConfirmed: matches == true,
+    );
     current.lastPlaying = null;
     if (position != null &&
         (status.transport == CastTransportState.playing ||
             status.transport == CastTransportState.paused)) {
       current.position = position;
       current.lastConfirmedPosition = position;
+      current.verifiedPositionAt = matches == true ? now : null;
     }
     if (current.pendingTransport case final pending?) {
       final expected = pending.target == CastingTransport.playing
@@ -768,7 +780,10 @@ class CastingController extends ChangeNotifier {
         current.transport = CastingTransport.stopped;
         current.position = position;
       case CastTransportState.unknown:
-        if (position != null) current.position = position;
+        if (position != null) {
+          current.position = position;
+          current.verifiedPositionAt = null;
+        }
     }
     return false;
   }
@@ -776,8 +791,9 @@ class CastingController extends ChangeNotifier {
   Duration? _confirmPosition(
     _CastHandoff current,
     CastRemoteStatus status,
-    Duration now,
-  ) {
+    Duration now, {
+    required bool identityConfirmed,
+  }) {
     final position = status.position;
     final pending = current.pendingSeek;
     if (pending == null) return position;
@@ -802,9 +818,30 @@ class CastingController extends ChangeNotifier {
     final advancedSinceSeek = playing
         ? (now - sentAt) * current.maximumExpectedRate
         : Duration.zero;
-    if (position < Duration(seconds: target.inSeconds) ||
-        position > target + precision + advancedSinceSeek) {
+    if (position > target + precision + advancedSinceSeek) {
       return null;
+    }
+    final wireTarget = Duration(seconds: target.inSeconds);
+    if (position < wireTarget) {
+      final observedAt = current.verifiedPositionAt;
+      if (!current.media.receiverDanmaku ||
+          !identityConfirmed ||
+          position < wireTarget - precision ||
+          previous == null ||
+          observedAt == null) {
+        return null;
+      }
+      // A nearby keyframe can land before the requested second. Require
+      // evidence of a jump, so normal advancement or a stale sample from
+      // the old timeline cannot confirm a forward seek early.
+      final oldAdvance = current.intendsPlay
+          ? (now - observedAt) * current.maximumExpectedRate
+          : Duration.zero;
+      if (target > previous
+          ? position <= previous + oldAdvance + precision
+          : position >= previous - precision) {
+        return null;
+      }
     }
     current.clearSeek();
     return position;
@@ -889,7 +926,7 @@ final class _CastHandoff {
   CastingTransport transport = CastingTransport.playing;
   CastingTransport get displayTransport =>
       pendingTransport?.target ?? transport;
-  Duration? position, duration, lastConfirmedPosition;
+  Duration? position, duration, lastConfirmedPosition, verifiedPositionAt;
   bool? danmakuEnabled;
   bool intendsPlay = true, canSeek = false, verifiedMedia = false;
   bool get wantsPlayback => pendingTransport?.target == CastingTransport.paused

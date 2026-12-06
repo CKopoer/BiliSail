@@ -15,18 +15,50 @@ String _description({
   String base = '',
   String control = '/control',
   String type = 'MediaRenderer',
+  String id = 'fixture-tv',
+  String? ottVersion,
   String? bilibiliControl,
 }) =>
     '''
 <root xmlns="urn:schemas-upnp-org:device-1-0">$base<device>
 <deviceType>urn:schemas-upnp-org:device:$type:1</deviceType>
-<friendlyName>客厅 &amp; 电视</friendlyName><UDN>uuid:fixture-tv</UDN>
+<friendlyName>客厅 &amp; 电视</friendlyName><UDN>uuid:$id</UDN>
+${ottVersion == null ? '' : '<ottVersion>$ottVersion</ottVersion>'}
 <serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
 <controlURL>$control</controlURL></service>
 ${bilibiliControl == null ? '' : '<service><serviceType>urn:app-bilibili-com:service:NirvanaControl:3</serviceType><controlURL>$bilibiliControl</controlURL></service>'}
 </serviceList></device></root>''';
 
 void main() {
+  test('only a compatible Nirvana receiver advertises a native seek route', () {
+    final location = Uri.parse('http://192.0.2.1:49152/device.xml');
+    for (final (version, id, control, compatible) in [
+      ('108900', 'tv', '/nirvana', true),
+      ('104001', 'tv', '/nirvana', true),
+      ('104000', 'tv', '/nirvana', false),
+      ('108900', 'tv_sdk', '/nirvana', false),
+      ('invalid', 'tv', '/nirvana', false),
+      (null, 'tv', '/nirvana', false),
+      ('108900', 'tv', null, false),
+      ('108900', 'tv', 'http://192.0.2.2/nirvana', false),
+    ]) {
+      final device = DlnaCastRepository.parseDescription(
+        _description(
+          id: id,
+          ottVersion: version,
+          bilibiliControl: control,
+          base: '<URLBase>http://192.0.2.1:54321/upnp/</URLBase>',
+        ),
+        location,
+      ).single;
+      expect(
+        device.nvaEndpoint?.toString(),
+        compatible ? 'http://192.0.2.1:54321/nva/projection' : null,
+        reason: '$version, $id, $control',
+      );
+    }
+  });
+
   group('legacy Lebo control URLs', () {
     const transport = '_urn:schemas-upnp-org:service:AVTransport_control';
     const nirvana = '_urn:schemas-upnp-org:service:NirvanaControl_control';

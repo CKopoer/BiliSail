@@ -10,6 +10,7 @@ import '../../../domain/request_cancellation.dart';
 import '../domain/casting.dart';
 import 'bilibili_cast_projection.dart';
 import 'dlna_network.dart';
+import 'nva_seek.dart';
 
 /// SSDP discovery and AVTransport control use no account headers or cookies.
 final class DlnaCastRepository implements CastDeviceRepository {
@@ -26,6 +27,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
   final DlnaDiscoveryTransport discoveryTransport;
   final DlnaSocketConnector socketConnector;
   final _clients = <HttpClient>{};
+  final _nvaLifetime = RequestCancellation();
   final _searches = <RequestCancellation>{};
   final _endpoints = <String, List<_DlnaEndpoint>>{};
   final _preferred = <String, String>{};
@@ -319,6 +321,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
           if (control == null) continue;
           final name = _child(device, 'friendlyName');
           final udn = _child(device, 'UDN');
+          final ottVersion = int.tryParse(_child(device, 'ottVersion'));
           result.add(
             CastDevice(
               id: udn.isEmpty ? control.toString() : udn,
@@ -328,6 +331,14 @@ final class DlnaCastRepository implements CastDeviceRepository {
               controlUri: control,
               serviceType: type,
               bilibiliService: bilibili,
+              nvaEndpoint:
+                  bilibili != null &&
+                      udn.isNotEmpty &&
+                      !udn.endsWith('_sdk') &&
+                      ottVersion != null &&
+                      ottVersion >= 104001
+                  ? base.resolve(nvaProjectionPath)
+                  : null,
             ),
           );
           break;
@@ -586,10 +597,45 @@ final class DlnaCastRepository implements CastDeviceRepository {
   Future<void> seek(
     CastDevice device,
     Duration position, {
+    CastMedia? media,
     required RequestCancellation cancellation,
   }) async {
     if (position.isNegative) {
       throw const AppFailure(AppFailureKind.protocol, '投屏进度无效');
+    }
+    if (media != null && media.receiverDanmaku && !media.request.isLive) {
+      final route = _orderedEndpoints(device).where((route) {
+        final endpoint = route.device.nvaEndpoint;
+        return endpoint != null &&
+            _bilibiliService(route.device) != null &&
+            sameDlnaHost(endpoint, route.device.controlUri);
+      }).firstOrNull;
+      if (route case _DlnaEndpoint(
+        device: CastDevice(nvaEndpoint: final endpoint?),
+      )) {
+        _check(cancellation);
+        final attempt = RequestCancellation();
+        final unlink = cancellation.onCancel(attempt.cancel);
+        final onDispose = _nvaLifetime.onCancel(attempt.cancel);
+        try {
+          if (await seekWithNva(
+            endpoint,
+            position,
+            deviceId: device.id,
+            media: media,
+            cancellation: attempt,
+            sourceAddress: route.network?.source,
+            connect: socketConnector,
+          )) {
+            return;
+          }
+        } finally {
+          unlink();
+          onDispose();
+          attempt.cancel();
+        }
+        _check(cancellation);
+      }
     }
     final hours = position.inHours.toString().padLeft(2, '0');
     final minutes = (position.inMinutes % 60).toString().padLeft(2, '0');
@@ -619,14 +665,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
     );
   }
 
-  Future<XmlElement> _action(
-    CastDevice device,
-    String action,
-    Map<String, String> arguments,
-    RequestCancellation cancellation, {
-    CastService? service,
-    bool requiresBilibili = false,
-  }) async {
+  List<_DlnaEndpoint> _orderedEndpoints(CastDevice device) {
     final candidates = [...?_endpoints[device.id]];
     if (candidates.isEmpty) candidates.add(_DlnaEndpoint(device, null));
     final preferred = _preferred[device.id];
@@ -652,9 +691,20 @@ final class DlnaCastRepository implements CastDeviceRepository {
           ? -1
           : 1;
     });
+    return candidates;
+  }
+
+  Future<XmlElement> _action(
+    CastDevice device,
+    String action,
+    Map<String, String> arguments,
+    RequestCancellation cancellation, {
+    CastService? service,
+    bool requiresBilibili = false,
+  }) async {
     final elapsed = Stopwatch()..start();
     AppFailure? failure;
-    for (final endpoint in candidates) {
+    for (final endpoint in _orderedEndpoints(device)) {
       _check(cancellation);
       if (requiresBilibili && _bilibiliService(endpoint.device) == null) {
         continue;
@@ -883,6 +933,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
   @override
   void dispose() {
     _disposed = true;
+    _nvaLifetime.cancel();
     for (final search in _searches.toList()) {
       search.cancel();
     }
