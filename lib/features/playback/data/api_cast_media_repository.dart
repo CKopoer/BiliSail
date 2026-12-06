@@ -19,25 +19,14 @@ final class ApiCastMediaRepository implements CastMediaRepository {
   @override
   Future<CastMedia> resolve(
     CastMediaRequest request, {
-    bool receiverResolves = false,
     bool includeReceiverDanmaku = false,
     required RequestCancellation cancellation,
   }) => requests.run((context) async {
     if (request.roomId case final roomId?) {
-      if (includeReceiverDanmaku && !receiverResolves) {
-        throw const AppFailure(AppFailureKind.protocol, '直播弹幕需要由电视解析内容');
-      }
       final info = await LiveClient(api)
           .getPlayInfo(roomId, qn: request.quality, context: context);
       if (info.liveStatus != 1) {
         throw const AppFailure(AppFailureKind.playback, '主播当前未开播');
-      }
-      if (receiverResolves) {
-        return CastMedia(
-          request: request,
-          roomId: info.roomId,
-          receiverResolves: true,
-        );
       }
       // A renderer cannot inherit the native player's HTTP headers or decode
       // preferences. Prefer an AVC MPEG-TS HLS stream for ordinary televisions.
@@ -57,6 +46,7 @@ final class ApiCastMediaRepository implements CastMediaRepository {
         request: request,
         roomId: info.roomId,
         uri: stream.urls.first,
+        receiverDanmaku: includeReceiverDanmaku,
         quality: stream.quality > 0 ? stream.quality : null,
         qualities: List.unmodifiable([
           for (final quality in stream.qualities)
@@ -79,14 +69,8 @@ final class ApiCastMediaRepository implements CastMediaRepository {
       throw const AppFailure(AppFailureKind.playback, '当前内容暂不支持投屏');
     }
     var aid = request.episodeId == null ? objectId : request.aid;
-    if (includeReceiverDanmaku &&
-        !receiverResolves &&
-        aid == null &&
-        request.bvid != null) {
+    if (includeReceiverDanmaku && aid == null && request.bvid != null) {
       aid = (await api.getVideoDetail(request.bvid!, context: context)).aid;
-    }
-    if (receiverResolves) {
-      return CastMedia(request: request, aid: aid, receiverResolves: true);
     }
     final cid = request.cid;
     if (cid == null) {

@@ -82,6 +82,10 @@ final class _VideoCastingSequence {
   CastingEpisodes get commands => CastingEpisodes(
     canPick: _canPick,
     titleFor: _titleFor,
+    isInteractive: (current) {
+      final id = _videoId(current);
+      return id != null && isActive() && _cached(id)?.isInteractive == true;
+    },
     picker: (current, select) => _canPick(current)
         ? _CastingVideoPicker(
             key: ValueKey((current.bvid, current.cid)),
@@ -467,6 +471,10 @@ final class _CastingVideoPickerState
       Future<void> load(int direction) async {
         if (!sequence.isActive()) return;
         final controller = ref.read(provider.notifier);
+        if (direction == pageDirection && ref.read(provider).restartPending) {
+          await controller.prepareFirst(id, reversed: sequence.reverseQueue);
+          return;
+        }
         await (direction < 0
             ? controller.loadPrevious(id)
             : controller.loadMore(id));
@@ -483,7 +491,10 @@ final class _CastingVideoPickerState
         titlesOnly: true,
         onSelect: (id) => unawaited(_select((id: id, cid: null))),
         onSelectPart: (id, part) => unawaited(_select((id: id, cid: part.cid))),
-        onLoadMore: queue.isPaged && queue.hasPageInDirection(pageDirection)
+        onLoadMore:
+            queue.isPaged &&
+                (queue.hasPageInDirection(pageDirection) ||
+                    state?.restartPending == true)
             ? () => unawaited(load(pageDirection))
             : null,
         onLoadPrevious:

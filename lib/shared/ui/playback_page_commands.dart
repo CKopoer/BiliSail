@@ -18,10 +18,12 @@ final class CastingEpisodes {
     required this.titleFor,
     required this.picker,
     required this.next,
+    this.isInteractive,
   });
 
   final bool Function(CastMediaRequest current) canPick;
   final String? Function(CastMediaRequest current) titleFor;
+  final bool Function(CastMediaRequest current)? isInteractive;
   final Widget? Function(
     CastMediaRequest current,
     ValueChanged<CastingEpisode> onSelect,

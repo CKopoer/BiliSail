@@ -9,56 +9,34 @@ import '../../support/casting_fakes.dart';
 
 void main() {
   test(
-    'an explicit mode change waits for re-selection and stops the old handoff',
+    'the first Nirvana handoff enables in-place television danmaku',
     () async {
       final h = CastingHarness();
       addTearDown(h.dispose);
       final tv = castDevice('tv', bilibili: true);
-      expect(h.controller.receiverResolvesOnConnect, isFalse);
       await h.controller.connect(tv);
-      expect(h.media.receiversResolve, [false]);
-      expect(h.devices.calls, ['set:tv', 'play:tv']);
-
-      h.controller.setReceiverResolvesOnConnect(true);
-      expect(h.controller.needsReconnect, isTrue);
-      expect(h.devices.calls, hasLength(2));
+      expect(h.media.receiversWithDanmaku, [true]);
+      expect(h.devices.media.single.uri, _castUri);
+      expect(h.controller.canSetReceiverDanmaku, isTrue);
+      expect(h.controller.receiverDanmakuEnabled, isTrue);
+      await h.controller.setReceiverDanmaku(false);
+      expect(h.controller.receiverDanmakuEnabled, isFalse);
+      await h.controller.setReceiverDanmaku(true);
+      expect(h.controller.receiverDanmakuEnabled, isTrue);
       await h.controller.connect(tv);
-      expect(h.media.receiversResolve, [false, true]);
       expect(h.devices.calls, [
         'set:tv',
         'play:tv',
-        'stop:tv',
-        'set:tv',
-        'play:tv',
+        'danmaku:tv:true',
+        'danmaku:tv:false',
         'danmaku:tv:true',
       ]);
-      expect(h.controller.needsReconnect, isFalse);
-
-      h.controller.setReceiverResolvesOnConnect(false);
-      expect(h.controller.needsReconnect, isTrue);
-      expect(h.devices.calls, hasLength(6));
-      await h.controller.connect(tv);
-      expect(h.media.receiversResolve, [false, true, false]);
-      expect(h.devices.calls.skip(6), ['stop:tv', 'set:tv', 'play:tv']);
-      expect(h.controller.needsReconnect, isFalse);
+      expect(h.media.calls, 1);
     },
   );
 
-  test('mode cannot change while the current handoff is pending', () async {
-    final h = CastingHarness();
-    addTearDown(h.dispose);
-    h.media.pending = Completer<Uri>();
-    final connecting = h.controller.connect(castDevice('tv', bilibili: true));
-    h.controller.setReceiverResolvesOnConnect(true);
-    expect(h.controller.receiverResolvesOnConnect, isFalse);
-    h.media.pending!.complete(Uri.parse('https://cdn.example/video.mp4'));
-    await connecting;
-    expect(h.devices.media.single.receiverResolves, isFalse);
-    expect(h.devices.calls, ['set:tv', 'play:tv']);
-  });
-
   test(
-    'a receiver with no progress can retry the same item in direct mode',
+    'cloud TV takes the initial seek from metadata without a second write',
     () async {
       final h = CastingHarness(
         request: const CastMediaRequest(
@@ -69,23 +47,14 @@ void main() {
         ),
       );
       addTearDown(h.dispose);
-      final tv = castDevice('tv', bilibili: true);
-      h.controller.setReceiverResolvesOnConnect(true);
-      await h.controller.connect(tv);
-      expect(h.controller.position, isNull);
-      h.controller.setReceiverResolvesOnConnect(false);
-      await h.controller.connect(tv);
-      expect(h.controller.receiverOwnsContinuousPlayback, isFalse);
-      expect(h.devices.calls, [
-        'set:tv',
-        'play:tv',
-        'danmaku:tv:true',
-        'stop:tv',
-        'set:tv',
-        'play:tv',
-        'seek:tv:15000',
-      ]);
-      expect(h.controller.message, contains('最新播放位置未确认'));
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      expect(h.controller.position, const Duration(seconds: 15));
+      expect(h.controller.confirmedPosition, isNull);
+      expect(
+        h.devices.media.single.request.position,
+        const Duration(seconds: 15),
+      );
+      expect(h.devices.calls, ['set:tv', 'play:tv', 'danmaku:tv:true']);
     },
   );
 
@@ -102,7 +71,6 @@ void main() {
       );
       addTearDown(h.dispose);
       h.devices.failDanmaku = true;
-      h.controller.setReceiverResolvesOnConnect(true);
       await h.controller.connect(castDevice('tv', bilibili: true));
       expect(h.devices.calls, ['set:tv', 'play:tv', 'danmaku:tv:false']);
       expect(h.localPauses, 1);
@@ -115,16 +83,16 @@ void main() {
   );
 
   test(
-    'Bilibili receivers resolve content while ordinary devices receive URLs',
+    'live danmaku metadata follows receiver capability and both use URLs',
     () async {
       final h = CastingHarness(
         request: const CastMediaRequest.live(roomId: '42', quality: 400),
       );
       addTearDown(h.dispose);
-      h.controller.setReceiverResolvesOnConnect(true);
       await h.controller.connect(castDevice('tv', bilibili: true));
       await h.controller.connect(castDevice('dlna'));
-      expect(h.media.receiversResolve, [true, false]);
+      expect(h.media.receiversWithDanmaku, [true, false]);
+      expect(h.devices.media.map((media) => media.uri), [_castUri, _castUri]);
       expect(h.devices.media.map((media) => media.request.roomId), [
         '42',
         '42',
@@ -308,37 +276,215 @@ void main() {
     },
   );
 
-  testWidgets('polling supplies real progress and gates user seek', (
+  testWidgets('an empty receiver during startup still offers pause', (
     tester,
   ) async {
     final h = _PollingHarness(tester);
     try {
-      h.media.quality = 80;
-      h.media.qualities = _qualities;
-      await h.controller.connect(castDevice('a', bilibili: true));
-      h.controller.closePicker();
-      expect(h.controller.isCasting, isTrue);
-      expect(h.controller.position, isNull);
-      expect(h.controller.canSeek, isFalse);
-      h.devices.status = _playing(28, canSeek: true);
+      await h.controller.connect(castDevice('a'));
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.noMedia,
+      );
       await tester.pump(const Duration(seconds: 1));
-      expect(h.controller.position, const Duration(seconds: 28));
-      expect(h.controller.duration, _castDuration);
-      expect(h.controller.canSeek, isTrue);
-      expect(h.controller.canChangeQuality, isTrue);
-      expect(h.controller.canEnableReceiverDanmaku, isTrue);
-      await h.controller.seek(const Duration(seconds: 40));
-      expect(h.devices.calls, ['set:a', 'play:a', 'seek:a:40000']);
-      expect(h.controller.position, isNull);
-      expect(h.controller.canChangeQuality, isFalse);
-      expect(h.controller.canEnableReceiverDanmaku, isTrue);
-      h.devices.status = _playing(41, canSeek: true);
+      expect(h.controller.showsPauseControl, isTrue);
+      await h.controller.control(CastCommand.pause);
+      expect(h.devices.calls.last, 'pause:a');
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.paused,
+      );
       await tester.pump(const Duration(seconds: 1));
-      expect(h.controller.position, const Duration(seconds: 41));
+      expect(h.controller.transport, CastingTransport.paused);
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.stopped,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.transport, CastingTransport.stopped);
     } finally {
       h.dispose();
     }
   });
+
+  for (final bilibili in [false, true]) {
+    testWidgets(
+      'seek is immediate and ignores old status (Nirvana=$bilibili)',
+      (tester) async {
+        final h = _PollingHarness(tester);
+        try {
+          h.media.quality = 80;
+          h.media.qualities = _qualities;
+          await h.controller.connect(castDevice('a', bilibili: bilibili));
+          h.controller.closePicker();
+          expect(h.controller.isCasting, isTrue);
+          expect(h.controller.position, isNull);
+          expect(h.controller.canSeek, isFalse);
+          h.devices.status = _playing(28, canSeek: true);
+          await tester.pump(const Duration(seconds: 1));
+          expect(h.controller.position, const Duration(seconds: 28));
+          expect(h.controller.duration, _castDuration);
+          expect(h.controller.canSeek, isTrue);
+          expect(h.controller.canChangeQuality, isTrue);
+          expect(h.controller.canSetReceiverDanmaku, bilibili);
+          final seeking = h.controller.seek(const Duration(seconds: 40));
+          expect(h.controller.position, const Duration(seconds: 40));
+          expect(h.controller.confirmedPosition, const Duration(seconds: 28));
+          await seeking;
+          expect(h.devices.calls.last, 'seek:a:40000');
+          expect(h.controller.canChangeQuality, isFalse);
+          for (final status in [
+            _playing(28, canSeek: true),
+            const CastRemoteStatus(transport: CastTransportState.transitioning),
+            const CastRemoteStatus(transport: CastTransportState.unknown),
+            _playing(30, canSeek: true),
+          ]) {
+            h.devices.status = status;
+            await tester.pump(const Duration(seconds: 1));
+            expect(h.controller.isSeeking, isTrue);
+            expect(h.controller.position, const Duration(seconds: 40));
+            expect(h.controller.confirmedPosition, const Duration(seconds: 28));
+          }
+          h.devices.status = _playing(41, canSeek: true);
+          await tester.pump(const Duration(seconds: 1));
+          expect(h.controller.position, const Duration(seconds: 41));
+          expect(h.controller.confirmedPosition, const Duration(seconds: 41));
+          expect(h.controller.isSeeking, isFalse);
+        } finally {
+          h.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'only Nirvana allows requested faster seek samples ($bilibili)',
+      (tester) async {
+        final completed = <CastMediaRequest>[];
+        final h = _PollingHarness(
+          tester,
+          onCompleted: (request) async {
+            completed.add(request);
+          },
+        );
+        try {
+          h.localRequest = const CastMediaRequest(
+            aid: '1',
+            cid: '2',
+            quality: 80,
+            speed: 3,
+          );
+          await h.controller.connect(castDevice('tv', bilibili: bilibili));
+          h.devices.status = _playing(12, canSeek: true);
+          await tester.pump(const Duration(seconds: 1));
+          await h.controller.seek(const Duration(seconds: 40));
+          h.devices.status = _playing(43);
+          await tester.pump(const Duration(seconds: 1));
+          expect(h.controller.isSeeking, !bilibili);
+          expect(
+            h.controller.confirmedPosition,
+            Duration(seconds: bilibili ? 43 : 12),
+          );
+          if (!bilibili) return;
+
+          for (final position in [46, 49]) {
+            h.devices.status = _playing(position);
+            await tester.pump(const Duration(seconds: 1));
+            expect(completed, isEmpty);
+          }
+          h.devices.status = const CastRemoteStatus(
+            transport: CastTransportState.completed,
+            matchesMedia: true,
+          );
+          await tester.pump(const Duration(seconds: 1));
+          expect(completed, [h.controller.request]);
+        } finally {
+          h.dispose();
+        }
+      },
+    );
+  }
+
+  testWidgets('a failed or unconfirmed seek rolls back to reported progress', (
+    tester,
+  ) async {
+    final h = _PollingHarness(tester);
+    try {
+      await h.controller.connect(castDevice('a'));
+      h.devices.status = _playing(12, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+
+      h.devices.failSeek = true;
+      final failingSeek = h.controller.seek(const Duration(seconds: 28));
+      expect(h.controller.position, const Duration(seconds: 28));
+      await failingSeek;
+      expect(h.controller.position, const Duration(seconds: 12));
+      expect(h.controller.isSeeking, isFalse);
+      expect(h.controller.message, '不支持跳转');
+
+      h.devices.failSeek = false;
+      await h.controller.seek(const Duration(seconds: 37));
+      expect(h.controller.position, const Duration(seconds: 37));
+      await tester.pump(const Duration(seconds: 8));
+      expect(h.controller.position, const Duration(seconds: 12));
+      expect(h.controller.isSeeking, isFalse);
+      expect(h.controller.message, contains('电视未确认播放位置'));
+      expect(h.devices.calls.where((call) => call.startsWith('seek:')), [
+        'seek:a:28000',
+        'seek:a:37000',
+      ]);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  testWidgets(
+    'pause and resume keep the requested control during stale reads',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      try {
+        await h.controller.connect(castDevice('tv', bilibili: true));
+        h.devices.status = const CastRemoteStatus(
+          transport: CastTransportState.transitioning,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.showsPauseControl, isTrue);
+        final pause = h.controller.control(CastCommand.pause);
+        expect(h.controller.showsPauseControl, isFalse);
+        await pause;
+        h.devices.status = _playing(9);
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.transport, CastingTransport.paused);
+        expect(h.controller.isAwaitingTransport, isTrue);
+        h.devices.status = _remoteStatus(CastTransportState.paused, 10);
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.isAwaitingTransport, isFalse);
+
+        final resume = h.controller.control(CastCommand.play);
+        expect(h.controller.showsPauseControl, isTrue);
+        await resume;
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.transport, CastingTransport.playing);
+        expect(h.controller.isAwaitingTransport, isTrue);
+        h.devices.status = _playing(11);
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.isAwaitingTransport, isFalse);
+
+        h.devices.failCommand = CastCommand.pause;
+        final failedPause = h.controller.control(CastCommand.pause);
+        expect(h.controller.showsPauseControl, isFalse);
+        await failedPause;
+        expect(h.controller.showsPauseControl, isTrue);
+        expect(h.controller.isAwaitingTransport, isFalse);
+
+        h.devices.failCommand = null;
+        await h.controller.control(CastCommand.pause);
+        expect(h.controller.showsPauseControl, isFalse);
+        await tester.pump(const Duration(seconds: 8));
+        expect(h.controller.showsPauseControl, isTrue);
+        expect(h.controller.isAwaitingTransport, isFalse);
+        expect(h.controller.message, contains('电视未确认暂停'));
+      } finally {
+        h.dispose();
+      }
+    },
+  );
 
   testWidgets('initial handoff samples local position at device selection', (
     tester,
@@ -351,7 +497,8 @@ void main() {
       await h.controller.connect(castDevice('a'));
       expect(h.devices.calls, ['set:a', 'play:a', 'seek:a:18000']);
       expect(h.localPauses, 1);
-      expect(h.controller.position, isNull);
+      expect(h.controller.position, const Duration(seconds: 18));
+      expect(h.controller.confirmedPosition, isNull);
     } finally {
       h.dispose();
     }
@@ -395,51 +542,7 @@ void main() {
     }
   });
 
-  testWidgets(
-    'receiver mode reflects its identity and uses native quality control',
-    (tester) async {
-      final h = _PollingHarness(tester);
-      try {
-        h.controller.setReceiverResolvesOnConnect(true);
-        await h.controller.connect(castDevice('tv', bilibili: true));
-        expect(h.controller.receiverOwnsContinuousPlayback, isTrue);
-        expect(h.controller.receiverDanmakuEnabled, isTrue);
-        final generation = h.controller.generation;
-        h.devices.status = const CastRemoteStatus(
-          aid: '9',
-          cid: '10',
-          episodeId: '11',
-          seasonId: '12',
-          transport: CastTransportState.playing,
-          duration: Duration(seconds: 23),
-          position: Duration(seconds: 12),
-          quality: 80,
-          qualities: _qualities,
-          danmakuEnabled: true,
-        );
-        await tester.pump(const Duration(seconds: 1));
-        expect(h.controller.request.cid, '10');
-        expect(h.controller.request.aid, '9');
-        expect(h.controller.request.episodeId, '11');
-        expect(h.controller.request.seasonId, '12');
-        expect(h.controller.request.bvid, isNull);
-        expect(h.controller.generation, greaterThan(generation));
-        expect(h.controller.title, '电视正在播放其他节目');
-        expect(h.controller.position, const Duration(seconds: 12));
-        await h.controller.changeQuality(64);
-        expect(h.devices.calls.last, 'quality:tv:64');
-        expect(h.media.calls, 1);
-        expect(h.controller.quality, 80);
-        await h.controller.setReceiverDanmaku(false);
-        expect(h.devices.calls.last, 'danmaku:tv:false');
-        expect(h.controller.receiverDanmakuEnabled, isFalse);
-      } finally {
-        h.dispose();
-      }
-    },
-  );
-
-  testWidgets('direct TV danmaku preserves app-owned playback across reloads', (
+  testWidgets('cloud TV completion has one application owner across reloads', (
     tester,
   ) async {
     final completed = <CastMediaRequest>[];
@@ -453,19 +556,12 @@ void main() {
       h.media.quality = 80;
       h.media.qualities = _qualities;
       await h.controller.connect(castDevice('tv', bilibili: true));
-      h.devices.status = _playing(23, canSeek: true);
-      await tester.pump(const Duration(seconds: 1));
-      await h.controller.enableReceiverDanmaku();
-      expect(h.controller.receiverOwnsContinuousPlayback, isFalse);
-      expect(h.controller.receiverResolvesOnConnect, isFalse);
-      expect(h.controller.receiverDanmakuPrepared, isTrue);
       expect(h.controller.receiverDanmakuEnabled, isTrue);
       expect(h.devices.media.last.receiverDanmaku, isTrue);
-      expect(h.media.requests.last.position, const Duration(seconds: 23));
       expect(h.devices.calls.last, 'danmaku:tv:true');
 
       await h.controller.setReceiverDanmaku(false);
-      expect(h.media.calls, 2);
+      expect(h.media.calls, 1);
       expect(h.devices.calls.last, 'danmaku:tv:false');
       h.devices.status = _playing(24, canSeek: true);
       await tester.pump(const Duration(seconds: 1));
@@ -474,19 +570,31 @@ void main() {
       expect(h.devices.media.last.receiverDanmaku, isTrue);
       expect(h.devices.media.last.request.danmakuEnabled, isFalse);
       expect(h.media.requests.last.position, const Duration(seconds: 24));
+      expect(
+        h.devices.calls.where((call) => call.startsWith('seek:')),
+        isEmpty,
+      );
       expect(h.devices.calls.last, 'danmaku:tv:false');
 
       expect(await h.controller.replaceMedia(_nextRequest, '下一集'), isTrue);
       expect(h.devices.media.last.receiverDanmaku, isTrue);
       expect(h.devices.media.last.request.danmakuEnabled, isFalse);
       expect(h.devices.media.last.request.quality, 64);
-      expect(h.media.receiversResolve, everyElement(isFalse));
       expect(h.localPauses, 1);
-      h.devices.status = _playing(49);
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.playing,
+        matchesMedia: true,
+        position: Duration(seconds: 47),
+        duration: _castDuration,
+      );
       await tester.pump(const Duration(seconds: 1));
-      h.devices.status = _remoteStatus(CastTransportState.stopped, 50);
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.completed,
+        matchesMedia: true,
+      );
       await tester.pump(const Duration(seconds: 1));
       expect(completed.single.cid, _nextRequest.cid);
+      expect(h.controller.transport, CastingTransport.ended);
     } finally {
       h.dispose();
     }
@@ -589,7 +697,9 @@ void main() {
     'distant terminal jump',
     'no matching URI',
     'no media at end',
-    'receiver owns next',
+    'old cloud completion',
+    'cloud completion during unconfirmed seek',
+    'cloud explicit Stop at the end',
   ]) {
     testWidgets('$caseName does not trigger application continuous playback', (
       tester,
@@ -602,12 +712,13 @@ void main() {
         },
       );
       try {
-        final identity = caseName == 'receiver owns next';
-        h.controller.setReceiverResolvesOnConnect(identity);
-        await h.controller.connect(castDevice('a', bilibili: identity));
+        final cloud = caseName.contains('cloud');
+        await h.controller.connect(castDevice('a', bilibili: cloud));
         final positions = switch (caseName) {
           'remote seek into the tail' || 'distant terminal jump' => [14, 15],
-          'no matching URI' || 'no media at end' => [48, 49],
+          'no matching URI' ||
+          'no media at end' ||
+          'cloud explicit Stop at the end' => [48, 49],
           _ => [47, 48],
         };
         for (final position in positions) {
@@ -633,11 +744,8 @@ void main() {
           case 'remote seek into the tail':
             h.devices.status = _playing(50);
             await tester.pump(const Duration(seconds: 1));
-          case 'receiver owns next' ||
-              'unrelated URI' ||
-              'distant terminal jump':
-            // An exact terminal sample must still respect receiver ownership
-            // and the currently loaded URI.
+          case 'unrelated URI' || 'distant terminal jump':
+            // An exact terminal sample still needs identity and timing evidence.
             h.devices.status = _remoteStatus(
               CastTransportState.stopped,
               50,
@@ -652,11 +760,29 @@ void main() {
                   : CastTransportState.stopped,
               position: Duration.zero,
             );
+          case 'old cloud completion' ||
+              'cloud completion during unconfirmed seek':
+            final sameMedia =
+                caseName == 'cloud completion during unconfirmed seek';
+            if (sameMedia) await h.controller.seek(_castDuration);
+            h.devices.status = CastRemoteStatus(
+              transport: CastTransportState.completed,
+              matchesMedia: sameMedia,
+            );
+          case 'cloud explicit Stop at the end':
+            h.devices.status = const CastRemoteStatus(
+              transport: CastTransportState.stopped,
+              position: Duration.zero,
+              matchesMedia: true,
+              explicitlyStopped: true,
+            );
           default:
             break;
         }
         if (!const {
-          'receiver owns next',
+          'old cloud completion',
+          'cloud completion during unconfirmed seek',
+          'cloud explicit Stop at the end',
           'unrelated URI',
           'distant terminal jump',
           'no matching URI',
@@ -708,6 +834,30 @@ void main() {
       h.dispose();
     }
   });
+
+  test(
+    'automatic replacement confirms the queue intent again after resolving',
+    () async {
+      final h = CastingHarness();
+      addTearDown(h.dispose);
+      await h.controller.connect(castDevice('a'));
+      final generation = h.controller.generation;
+      var allowed = true;
+      final pending = h.media.pending = Completer<Uri>();
+      final replacement = h.controller.replaceMedia(
+        _nextRequest,
+        '下一集',
+        expectedGeneration: generation,
+        mayCommit: () => allowed,
+      );
+      expect(h.media.calls, 2);
+      allowed = false;
+      pending.complete(_castUri);
+      expect(await replacement, isFalse);
+      expect(h.controller.request.cid, h.request.cid);
+      expect(h.devices.calls, ['set:a', 'play:a']);
+    },
+  );
 }
 
 final _castUri = Uri.parse('https://cdn.example/video.mp4?sign=fixture');

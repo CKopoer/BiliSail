@@ -424,7 +424,8 @@ void main() {
       CastMedia(
         request: const CastMediaRequest(aid: '1', cid: '2', quality: 80),
         aid: '1',
-        receiverResolves: true,
+        uri: Uri.parse('https://cdn.example/video.mp4'),
+        receiverDanmaku: true,
       ),
       'TV',
       cancellation: RequestCancellation(),

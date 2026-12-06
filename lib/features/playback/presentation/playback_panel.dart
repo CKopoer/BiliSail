@@ -910,29 +910,31 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   Future<void> _onCastingCompleted(CastMediaRequest current) async {
     final controller = _remote.value;
-    if (controller == null ||
-        current.isLive ||
-        controller.receiverOwnsContinuousPlayback ||
-        (_session.detail?.isInteractive == true &&
-            _session.detail?.summary.id.value == current.bvid)) {
+    if (controller == null || current.isLive) return;
+    final episodes = _pageCommands.value?.castingEpisodes;
+    if (!_isFeatured &&
+        (episodes?.isInteractive?.call(current) == true ||
+            (_session.detail?.isInteractive == true &&
+                _session.detail?.summary.id.value == current.bvid))) {
       return;
     }
     final generation = controller.generation;
     final settings = widget.settings;
-    final mode = settings.playbackMode;
-    bool valid() =>
+    final mode = _session.playbackMode;
+    final modeRevision = _session.playbackModeRevision;
+    bool mayCommit() =>
         mounted &&
         identical(_remote.value, controller) &&
-        controller.generation == generation &&
-        !controller.busy &&
         _session.canAutoAdvance &&
-        widget.settings.playbackMode == mode &&
+        _session.playbackModeRevision == modeRevision &&
+        (_isFeatured || widget.settings.playbackMode == mode) &&
         controller.transport == CastingTransport.ended &&
         settings.continuousPlayback == widget.settings.continuousPlayback &&
         settings.continuousRelatedPlayback ==
             widget.settings.continuousRelatedPlayback;
+    bool valid() =>
+        mayCommit() && controller.generation == generation && !controller.busy;
     if (!valid() || mode == PlaybackMode.pause) return;
-    final episodes = _pageCommands.value?.castingEpisodes;
     final target =
         mode == PlaybackMode.singleLoop ||
             (mode == PlaybackMode.listLoop && episodes == null)
@@ -949,6 +951,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       target.request.copyWith(position: Duration.zero),
       target.title,
       expectedGeneration: generation,
+      mayCommit: mayCommit,
     );
   }
 
@@ -966,9 +969,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         await _exitFullScreen();
       case ShortcutAction.playPause when !remote.busy:
         await remote.control(
-          remote.transport == CastingTransport.playing
-              ? CastCommand.pause
-              : CastCommand.play,
+          remote.showsPauseControl ? CastCommand.pause : CastCommand.play,
         );
       case ShortcutAction.seekBack ||
               ShortcutAction.seekForward ||

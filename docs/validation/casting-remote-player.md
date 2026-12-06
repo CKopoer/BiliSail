@@ -1,6 +1,6 @@
 # 投屏遥控与连播
 
-日期为 2026-12-06。
+初版为 2026-12-06，2026-12-07 根据用户实机反馈复核。
 
 ## 官方 Android 客户端与云视听对照
 
@@ -12,19 +12,26 @@
 
 | 路径 | 状态和动作 |
 | --- | --- |
-| 通用 DLNA | `GetTransportInfo` 回报播放状态，`GetPositionInfo` 回报相对时间、时长和当前媒体 URI。相对时间缺失时尝试绝对时间。空值、未实现值、非法时间、零时长均保留为未知。设备报告播放错误时显示失败。进度动作使用 `InstanceID=0`、`Seek`、`Unit=REL_TIME`、整秒 `Target`。播放或暂停时，有效时间线支持拖动。设备明确列出当前动作时遵守其 `Seek` 标记；设备省略可选动作查询时仍可尝试一次标准跳转。 |
+| 通用 DLNA | `GetTransportInfo` 回报播放状态，`GetPositionInfo` 回报相对时间、时长和当前媒体 URI。相对时间缺失时尝试绝对时间。空值、未实现值、非法时间、零时长均保留为未知。设备报告播放错误时显示失败。进度动作使用 `InstanceID=0`、`Seek`、`Unit=REL_TIME`、整秒 `Target`。已确认当前媒体处于播放或暂停且有时长时，可以拖到绝对目标，即使接收端暂未回报位置。设备明确列出当前动作时遵守其 `Seek` 标记。 |
 | 普通直链画质 | 点播使用 TV 取流接口响应的 `quality`、`accept_quality`、`accept_description`、`support_formats`、`qn_extras` 和 `timelength` 或单段 `length`。直播使用此次选中的 AVC 封装及编码的 `current_qn`、`accept_qn`。画质来自当前投屏取流，普通直链排除仅云视听可用的档位。 |
-| 直链电视弹幕 | 用户在点播直链遥控中主动打开电视弹幕后，仍发送原始签名 URL，同时在 DIDL 写入 `an=false`、aid／cid、剧集身份与弹幕开关。Nirvana `GetPlayInfo` 只用于读回弹幕状态，进度和媒体标识继续由 AVTransport 回报，画质继续由直链取流确认，恢复位置也继续使用标准 `Seek`。此组合要求同主机声明 Nirvana 服务，适用于普通视频与影视点播。 |
-| B站扩展身份模式 | 官方发送端和 TV 服务均确认 Nirvana `GetPlayInfo(Params="")` 回传 `Content` JSON，`SwitchQuality(Qn)` 原地切换，`SetDanmakuSwitch(DesiredSwitch)` 切换弹幕。实际画质读取 `qn.currentQn.quality`，候选来自 `qn.supportQnList`，其中 `userDesireQn` 只是请求偏好。登录和会员标记表示档位要求，保留服务端列出的候选。能否使用由实际账号权益决定，菜单以接收端回报标记当前档。 |
+| 同主机 Nirvana 扩展 | 发现设备自己声明的 Nirvana 服务后，首次交接在直链及 DIDL 的媒体地址加空 `_nva_ext_=`，DIDL 元数据携带 `an=false`、aid／cid、剧集身份或规范直播间 ID、弹幕开关和点播起播位置。弹幕通过 `SetDanmakuSwitch(DesiredSwitch)` 控制。`GetPlayInfo(Params="")` 回传经过当前内容身份核对的播放状态、进度、时长和弹幕状态。 |
 
-标准动作与参数定义见 [UPnP AVTransport](https://upnp.org/specs/av/UPnP-av-AVTransport-v1-Service.pdf)。兼容模式继续使用原始签名 HTTP(S) 媒体地址，身份模式继续使用显式开启的 DIDL 扩展。设备控制沿用同主机地址验证、有界 SOAP 请求、取消机制和不重放结果不明的写入限制，接收端侧使用其自身账号。[DLNA 投屏](dlna-casting.md)
+标准动作与参数定义见 [UPnP AVTransport](https://upnp.org/specs/av/UPnP-av-AVTransport-v1-Service.pdf)。两种设备都播放取流接口返回的 HTTP(S) 媒体，普通设备使用原地址。设备控制沿用同主机地址验证、有界 SOAP 请求、取消机制和不重放结果不明的写入限制。[DLNA 投屏](dlna-casting.md)
 
-Nirvana 状态使用 `playerStatus` 的 4、5、7 表示播放、暂停、停止，使用 `danmakuStatus` 的 1、0 表示开启、关闭。Android 9.22.0 的兼容读取以秒解释字符串 `position`，TV 1.9.0 SOAP 将播放器的毫秒计数放入整型 `position`，两者的 `duration` 都以毫秒表示。收到有效内容身份时，进度和时长只采用同一次 `GetPlayInfo`，避免用并行返回的上一集 AVTransport 时钟补齐新集。旧设备未返回扩展身份时可继续读取通用状态。
+## 2026-12-07 遥控复核
+
+- 旧遥控器第一次开启电视弹幕时需要重建交接，依次重新取流、停止、设置媒体并播放，因此电视画面会重新加载。现在连接时会把本机弹幕偏好和内容身份一并交给支持 Nirvana 的接收端，后续点击只发送弹幕开关命令。普通 DLNA 遥控器显示该设备未提供电视弹幕。
+- 旧进度条在跳转后清空当前位置，直到新的轮询回报才恢复时间。现在点击或拖动释放时立即显示目标时间，期间保留已确认位置，忽略准备中、空值及旧进度。暂停和继续也立即反映操作意图。收到电视应答后最多等待八秒确认，失败时显示提示，遥控器恢复已知状态。用户可以再次操作。普通 DLNA 若省略媒体 URI 但能回报完整播放时间线，也能手动定位；连播仍需要独立的片尾证据。
+- Android 9.22.0 的 `NirvanaEngine` 设置 URI 成功后仍调用 AVTransport `Play`。后续暂停继续走 `Pause`，拖动走 `Seek(REL_TIME, HH:mm:ss)`。TV 1.9.0 的 `AVTransportServiceImpl` 将暂停、继续和定位转交给已绑定的播放控制器，定位先解析整秒时间再乘 1000 交给播放器。SOAP 应答表示命令收到，暂停和定位结果由后续状态回报确认。
+- Android 发送端的 DIDL 路径使用空 `_nva_ext_=` 和 `longDescription`。TV 1.9.0 的 `DLNAProjectionHelper` 优先解析 `longDescription`，按 URI 中的标记识别 B 站直链，并用 `NirvanaUtil` 剥离扩展参数后打开 CDN 地址。本项目把同一投屏 URI 放在 SOAP 和 DIDL，保留 CDN 查询的顺序、重复项和百分号转义。收到原始 URI 或带本次标记的 URI 都能与当前投屏匹配。电视 SDK 的 scheme 起播在缺少该标记时有无法遥控提示，而标准 SOAP 通过 `ProjectionLauncherImpl` 传入参数，这两条启动入口的行为不能用于确定实机故障原因。
+- `GetPlayInfo` 的 `playerStatus` 4、5、6、7 分别表示播放、暂停、自然播完和停止。`AVTransportServiceImpl` 收到自然播完会清空 `TrackURI` 和时间线并报告 `NO_MEDIA_PRESENT`。因此，云视听结束时可结合当前媒体身份与明确的 6 判断片尾，设备停止或 URI 消失本身不触发换集。状态 8 和标准播放错误不会记为播完。
+- Android 9.22.0 的兼容读取以秒解释字符串 `position`，TV 1.9.0 SOAP 把毫秒计数放入整型 `position`，`duration` 以毫秒表示。两个状态源都确认当前媒体且仍处于播放或暂停时，允许用同一条 URI 的另一份回报补齐缺失时间。读取失败或缺少扩展身份时仍可使用标准状态，两个来源的身份冲突时不确认该样本。时长也可用于限定跳转目标，取流时长与设备回报的进度分开。省略可选动作列表的点播设备可尝试一次标准跳转，直播不提供拖动。
+- `SimpleUrlDataSource` 把 `ct=3` 和规范 `roomId` 交给直播播放及弹幕链路。普通与带扩展的直播均复用本项目的 AVC 取流及实际画质映射，保持原地址、直播音画与协议选择。云视听的直链资源没有足够的播放器画质字段用于覆盖取流结果，切档通过重新协商直链。
 
 ## 连播归属
 
-- `autoNext/an=true` 同时启用 TV 的内容解析和连播。云视听 1.9.0 由 `ProjectionManager` 将该参数交给播放器，SCPD 虽列出 `SetPlayMode`，TV 的处理函数没有实现播放模式修改，Nirvana 服务也没有独立连播开关。身份模式按电视返回的内容身份更新选中分集，由电视推进队列。
-- 云视听 1.9.0 的直链路径在 `an=false` 时可用真实 HTTP(S) URL 起播。静态代码显示 `DLNAProjectionHelper` 优先解析 DIDL `longDescription`，沿 `SimpleUrlDataSource` 传入 aid／cid 与弹幕偏好，`NormalVideoPlayHandler` 再用该播放参数发起弹幕解析。普通直链默认沿用通用 DLNA。主动开启直链电视弹幕后，手机仍根据远端结束证据推进队列。该组合缺少真实设备与旧版云视听的验证。
+- 云视听的 `autoNext/an` 同时控制内容解析和电视连播。`SetPlayMode` 虽写在服务描述里，TV 1.9.0 的实现未把该动作接到播放器的连播设置。当前投屏使用已有直链和 `an=false`，由 BiliSail 管理点播队列。
+- 云视听 1.9.0 的 `SimpleUrlDataSource` 把 DIDL 中的身份和弹幕偏好交给 TV 播放器，`NormalVideoPlayHandler` 再用对应的参数发起弹幕解析。点播起播位置使用交接元数据中的秒数，之后的拖动使用标准 SOAP。TV 支持倍速时，`ProjectionManager` 也会应用元数据中的本机播放速度。
 
 ## 播放页与选集
 
@@ -32,10 +39,12 @@ Nirvana 状态使用 `playerStatus` 的 4、5、7 表示播放、暂停、停止
 
 直链使用远端进度完成跳转和换画质，换档保留暂停意图。候选来自 TV 取流接口的响应，实际画质按协商结果显示。点播可从电视正在播放的条目选择分 P、合集和影视剧集，也可在显式播放队列中换集。选择不会切换本机视频页。直播保留画质和兼容接收端弹幕控制。
 
-普通直链和直链电视弹幕共用播放设置：播完暂停、单集循环、列表循环与连续播放。连续播放分别遵守列表内和相关推荐两个开关，合集保留播放方向。只有同一媒体的播放进展和片尾停止状态能触发续播；用户停止、节目变化、状态不明或账号变化时取消待处理动作。身份模式的连播由电视处理。
+普通设备和带 Nirvana 扩展的设备共用播完暂停、单集循环、列表循环与连续播放设置。连续播放分别遵守列表内和相关推荐两个开关，合集保留播放方向。只有能归属当前媒体的片尾证据才触发续播，用户停止、节目变化、状态不明或账号变化时取消待处理动作。
 
 ## 验证范围
 
-协议回归使用本机 HTTP 模拟接收端，覆盖进度字段及 SOAP 参数、TV 画质降档、扩展状态中的实际画质、电视切集时的进度隔离、通用设备回退、直链电视弹幕保留签名 URL 和单一连播归属。此次没有连接真实接收端，官方 APK 静态行为和模拟响应均不能代替电视音画、弹幕、权限及连播验收。
+协议回归使用本机 HTTP 模拟接收端，覆盖暂停和定位的 SOAP 参数、TV 画质降档、签名查询保留、状态查询相互回退、身份隔离、自然播完和停止的区分、点播与直播 DIDL。此次没有连接真实接收端，用户反馈的设备仍需实机复测暂停、拖动、弹幕和连播。
 
-固定 Flutter 3.50.2 下运行 `tool/check.ps1 -SkipPub` 的全部阶段。格式、静态分析和打包边界检查通过。根应用 6414 项通过、14 项条件跳过；bili_api 1125 项、bili_player 294 项、bili_danmaku 162 项、bili_mux 5 项通过。独立包另有 23 项条件跳过，包含未配置 `BILI_MUX_LIBRARY` 的原生封装用例。未构建应用或安装到设备。
+2026-12-07 在仓库固定 Flutter 版本下运行 `tool/check.ps1 -SkipPub` 的全部阶段，格式、静态分析及打包边界检查通过。根应用 6430 项通过、14 项条件跳过。四个包共 1586 项通过、23 项条件跳过，其中包括未配置 `BILI_MUX_LIBRARY` 的原生封装测试。组件测试还覆盖了电视确认前的时间显示、暂停时连续开关弹幕、精选单集循环，以及读取下一集期间更改播放模式。
+
+2026-12-06 初版在固定 Flutter 3.50.2 下运行 `tool/check.ps1 -SkipPub` 的全部阶段。格式、静态分析和打包边界检查通过。根应用 6414 项通过、14 项条件跳过，bili_api 1125 项、bili_player 294 项、bili_danmaku 162 项、bili_mux 5 项通过。独立包另有 23 项条件跳过，包含未配置 `BILI_MUX_LIBRARY` 的原生封装用例。

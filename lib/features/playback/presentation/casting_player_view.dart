@@ -127,16 +127,6 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
   CastingController get controller => widget.controller;
   bool get ready => !controller.busy && !controller.invalidated;
 
-  Future<void> _toggleDanmaku() async {
-    if (controller.canSetReceiverDanmaku) {
-      await controller.setReceiverDanmaku(
-        controller.receiverDanmakuEnabled != true,
-      );
-      return;
-    }
-    await controller.enableReceiverDanmaku();
-  }
-
   Widget _header(CastDevice device, bool compact) {
     final nav = PlaybackNavigation.maybeOf(context);
     return Row(
@@ -226,10 +216,7 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
           style: theme.textTheme.titleMedium,
         ),
         Text(
-          controller.receiverOwnsContinuousPlayback &&
-                  !controller.request.isLive
-              ? '$status · 连播由电视控制'
-              : status,
+          status,
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -294,15 +281,14 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
   }
 
   Widget _controls(ThemeData theme, bool compact) {
-    final playing = controller.transport == CastingTransport.playing;
+    final playing = controller.showsPauseControl;
     final activeDanmaku = controller.receiverDanmakuEnabled == true;
-    final danmakuAvailable =
-        controller.canSetReceiverDanmaku || controller.canEnableReceiverDanmaku;
+    final danmakuAvailable = controller.canSetReceiverDanmaku;
     return Column(
       children: [
         if (!controller.request.isLive)
           _RemoteTimeline(
-            key: ValueKey(controller.generation),
+            key: ValueKey((controller.selected?.id, controller.request.cid)),
             position: controller.position,
             duration: controller.duration,
             onSeek: ready && controller.canSeek ? controller.seek : null,
@@ -330,7 +316,9 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
                     ? (activeDanmaku ? '关闭电视弹幕' : '开启电视弹幕')
                     : '此设备未提供电视弹幕',
                 child: TextButton.icon(
-                  onPressed: ready && danmakuAvailable ? _toggleDanmaku : null,
+                  onPressed: ready && danmakuAvailable
+                      ? () => controller.setReceiverDanmaku(!activeDanmaku)
+                      : null,
                   icon: Icon(
                     activeDanmaku
                         ? Icons.subtitles_rounded

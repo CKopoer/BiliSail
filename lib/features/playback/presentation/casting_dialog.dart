@@ -28,9 +28,7 @@ class CastingDialog extends StatelessWidget {
 
   Future<void> _connect(CastDevice device) async {
     await controller.connect(device);
-    if (!controller.invalidated &&
-        controller.selected?.id == device.id &&
-        !controller.needsReconnect) {
+    if (!controller.invalidated && controller.selected?.id == device.id) {
       onConnected?.call();
     }
   }
@@ -89,31 +87,6 @@ class CastingDialog extends StatelessWidget {
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                       const SizedBox(height: 16),
-                      if (devices.any(
-                            (device) => device.bilibiliService != null,
-                          ) ||
-                          selected?.bilibiliService != null) ...[
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('由电视取流（实验）'),
-                          subtitle: const Text(
-                            '使用电视账号获取视频和弹幕。点播连播由电视控制，切换后需重新投屏。',
-                          ),
-                          value: controller.receiverResolvesOnConnect,
-                          onChanged: controller.busy || controller.invalidated
-                              ? null
-                              : controller.setReceiverResolvesOnConnect,
-                        ),
-                        if (controller.needsReconnect && selected != null)
-                          OutlinedButton.icon(
-                            onPressed: controller.busy || controller.invalidated
-                                ? null
-                                : () => unawaited(_connect(selected)),
-                            icon: const Icon(Icons.cast_rounded),
-                            label: const Text('按当前设置重新投屏'),
-                          ),
-                        const SizedBox(height: 8),
-                      ],
                       Text(
                         controller.searching ? '正在搜索设备…' : '可用设备',
                         style: Theme.of(context).textTheme.titleSmall,

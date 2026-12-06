@@ -73,7 +73,6 @@ final class CastMedia {
     this.uri,
     this.aid,
     this.roomId,
-    this.receiverResolves = false,
     this.receiverDanmaku = false,
     this.quality,
     this.qualities = const [],
@@ -86,17 +85,13 @@ final class CastMedia {
   final List<CastQuality> qualities;
   final Duration? duration;
 
-  /// Identity-only handoff requires an explicit choice, not just discovery.
-  final bool receiverResolves;
-
-  /// A direct on-demand stream with Bilibili metadata for TV-side danmaku.
+  /// A direct stream with Bilibili metadata for TV-side danmaku and status.
   final bool receiverDanmaku;
 }
 
 abstract interface class CastMediaRepository {
   Future<CastMedia> resolve(
     CastMediaRequest request, {
-    bool receiverResolves = false,
     bool includeReceiverDanmaku = false,
     required RequestCancellation cancellation,
   });
@@ -130,6 +125,7 @@ enum CastTransportState {
   transitioning,
   playing,
   paused,
+  completed,
 }
 
 final class CastRemoteStatus {
@@ -138,9 +134,9 @@ final class CastRemoteStatus {
     this.position,
     this.duration,
     this.currentUri,
+    this.matchesMedia,
     this.canSeek = false,
-    this.quality,
-    this.qualities,
+    this.explicitlyStopped = false,
     this.danmakuEnabled,
     this.aid,
     this.cid,
@@ -151,9 +147,11 @@ final class CastRemoteStatus {
   final CastTransportState transport;
   final Duration? position, duration;
   final Uri? currentUri;
+
+  /// Whether the reported URI or content identity agrees with this handoff.
+  final bool? matchesMedia;
   final bool canSeek;
-  final int? quality;
-  final List<CastQuality>? qualities;
+  final bool explicitlyStopped;
   final bool? danmakuEnabled;
   final String? aid, cid, episodeId, seasonId;
 }
@@ -173,18 +171,12 @@ abstract interface class CastDeviceRepository {
   });
   Future<CastRemoteStatus> readStatus(
     CastDevice device, {
-    bool receiverResolves = false,
-    bool includeReceiverDanmaku = false,
+    CastMedia? media,
     required RequestCancellation cancellation,
   });
   Future<void> seek(
     CastDevice device,
     Duration position, {
-    required RequestCancellation cancellation,
-  });
-  Future<void> setQuality(
-    CastDevice device,
-    int quality, {
     required RequestCancellation cancellation,
   });
   Future<void> setDanmaku(

@@ -26,18 +26,15 @@ class FakeCastMedia implements CastMediaRepository {
   int? quality;
   List<CastQuality> qualities = const [];
   Duration? duration;
-  final receiversResolve = <bool>[];
   final receiversWithDanmaku = <bool>[];
   final requests = <CastMediaRequest>[];
   @override
   Future<CastMedia> resolve(
     CastMediaRequest request, {
-    bool receiverResolves = false,
     bool includeReceiverDanmaku = false,
     required RequestCancellation cancellation,
   }) async {
     calls++;
-    receiversResolve.add(receiverResolves);
     receiversWithDanmaku.add(includeReceiverDanmaku);
     requests.add(request);
     token = cancellation;
@@ -50,7 +47,6 @@ class FakeCastMedia implements CastMediaRepository {
       request: request,
       uri: uri,
       aid: request.aid,
-      receiverResolves: receiverResolves,
       receiverDanmaku: includeReceiverDanmaku,
       quality: quality,
       qualities: qualities,
@@ -76,7 +72,7 @@ class FakeCastDevices implements CastDeviceRepository {
   int statusReads = 0;
   bool failStatus = false;
   bool failSeek = false;
-  bool failQuality = false;
+  Completer<void>? pendingSeek;
   @override
   Stream<CastDevice> discover({required RequestCancellation cancellation}) {
     searchToken = cancellation;
@@ -120,8 +116,7 @@ class FakeCastDevices implements CastDeviceRepository {
   @override
   Future<CastRemoteStatus> readStatus(
     CastDevice device, {
-    bool receiverResolves = false,
-    bool includeReceiverDanmaku = false,
+    CastMedia? media,
     required RequestCancellation cancellation,
   }) async {
     statusReads++;
@@ -139,16 +134,7 @@ class FakeCastDevices implements CastDeviceRepository {
   }) async {
     calls.add('seek:${device.id}:${position.inMilliseconds}');
     if (failSeek) throw const AppFailure(AppFailureKind.playback, '不支持跳转');
-  }
-
-  @override
-  Future<void> setQuality(
-    CastDevice device,
-    int quality, {
-    required RequestCancellation cancellation,
-  }) async {
-    calls.add('quality:${device.id}:$quality');
-    if (failQuality) throw const AppFailure(AppFailureKind.playback, '不支持切换画质');
+    await pendingSeek?.future;
   }
 
   @override

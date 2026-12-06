@@ -82,144 +82,170 @@ import 'package:flutter_test/flutter_test.dart';
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
-  testWidgets(
-    'cast handoff keeps remote selection and playback across fullscreen',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 820);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final engine = _FakeEngine();
-      final session = _session(engine);
-      final window = _FakeWindowService();
-      addTearDown(session.close);
-      final media = FakeCastMedia();
-      final devices = FakeCastDevices();
-      final settings = AppSettings(
-        autoPlay: true,
-        playbackMode: PlaybackMode.continuous,
-        continuousPlayback: true,
-      );
-      final detail = VideoDetail(
-        summary: _detail.summary,
-        description: '',
-        parts: const [
-          _part,
-          VideoPart(
-            cid: '456',
-            page: 2,
-            title: '第二集',
-            duration: Duration(minutes: 3),
-          ),
-        ],
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            playbackSessionProvider.overrideWithValue(session),
-            castMediaRepositoryProvider.overrideWithValue(media),
-            castDeviceRepositoryFactoryProvider.overrideWithValue(
-              () => devices,
+  for (final (cloud, mode) in [
+    (false, PlaybackMode.continuous),
+    (true, PlaybackMode.continuous),
+    (true, PlaybackMode.pause),
+  ]) {
+    testWidgets(
+      'cast handoff keeps BiliSail playback mode and selection across fullscreen (cloud=$cloud, mode=$mode)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 820);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        final window = _FakeWindowService();
+        addTearDown(session.close);
+        final media = FakeCastMedia();
+        final devices = FakeCastDevices()
+          ..found = [castDevice('a', bilibili: cloud)];
+        final settings = AppSettings(
+          autoPlay: true,
+          playbackMode: mode,
+          continuousPlayback: true,
+        );
+        final detail = VideoDetail(
+          summary: _detail.summary,
+          description: '',
+          parts: const [
+            _part,
+            VideoPart(
+              cid: '456',
+              page: 2,
+              title: '第二集',
+              duration: Duration(minutes: 3),
             ),
-            settingsRepositoryProvider.overrideWithValue(
-              _Settings()..value = settings,
-            ),
-            videoDetailProvider(detail.summary.id).overrideWith((_) => detail),
-            relatedVideosProvider(detail.summary.id)
-                .overrideWith((_) => const []),
-            videoTagsProvider(detail.summary.id).overrideWith((_) => const []),
           ],
-          child: InputTestApp(
-            home: Scaffold(
-              body: VideoScreen(
-                id: detail.summary.id,
-                playerBuilder: (_, video, part) => PlaybackPanel(
-                  detail: video,
-                  part: part,
-                  settings: settings,
-                  onToggleComments: () {},
-                  window: window,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackSessionProvider.overrideWithValue(session),
+              castMediaRepositoryProvider.overrideWithValue(media),
+              castDeviceRepositoryFactoryProvider.overrideWithValue(
+                () => devices,
+              ),
+              settingsRepositoryProvider.overrideWithValue(
+                _Settings()..value = settings,
+              ),
+              videoDetailProvider(detail.summary.id)
+                  .overrideWith((_) => detail),
+              relatedVideosProvider(detail.summary.id)
+                  .overrideWith((_) => const []),
+              videoTagsProvider(detail.summary.id)
+                  .overrideWith((_) => const []),
+            ],
+            child: InputTestApp(
+              home: Scaffold(
+                body: VideoScreen(
+                  id: detail.summary.id,
+                  playerBuilder: (_, video, part) => PlaybackPanel(
+                    detail: video,
+                    part: part,
+                    settings: settings,
+                    onToggleComments: () {},
+                    window: window,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await _pumpFrames(tester);
-      await _showControls(tester);
-      await tester.tap(findMaterialTooltip('投屏'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('客厅电视 a'));
-      await tester.pumpAndSettle();
-      final remote = find.byKey(const ValueKey('casting-player-view'));
-      expect(remote, findsOneWidget);
-      expect(engine.activeSurfaces, 0);
-      expect(session.isCastingRemotely, isTrue);
-      await session.play();
-      expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        );
+        await _pumpFrames(tester);
+        await _showControls(tester);
+        await tester.tap(findMaterialTooltip('投屏'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('客厅电视 a'));
+        await tester.pumpAndSettle();
+        final remote = find.byKey(const ValueKey('casting-player-view'));
+        expect(remote, findsOneWidget);
+        expect(engine.activeSurfaces, 0);
+        expect(session.isCastingRemotely, isTrue);
+        await session.play();
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
 
-      await tester.tap(findMaterialTooltip('全屏'));
-      await _pumpFrames(tester);
-      expect(remote, findsOneWidget);
-      expect(devices.media, hasLength(1));
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await _pumpFrames(tester);
-      expect(findMaterialTooltip('全屏'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await _pumpFrames(tester);
-      expect(devices.calls.last, 'pause:a');
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await _pumpFrames(tester);
-      expect(devices.calls.last, 'play:a');
-      expect(engine.currentSnapshot.desiredPlaying, isFalse);
-      // Confirm a real receiver EOF. Continuous mode advances from the cast item.
-      final track = devices.media.single.uri;
-      devices.status = CastRemoteStatus(
-        transport: CastTransportState.playing,
-        currentUri: track,
-        position: const Duration(seconds: 179),
-        duration: const Duration(minutes: 3),
-        canSeek: true,
-      );
-      await tester.pump(const Duration(seconds: 2));
-      devices.status = CastRemoteStatus(
-        transport: CastTransportState.stopped,
-        currentUri: track,
-        position: const Duration(minutes: 3),
-        duration: const Duration(minutes: 3),
-        canSeek: true,
-      );
-      await tester.pump(const Duration(seconds: 2));
-      await _pumpFrames(tester);
-      expect(devices.media.map((m) => m.request.cid), ['123', '456']);
-      expect(
-        find.descendant(of: remote, matching: find.text('测试视频 · 第二集')),
-        findsOneWidget,
-      );
-      expect(session.part?.cid, '123');
+        await tester.tap(findMaterialTooltip('全屏'));
+        await _pumpFrames(tester);
+        expect(remote, findsOneWidget);
+        expect(devices.media, hasLength(1));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _pumpFrames(tester);
+        expect(findMaterialTooltip('全屏'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await _pumpFrames(tester);
+        expect(devices.calls.last, 'pause:a');
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await _pumpFrames(tester);
+        expect(devices.calls.last, 'play:a');
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        // Confirm a real receiver EOF. Continuous mode advances from the cast item.
+        final track = devices.media.single.uri;
+        devices.status = CastRemoteStatus(
+          transport: CastTransportState.playing,
+          currentUri: track,
+          matchesMedia: true,
+          position: const Duration(seconds: 179),
+          duration: const Duration(minutes: 3),
+          canSeek: true,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        devices.status = CastRemoteStatus(
+          transport: cloud
+              ? CastTransportState.completed
+              : CastTransportState.stopped,
+          currentUri: cloud ? null : track,
+          matchesMedia: true,
+          position: cloud ? null : const Duration(minutes: 3),
+          duration: cloud ? null : const Duration(minutes: 3),
+          canSeek: true,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpFrames(tester);
+        final advanced = mode == PlaybackMode.continuous;
+        final history = advanced ? ['123', '456'] : ['123'];
+        expect(devices.media.map((m) => m.request.cid), history);
+        expect(
+          find.descendant(
+            of: remote,
+            matching: find.text(advanced ? '测试视频 · 第二集' : '测试视频 · 第一集'),
+          ),
+          findsOneWidget,
+        );
+        expect(session.part?.cid, '123');
 
-      await tester.tap(find.descendant(of: remote, matching: find.text('选集')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(of: find.byType(Dialog), matching: find.text('第一集')),
-      );
-      await tester.pumpAndSettle();
-      expect(devices.media.map((m) => m.request.cid), ['123', '456', '123']);
-      expect(engine.opens, 1);
-      await tester.tap(findMaterialTooltip('暂停投屏'));
-      await _pumpFrames(tester);
-      expect(devices.calls.last, 'pause:a');
-      await tester.tap(findMaterialTooltip('结束投屏'));
-      await _pumpFrames(tester);
-      expect(devices.calls.last, 'stop:a');
-      expect(remote, findsNothing);
-      expect(session.isCastingRemotely, isFalse);
-      expect(engine.currentSnapshot.desiredPlaying, isFalse);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await _pumpFrames(tester);
-    },
-  );
+        await tester.tap(
+          find.descendant(of: remote, matching: find.text('选集')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.text(advanced ? '第一集' : '第二集'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(devices.media.map((m) => m.request.cid), [
+          ...history,
+          advanced ? '123' : '456',
+        ]);
+        expect(engine.opens, 1);
+        await tester.tap(findMaterialTooltip('暂停投屏'));
+        await _pumpFrames(tester);
+        expect(devices.calls.last, 'pause:a');
+        await tester.tap(findMaterialTooltip('结束投屏'));
+        await _pumpFrames(tester);
+        expect(devices.calls.last, 'stop:a');
+        expect(remote, findsNothing);
+        expect(session.isCastingRemotely, isFalse);
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+    );
+  }
   for (final featured in [false, true]) {
     testWidgets('chooses autoplay for the player mode (featured=$featured)', (
       tester,
@@ -243,6 +269,161 @@ void main() {
         featured ? PlaybackPhase.ready : PlaybackPhase.playing,
       );
     });
+  }
+
+  for (final (featured, duringMediaLookup) in [
+    (true, false),
+    (false, false),
+    (false, true),
+  ]) {
+    testWidgets(
+      featured
+          ? 'featured casting repeats with its configured single-loop mode'
+          : 'mode revision revokes cast advance during ${duringMediaLookup ? 'media lookup' : 'episode lookup'}',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 820);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final session = _session(_FakeEngine());
+        addTearDown(session.close);
+        final window = _FakeWindowService();
+        final media = FakeCastMedia();
+        final devices = FakeCastDevices()..found = [castDevice('a')];
+        final initial = AppSettings(
+          autoPlay: true,
+          featuredAutoPlay: false,
+          playbackMode: featured ? PlaybackMode.pause : PlaybackMode.continuous,
+        );
+        final settings = ValueNotifier(initial);
+        addTearDown(settings.dispose);
+        const nextEpisode = (
+          request: CastMediaRequest(
+            bvid: 'BV1abc123456',
+            cid: '456',
+            quality: 80,
+          ),
+          title: '下一集',
+        );
+        final episodeLookup = Completer<CastingEpisode?>();
+        var lookups = 0;
+        final commands = CastingEpisodes(
+          canPick: (_) => false,
+          titleFor: (_) => null,
+          picker: (_, _) => null,
+          next:
+              (
+                _, {
+                required mode,
+                required continuousPlayback,
+                required continuousRelatedPlayback,
+                required isCurrent,
+              }) {
+                lookups++;
+                return duringMediaLookup
+                    ? Future.value(nextEpisode)
+                    : episodeLookup.future;
+              },
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackSessionProvider.overrideWithValue(session),
+              castMediaRepositoryProvider.overrideWithValue(media),
+              castDeviceRepositoryFactoryProvider.overrideWithValue(
+                () => devices,
+              ),
+              settingsRepositoryProvider.overrideWithValue(
+                _Settings()..value = initial,
+              ),
+            ],
+            child: InputTestApp(
+              home: Scaffold(
+                body: ValueListenableBuilder(
+                  valueListenable: settings,
+                  builder: (_, settings, _) => PlaybackPageCommands(
+                    previousPart: () {},
+                    nextPart: () {},
+                    toggleInfo: () {},
+                    castingEpisodes: commands,
+                    child: _wrapFeaturedPlayer(
+                      featured,
+                      PlaybackPanel(
+                        detail: _detail,
+                        part: _part,
+                        settings: settings,
+                        onToggleComments: () {},
+                        window: window,
+                      ),
+                      navigationPlacement: null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        expect(
+          session.playbackMode,
+          featured ? PlaybackMode.singleLoop : PlaybackMode.continuous,
+        );
+        expect(castRequestFor(session), isNotNull);
+        await _showControls(tester);
+        if (featured) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await _pumpFrames(tester);
+          await _showControls(tester);
+        }
+        await tester.tap(findMaterialTooltip('投屏'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('客厅电视 a'));
+        await tester.pumpAndSettle();
+        final track = devices.media.single.uri;
+        if (duringMediaLookup) media.pending = Completer<Uri>();
+        devices.status = CastRemoteStatus(
+          transport: CastTransportState.playing,
+          currentUri: track,
+          position: const Duration(seconds: 179),
+          duration: const Duration(minutes: 3),
+        );
+        await tester.pump(const Duration(seconds: 2));
+        devices.status = CastRemoteStatus(
+          transport: CastTransportState.stopped,
+          currentUri: track,
+          position: const Duration(minutes: 3),
+          duration: const Duration(minutes: 3),
+        );
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpFrames(tester);
+
+        if (featured) {
+          expect(lookups, 0);
+          expect(devices.media.map((item) => item.request.cid), ['123', '123']);
+          expect(devices.media.last.request.position, Duration.zero);
+        } else {
+          expect(lookups, 1);
+          expect(media.requests, hasLength(duringMediaLookup ? 2 : 1));
+          final revision = session.playbackModeRevision;
+          settings.value = initial.copyWith(playbackMode: PlaybackMode.pause);
+          await _pumpFrames(tester);
+          settings.value = initial;
+          await _pumpFrames(tester);
+          expect(session.playbackMode, PlaybackMode.continuous);
+          expect(session.playbackModeRevision, greaterThan(revision));
+          if (duringMediaLookup) {
+            media.pending!.complete(Uri.parse('https://cdn.example/next.mp4'));
+          } else {
+            episodeLookup.complete(nextEpisode);
+          }
+          await _pumpFrames(tester);
+          expect(devices.media.map((item) => item.request.cid), ['123']);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+    );
   }
 
   for (final mobileNavigation in [true, false]) {

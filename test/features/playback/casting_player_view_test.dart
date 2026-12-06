@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:bilisail/features/playback/presentation/casting_player_view.dart';
@@ -47,6 +49,49 @@ void main() {
     );
   }
 
+  for (final cloud in [false, true]) {
+    testWidgets(
+      'tapping the timeline retains the target through receiver buffering (cloud=$cloud)',
+      (tester) async {
+        final h = CastingHarness();
+        addTearDown(h.dispose);
+        await h.controller.connect(castDevice('tv', bilibili: cloud));
+        final uri = h.devices.media.single.uri;
+        h.devices.status = CastRemoteStatus(
+          transport: CastTransportState.playing,
+          currentUri: uri,
+          position: const Duration(seconds: 4),
+          duration: const Duration(seconds: 100),
+          canSeek: true,
+        );
+        await showRemote(tester, h);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        final slider = find.byType(Slider);
+        final ack = h.devices.pendingSeek = Completer<void>();
+        await tester.tap(slider);
+        await tester.pump();
+        expect(tester.widget<Slider>(slider).value, 50);
+        expect(find.text('00:50'), findsOneWidget);
+        expect(h.controller.confirmedPosition, const Duration(seconds: 4));
+        h.devices.status = CastRemoteStatus(
+          transport: CastTransportState.transitioning,
+          currentUri: uri,
+        );
+        ack.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(find.text('00:50'), findsOneWidget);
+        expect(find.text('--:--'), findsNothing);
+        expect(h.devices.calls.where((call) => call.startsWith('seek:')), [
+          'seek:tv:50000',
+        ]);
+        await h.controller.control(CastCommand.stop);
+      },
+    );
+  }
+
   testWidgets(
     'standard remote scrubs on release and restores paused quality at the TV position',
     (tester) async {
@@ -81,7 +126,22 @@ void main() {
         h.devices.calls.where((call) => call.startsWith('seek:')),
         hasLength(1),
       );
-      expect(h.controller.position, isNull);
+      final target = tester.widget<Slider>(slider).value;
+      expect(target, greaterThan(12));
+      expect(h.controller.confirmedPosition, const Duration(seconds: 12));
+      expect(find.text('--:--'), findsNothing);
+      // A receiver can still return the old position while it buffers the seek.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(tester.widget<Slider>(slider).value, target);
+      expect(find.text('--:--'), findsNothing);
+      h.devices.status = CastRemoteStatus(
+        transport: CastTransportState.paused,
+        currentUri: uri,
+        position: Duration(seconds: target.round()),
+        duration: const Duration(seconds: 100),
+        canSeek: true,
+      );
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
       expect(findMaterialTooltip('此设备未提供电视弹幕'), findsOneWidget);
@@ -94,7 +154,7 @@ void main() {
       expect(h.media.requests.last.quality, 64);
       expect(h.devices.calls.sublist(h.devices.calls.length - 3), [
         'play:tv',
-        'seek:tv:12000',
+        'seek:tv:${target.round() * 1000}',
         'pause:tv',
       ]);
       expect(tester.takeException(), isNull);
@@ -103,13 +163,22 @@ void main() {
   );
 
   testWidgets(
-    'compatible TV enables danmaku from remote and exposes local disconnect when Stop fails',
+    'compatible TV toggles danmaku in place while paused and can disconnect after Stop fails',
     (tester) async {
-      final h = CastingHarness();
+      final h = CastingHarness(
+        request: const CastMediaRequest(
+          aid: '1',
+          cid: '2',
+          quality: 80,
+          danmakuEnabled: false,
+        ),
+      );
       addTearDown(h.dispose);
       await h.controller.connect(castDevice('cloud', bilibili: true));
       h.devices.status = CastRemoteStatus(
-        transport: CastTransportState.playing,
+        transport: CastTransportState.paused,
+        aid: '1',
+        cid: '2',
         currentUri: h.devices.media.single.uri,
         position: const Duration(seconds: 8),
         duration: const Duration(minutes: 1),
@@ -118,17 +187,22 @@ void main() {
       await showRemote(tester, h, size: const Size(320, 180), textScale: 2);
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
-      await tester.ensureVisible(find.text('弹幕'));
-      await tester.tap(find.text('弹幕'));
-      await tester.pumpAndSettle();
-      expect(h.media.receiversResolve, [false, false]);
-      expect(h.controller.receiverOwnsContinuousPlayback, isFalse);
-      expect(h.devices.media.last.receiverDanmaku, isTrue);
-      expect(h.media.requests.last.position, const Duration(seconds: 8));
-      await tester.ensureVisible(find.text('弹幕'));
-      await tester.tap(find.text('弹幕'));
-      await tester.pumpAndSettle();
-      expect(h.devices.calls.last, 'danmaku:cloud:false');
+      final before = h.devices.calls.length;
+      for (final enabled in [true, false]) {
+        await tester.ensureVisible(find.text('弹幕'));
+        await tester.tap(find.text('弹幕'));
+        await tester.pumpAndSettle();
+        expect(h.controller.receiverDanmakuEnabled, enabled);
+      }
+      expect(h.devices.calls.skip(before), [
+        'danmaku:cloud:true',
+        'danmaku:cloud:false',
+      ]);
+      expect(h.devices.media.single.receiverDanmaku, isTrue);
+      expect(h.media.calls, 1);
+      expect(h.localPauses, 1);
+      expect(h.controller.confirmedPosition, const Duration(seconds: 8));
+      expect(findMaterialTooltip('继续投屏'), findsOneWidget);
       final stop = findMaterialTooltip('结束投屏');
       await tester.ensureVisible(stop);
       h.devices.failCommand = CastCommand.stop;
@@ -141,7 +215,7 @@ void main() {
       expect(h.controller.isCasting, isFalse);
       expect(
         h.devices.calls.where((call) => call == 'stop:cloud'),
-        hasLength(2),
+        hasLength(1),
       );
       expect(tester.takeException(), isNull);
     },

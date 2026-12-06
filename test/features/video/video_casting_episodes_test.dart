@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/playback_mode.dart';
 import 'package:bilisail/domain/recommendation_settings.dart';
+import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
+import 'package:bilisail/features/video/application/playback_queue_controller.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/application/video_extras_controller.dart';
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
@@ -196,6 +198,89 @@ void main() {
     },
   );
 
+  testWidgets(
+    'the active cast remembers an interactive episode without another detail read',
+    (tester) async {
+      final interactive = VideoDetail(
+        summary: second.summary,
+        description: '',
+        parts: second.parts,
+        isInteractive: true,
+      );
+      final ref = await _mount(tester, [first, interactive]);
+      final episodes = VideoCastingEpisodes().bind(
+        ref: ref,
+        seed: first,
+        isOwnerCurrent: () => true,
+        queue: WatchLaterQueue(
+          id: 'folder',
+          scope: 'guest',
+          sessionEpoch: 0,
+          favoriteTitle: '收藏',
+          items: [
+            WatchLaterQueueItem(video: first.summary),
+            WatchLaterQueueItem(video: interactive.summary),
+          ],
+        ),
+      );
+      final target = (await _next(episodes, _request(_first, '12')))!;
+      expect(target.request.bvid, _second.value);
+      expect(episodes.isInteractive?.call(target.request), isTrue);
+      expect(await _next(episodes, target.request), isNull);
+    },
+  );
+
+  testWidgets('cast queue offers a first-page retry after a loop wrap fails', (
+    tester,
+  ) async {
+    final picker = ValueNotifier<Widget?>(null);
+    addTearDown(picker.dispose);
+    final queue = WatchLaterQueue(
+      id: 'folder',
+      scope: 'guest',
+      sessionEpoch: 0,
+      profileSource: const ProfileVideoQueueSource(
+        userId: UserId('5'),
+        name: '投稿',
+        order: 'pubdate',
+      ),
+      items: [WatchLaterQueueItem(video: second.summary)],
+      pages: [
+        PlaybackQueuePage(
+          page: 2,
+          items: [WatchLaterQueueItem(video: second.summary)],
+          hasMore: false,
+        ),
+      ],
+    );
+    final controller = _RestartQueue(queue, first.summary);
+    final ref = await _mount(
+      tester,
+      [first, second],
+      picker: picker,
+      queueController: controller,
+    );
+    final subscription = ref.listenManual(
+      playbackQueueProvider(queue.id),
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    final episodes = VideoCastingEpisodes().bind(
+      ref: ref,
+      seed: second,
+      queue: queue,
+      isOwnerCurrent: () => true,
+    );
+    final targets = <CastingEpisode>[];
+    picker.value = episodes.picker(_request(_second, '22'), targets.add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加载失败，点击重试'));
+    await tester.pumpAndSettle();
+    expect(controller.restarts, [(_second, false)]);
+    expect(find.text('第一个视频'), findsOneWidget);
+    expect(targets, isEmpty);
+  });
+
   testWidgets('a response from the previous account cannot advance the cast', (
     tester,
   ) async {
@@ -238,6 +323,7 @@ Future<WidgetRef> _mount(
   int Function()? epoch,
   Future<VideoDetail> Function(VideoId)? detail,
   ValueNotifier<Widget?>? picker,
+  _RestartQueue? queueController,
 }) async {
   late WidgetRef reader;
   await tester.pumpWidget(
@@ -255,6 +341,9 @@ Future<WidgetRef> _mount(
           const RecommendationSettings.defaults(),
         ),
         if (epoch != null) sessionEpochProvider.overrideWithValue(epoch),
+        if (queueController != null)
+          playbackQueueProvider(queueController.id)
+              .overrideWith(() => queueController),
       ],
       child: Consumer(
         builder: (_, ref, _) {
@@ -275,4 +364,30 @@ Future<WidgetRef> _mount(
     ),
   );
   return reader;
+}
+
+final class _RestartQueue extends PlaybackQueueController {
+  _RestartQueue(this.queue, this.first) : super(queue.id);
+
+  final WatchLaterQueue queue;
+  final VideoSummary first;
+  final restarts = <(VideoId, bool)>[];
+
+  @override
+  PlaybackQueueState build() =>
+      PlaybackQueueState(queue: queue, message: '请求失败', restartPending: true);
+
+  @override
+  Future<void> prepareFirst(VideoId current, {bool reversed = false}) async {
+    restarts.add((current, reversed));
+    state = PlaybackQueueState(
+      queue: queue.withPages([
+        PlaybackQueuePage(
+          page: 1,
+          items: [WatchLaterQueueItem(video: first)],
+          hasMore: true,
+        ),
+      ]),
+    );
+  }
 }
