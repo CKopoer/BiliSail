@@ -24,6 +24,8 @@ jobs:
           sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri pulseaudio-utils
       - name: Build the pinned player and generated Wayland protocols
         run: bash linux/native/mpv/build.sh build/linux-media
+      - name: Verify backward seeks across indexed MP4 fragments
+        run: python3 tool/validation/linux_fragmented_mp4_seek.py build/linux-media/libmpv.so.2
       - name: Fetch the checked Dolby Vision and Atmos sample
         run: |
           curl --fail --retry 3 --silent --show-error -L --range 0-33554431 --max-time 180 'https://media.developer.dolby.com/DolbyVision_Atmos/mp4/iOS_P5_GlassBlowing2_1920x1080%4059.94fps_15200kbps.mp4' -o build/sample-prefix.mp4

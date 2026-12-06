@@ -28,3 +28,22 @@ Linux x64 沿用同一份 `MediaKitEngine`、音轨和播放时钟。GTK runner 
 | 发行包 | 分别用 AppImage 和 Flatpak 重复上述测试，记录桌面合成器、显卡驱动、音频服务器、屏幕与接收端型号。 |
 
 构建输入、补丁和来源说明随包位于 `data/licenses/mpv/linux/`，发行包另记录构建前后 ELF 摘要。[Linux 原生构建](../../linux/native/mpv/build.sh)
+
+## FFmpeg 9.1 回归（2026-12-06）
+
+Ubuntu 24.04 x64 重建了 `libmpv.so.2`，本次产物 SHA-256 为 `cfa586afe7d937000c0c7d55167286b4b14a903fd945d73b33207173341b7df7`。mpv 为 `09cf7a11`，libplacebo 为 `b7852298`，点播继续用原来的音视频双轨 EDL。[构建来源](../../linux/native/mpv/SOURCE.md)
+
+对照新旧构建的 `config_components.h`，启用项仅减少 `LCEVC_DEMUXER` 和 `PCM_PAMF_DECODER`。这两项分别用于独立 LCEVC 数据流和 PS3 PAMF 中的 LPCM。
+
+**进度回跳。** 使用与 Windows 对照相同的 H.264／AAC 样片，在同一会话依次跳到 153.699、304.966、489.033、129.433、22.587 秒。文件和本机 HTTP Range 分别跑三轮。旧库六轮都在末次回拖后从 126.566 秒恢复，9.1 六轮均从 22.600～22.633 秒恢复，随后音视频继续同步推进。直接读取 AAC 包，旧库从 20.064 秒跳到 125.600 秒，新库的下一包为 20.096 秒。本次通过原生播放器发起跳转。[样片身份与摘要](windows-ffmpeg-9.1-seek.md#分片-mp4-与进度条)
+
+Linux 播放工作流另用 FFmpeg 本地生成带全局 SIDX 的视频和音频分轨。此用例在旧库上能复现错误落点，并检查每次恢复后的播放时钟和音频时钟。可运行 `python3 tool/validation/linux_fragmented_mp4_seek.py build/linux-media/libmpv.so.2`，或加 `--media-dir` 指向含原始 `video.mp4`、`audio.m4a` 的目录。[离线回归用例](../../tool/validation/linux_fragmented_mp4_seek.py)
+
+| 项目 | 新库结果及设备范围 |
+| --- | --- |
+| HLS | HTTP MPEG-TS、fMP4、带 discontinuity 的 TS 和无扩展名播放列表均解码 H.264／AAC，前跳和回拖后继续播放。带 PNG、GIF 签名的 TS 分段也通过。开启过滤并插入时间戳倒退的片段后，日志记录了一次检出及一次恢复，播放到达正片末尾。 |
+| VA-API | WSL 的 Mesa D3D12 驱动实际使用 RTX 4070 Ti SUPER。H.264、HEVC Main 10 和 AV1 在播放及回拖后都报告 `vaapi-copy`，HEVC 解码帧为 P010。在同一 WSL 环境销毁播放器时，新旧库均出现 SIGSEGV。GDB 记录的故障指令地址位于销毁前映射、故障时已卸载的 `libd3d12core.so` 地址区间。物理 Linux 的 VA-API 零拷贝及退出仍待实机验证。 |
+| HDR | gpu-next 的 P5、P8.4 暂停与 seek 帧按 PTS 核对原始 RPU 哈希通过。后半段缺少 RPU 的 P8.4 回到 HLG，回拖后恢复杜比映射。HDR10、HLG、P5 和 P8.4 均在 Weston 16 无头 PQ 输出下收到呈现反馈，视频子表面使用 XRGB2101010。实体 HDR 屏的亮度和颜色仍待验证。 |
+| DD+／Atmos 载荷 | 5.1 和 7.1 JOC 各产生 250 个 IEC 61937 突发，拆包后分别有 640,000 和 1,664,000 字节，与原始 E-AC-3 数据完全相同。[载荷验证](../../tool/validation/windows_ddp_carrier.py) |
+
+**PulseAudio 16.1 端点。** 使用声明支持 `eac3-iec61937` 的独立测试 sink。PCM 可以打开，新旧库申请 DD+ 编码输出均失败。两版 mpv 都把 192 kHz 载波率传给 PulseAudio 的编码格式字段，PulseAudio 对 E-AC-3 再乘四，得到超过该版本上限的 768 kHz。仅在诊断进程将该字段改报 48 kHz，同一端点即以 `spdif-eac3` 打开。该对照未改变发布库的音频输出逻辑。本次未接入 HDMI Atmos 功放。[mpv 的采样率设置](https://github.com/mpv-player/mpv/blob/09cf7a11f27d9caed31b3e8a6c9ddc45ed788c95/audio/out/ao_pulse.c) · [PulseAudio 的 E-AC-3 载波换算](https://github.com/pulseaudio/pulseaudio/blob/v16.1/src/pulsecore/core-format.c)

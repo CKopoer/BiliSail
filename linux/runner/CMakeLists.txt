@@ -38,7 +38,7 @@ foreach(protocol color-management-v1 viewporter presentation-time)
 endforeach()
 add_custom_command(OUTPUT "${output}/libmpv.so.2" ${generated}
   COMMAND bash "${media}/build.sh" "${output}"
-  DEPENDS "${media}/build.sh" "${media}/ffmpeg-options" "${media}/linux-output.patch"
+  DEPENDS "${media}/build.sh" "${media}/ffmpeg-options" "${media}/ffmpeg-hls-9.1.patch" "${media}/linux-output.patch"
           "${media}/context_bilisail_wayland.c" "${media}/wayland_target.h" "${media}/joc_dependent.h" VERBATIM)
 add_custom_target(bilisail_linux_media DEPENDS "${output}/libmpv.so.2" ${generated})
 add_dependencies(${BINARY_NAME} bilisail_linux_media)

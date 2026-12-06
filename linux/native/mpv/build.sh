@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Build the same FFmpeg, libplacebo and mpv revisions as Predidit's 20261122
-# Linux asset. Never substitute the distribution's libmpv or FFmpeg.
+# Build FFmpeg 9.1 with the mpv and libplacebo from Predidit's 20261122 Linux asset.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dest=${1:?output directory required}
@@ -21,14 +20,14 @@ fetch() {
   git -C "$dir" checkout --quiet --detach "$revision"
 }
 fetch Predidit/libmpv-linux-build c9ba197b86a38216292f87a70d6b87b7fc7fc369 recipe
-fetch FFmpeg/FFmpeg 359c82515228774eb683dffce9d623b6b4a2fa53 ffmpeg
+fetch FFmpeg/FFmpeg 74e4393595cf2b5857f0da925c4e0dd74ea306e5 ffmpeg
 fetch haasn/libplacebo b785229836d6879249ecb21551ba098ed549b5f6 placebo
 fetch Dav1dde/glad 73db193f853e2ee079bf3ca8a64aa2eaf6459043 placebo/3rdparty/glad
 fetch mpv-player/mpv 09cf7a11f27d9caed31b3e8a6c9ddc45ed788c95 mpv
 fetch wayland-mirror/wayland 736d12ac67c20c60dc406dc49bb06be878501f86 scanner
 fetch wayland-mirror/wayland-protocols 810f1adaf33521cc55fc510566efba2a1418174f protocols
 src="$cache/src"
-depkey=$(cat "$here/build.sh" "$here/ffmpeg-options" /etc/os-release | sha256sum | cut -c1-20)
+depkey=$(cat "$here/build.sh" "$here/ffmpeg-options" "$here/ffmpeg-hls-9.1.patch" /etc/os-release | sha256sum | cut -c1-20)
 build="$cache/$depkey"
 prefix="$build/prefix"
 export PATH="$prefix/bin:$PATH"
@@ -45,7 +44,7 @@ if [[ ! -f "$prefix/.ready" ]]; then
   # Apply patches only to the build copy. Keep the immutable sources reusable.
   mkdir -p "$build/ffmpeg-src" "$build/ffmpeg"
   git -C "$src/ffmpeg" archive HEAD | tar x -C "$build/ffmpeg-src"
-  (cd "$build/ffmpeg-src"; patch -s -p1 < "$src/recipe/patch/ffmpeg/ffmpeg-hls-kazumi-combined.patch")
+  (cd "$build/ffmpeg-src"; patch -s --fuzz=0 -p1 < "$here/ffmpeg-hls-9.1.patch")
   mapfile -t options < "$here/ffmpeg-options"
   (cd "$build/ffmpeg"; "$build/ffmpeg-src/configure" --prefix="$prefix" --disable-debug --disable-doc --disable-programs \
     --enable-static --disable-shared --enable-pic --enable-gnutls --disable-autodetect --enable-vaapi --enable-vdpau --enable-zlib "${options[@]}"
