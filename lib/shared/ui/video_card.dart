@@ -6,6 +6,7 @@ import '../../features/comments/domain/comment_time.dart';
 import 'bili_icons.dart';
 import 'app_cover_image.dart';
 import 'bili_badges.dart';
+import 'card_cover_badge.dart';
 import 'highlighted_text.dart';
 import 'video_card_cover.dart';
 import 'video_card_interaction_scope.dart';
@@ -130,6 +131,9 @@ final class VideoCard extends StatefulWidget {
   final VideoCardFeedback? feedback;
   final bool showWatchLaterButton;
 
+  bool get _isLiveRecommendation =>
+      video.recommendationTarget?.kind == RecommendationTargetKind.live;
+
   // Home/history mappings may recreate a summary without changing its content.
   // Compare everything consumed by this card and its preview, not callbacks:
   // actions forward through State to the current page/query and queue.
@@ -146,6 +150,7 @@ final class VideoCard extends StatefulWidget {
     video.authorAvatarUrl,
     video.authorId,
     video.recommendationReason,
+    _isLiveRecommendation,
     video.isFollowed,
     video.previewCid,
     video.access.kind,
@@ -389,6 +394,11 @@ final class _VideoCardState extends State<VideoCard> {
                               ),
                             ),
                           ),
+                          if (widget._isLiveRecommendation)
+                            const CardCoverBadge(
+                              label: '直播',
+                              highlighted: true,
+                            ),
                         ],
                       ),
                     ),

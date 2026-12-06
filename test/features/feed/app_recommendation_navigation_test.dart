@@ -6,7 +6,9 @@ import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/presentation/feed_video_grid.dart';
 import 'package:bilisail/shared/application/recommendation_filter_provider.dart';
+import 'package:bilisail/shared/ui/card_cover_badge.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
+import 'package:bilisail/shared/ui/video_card_cover.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +109,17 @@ void main() {
         ProviderScope(child: MaterialApp.router(routerConfig: router)),
       );
       await tester.pumpAndSettle();
+      final badge = find.byType(CardCoverBadge);
+      if (kind == RecommendationTargetKind.live) {
+        expect(find.text('直播'), findsOneWidget);
+        final cover = find.byType(VideoCardCover);
+        expect(
+          tester.getTopLeft(badge) - tester.getTopLeft(cover),
+          const Offset(8, 8),
+        );
+      } else {
+        expect(badge, findsNothing);
+      }
       tester.widget<VideoCard>(find.byType(VideoCard)).onTap();
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, route);
@@ -220,7 +233,7 @@ Widget _grid(RecommendationTarget target, {String? cid}) => Scaffold(
             recommendationTarget: target,
           ),
         ],
-        channel: HomeChannel.popular,
+        channel: HomeChannel.recommended,
         onReject: (_, _) {},
         onUndo: (_) {},
       ),

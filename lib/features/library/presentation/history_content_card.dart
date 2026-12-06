@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/app_cover_image.dart';
+import '../../../shared/ui/card_cover_badge.dart';
 import '../../../shared/ui/card_menu.dart';
 import '../../../shared/ui/highlighted_text.dart';
 import '../../../shared/ui/live_card_cover.dart';
@@ -262,8 +263,7 @@ class _HistoryContentCardState extends State<HistoryContentCard> {
 
   Widget _cover(BuildContext context, String label) {
     final entry = widget.entry;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: Stack(
@@ -280,29 +280,7 @@ class _HistoryContentCardState extends State<HistoryContentCard> {
                   )
                 : AppCoverImage(url: entry.coverUrl),
           ),
-          Positioned(
-            top: 8,
-            left: 8,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: entry.isLive
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                child: Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: entry.isLive
-                        ? scheme.onPrimaryContainer
-                        : scheme.onSurface,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          CardCoverBadge(label: label, highlighted: entry.isLive),
         ],
       ),
     );
