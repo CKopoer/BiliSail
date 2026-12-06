@@ -26,7 +26,7 @@ final class PlaybackHistoryReporter {
   Duration _lastQueuedAt = Duration.zero;
   Duration _cooldownUntil = Duration.zero;
   int? _blockedWebEpoch;
-  (int, int)? _blockedAppIdentity;
+  (int, int?)? _blockedAppIdentity;
   bool _closed = false;
 
   void submit(
@@ -40,11 +40,11 @@ final class PlaybackHistoryReporter {
     if (_last != null && (_last?.scope != scope || _last?.epoch != epoch)) {
       clear();
     }
-    final appRevision = record.mobileIdentityRevision;
+    final (useApp, appRevision) = record.reportingRoute(epoch);
     if (!scope.startsWith('user:') ||
-        (appRevision == null
-            ? _blockedWebEpoch == epoch
-            : _blockedAppIdentity == (epoch, appRevision)) ||
+        (useApp
+            ? _blockedAppIdentity == (epoch, appRevision)
+            : _blockedWebEpoch == epoch) ||
         now() < _cooldownUntil) {
       return;
     }
@@ -117,14 +117,15 @@ final class PlaybackHistoryReporter {
       if (failure?.kind == AppFailureKind.authentication ||
           failure?.kind == AppFailureKind.permission ||
           failure?.kind == AppFailureKind.protocol) {
-        final revision = report.record.mobileIdentityRevision;
-        if (revision == null) {
-          _blockedWebEpoch = report.epoch;
-        } else {
+        final route = report.record.reportingRoute(report.epoch);
+        final (useApp, revision) = route;
+        if (useApp) {
           _blockedAppIdentity = (report.epoch, revision);
+        } else {
+          _blockedWebEpoch = report.epoch;
         }
         _pending.removeWhere(
-          (_, pending) => pending.record.mobileIdentityRevision == revision,
+          (_, pending) => pending.record.reportingRoute(pending.epoch) == route,
         );
       } else if (failure?.kind == AppFailureKind.rateLimited) {
         _cooldownUntil = now() + const Duration(minutes: 1);

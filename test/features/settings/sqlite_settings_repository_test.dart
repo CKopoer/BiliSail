@@ -13,6 +13,42 @@ void main() {
   late AppDatabase database;
   late SqliteSettingsRepository repository;
   test(
+    'playback progress reporting defaults and persists each interface',
+    () async {
+      expect(
+        (await repository.load()).playbackProgressReporting,
+        PlaybackProgressReporting.automatic,
+      );
+      for (final value in [null, 1, 'unknown']) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 72,
+            'playbackProgressReporting': ?value,
+          }),
+        );
+        expect(
+          (await repository.load()).playbackProgressReporting,
+          PlaybackProgressReporting.automatic,
+        );
+      }
+      for (final option in PlaybackProgressReporting.values) {
+        await repository.save(
+          (await repository.load()).copyWith(playbackProgressReporting: option),
+        );
+        final restored = await SqliteSettingsRepository(database).load();
+        expect(restored.playbackProgressReporting, option);
+        expect(
+          restored
+              .copyWith(resumePlayback: false)
+              .normalized()
+              .playbackProgressReporting,
+          option,
+        );
+      }
+    },
+  );
+  test(
     'the Android audio driver and shared mode round-trip for every selection',
     () async {
       expect(
@@ -228,7 +264,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 72);
+        expect(snapshot['schemaVersion'], 73);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1430,7 +1466,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 72,
+        'schemaVersion': 73,
         'font': 'douyinSans',
       });
 

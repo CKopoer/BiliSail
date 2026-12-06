@@ -282,6 +282,7 @@ class PlaybackSession extends ChangeNotifier {
   late final PlaybackHistoryReporter? _historyReporter;
   late final Duration Function() _historyNow;
   MobilePlaybackTiming? _mobileTiming;
+  int? _historyStartedAtSeconds;
   final int Function() sessionEpoch;
   static int _zeroEpoch() => 0;
   int _epoch = 0;
@@ -894,6 +895,7 @@ class PlaybackSession extends ChangeNotifier {
       if (!identical(_recommendation, attribution)) {
         _reportProgress(force: true);
         _mobileTiming = null;
+        _historyStartedAtSeconds = null;
         _recommendation = attribution;
       }
       final wasVisible = _ownerVisible;
@@ -1321,6 +1323,7 @@ class PlaybackSession extends ChangeNotifier {
     _mobileTiming?.suspend(_historyNow());
     if (!samePart || !identical(_recommendation, attribution)) {
       _mobileTiming = null;
+      _historyStartedAtSeconds = null;
     }
     _recommendation = attribution;
     detail = video;
@@ -2214,6 +2217,8 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   void _reportProgress({bool force = false}) {
+    final reporter = _historyReporter;
+    if (reporter == null) return;
     final target = _historyTarget;
     final snapshot = snapshots.value;
     final currentMedia = media;
@@ -2226,17 +2231,22 @@ class PlaybackSession extends ChangeNotifier {
         _epoch != sessionEpoch() ||
         _scope != accountScope()) {
       if (_epoch != sessionEpoch() || _scope != accountScope()) {
-        _historyReporter?.clear();
+        reporter.clear();
       }
       return;
     }
+    if (!_scope.startsWith('user:')) return;
     _observeMobilePlayback(snapshot);
-    _historyReporter?.submit(
+    reporter.submit(
       PlaybackHistoryRecord(
         target: target,
         position: snapshot.position,
         duration: snapshot.duration,
         completed: snapshot.phase == PlaybackPhase.ended,
+        reporting: _settings.playbackProgressReporting,
+        startedAtSeconds: _historyStartedAtSeconds ??=
+            _mobileTiming?.startedAtSeconds ??
+            DateTime.now().millisecondsSinceEpoch ~/ 1000,
         mobile: _mobileTiming?.snapshot(
           quality: currentMedia.quality,
           vertical: _isFeaturedClip(detail, part),
@@ -2270,6 +2280,10 @@ class PlaybackSession extends ChangeNotifier {
     final previous = _settings;
     final previousFeaturedProfile = _featuredProfile;
     _settings = settings.normalized();
+    if (previous.playbackProgressReporting !=
+        _settings.playbackProgressReporting) {
+      _historyReporter?.clear();
+    }
     final preparationChanged =
         previousFeaturedProfile != _featuredProfile ||
         previous.resumePlayback != _settings.resumePlayback ||
@@ -3754,6 +3768,7 @@ class PlaybackSession extends ChangeNotifier {
     final savedProgress = _saveProgress();
     _recommendation = null;
     _mobileTiming = null;
+    _historyStartedAtSeconds = null;
     _cancelCloudResume();
     media = null;
     _resolving = false;

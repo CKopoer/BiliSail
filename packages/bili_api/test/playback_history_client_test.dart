@@ -37,6 +37,51 @@ void main() {
     context: ApiRequestContext(sessionEpoch: session.sessionEpoch),
   );
 
+  Future<void> appHistory({bool completed = false}) => client.reportApp(
+    aid: '42',
+    cid: _cid,
+    mid: '7',
+    buvid: 'fixture_device_0123456789',
+    accessToken: 'app-fixture',
+    device: const AppDeviceInfo(),
+    position: const Duration(milliseconds: 42678),
+    duration: const Duration(minutes: 2),
+    completed: completed,
+    startedAtSeconds: 1700000000,
+    episodeId: completed ? '3' : null,
+    seasonId: completed ? '4' : null,
+  );
+  test(
+    'App history writes signed progress seconds without Web credentials',
+    () async {
+      await appHistory();
+      await appHistory(completed: true);
+      final [video, episode] = transport.posts;
+      expect(video.uri, Uri.https('api.bilibili.com', '/x/v2/history/report'));
+      expect(video.fields, containsPair('sign', isNotEmpty));
+      expect(video.fields, containsPair('access_key', 'app-fixture'));
+      expect(video.fields, containsPair('aid', '42'));
+      expect(video.fields, containsPair('cid', _cid));
+      expect(video.fields, containsPair('progress', '42'));
+      expect(video.fields, containsPair('duration', '120'));
+      expect(video.fields, containsPair('start_ts', '1700000000'));
+      expect(video.fields, containsPair('scene', 'front'));
+      expect(video.fields, containsPair('type', '3'));
+      expect(video.fields, isNot(contains('csrf')));
+      expect(video.headers, isNot(contains('Cookie')));
+      expect(episode.fields, containsPair('type', '4'));
+      expect(episode.fields, containsPair('epid', '3'));
+      expect(episode.fields, containsPair('sid', '4'));
+      expect(episode.fields, containsPair('progress', '-1'));
+    },
+  );
+  test('an ambiguous App history timeout is not retried', () async {
+    transport.failure = 'timeout';
+    await expectLater(appHistory(), throwsA(isA<ApiFailure>()));
+    expect(transport.posts.single.uri.path, '/x/v2/history/report');
+    expect(transport.reads, isEmpty);
+  });
+
   Future<void> mobile({bool pgc = false}) => client.reportMobile(
     aid: '42',
     cid: _cid,

@@ -893,6 +893,20 @@ final class _SettingsCategoryPageState
                             '优先从本地记录继续观看，没有本地记录时使用云端进度',
                           ),
                           _choices(
+                            '进度上报接口',
+                            s.playbackProgressReporting,
+                            const {
+                              PlaybackProgressReporting.automatic: '自动',
+                              PlaybackProgressReporting.app: '客户端',
+                              PlaybackProgressReporting.web: '网页端',
+                            },
+                            controller.setPlaybackProgressReporting,
+                          ),
+                          const Text(
+                            '自动模式下，App 推荐优先使用客户端接口，其他来源使用网页端。客户端接口需要 App 登录凭据。',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          _choices(
                             '视频默认清晰度',
                             s.preferredQuality,
                             videoQualityOptions,

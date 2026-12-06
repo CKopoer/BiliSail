@@ -960,6 +960,46 @@ void main() {
     expect((engine.sources.single as ProgressiveSource).isAudioOnly, isTrue);
     expect(token.isCancelled, isFalse);
   });
+  test(
+    'changing the reporting interface applies to the active playback visit',
+    () async {
+      final engine = _FakeEngine();
+      final history = _FakeHistory();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        progress: _FakeProgress(),
+        historyRepository: history,
+        accountScope: () => 'user:1',
+      );
+      addTearDown(session.close);
+      final settings = AppSettings(resumePlayback: false);
+      session.configureSettings(settings);
+      await session.open(_detail('11'), _part('11'));
+      await _flush();
+      final initial = history.reports.last;
+      expect(initial.reporting, PlaybackProgressReporting.automatic);
+      expect(initial.startedAtSeconds, isPositive);
+      final opens = engine.openOptions.length;
+
+      session.configureSettings(
+        settings.copyWith(
+          playbackProgressReporting: PlaybackProgressReporting.app,
+        ),
+      );
+      engine.emit(
+        engine.currentSnapshot.copyWith(position: const Duration(seconds: 12)),
+      );
+      await session.pause();
+      await _flush();
+      final next = history.reports.last;
+      expect(next.reporting, PlaybackProgressReporting.app);
+      expect(next.position, const Duration(seconds: 12));
+      expect(next.startedAtSeconds, initial.startedAtSeconds);
+      expect(engine.openOptions, hasLength(opens));
+    },
+  );
+
   test('recommendation attribution survives quality changes and clears for another video or account', () async {
     var epoch = 0;
     final engine = _FakeEngine();

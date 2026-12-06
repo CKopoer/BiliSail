@@ -254,6 +254,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(playbackMode: value));
   Future<void> setResumePlayback(bool value) =>
       update((current) => current.copyWith(resumePlayback: value));
+
+  Future<void> setPlaybackProgressReporting(PlaybackProgressReporting value) =>
+      update((current) => current.copyWith(playbackProgressReporting: value));
   Future<void> setPreferredQuality(int value) =>
       update((current) => current.copyWith(preferredQuality: value));
   Future<void> setPreferredLiveQuality(int value) =>

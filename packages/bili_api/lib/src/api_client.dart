@@ -337,14 +337,19 @@ final class BiliApiClient {
     final passport = passportPaths.contains(path);
     final coin = path == '/x/v2/view/coin/add';
     final heartbeat = path == '/x/report/heartbeat/mobile';
-    if (!passport && !coin && !heartbeat && !feedPaths.contains(path)) {
+    final history = path == '/x/v2/history/report';
+    if (!passport &&
+        !coin &&
+        !heartbeat &&
+        !history &&
+        !feedPaths.contains(path)) {
       throw ArgumentError('Unsupported App destination');
     }
     if (!RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(buvid)) {
       throw ArgumentError('Invalid App device identity');
     }
     final feedback = path.startsWith('/x/feed/dislike');
-    if ((feedback || coin || heartbeat) &&
+    if ((feedback || coin || heartbeat || history) &&
         (accessToken == null || accessToken.isEmpty)) {
       throw ApiFailure(ApiFailureCategory.authentication, endpoint);
     }
@@ -378,7 +383,7 @@ final class BiliApiClient {
       'buvid': buvid,
       'app-key': AndroidPhoneProfile.appKeyHeader,
       'env': 'prod',
-      if (coin) ...{
+      if (coin || history) ...{
         'referer': 'https://www.bilibili.com/',
         'x-bili-aurora-zone': 'sh001',
         if (appAccountMid != null) ...appAccountHeaders(appAccountMid),
@@ -392,14 +397,14 @@ final class BiliApiClient {
     final uri = Uri.https(
       passport
           ? 'passport.bilibili.com'
-          : heartbeat
+          : heartbeat || history
           ? 'api.bilibili.com'
           : 'app.bilibili.com',
       path,
     );
     _riskControl.check(uri, endpoint, epoch, _clock());
     ApiHttpResponse response;
-    if (passport || coin || heartbeat) {
+    if (passport || coin || heartbeat || history) {
       final transport = _transport;
       if (transport is! ApiFormTransport) {
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
@@ -459,7 +464,7 @@ final class BiliApiClient {
       }
     }
     final value = _decodeJson(response, endpoint);
-    return coin || heartbeat || value == null
+    return coin || heartbeat || history || value == null
         ? const {}
         : _map(value, endpoint);
   }

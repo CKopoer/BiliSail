@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/playback_progress_reporting.dart';
 import 'package:bilisail/domain/recommendation_playback_context.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
@@ -29,7 +30,7 @@ void main() {
   late ApiPlaybackHistoryRepository repository;
   late BiliApiClient api;
   var identityReads = 0, revision = 0;
-  var mid = '7';
+  String? mid = '7';
   setUp(() {
     identityReads = revision = 0;
     mid = '7';
@@ -66,34 +67,104 @@ void main() {
     appIdentityRevision: 0,
     trackId: 'app-track',
   );
-  Future<void> report(RecommendationPlaybackContext? context) =>
-      repository.report(
-        PlaybackHistoryRecord(
-          target: const PlaybackHistoryTarget(video, '3', aid: '170001'),
-          position: const Duration(seconds: 20),
-          duration: const Duration(seconds: 60),
-          completed: false,
-          recommendation: context,
-          mobile: context?.appIdentityRevision == null ? null : mobile,
-        ),
-        scope: 'user:7',
-        cancellation: RequestCancellation(),
-      );
+  Future<void> report(
+    RecommendationPlaybackContext? context, {
+    PlaybackProgressReporting reporting = PlaybackProgressReporting.automatic,
+    PlaybackHistoryTarget target = const PlaybackHistoryTarget(
+      video,
+      '3',
+      aid: '170001',
+    ),
+  }) => repository.report(
+    PlaybackHistoryRecord(
+      target: target,
+      position: const Duration(seconds: 20),
+      duration: const Duration(seconds: 60),
+      completed: false,
+      reporting: reporting,
+      recommendation: context,
+      mobile: context?.appIdentityRevision == null ? null : mobile,
+    ),
+    scope: 'user:7',
+    cancellation: RequestCancellation(),
+  );
+  test('App recommendation writes App history separately from its mobile heartbeat', () async {
+    await report(app);
+    expect(transport.posts.map((uri) => uri.path), [
+      '/x/v2/history/report',
+      '/x/report/heartbeat/mobile',
+    ]);
+    expect(transport.fields.first['progress'], '20');
+    expect(transport.fields.last['spmid'], 'main.ugc-video-detail.0.0');
+    expect(transport.fields.last['track_id'], 'app-track');
+  });
   test(
-    'matching card uses the mobile route once, including on server failure',
+    'a mobile heartbeat failure leaves a successful history write intact',
     () async {
+      transport.failedPath = '/x/report/heartbeat/mobile';
       await report(app);
-      expect(transport.posts.single.path, '/x/report/heartbeat/mobile');
-      expect(transport.fields.single['spmid'], 'main.ugc-video-detail.0.0');
-      expect(transport.fields.single['track_id'], 'app-track');
-      transport.status = 503;
-      await expectLater(report(app), throwsA(isA<AppFailure>()));
-      expect(
-        transport.posts.map((uri) => uri.path),
-        List.filled(2, '/x/report/heartbeat/mobile'),
-      );
+      expect(transport.posts.map((uri) => uri.path), [
+        '/x/v2/history/report',
+        '/x/report/heartbeat/mobile',
+      ]);
     },
   );
+  test(
+    'an unsuccessful App history write is never repeated through Web',
+    () async {
+      transport.failedPath = '/x/v2/history/report';
+      await expectLater(report(app), throwsA(isA<AppFailure>()));
+      expect(transport.posts.map((uri) => uri.path), [
+        '/x/v2/history/report',
+        '/x/report/heartbeat/mobile',
+      ]);
+    },
+  );
+  test(
+    'the reporting preference overrides recommendation attribution',
+    () async {
+      await report(app, reporting: PlaybackProgressReporting.web);
+      await report(null, reporting: PlaybackProgressReporting.app);
+      expect(transport.posts.map((uri) => uri.path), [
+        '/x/click-interface/web/heartbeat',
+        '/x/report/heartbeat/mobile',
+        '/x/v2/history/report',
+      ]);
+    },
+  );
+  test(
+    'explicit App reporting requires App credentials for this account',
+    () async {
+      mid = null;
+      await expectLater(
+        report(null, reporting: PlaybackProgressReporting.app),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.kind,
+            'kind',
+            AppFailureKind.authentication,
+          ),
+        ),
+      );
+      expect(transport.posts, isEmpty);
+    },
+  );
+  test('courses retain their Web history contract', () async {
+    await report(
+      null,
+      reporting: PlaybackProgressReporting.app,
+      target: const PlaybackHistoryTarget(
+        video,
+        '3',
+        aid: '42',
+        courseAid: '42',
+        episodeId: '5',
+        seasonId: '6',
+      ),
+    );
+    expect(transport.posts.single.path, '/x/click-interface/web/heartbeat');
+    expect(transport.fields.single['type'], '10');
+  });
   test('ordinary, Web and cookie-only App visits use Web history', () async {
     await report(null);
     await report(
@@ -153,7 +224,7 @@ void main() {
 final class _Transport extends Fake implements ApiTransport, ApiFormTransport {
   final posts = <Uri>[];
   final fields = <Map<String, String>>[];
-  int status = 200;
+  String? failedPath;
   @override
   Future<ApiHttpResponse> postForm(
     Uri uri, {
@@ -165,7 +236,7 @@ final class _Transport extends Fake implements ApiTransport, ApiFormTransport {
     posts.add(uri);
     this.fields.add(Map.of(fields));
     return ApiHttpResponse(
-      status,
+      uri.path == failedPath ? 503 : 200,
       Uint8List.fromList(utf8.encode('{"code":0,"data":""}')),
       const {},
     );

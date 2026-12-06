@@ -1,3 +1,4 @@
+import '../../../domain/playback_progress_reporting.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../../domain/recommendation_playback_context.dart';
@@ -36,19 +37,41 @@ final class PlaybackHistoryRecord {
     required this.position,
     required this.duration,
     required this.completed,
+    this.reporting = PlaybackProgressReporting.automatic,
+    this.startedAtSeconds,
     this.recommendation,
     this.mobile,
   });
   final PlaybackHistoryTarget target;
   final Duration position, duration;
   final bool completed;
+  final PlaybackProgressReporting reporting;
+  final int? startedAtSeconds;
   final MobilePlaybackObservation? mobile;
   final RecommendationPlaybackContext? recommendation;
 
-  int? get mobileIdentityRevision =>
-      mobile != null && target.aid != null && target.courseAid == null
-      ? recommendation?.appIdentityRevision
+  RecommendationPlaybackContext? recommendationFor(int epoch) =>
+      recommendation?.matches(
+            target.video.value,
+            epoch,
+            episode: target.episodeId,
+          ) ==
+          true
+      ? recommendation
       : null;
+
+  (bool, int?) reportingRoute(int epoch) {
+    final revision = recommendationFor(epoch)?.appIdentityRevision;
+    final useApp =
+        target.aid != null &&
+        target.courseAid == null &&
+        switch (reporting) {
+          PlaybackProgressReporting.automatic => revision != null,
+          PlaybackProgressReporting.app => true,
+          PlaybackProgressReporting.web => false,
+        };
+    return (useApp, useApp ? revision : null);
+  }
 }
 
 abstract interface class PlaybackHistoryRepository {

@@ -169,7 +169,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | 直播在看人数 M3 | `/xlive/general-interface/v1/rank/getOnlineGoldRank` | GitHub qydysky/biliApi + 本机游客响应 | Web GET、Cookie 可选、无签名；独立精确 `onlineNum` 快照、20 秒可见页面刷新；不从人气或累计看过补值，见 [人数精度](validation/live-viewer-precision.md) |
 | UP 空间直播入口 M3 | `/room/v1/Room/getRoomInfoOld` | U `LiveRoomAPI` / `UserInfoPage` | Web GET、Cookie 可选、无签名；以 `mid` 独立查询 `roomStatus`／`roomid`／`liveStatus`，见 [入口验证](validation/profile-live-entry.md) |
 | 收藏/稍后再看 M3 | `/x/v3/fav/resource/list`、`/x/v2/history/toview` | K `Services/Services.User/FavoriteService.cs`、Core/MyClient、Core/ViewLaterClient | LibraryRepository；账号隔离、分页、删除操作反馈 |
-| 历史/进度 M2/M3 | `/x/v2/history/report`、GetHistory 类接口 | K `Services/Services.User/Core/ViewHistoryClient.cs`、PlayerClient | 本地续播 M2；云读取/上报 M3，先核验 Web 或独立 App 通道 |
+| 历史/进度 M2/M3 | `/x/v2/history/report`、`/x/click-interface/web/heartbeat` | K `Services/Services.User/Core/ViewHistoryClient.cs`、PlayerClient；[客户端观看历史](#客户端观看历史与播放心跳) | 本地优先续播，按设置选择云端写入接口 |
 | 评论 M3 | CommentClient 中的读取及写入方法 | K `Services/Services.Comment/Core/CommentClient.cs` | CommentRepository；root/rpid、游标，先读后写 |
 | 评论发送扩展 | Web `mention/search`、`upload_bfs`、`reply/add` | PiliPlus 指定提交的发布页与 HTTP 字段 | 共享 CommentsController；@映射、图片 multipart 单次上传、显式同步动态，见 [协议与验证](validation/comment-composer-2026-10-31.md) |
 | 动态/用户 M3 | MomentClient、MyClient、RelationshipService | K Services.Moment、Services.User | 各模块单独登记可用协议，MVP 不承诺完整 gRPC 迁移 |
@@ -237,7 +237,7 @@ Web／桌面端推荐使用 `api.bilibili.com` POST `/x/web-interface/feedback/d
 
 ## 5. 会话与凭据
 
-普通视频云端进度使用 Web GET `/x/player/wbi/v2`；2026-11-09 修复影视续播，PGC 改读 GET `/pgc/view/web/season` 的 `user_status.progress`（`last_ep_id` 十进制 ID，`last_time` 秒），仅恢复匹配剧集的位置。两类点播均优先使用本地续播位置，仅在本地缺失时读取云端。已授权的 App 推荐使用[移动播放心跳](#app-推荐播放心跳)，其他来源通过 Web Cookie/CSRF 单次提交到 `/x/click-interface/web/heartbeat`。字段单位、容量、取消和验证边界见 [云端播放进度](validation/cloud-playback-progress.md)和[番剧续播修复](validation/pgc-resume-2026-11-09.md)。上表 `/x/v2/history/report` 保留参考源码定位，不是本项目的 Web 上报端点。
+普通视频云端进度使用 Web GET `/x/player/wbi/v2`；2026-11-09 修复影视续播，PGC 改读 GET `/pgc/view/web/season` 的 `user_status.progress`（`last_ep_id` 十进制 ID，`last_time` 秒），仅恢复匹配剧集的位置。两类点播均优先使用本地续播位置，仅在本地缺失时读取云端。进度通过[客户端或网页接口](#客户端观看历史与播放心跳)单次写入。字段单位、容量、取消和验证边界见[云端播放进度](validation/cloud-playback-progress.md)和[番剧续播修复](validation/pgc-resume-2026-11-09.md)。
 
 观看历史页面另由 `WatchHistoryClient` / `ApiLibraryRepository` 读取 Web Cookie GET `/x/web-interface/history/cursor`，使用服务端三字段游标分页，以视频详情补齐统计并显示观看日期。卡片菜单用 POST `/x/v2/history/delete` 按原始 `history.business + "_" + kid` 删除记录；顶部清空按钮经确认后用 POST `/x/v2/history/clear` 清空当前账号全部云端历史。两项写入均为 Web Cookie/CSRF 表单、JSON 响应，无 WBI/分页，单次提交不自动重试。该列表和写操作不改本地续播记录；端点、容量、来源和验证边界见 [云端观看历史](validation/cloud-watch-history.md)。
 
@@ -348,9 +348,17 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 
 各栏目直接返回 4:3 地址的覆盖率见[稍后再看与热门的列表实测](validation/shared-video-cards.md#稍后再看与热门的列表封面)。
 
-## App 推荐播放心跳
+## 客户端观看历史与播放心跳
 
-自 2026-12-05 起，使用 App 身份取得的首页卡片进入普通视频、上下滑种子视频或番剧后，云端播放进度通过单次表单 POST 发到 `https://api.bilibili.com/x/report/heartbeat/mobile`。请求使用同一账号、推荐设备和 Android 手机签名，带上可用的播放 track ID。播放页按实际入口和内容选择 spmid。来源绑定卡片、目标和登录会话，切换推荐设置不会改写已经打开的播放来源。只有 Web Cookie 的卡片和其他来源继续使用 Web 云端进度。云端续播读取沿用原接口。
+「设置 → 播放 → 进度上报接口」可选择自动、客户端或网页端。自动模式按打开视频时的来源选择接口。带当前账号 App 身份的推荐卡片使用客户端，其他来源和仅有 Web 登录的 App 推荐使用网页端。选定客户端后，普通视频和影视使用当前账号 App 凭据，课程和缺少稿件 ID 的内容沿用网页端。切换推荐设置后，已打开视频仍以打开时的来源决定自动上报接口。新设置保存在 `preferences.v1`，缺失或非法值使用自动。
+
+| 用途 | HTTPS POST，`api.bilibili.com` | 鉴权和表单 |
+| --- | --- | --- |
+| 客户端历史写入 | `/x/v2/history/report` | Android 手机签名及当前账号 `access_key`。`aid/cid/type`，剧集附 `epid/sid`，`duration/progress/device_ts/start_ts` 为秒，完成时 `progress=-1`，附 `source/scene` |
+| 网页端历史写入 | `/x/click-interface/web/heartbeat` | Web Cookie/CSRF，`played_time` 为秒，完成时为 `-1`，保留已绑定的推荐来源字段 |
+| App 推荐播放统计 | `/x/report/heartbeat/mobile` | Android 手机签名与卡片对应的账号、设备和 track ID，用于独立于历史写入的播放统计 |
+
+历史写入解析 JSON 业务码，继续沿用串行队列、账号 epoch、取消与 25 秒期限。每次观察使用一个历史接口，写入失败不自动改走另一个接口。播放心跳的失败不改变相应历史写入的结果。客户端历史字段参考[Android 客户端观看上报分析](https://github.com/Hikari0618/bilibili-client-research/blob/main/docs/watch-report.md#41-观看历史--进度post-xv2historyreport)。
 
 移动心跳表单和 Pegasus 事件字段核对自官方 Android 9.22.0 的 `HeartbeatParams`、`ReportContext` 和卡片事件实现。定向测试使用本地传输替身。
 

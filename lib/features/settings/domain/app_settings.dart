@@ -16,6 +16,7 @@ import '../../../domain/audio_quality.dart';
 import '../../../domain/live_stream_preference.dart';
 import '../../../domain/media_cdn.dart';
 import '../../../domain/playback_mode.dart';
+import '../../../domain/playback_progress_reporting.dart';
 import 'shortcut_settings.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/responsive_layout_settings.dart';
@@ -28,6 +29,7 @@ export '../../../domain/audio_quality.dart';
 export '../../../domain/live_stream_preference.dart';
 export '../../../domain/media_cdn.dart' show MediaCdnPreference;
 export '../../../domain/playback_mode.dart';
+export '../../../domain/playback_progress_reporting.dart';
 
 enum AppThemePreference { system, light, dark }
 
@@ -167,6 +169,7 @@ final class AppSettings {
     this.continuousRelatedPlayback = false,
     PlaybackMode? playbackMode,
     this.resumePlayback = true,
+    this.playbackProgressReporting = PlaybackProgressReporting.automatic,
     this.autoSkipPgcIntroOutro = false,
     this.showCollapsedProgress = true,
     this.highEnergyProgressEnabled = false,
@@ -288,6 +291,7 @@ final class AppSettings {
        continuousRelatedPlayback = false,
        playbackMode = PlaybackMode.pause,
        resumePlayback = true,
+       playbackProgressReporting = PlaybackProgressReporting.automatic,
        showCollapsedProgress = true,
        preferredQuality = 80,
        preferredLiveQuality = networkLiveQuality,
@@ -383,6 +387,7 @@ final class AppSettings {
   final bool continuousRelatedPlayback;
   final PlaybackMode playbackMode;
   final bool resumePlayback;
+  final PlaybackProgressReporting playbackProgressReporting;
   final bool showCollapsedProgress;
   final bool highEnergyProgressEnabled;
   final PlayerControlsMode playerControlsMode;
@@ -507,6 +512,7 @@ final class AppSettings {
     bool? continuousRelatedPlayback,
     PlaybackMode? playbackMode,
     bool? resumePlayback,
+    PlaybackProgressReporting? playbackProgressReporting,
     bool? showCollapsedProgress,
     bool? highEnergyProgressEnabled,
     PlayerControlsMode? playerControlsMode,
@@ -626,6 +632,8 @@ final class AppSettings {
     continuousRelatedPlayback:
         continuousRelatedPlayback ?? this.continuousRelatedPlayback,
     resumePlayback: resumePlayback ?? this.resumePlayback,
+    playbackProgressReporting:
+        playbackProgressReporting ?? this.playbackProgressReporting,
     showCollapsedProgress: showCollapsedProgress ?? this.showCollapsedProgress,
     highEnergyProgressEnabled:
         highEnergyProgressEnabled ?? this.highEnergyProgressEnabled,

@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 72;
+  static const _snapshotVersion = 73;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -216,6 +216,13 @@ class SqliteSettingsRepository implements SettingsRepository {
                 PlaybackMode.pause
           : null,
       resumePlayback: boolean('resumePlayback', true),
+      playbackProgressReporting:
+          PlaybackProgressReporting.values
+              .where(
+                (item) => item.name == decoded['playbackProgressReporting'],
+              )
+              .firstOrNull ??
+          PlaybackProgressReporting.automatic,
       showCollapsedProgress: boolean('showCollapsedProgress', true),
       highEnergyProgressEnabled: boolean(
         'highEnergyProgressEnabled',
@@ -452,6 +459,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'continuousRelatedPlayback': value.continuousRelatedPlayback,
         'playbackMode': value.playbackMode.name,
         'resumePlayback': value.resumePlayback,
+        'playbackProgressReporting': value.playbackProgressReporting.name,
         'showCollapsedProgress': value.showCollapsedProgress,
         'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
         'playerControlsMode': value.playerControlsMode.name,

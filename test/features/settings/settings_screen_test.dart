@@ -18,6 +18,56 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
+    'playback settings save the chosen progress reporting interface',
+    (tester) async {
+      final repository = _SettingsRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SettingsScreen(category: SettingsCategory.playback),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final client = find.widgetWithText(ChoiceChip, '客户端');
+      final web = find.widgetWithText(ChoiceChip, '网页端');
+      await tester.scrollUntilVisible(
+        client,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        repository.settings.playbackProgressReporting,
+        PlaybackProgressReporting.automatic,
+      );
+      await tester.ensureVisible(web);
+      await tester.pumpAndSettle();
+      await tester.tap(web);
+      await tester.pumpAndSettle();
+      expect(
+        repository.settings.playbackProgressReporting,
+        PlaybackProgressReporting.web,
+      );
+      expect(tester.widget<ChoiceChip>(web).selected, isTrue);
+      await tester.tap(client);
+      await tester.pumpAndSettle();
+      expect(
+        repository.settings.playbackProgressReporting,
+        PlaybackProgressReporting.app,
+      );
+      expect(tester.widget<ChoiceChip>(client).selected, isTrue);
+    },
+  );
+
+  testWidgets(
     'Android player settings share one performance mode across outputs',
     (tester) async {
       final repository = _SettingsRepository();
@@ -1457,8 +1507,17 @@ void main() {
       }
       expect(find.text('直播默认清晰度'), findsOneWidget);
       final liveDropdown = find.byKey(const ValueKey('preferred-live-quality'));
+      final liveChoices = find.byWidgetPredicate(
+        (widget) => switch (widget) {
+          Column(children: [Text(data: '直播默认清晰度'), ...]) => true,
+          _ => false,
+        },
+      );
       for (final (label, quality) in [('自动', 0), ('超清', 250)]) {
-        final choice = find.widgetWithText(ChoiceChip, label);
+        final choice = find.descendant(
+          of: liveChoices,
+          matching: find.widgetWithText(ChoiceChip, label),
+        );
         if (inPlayer) {
           await Scrollable.ensureVisible(
             tester.element(liveDropdown),
