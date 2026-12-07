@@ -18,12 +18,22 @@ final _random = Random.secure();
 final _clientId =
     'Y${List.generate(35, (_) => _random.nextInt(36).toRadixString(36)).join().toUpperCase()}';
 
-/// Opens a control link for the current DLNA item and sends exactly one Seek.
-/// False means the receiver did not accept or verify the link before Seek.
-/// Once Seek might have reached the receiver, exceptions forbid a second write.
-Future<bool> seekWithNva(
+enum NvaPlaybackCommand {
+  seek('Seek'),
+  pause('Pause'),
+  resume('Resume');
+
+  const NvaPlaybackCommand(this.wireName);
+  final String wireName;
+}
+
+/// Opens a control link for the current DLNA item and sends one playback command.
+/// False means the receiver did not accept or verify the link before the write.
+/// Once the command might have reached the receiver, exceptions forbid a second write.
+Future<bool> controlWithNva(
   Uri endpoint,
-  Duration position, {
+  NvaPlaybackCommand command, {
+  Duration? position,
   required String deviceId,
   required CastMedia media,
   required RequestCancellation cancellation,
@@ -43,7 +53,10 @@ Future<bool> seekWithNva(
     return false;
   }
   // The receiver multiplies the signed seconds by 1000 in a Java int.
-  if (position.isNegative || position.inSeconds > 2147483) {
+  if (command == NvaPlaybackCommand.seek &&
+      (position == null ||
+          position.isNegative ||
+          position.inSeconds > 2147483)) {
     throw const AppFailure(AppFailureKind.protocol, '投屏进度无效');
   }
 
@@ -51,7 +64,7 @@ Future<bool> seekWithNva(
   ConnectionTask<Socket>? connection;
   Socket? socket;
   _NvaInput? input;
-  var seekSent = false;
+  var commandSent = false;
   final detach = cancellation.onCancel(() {
     connection?.cancel();
     socket?.destroy();
@@ -112,14 +125,20 @@ Future<bool> seekWithNva(
     if (!_verifyMedia(playInfo, media, cid)) return false;
 
     deadline.check();
-    seekSent = true;
-    connected.add(_command(2, 'Seek', {'seekTs': position.inSeconds}));
+    commandSent = true;
+    connected.add(
+      _command(
+        2,
+        command.wireName,
+        position == null ? null : {'seekTs': position.inSeconds},
+      ),
+    );
     await deadline.wait(connected.flush());
     final reply = await reader.reply(2);
     if (reply.isNotEmpty) {
       final status = _jsonMap(reply);
       if (status == null || _rejected(status)) {
-        throw const AppFailure(AppFailureKind.playback, '电视未接受跳转请求');
+        throw const AppFailure(AppFailureKind.playback, '电视未接受播放控制请求');
       }
     }
     deadline.check();
@@ -129,18 +148,20 @@ Future<bool> seekWithNva(
     final failure = switch (error) {
       TimeoutException() => const AppFailure(
         AppFailureKind.timeout,
-        '电视未应答跳转请求',
+        '电视未应答播放控制请求',
       ),
-      IOException() ||
-      StateError() => const AppFailure(AppFailureKind.network, '电视连接中断，无法确认跳转'),
+      IOException() || StateError() => const AppFailure(
+        AppFailureKind.network,
+        '电视连接中断，无法确认播放控制结果',
+      ),
       FormatException() => const AppFailure(
         AppFailureKind.protocol,
-        '电视的跳转应答无法识别',
+        '电视的播放控制应答无法识别',
       ),
       _ => null,
     };
     if (failure == null) rethrow;
-    if (!seekSent) return false;
+    if (!commandSent) return false;
     throw failure;
   } finally {
     detach();
@@ -150,7 +171,7 @@ Future<bool> seekWithNva(
   }
 }
 
-const _cancelled = AppFailure(AppFailureKind.cancelled, '投屏跳转已取消');
+const _cancelled = AppFailure(AppFailureKind.cancelled, '投屏控制已取消');
 
 class _Deadline {
   _Deadline(this.timeout, this.cancellation);
@@ -229,9 +250,9 @@ bool _verifyMedia(Map<String, Object?>? playInfo, CastMedia media, int cid) {
           currentEpisode != null &&
           currentEpisode != episode) ||
       (season != null && currentSeason != null && currentSeason != season)) {
-    throw const AppFailure(AppFailureKind.playback, '电视正在播放其他内容，本次未跳转');
+    throw const AppFailure(AppFailureKind.playback, '电视正在播放其他内容，本次操作已取消');
   }
-  // The caller has already checked transport seekability. The NVA playState
+  // The NVA playState
   // is the core player's state, separate from the SOAP playerStatus mapping.
   return currentCid == cid;
 }

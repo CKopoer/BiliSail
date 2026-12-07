@@ -72,6 +72,7 @@ void main() {
         await tester.tap(slider);
         await tester.pump();
         expect(tester.widget<Slider>(slider).value, 50);
+        expect(tester.widget<Slider>(slider).onChanged, isNotNull);
         expect(find.text('00:50'), findsOneWidget);
         expect(h.controller.confirmedPosition, const Duration(seconds: 4));
         h.devices.status = CastRemoteStatus(
@@ -152,6 +153,8 @@ void main() {
       await tester.tap(find.widgetWithText(CheckedPopupMenuItem<int>, '720P'));
       await tester.pumpAndSettle();
       expect(h.media.requests.last.quality, 64);
+      expect(find.text('720P'), findsOneWidget);
+      expect(find.text('1080P'), findsNothing);
       expect(h.devices.calls.sublist(h.devices.calls.length - 3), [
         'play:tv',
         'seek:tv:${target.round() * 1000}',

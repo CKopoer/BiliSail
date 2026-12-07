@@ -138,6 +138,7 @@ final class CastRemoteStatus {
     this.currentUri,
     this.matchesMedia,
     this.canSeek = false,
+    this.nvaSeekOnly = false,
     this.explicitlyStopped = false,
     this.avTransportSlotCleared = false,
     this.danmakuEnabled,
@@ -154,6 +155,9 @@ final class CastRemoteStatus {
   /// Whether the reported URI or content identity agrees with this handoff.
   final bool? matchesMedia;
   final bool canSeek;
+
+  /// AVTransport explicitly omits Seek while Nirvana supports it.
+  final bool nvaSeekOnly;
   final bool explicitlyStopped;
 
   /// The TV's AVTransport reported an empty slot and a cleared timeline.
@@ -176,6 +180,7 @@ abstract interface class CastDeviceRepository {
   Future<void> command(
     CastDevice device,
     CastCommand command, {
+    CastMedia? media,
     required RequestCancellation cancellation,
   });
   Future<CastRemoteStatus> readStatus(
@@ -187,6 +192,7 @@ abstract interface class CastDeviceRepository {
     CastDevice device,
     Duration position, {
     CastMedia? media,
+    bool nvaOnly = false,
     required RequestCancellation cancellation,
   });
   Future<void> setDanmaku(

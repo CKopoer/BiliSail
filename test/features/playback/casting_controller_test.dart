@@ -606,6 +606,56 @@ void main() {
     }
   });
 
+  testWidgets(
+    'one stale TV clock after a confirmed seek cannot move the thumb back',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      Future<void> sample(int seconds) async {
+        h.devices.status = _playing(seconds, canSeek: true);
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      await sample(5);
+      await h.controller.seek(const Duration(seconds: 40));
+      await sample(40);
+      await sample(6);
+      expect(h.controller.position, const Duration(seconds: 40));
+      await sample(42);
+      expect(h.controller.position, const Duration(seconds: 42));
+      await sample(10);
+      await sample(11);
+      expect(h.controller.position, const Duration(seconds: 11));
+    },
+  );
+
+  testWidgets('the last scrub wins while the previous seek is on the wire', (
+    tester,
+  ) async {
+    final h = _PollingHarness(tester);
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv', bilibili: true));
+    h.devices.status = _playing(5, canSeek: true);
+    await tester.pump(const Duration(seconds: 1));
+    final ack = h.devices.pendingSeek = Completer<void>();
+    final first = h.controller.seek(const Duration(seconds: 40));
+    expect(h.controller.canScrub, isTrue);
+    await h.controller.seek(const Duration(seconds: 20));
+    await h.controller.seek(const Duration(seconds: 30));
+    expect(h.controller.position, const Duration(seconds: 30));
+    expect(h.devices.calls.last, 'seek:tv:40000');
+    ack.complete();
+    await first;
+    expect(h.devices.calls.where((call) => call.startsWith('seek:')), [
+      'seek:tv:40000',
+      'seek:tv:30000',
+    ]);
+    h.devices.status = _playing(40, canSeek: true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(h.controller.position, const Duration(seconds: 30));
+  });
+
   testWidgets('cloud TV completion has one application owner across reloads', (
     tester,
   ) async {
@@ -693,6 +743,29 @@ void main() {
       } finally {
         h.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'a successful seek resumes normal polling before its confirmation expires',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _playing(4, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      h.devices.failStatus = true;
+      for (final seconds in [1, 2, 4]) {
+        await tester.pump(Duration(seconds: seconds));
+      }
+      expect(h.controller.canDisconnectLocally, isTrue);
+      h.devices.failStatus = false;
+      await h.controller.seek(const Duration(seconds: 30));
+      h.devices.status = _playing(30, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.isSeeking, isFalse);
+      expect(h.controller.confirmedPosition, const Duration(seconds: 30));
+      expect(h.controller.message, isNull);
     },
   );
 

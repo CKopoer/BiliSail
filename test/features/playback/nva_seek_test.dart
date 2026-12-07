@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
-import 'package:bilisail/features/playback/data/nva_seek.dart';
+import 'package:bilisail/features/playback/data/nva_control.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -171,9 +171,10 @@ void main() {
     'connects to a scoped IPv6 endpoint with its designated source address',
     () async {
       final source = InternetAddress('fe80::11%12');
-      final accepted = await seekWithNva(
+      final accepted = await controlWithNva(
         Uri.parse('http://[fe80::20%2512]:9958/NirvanaControl/action'),
-        const Duration(seconds: 1),
+        NvaPlaybackCommand.seek,
+        position: const Duration(seconds: 1),
         deviceId: _deviceId,
         media: _media,
         cancellation: RequestCancellation(),
@@ -221,9 +222,10 @@ final class _TestServer {
   Future<bool> seek({
     Duration timeout = const Duration(seconds: 4),
     RequestCancellation? cancellation,
-  }) => seekWithNva(
+  }) => controlWithNva(
     Uri.parse('http://127.0.0.1:$port/NirvanaControl/action'),
-    const Duration(seconds: 37, milliseconds: 900),
+    NvaPlaybackCommand.seek,
+    position: const Duration(seconds: 37, milliseconds: 900),
     deviceId: 'uuid:$_deviceId',
     media: _media,
     sourceAddress: InternetAddress.loopbackIPv4,

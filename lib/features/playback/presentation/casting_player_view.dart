@@ -291,7 +291,7 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
             key: ValueKey((controller.selected?.id, controller.request.cid)),
             position: controller.position,
             duration: controller.duration,
-            onSeek: ready && controller.canSeek ? controller.seek : null,
+            onSeek: controller.canScrub ? controller.seek : null,
           ),
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
@@ -406,42 +406,58 @@ class _RemoteTimelineState extends State<_RemoteTimeline> {
   double? _dragging;
 
   @override
+  void didUpdateWidget(_RemoteTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onSeek == null) _dragging = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final maximum = widget.duration?.inSeconds ?? 0;
-    final position = _dragging?.round() ?? widget.position?.inSeconds;
+    final remote = widget.position;
+    final seconds =
+        _dragging ?? (remote == null ? null : remote.inMilliseconds / 1000.0);
+    final position = _dragging?.round() ?? remote?.inSeconds;
     final enabled = widget.onSeek != null && maximum > 0;
-    final labelStyle = Theme.of(context).textTheme.labelSmall;
+    final labelStyle = Theme.of(context).textTheme.labelSmall
+        ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final totalLabel = maximum > 0
+        ? formatPlaybackTime(Duration(seconds: maximum))
+        : '--:--';
+    String positionLabel() {
+      if (position == null) return maximum >= 3600 ? '-:--:--' : '--:--';
+      final label = formatPlaybackTime(Duration(seconds: position));
+      if (maximum < 3600) return label;
+      return (position < 3600 ? '0:$label' : label).padLeft(
+        totalLabel.length,
+        '0',
+      );
+    }
+
     return Row(
       children: [
-        Text(
-          position == null
-              ? '--:--'
-              : formatPlaybackTime(Duration(seconds: position)),
-          style: labelStyle,
-        ),
+        Text(positionLabel(), style: labelStyle),
         Expanded(
-          child: Slider(
-            semanticFormatterCallback: (value) =>
-                formatPlaybackTime(Duration(seconds: value.round())),
-            value: (position ?? 0).clamp(0, maximum).toDouble(),
-            max: maximum > 0 ? maximum.toDouble() : 1,
-            onChanged: enabled
-                ? (value) => setState(() => _dragging = value)
-                : null,
-            onChangeEnd: enabled
-                ? (value) {
-                    setState(() => _dragging = null);
-                    widget.onSeek?.call(Duration(seconds: value.round()));
-                  }
-                : null,
+          child: Listener(
+            onPointerCancel: (_) => setState(() => _dragging = null),
+            child: Slider(
+              semanticFormatterCallback: (value) =>
+                  formatPlaybackTime(Duration(seconds: value.round())),
+              value: (seconds ?? 0).clamp(0, maximum).toDouble(),
+              max: maximum > 0 ? maximum.toDouble() : 1,
+              onChanged: enabled
+                  ? (value) => setState(() => _dragging = value)
+                  : null,
+              onChangeEnd: enabled
+                  ? (value) {
+                      setState(() => _dragging = null);
+                      widget.onSeek?.call(Duration(seconds: value.round()));
+                    }
+                  : null,
+            ),
           ),
         ),
-        Text(
-          maximum > 0
-              ? formatPlaybackTime(Duration(seconds: maximum))
-              : '--:--',
-          style: labelStyle,
-        ),
+        Text(totalLabel, style: labelStyle),
       ],
     );
   }

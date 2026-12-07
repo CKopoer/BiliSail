@@ -10,7 +10,7 @@ import '../../../domain/request_cancellation.dart';
 import '../domain/casting.dart';
 import 'bilibili_cast_projection.dart';
 import 'dlna_network.dart';
-import 'nva_seek.dart';
+import 'nva_control.dart';
 
 /// SSDP discovery and AVTransport control use no account headers or cookies.
 final class DlnaCastRepository implements CastDeviceRepository {
@@ -524,8 +524,21 @@ final class DlnaCastRepository implements CastDeviceRepository {
   Future<void> command(
     CastDevice device,
     CastCommand command, {
+    CastMedia? media,
     required RequestCancellation cancellation,
   }) async {
+    if (media != null &&
+        command != CastCommand.stop &&
+        await _controlWithNva(
+          device,
+          media,
+          command == CastCommand.pause
+              ? NvaPlaybackCommand.pause
+              : NvaPlaybackCommand.resume,
+          cancellation,
+        )) {
+      return;
+    }
     await _action(
       device,
       switch (command) {
@@ -665,11 +678,14 @@ final class DlnaCastRepository implements CastDeviceRepository {
     // Some AVTransport players expose their full timeline but omit TrackURI.
     // That is sufficient for a user-initiated seek, not proof of track identity.
     final hasRemoteTimeline = elapsed != null && reportedDuration != null;
+    final hasNvaSeek = useProjection && device.nvaEndpoint != null;
     return CastRemoteStatus(
       transport: transportState,
       position: elapsed,
       duration: reportedDuration,
-      currentUri: currentUri,
+      currentUri: service != null && uriMatches == false && reportedUri != null
+          ? _withoutNirvanaSuffix(reportedUri)
+          : currentUri,
       matchesMedia: matchesMedia,
       explicitlyStopped: playerStatus == 7,
       // Nirvana can publish stopped or still report the earlier player state
@@ -694,7 +710,8 @@ final class DlnaCastRepository implements CastDeviceRepository {
           seekDuration > Duration.zero &&
           // AVTransport requires Seek but makes GetCurrentTransportActions optional.
           // A renderer can still reject REL_TIME for the specific track.
-          (seekReported ?? true),
+          (seekReported != false || hasNvaSeek),
+      nvaSeekOnly: seekReported == false && hasNvaSeek,
       danmakuEnabled: switch (_statusInt(projection['danmakuStatus'])) {
         1 => true,
         0 => false,
@@ -712,44 +729,23 @@ final class DlnaCastRepository implements CastDeviceRepository {
     CastDevice device,
     Duration position, {
     CastMedia? media,
+    bool nvaOnly = false,
     required RequestCancellation cancellation,
   }) async {
     if (position.isNegative) {
       throw const AppFailure(AppFailureKind.protocol, '投屏进度无效');
     }
-    if (media != null && media.receiverDanmaku && !media.request.isLive) {
-      final route = _orderedEndpoints(device).where((route) {
-        final endpoint = route.device.nvaEndpoint;
-        return endpoint != null &&
-            _bilibiliService(route.device) != null &&
-            sameDlnaHost(endpoint, route.device.controlUri);
-      }).firstOrNull;
-      if (route case _DlnaEndpoint(
-        device: CastDevice(nvaEndpoint: final endpoint?),
-      )) {
-        _check(cancellation);
-        final attempt = RequestCancellation();
-        final unlink = cancellation.onCancel(attempt.cancel);
-        final onDispose = _nvaLifetime.onCancel(attempt.cancel);
-        try {
-          if (await seekWithNva(
-            endpoint,
-            position,
-            deviceId: device.id,
-            media: media,
-            cancellation: attempt,
-            sourceAddress: route.network?.source,
-            connect: socketConnector,
-          )) {
-            return;
-          }
-        } finally {
-          unlink();
-          onDispose();
-          attempt.cancel();
-        }
-        _check(cancellation);
-      }
+    if (await _controlWithNva(
+      device,
+      media,
+      NvaPlaybackCommand.seek,
+      cancellation,
+      position: position,
+    )) {
+      return;
+    }
+    if (nvaOnly) {
+      throw const AppFailure(AppFailureKind.playback, '电视的进度控制通道暂不可用');
     }
     final hours = position.inHours.toString().padLeft(2, '0');
     final minutes = (position.inMinutes % 60).toString().padLeft(2, '0');
@@ -758,6 +754,49 @@ final class DlnaCastRepository implements CastDeviceRepository {
       'Unit': 'REL_TIME',
       'Target': '$hours:$minutes:$seconds',
     }, cancellation);
+  }
+
+  Future<bool> _controlWithNva(
+    CastDevice device,
+    CastMedia? media,
+    NvaPlaybackCommand command,
+    RequestCancellation cancellation, {
+    Duration? position,
+  }) async {
+    if (media == null || !media.receiverDanmaku || media.request.isLive) {
+      return false;
+    }
+    final route = _orderedEndpoints(device).where((route) {
+      final endpoint = route.device.nvaEndpoint;
+      return endpoint != null &&
+          _bilibiliService(route.device) != null &&
+          sameDlnaHost(endpoint, route.device.controlUri);
+    }).firstOrNull;
+    if (route case _DlnaEndpoint(
+      device: CastDevice(nvaEndpoint: final endpoint?),
+    )) {
+      _check(cancellation);
+      final attempt = RequestCancellation();
+      final unlink = cancellation.onCancel(attempt.cancel);
+      final onDispose = _nvaLifetime.onCancel(attempt.cancel);
+      try {
+        return await controlWithNva(
+          endpoint,
+          command,
+          position: position,
+          deviceId: device.id,
+          media: media,
+          cancellation: attempt,
+          sourceAddress: route.network?.source,
+          connect: socketConnector,
+        );
+      } finally {
+        unlink();
+        onDispose();
+        attempt.cancel();
+      }
+    }
+    return false;
   }
 
   @override
@@ -1150,6 +1189,19 @@ Uri _nirvanaMediaUri(Uri uri) {
   // The TV removes the marker before opening the media. Keep the CDN's signed
   // query in its original order, including repeated keys and escaped values.
   return uri.replace(query: query.isEmpty ? '_nva_ext_=' : '$query&_nva_ext_=');
+}
+
+// Expose the original CDN URI for a stale, previously tagged handoff too.
+// Keep identity verification above based on the exact transmitted address.
+Uri _withoutNirvanaSuffix(Uri uri) {
+  const suffix = '_nva_ext_=';
+  if (uri.query == suffix) {
+    return Uri.parse(uri.toString().replaceFirst('?$suffix', ''));
+  }
+  if (!uri.query.endsWith('&$suffix')) return uri;
+  return uri.replace(
+    query: uri.query.substring(0, uri.query.length - suffix.length - 1),
+  );
 }
 
 bool? _projectionMatchesMedia(Map<String, Object?> state, CastMedia media) {

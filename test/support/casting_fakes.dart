@@ -99,6 +99,7 @@ class FakeCastDevices implements CastDeviceRepository {
   Future<void> command(
     CastDevice device,
     CastCommand command, {
+    CastMedia? media,
     required RequestCancellation cancellation,
   }) async {
     calls.add('${command.name}:${device.id}');
@@ -136,6 +137,7 @@ class FakeCastDevices implements CastDeviceRepository {
     CastDevice device,
     Duration position, {
     CastMedia? media,
+    bool nvaOnly = false,
     required RequestCancellation cancellation,
   }) async {
     calls.add('seek:${device.id}:${position.inMilliseconds}');

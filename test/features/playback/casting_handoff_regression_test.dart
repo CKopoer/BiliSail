@@ -151,15 +151,26 @@ void main() {
     }
   }
 
-  test('a cloud TV that ignores AVTransport Seek changes position on its NVA session', () async {
+  test('a cloud TV retains quality, progress, pause and resume across a rendition change', () async {
     final soap = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final nva = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final source = ValueNotifier(0);
     const initial = Duration(minutes: 2);
     const target = Duration(minutes: 10);
+    const nearestKeyframe = Duration(milliseconds: 119600);
     var position = initial;
     final seeks = <int>[];
-    final media = FakeCastMedia();
+    final media = FakeCastMedia()
+      ..quality = 80
+      ..qualities = const [
+        CastQuality(quality: 80, label: '1080P'),
+        CastQuality(quality: 64, label: '720P'),
+      ];
+    var playerState = 5;
+    String? reportedUri, previousUri;
+    var reportOldUriOnce = false, reportPreviousPause = false;
+    final renditions = <int>[];
+    final controls = <String>[];
     final devices = DlnaCastRepository();
     final controller = CastingController(
       request: const CastMediaRequest(aid: '170001', cid: '99', quality: 80),
@@ -186,26 +197,69 @@ void main() {
       final name =
           xml.rootElement.childElements.single.childElements.single.name.local;
       if (!name.startsWith('Get')) soapWrites.add(name);
+      final action = xml.rootElement.childElements.single.childElements.single;
+      if (name == 'SetAVTransportURI') {
+        previousUri = reportedUri;
+        reportedUri = action.getElement('CurrentURI')!.innerText;
+        final didl = XmlDocument.parse(
+          action.getElement('CurrentURIMetaData')!.innerText,
+        );
+        final projection = decodeCastProjection(
+          didl.descendants
+              .whereType<XmlElement>()
+              .singleWhere((node) => node.name.local == 'longDescription')
+              .innerText,
+        );
+        renditions.add(projection['qn'] as int);
+        if (renditions.length > 1) {
+          expect(projection['seekTs'], initial.inSeconds);
+          position = nearestKeyframe;
+          reportPreviousPause = true;
+          playerState = 4;
+        }
+      }
+      var reportedState = playerState;
+      if (name == 'GetPlayInfo' && reportPreviousPause) {
+        reportedState = 5;
+        reportPreviousPause = false;
+      }
+      var trackUri = reportedUri;
+      if (name == 'GetPositionInfo' && reportOldUriOnce) {
+        trackUri = previousUri;
+        reportOldUriOnce = false;
+      }
       final output = switch (name) {
+        'GetPositionInfo' =>
+          '<TrackURI>${XmlText(trackUri ?? '').toXmlString()}</TrackURI>',
         'GetPlayInfo' =>
-          '<Content>${jsonEncode({'cid': '99', 'playerStatus': 5, 'duration': 1200000, 'position': position.inMilliseconds})}</Content>',
+          '<Content>${jsonEncode({'cid': '99', 'playerStatus': reportedState, 'duration': 1200000, 'position': position.inMilliseconds})}</Content>',
         'GetTransportInfo' =>
           '<CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>',
-        'GetCurrentTransportActions' => '<Actions>Seek,Play,Stop</Actions>',
+        'GetCurrentTransportActions' => '<Actions>Play,Stop</Actions>',
         _ => '',
       };
-      // This receiver acknowledges a SOAP Seek but never applies it.
+      // This receiver acknowledges standard controls without applying them.
       message.response.write(
         '<Envelope><Body><${name}Response>$output</${name}Response></Body></Envelope>',
       );
       await message.response.close();
     });
-    final handled = nva.first.then(
-      (socket) => _serveCloudSeek(socket, (seconds) {
-        seeks.add(seconds);
-        position = Duration(seconds: seconds);
-      }),
-    );
+    final handled = nva.take(4).asyncMap((socket) {
+      final command = ['Pause', 'Seek', 'Resume', 'Pause'][controls.length];
+      return _serveCloudSeek(
+        socket,
+        (seconds) {
+          seeks.add(seconds);
+          position = Duration(seconds: seconds);
+        },
+        command: command,
+        onControl: () {
+          controls.add(command);
+          if (command == 'Pause') playerState = 5;
+          if (command == 'Resume') playerState = 4;
+        },
+      );
+    }).drain<void>();
     await controller.connect(
       _renderer(soap, enhanced: true, nvaPort: nva.port),
     );
@@ -213,17 +267,53 @@ void main() {
       controller,
       () => controller.canSeek && controller.confirmedPosition == initial,
     );
+    await controller.changeQuality(64);
+    expect(controller.quality, 80);
+    expect(controller.message, contains('已保留当前画质'));
+    expect(renditions, [80]);
+
+    media.quality = 64;
+    media.pending = Completer<Uri>()
+      ..complete(Uri.parse('https://cdn.example/720.mp4'));
+    await controller.changeQuality(64);
+    expect(controller.quality, 64);
+    await _waitForStatus(
+      controller,
+      () =>
+          !controller.busy &&
+          !controller.isAwaitingTransport &&
+          !controller.isSeeking &&
+          controller.canSeek,
+    );
+    expect(controller.confirmedPosition, nearestKeyframe);
+    reportOldUriOnce = true;
+    await _waitForStatus(controller, () => !reportOldUriOnce);
+    expect(controller.isCasting, isTrue);
+    expect(controller.quality, 64);
     await controller.seek(target);
     await _waitForStatus(
       controller,
       () => !controller.isSeeking && controller.confirmedPosition == target,
     );
+    for (final command in [CastCommand.play, CastCommand.pause]) {
+      await controller.control(command);
+      await _waitForStatus(controller, () => !controller.isAwaitingTransport);
+    }
     await handled;
     expect(seeks, [target.inSeconds]);
     expect(position, target);
     expect(controller.transport, CastingTransport.paused);
-    expect(soapWrites, ['SetAVTransportURI', 'Play', 'SetDanmakuSwitch']);
-    expect(media.calls, 1);
+    expect(soapWrites, [
+      'SetAVTransportURI',
+      'Play',
+      'SetDanmakuSwitch',
+      'SetAVTransportURI',
+      'Play',
+      'SetDanmakuSwitch',
+    ]);
+    expect(media.calls, 3);
+    expect(renditions, [80, 64]);
+    expect(controls, ['Pause', 'Seek', 'Resume', 'Pause']);
   });
 
   for (final reportEnd in [true, false]) {
@@ -338,10 +428,16 @@ void main() {
     });
   }
 
-  for (final linkAvailable in [false, true]) {
+  for (final (linkAvailable, nvaOnly) in [
+    (false, false),
+    (false, true),
+    (true, false),
+  ]) {
     test(
       linkAvailable
           ? 'a lost NVA Seek reply never causes a second seek over DLNA'
+          : nvaOnly
+          ? 'an explicit AVTransport action list forbids fallback after NVA fails'
           : 'unavailable NVA before Seek falls back to one standard DLNA Seek',
       () async {
         final soap = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -372,20 +468,21 @@ void main() {
         final seek = devices.seek(
           _renderer(soap, enhanced: true, nvaPort: nva.port),
           const Duration(minutes: 10),
+          nvaOnly: nvaOnly,
           media: const CastMedia(
             request: CastMediaRequest(aid: '170001', cid: '99', quality: 80),
             receiverDanmaku: true,
           ),
           cancellation: RequestCancellation(),
         );
-        if (linkAvailable) {
+        if (linkAvailable || nvaOnly) {
           await expectLater(seek, throwsA(isA<AppFailure>()));
         } else {
           await seek;
         }
         await handled;
         expect(nvaTargets, linkAvailable ? [600] : isEmpty);
-        expect(soapTargets, linkAvailable ? isEmpty : ['00:10:00']);
+        expect(soapTargets, linkAvailable || nvaOnly ? isEmpty : ['00:10:00']);
       },
     );
   }
@@ -397,6 +494,8 @@ Future<void> _serveCloudSeek(
   Socket socket,
   void Function(int) seek, {
   bool dropSeekReply = false,
+  String command = 'Seek',
+  void Function()? onControl,
 }) async {
   final input = StreamIterator(socket.expand((chunk) => chunk));
   Future<Uint8List> read(int count) async {
@@ -424,7 +523,7 @@ Future<void> _serveCloudSeek(
       'NVA/1.0 200 OK\r\nUUID: tv\r\nSession: $session\r\nNvaVersion: 1\r\nContent-Length: 0\r\n\r\n',
     );
     await socket.flush();
-    for (final name in ['GetPlayInfo', 'Seek']) {
+    for (final name in ['GetPlayInfo', command]) {
       final frame = await read(7);
       expect(frame.first, 0xe0);
       expect(frame[6], 1);
@@ -448,10 +547,16 @@ Future<void> _serveCloudSeek(
           ...body,
         ]);
       } else {
-        final length = ByteData.sublistView(await read(4)).getUint32(0);
-        final data =
-            jsonDecode(utf8.decode(await read(length))) as Map<String, Object?>;
-        seek(data['seekTs'] as int);
+        onControl?.call();
+        if (name == 'Seek') {
+          final length = ByteData.sublistView(await read(4)).getUint32(0);
+          final data = jsonDecode(
+            utf8.decode(await read(length)),
+          ) as Map<String, Object?>;
+          seek(data['seekTs'] as int);
+        } else {
+          expect(frame[1], 2, reason: '$name takes no arguments');
+        }
         if (dropSeekReply) return;
         socket.add([0xc0, 0, ...sequence]);
       }
