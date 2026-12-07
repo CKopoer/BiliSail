@@ -5,6 +5,7 @@ import 'video_card_watch_later.dart';
 import 'dart:async';
 
 import '../core/platform/app_request_device.dart';
+import '../core/platform/casting_support.dart';
 import '../core/platform/live_network.dart';
 import '../core/platform/playback_network.dart';
 import '../features/playback/application/vod_route_health.dart';
@@ -569,7 +570,11 @@ class AppDependencies {
           ),
         ),
         castDeviceRepositoryFactoryProvider.overrideWithValue(
-          DlnaCastRepository.new,
+          () => DlnaCastRepository(
+            enableMulticastReception: Platform.isAndroid
+                ? enableAndroidCastMulticast
+                : null,
+          ),
         ),
         castLifetimeTrackerProvider.overrideWithValue(requests.trackLifetime),
         playbackViewerRepositoryProvider.overrideWithValue(_playbackRepository),

@@ -163,7 +163,10 @@ final class CastRemoteStatus {
 }
 
 abstract interface class CastDeviceRepository {
-  Stream<CastDevice> discover({required RequestCancellation cancellation});
+  Stream<CastDevice> discover({
+    String? address,
+    required RequestCancellation cancellation,
+  });
   Future<void> setMedia(
     CastDevice device,
     CastMedia media,

@@ -41,6 +41,9 @@ class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(DownloadExecutionPlugin::class.java)) {
             flutterEngine.plugins.add(DownloadExecutionPlugin())
         }
+        if (!flutterEngine.plugins.has(CastMulticastPlugin::class.java)) {
+            flutterEngine.plugins.add(CastMulticastPlugin())
+        }
         updateDisplayMetrics(flutterEngine)
         appIcon = AppIconHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         appRequestDevice = AppRequestDeviceHandler(this, flutterEngine.dartExecutor.binaryMessenger)

@@ -20,12 +20,14 @@ final class DlnaCastRepository implements CastDeviceRepository {
     this.discoveryPort = 1900,
     this.discoveryTransport = const IoDlnaDiscoveryTransport(),
     this.socketConnector = Socket.startConnect,
+    this.enableMulticastReception,
   });
   final Duration searchDuration;
   final InternetAddress? discoveryAddress;
   final int discoveryPort;
   final DlnaDiscoveryTransport discoveryTransport;
   final DlnaSocketConnector socketConnector;
+  final Future<void> Function(RequestCancellation)? enableMulticastReception;
   final _clients = <HttpClient>{};
   final _nvaLifetime = RequestCancellation();
   final _searches = <RequestCancellation>{};
@@ -34,9 +36,19 @@ final class DlnaCastRepository implements CastDeviceRepository {
   bool _disposed = false;
 
   @override
-  Stream<CastDevice> discover({required RequestCancellation cancellation}) {
+  Stream<CastDevice> discover({
+    String? address,
+    required RequestCancellation cancellation,
+  }) {
+    final directed = address == null ? null : _castTargetHost(address);
+    if (address != null && directed == null) {
+      return Stream.error(
+        const AppFailure(AppFailureKind.protocol, '请输入有效的 IPv4 或 IPv6 设备地址'),
+      );
+    }
+    final destination = directed?.address ?? discoveryAddress;
     final search = RequestCancellation();
-    cancellation.onCancel(search.cancel);
+    final detach = cancellation.onCancel(search.cancel);
     final updates = StreamController<CastDevice>();
     final sockets = <DlnaDiscoverySocket>[];
     final subscriptions = <StreamSubscription<Datagram>>[];
@@ -48,6 +60,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
     var workingSockets = 0;
     Timer? timer;
     search.onCancel(() {
+      detach();
       timer?.cancel();
       for (final retry in retries) {
         retry.cancel();
@@ -127,11 +140,20 @@ final class DlnaCastRepository implements CastDeviceRepository {
       }
     };
 
-    void receive(Datagram packet, DlnaNetworkAddress network) {
+    void receive(
+      Datagram packet,
+      DlnaNetworkAddress network, {
+      bool announcement = false,
+    }) {
       if (search.isCancelled || packet.data.length > 16384) return;
+      if (directed != null) {
+        final sender = DlnaHost.parse(packet.address.address);
+        if (sender == null || !directed.sameAddress(sender)) return;
+      }
       final lines = latin1.decode(packet.data).split(RegExp(r'\r?\n'));
-      if (lines.isEmpty ||
-          !RegExp(r'^HTTP/1\.[01] 200\b').hasMatch(lines.first)) {
+      if (announcement
+          ? lines.first != 'NOTIFY * HTTP/1.1'
+          : !RegExp(r'^HTTP/1\.[01] 200\b').hasMatch(lines.first)) {
         return;
       }
       final headers = <String, String>{};
@@ -143,6 +165,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
               .trim();
         }
       }
+      if (announcement && headers['nts']?.toLowerCase() != 'ssdp:alive') return;
       final uri = network.location(headers['location'] ?? '', packet.address);
       if (uri == null ||
           locations.length >= 64 ||
@@ -153,11 +176,68 @@ final class DlnaCastRepository implements CastDeviceRepository {
       pump();
     }
 
+    Future<void> listenForAnnouncements(
+      List<DlnaNetworkAddress> networks,
+    ) async {
+      final routed = DlnaNetworkAddress.routed(networks.first.address.type);
+      try {
+        final socket = await discoveryTransport.listenForAnnouncements(
+          networks,
+          discoveryPort,
+        );
+        if (search.isCancelled) {
+          socket.close();
+          return;
+        }
+        sockets.add(socket);
+        subscriptions.add(
+          socket.packets.listen((packet) {
+            // A shared wildcard socket does not identify the inbound interface.
+            // Use normal routing for routable peers and preserve the scope of
+            // link-local IPv6 peers when reading their description and controlling them.
+            if (packet.address.type == InternetAddressType.IPv6 &&
+                packet.address.isLinkLocal) {
+              final zone = DlnaHost.parse(packet.address.address)?.zone;
+              final candidates = networks.where(
+                (n) =>
+                    zone == null ||
+                    zone == '${n.interfaceIndex}' ||
+                    zone == n.name,
+              );
+              if (candidates.isEmpty ||
+                  candidates.any(
+                    (n) => n.interfaceIndex != candidates.first.interfaceIndex,
+                  )) {
+                return;
+              }
+              receive(packet, candidates.first, announcement: true);
+            } else {
+              receive(packet, routed, announcement: true);
+            }
+          }, onError: (Object _) => socket.close()),
+        );
+        workingSockets++;
+      } on IOException {
+        // Port 1900 can already be held exclusively. Active search still works.
+      } on OSError {
+        // Some socket options report native errors directly.
+      } on UnsupportedError {
+        // Some platforms or interfaces do not support multicast reception.
+      }
+    }
+
     Future<void> open(DlnaNetworkAddress network) async {
       DlnaDiscoverySocket? socket;
       try {
-        final override = discoveryAddress;
-        if (override != null && override.type != network.address.type) return;
+        if (destination != null && destination.type != network.address.type) {
+          return;
+        }
+        final zone = directed?.zone;
+        if (zone != null &&
+            zone != '${network.interfaceIndex}' &&
+            zone != network.name) {
+          return;
+        }
         socket = await discoveryTransport.bind(network);
         if (search.isCancelled) {
           socket.close();
@@ -183,15 +263,14 @@ final class DlnaCastRepository implements CastDeviceRepository {
             },
           ),
         );
-        final target =
-            override ??
-            network.scoped(
+        final target = network.scoped(
+          destination ??
               InternetAddress(
                 network.address.type == InternetAddressType.IPv4
                     ? '239.255.255.250'
                     : 'ff02::c',
               ),
-            );
+        );
         void send() {
           if (search.isCancelled || closed) return;
           try {
@@ -225,6 +304,8 @@ final class DlnaCastRepository implements CastDeviceRepository {
         }
       } on IOException {
         socket?.close();
+      } on OSError {
+        socket?.close();
       } on ArgumentError {
         socket?.close();
       } on UnsupportedError {
@@ -234,15 +315,32 @@ final class DlnaCastRepository implements CastDeviceRepository {
 
     Future<void> start() async {
       _check(search);
-      final override = discoveryAddress;
-      final networks = override != null && override.isLoopback
-          ? [DlnaNetworkAddress(override, 0)]
-          : await discoveryTransport.addresses();
+      final List<DlnaNetworkAddress> networks;
+      if (directed != null &&
+          !(directed.address.type == InternetAddressType.IPv6 &&
+              directed.address.isLinkLocal)) {
+        networks = [DlnaNetworkAddress.routed(directed.address.type)];
+      } else if (destination != null && destination.isLoopback) {
+        networks = [DlnaNetworkAddress(destination, 0)];
+      } else {
+        networks = await discoveryTransport.addresses();
+      }
       if (search.isCancelled) return;
       final seen = <String>{};
-      await Future.wait(
-        networks.where((network) => seen.add(network.key)).map(open),
-      );
+      if (destination == null && enableMulticastReception != null) {
+        unawaited(enableMulticastReception!(search));
+      }
+      await Future.wait([
+        ...networks.where((network) => seen.add(network.key)).map(open),
+        if (destination == null)
+          for (final family
+              in networks.map((network) => network.address.type).toSet())
+            listenForAnnouncements(
+              networks
+                  .where((network) => network.address.type == family)
+                  .toList(),
+            ),
+      ]);
       if (!search.isCancelled && workingSockets == 0) {
         fail(
           const AppFailure(AppFailureKind.network, '无法搜索投屏设备，请检查局域网权限和网络连接'),
@@ -960,6 +1058,28 @@ final class DlnaCastRepository implements CastDeviceRepository {
     _endpoints.clear();
     _preferred.clear();
   }
+}
+
+DlnaHost? _castTargetHost(String input) {
+  var text = input.trim();
+  if (text.startsWith('[') && text.endsWith(']') && text.contains(':')) {
+    text = text.substring(1, text.length - 1);
+  }
+  if (!text.contains(':') &&
+      !RegExp(r'^(\d{1,3}\.){3}\d{1,3}$').hasMatch(text)) {
+    return null;
+  }
+  final host = DlnaHost.parse(text);
+  if (host == null ||
+      host.address.isMulticast ||
+      host.address.rawAddress.every((byte) => byte == 0) ||
+      host.address.address == '255.255.255.255' ||
+      host.zone != null &&
+          (host.address.type != InternetAddressType.IPv6 ||
+              !host.address.isLinkLocal)) {
+    return null;
+  }
+  return host;
 }
 
 final class _DlnaEndpoint {

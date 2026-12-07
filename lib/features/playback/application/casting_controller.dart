@@ -172,8 +172,9 @@ class CastingController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> search() async {
-    if (!_current || searching) return;
+  Future<void> search({String? address}) async {
+    if (!_current || busy || (searching && address == null)) return;
+    _search?.cancel();
     final token = RequestCancellation();
     _search = token;
     _devices.clear();
@@ -182,6 +183,7 @@ class CastingController extends ChangeNotifier {
     _notify();
     try {
       await for (final device in deviceRepository.discover(
+        address: address,
         cancellation: token,
       )) {
         if (!_accept(token)) break;
@@ -189,6 +191,9 @@ class CastingController extends ChangeNotifier {
           _devices[device.id] = device;
           _notify();
         }
+      }
+      if (_accept(token) && address != null && _devices.isEmpty) {
+        _message = '指定 IP 地址未发现 DLNA 投屏设备';
       }
     } on AppFailure catch (error) {
       if (_accept(token) && error.kind != AppFailureKind.cancelled) {

@@ -43,6 +43,134 @@ Future<void> _until(bool Function() condition) async {
 }
 
 void main() {
+  test('alive announcements discover a renderer even when active sockets fail', () async {
+    final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final listener = _Socket();
+    final receiver = InternetAddress.loopbackIPv4;
+    final location = 'http://127.0.0.1:${http.port}/description.xml';
+    final requests = <String>[];
+    http.listen((request) async {
+      requests.add(request.uri.path);
+      request.response.write(_description('announced', enhanced: true));
+      await request.response.close();
+    });
+    final transport =
+        _Transport([
+            _v4,
+          ], (_) async => throw const SocketException('active unavailable'))
+          ..onListen = (networks, port) async {
+            expect(networks, [_v4]);
+            expect(port, 1900);
+            return listener;
+          };
+    final repository = DlnaCastRepository(discoveryTransport: transport);
+    addTearDown(() async {
+      repository.dispose();
+      await http.close(force: true);
+    });
+    final token = RequestCancellation();
+    final found = <CastDevice>[];
+    final done = repository.discover(cancellation: token).forEach(found.add);
+    await _until(() => listener._packets.hasListener);
+    void notify(String nts, String uri, {String method = 'NOTIFY * HTTP/1.1'}) {
+      listener.emit(
+        Datagram(
+          ascii.encode(
+            '$method\r\nNT: urn:schemas-upnp-org:device:MediaRenderer:1\r\nNTS: $nts\r\nLOCATION: $uri\r\n\r\n',
+          ),
+          receiver,
+          45000,
+        ),
+      );
+    }
+
+    notify('ssdp:byebye', '$location/bye');
+    notify('ssdp:update', '$location/update');
+    notify('ssdp:alive', '$location/wrong-method', method: 'HTTP/1.1 200 OK');
+    notify('ssdp:alive', location.replaceFirst('127.0.0.1', '127.0.0.2'));
+    notify('ssdp:alive', location);
+    notify('ssdp:alive', location);
+    await _until(() => found.isNotEmpty);
+    token.cancel();
+    await done;
+    expect(found.single.name, 'announced');
+    expect(found.single.bilibiliService, isNotNull);
+    expect(requests, ['/description.xml']);
+    expect(listener.closed, isTrue);
+  });
+
+  test('direct search accepts replies only from the requested IP', () async {
+    final http = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    final targets = <String>[];
+    http.listen((request) async {
+      targets.add(request.uri.path);
+      request.response.write(_description('direct'));
+      await request.response.close();
+    });
+    final active = _Socket();
+    var listeners = 0;
+    final transport = _Transport([_v4], (_) async => active)
+      ..onListen = (_, _) async {
+        listeners++;
+        return _Socket();
+      };
+    final repository = DlnaCastRepository(discoveryTransport: transport);
+    addTearDown(() async {
+      repository.dispose();
+      await http.close(force: true);
+    });
+    final token = RequestCancellation();
+    final result = repository
+        .discover(address: ' 127.0.0.1 ', cancellation: token)
+        .first;
+    await _until(() => active.sent.isNotEmpty);
+    expect(active.sent, hasLength(3));
+    expect(
+      active.sent.every(
+        (p) => p.target.isLoopback && p.text.contains('HOST: 127.0.0.1:1900'),
+      ),
+      isTrue,
+    );
+    expect(listeners, 0);
+    _reply(
+      active,
+      InternetAddress('127.0.0.2'),
+      Uri.parse('http://127.0.0.2:${http.port}/other'),
+    );
+    _reply(
+      active,
+      InternetAddress.loopbackIPv4,
+      Uri.parse('http://127.0.0.1:${http.port}/target'),
+    );
+    expect((await result).name, 'direct');
+    expect(targets, ['/target']);
+  });
+
+  test('invalid directed addresses never start discovery', () async {
+    final transport = _Transport([_v4], (_) async => _Socket());
+    final repository = DlnaCastRepository(discoveryTransport: transport);
+    addTearDown(repository.dispose);
+    for (final text in [
+      '',
+      'television',
+      'http://127.0.0.1:9958',
+      '192.168.1.500',
+      '0.0.0.0',
+      '239.255.255.250',
+      '[ff02::c]',
+      '192.168.1.2:1900',
+    ]) {
+      await expectLater(
+        repository
+            .discover(address: text, cancellation: RequestCancellation())
+            .toList(),
+        throwsA(isA<AppFailure>()),
+        reason: text,
+      );
+    }
+    expect(transport.enumerations, 0);
+  });
+
   test(
     'every source is searched independently, with IPv4 and scoped IPv6 targets',
     () async {
@@ -638,6 +766,7 @@ class _Transport implements DlnaDiscoveryTransport {
   final Future<DlnaDiscoverySocket> Function(DlnaNetworkAddress) onBind;
   Future<List<DlnaNetworkAddress>>? listing;
   final bound = <DlnaNetworkAddress>[];
+  Future<DlnaDiscoverySocket> Function(List<DlnaNetworkAddress>, int)? onListen;
   var enumerations = 0;
   @override
   Future<List<DlnaNetworkAddress>> addresses() async {
@@ -649,6 +778,16 @@ class _Transport implements DlnaDiscoveryTransport {
   Future<DlnaDiscoverySocket> bind(DlnaNetworkAddress network) {
     bound.add(network);
     return onBind(network);
+  }
+
+  @override
+  Future<DlnaDiscoverySocket> listenForAnnouncements(
+    List<DlnaNetworkAddress> networks,
+    int port,
+  ) async {
+    final listen = onListen;
+    if (listen == null) throw const SocketException('Port 1900 unavailable');
+    return listen(networks, port);
   }
 }
 

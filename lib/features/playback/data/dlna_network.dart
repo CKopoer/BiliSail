@@ -8,11 +8,26 @@ typedef DlnaSocketConnector = Future<ConnectionTask<Socket>> Function(
 
 /// A source address and its interface, retained through discovery and control.
 final class DlnaNetworkAddress {
-  const DlnaNetworkAddress(this.address, this.interfaceIndex, {this.name = ''});
+  const DlnaNetworkAddress(
+    this.address,
+    this.interfaceIndex, {
+    this.name = '',
+    this.interface,
+  });
 
   final InternetAddress address;
   final int interfaceIndex;
   final String name;
+  final NetworkInterface? interface;
+
+  /// An unspecified source lets the OS route unicast traffic to a known peer.
+  factory DlnaNetworkAddress.routed(InternetAddressType family) =>
+      DlnaNetworkAddress(
+        family == InternetAddressType.IPv4
+            ? InternetAddress.anyIPv4
+            : InternetAddress.anyIPv6,
+        0,
+      );
 
   String get key =>
       '$interfaceIndex/${address.type.name}/${address.rawAddress}';
@@ -122,6 +137,10 @@ Uri? resolveDlnaUri(Uri location, String path) {
 abstract interface class DlnaDiscoveryTransport {
   Future<List<DlnaNetworkAddress>> addresses();
   Future<DlnaDiscoverySocket> bind(DlnaNetworkAddress network);
+  Future<DlnaDiscoverySocket> listenForAnnouncements(
+    List<DlnaNetworkAddress> networks,
+    int port,
+  );
 }
 
 abstract interface class DlnaDiscoverySocket {
@@ -131,9 +150,19 @@ abstract interface class DlnaDiscoverySocket {
 }
 
 final class IoDlnaDiscoveryTransport implements DlnaDiscoveryTransport {
-  const IoDlnaDiscoveryTransport({this.socketBinder = RawDatagramSocket.bind});
+  const IoDlnaDiscoveryTransport({this.socketBinder = _bindSocket});
 
   final Future<RawDatagramSocket> Function(InternetAddress, int) socketBinder;
+
+  static Future<RawDatagramSocket> _bindSocket(
+    InternetAddress address,
+    int port,
+  ) => RawDatagramSocket.bind(
+    address,
+    port,
+    reuseAddress: true,
+    reusePort: port != 0 && !Platform.isWindows,
+  );
 
   @override
   Future<List<DlnaNetworkAddress>> addresses() async {
@@ -151,6 +180,7 @@ final class IoDlnaDiscoveryTransport implements DlnaDiscoveryTransport {
           address,
           interface.index,
           name: interface.name,
+          interface: interface,
         );
         if (seen.add(network.key)) result.add(network);
       }
@@ -167,12 +197,52 @@ final class IoDlnaDiscoveryTransport implements DlnaDiscoveryTransport {
   }
 
   @override
+  Future<DlnaDiscoverySocket> listenForAnnouncements(
+    List<DlnaNetworkAddress> networks,
+    int port,
+  ) async {
+    final ipv4 = networks.first.address.type == InternetAddressType.IPv4;
+    final group = InternetAddress(ipv4 ? '239.255.255.250' : 'ff02::c');
+    final socket = await socketBinder(
+      ipv4 ? InternetAddress.anyIPv4 : InternetAddress.anyIPv6,
+      port,
+    );
+    try {
+      socket.writeEventsEnabled = false;
+      final joined = <int>{};
+      for (final network in networks) {
+        if (network.interface == null ||
+            joined.contains(network.interfaceIndex)) {
+          continue;
+        }
+        try {
+          socket.joinMulticast(group, network.interface);
+          joined.add(network.interfaceIndex);
+        } on OSError {
+          // Windows exposes failed IP_ADD_MEMBERSHIP options as raw OS errors.
+          continue;
+        } on SocketException {
+          // A disconnected interface must not drop other memberships.
+          continue;
+        }
+      }
+      if (joined.isEmpty) {
+        throw const SocketException('No SSDP multicast membership');
+      }
+      return _IoDlnaDiscoverySocket(socket);
+    } catch (_) {
+      socket.close();
+      rethrow;
+    }
+  }
+
+  @override
   Future<DlnaDiscoverySocket> bind(DlnaNetworkAddress network) async {
     final socket = await socketBinder(network.source, 0);
     try {
       socket.writeEventsEnabled = false;
-      socket.multicastHops = 2;
       if (network.interfaceIndex > 0) {
+        socket.multicastHops = 2;
         socket.setRawOption(
           network.address.type == InternetAddressType.IPv4
               ? RawSocketOption(

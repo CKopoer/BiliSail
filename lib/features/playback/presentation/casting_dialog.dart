@@ -87,6 +87,8 @@ class CastingDialog extends StatelessWidget {
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                       const SizedBox(height: 16),
+                      _CastAddressField(controller: controller),
+                      const SizedBox(height: 16),
                       Text(
                         controller.searching ? '正在搜索设备…' : '可用设备',
                         style: Theme.of(context).textTheme.titleSmall,
@@ -150,4 +152,49 @@ class CastingDialog extends StatelessWidget {
       );
     },
   );
+}
+
+class _CastAddressField extends StatefulWidget {
+  const _CastAddressField({required this.controller});
+  final CastingController controller;
+
+  @override
+  State<_CastAddressField> createState() => _CastAddressFieldState();
+}
+
+class _CastAddressFieldState extends State<_CastAddressField> {
+  final _address = TextEditingController();
+
+  void _search() {
+    FocusScope.of(context).unfocus();
+    unawaited(widget.controller.search(address: _address.text.trim()));
+  }
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !widget.controller.busy && !widget.controller.invalidated;
+    return TextField(
+      controller: _address,
+      enabled: enabled,
+      keyboardType: TextInputType.url,
+      textInputAction: TextInputAction.search,
+      autocorrect: false,
+      enableSuggestions: false,
+      onSubmitted: (_) => _search(),
+      decoration: InputDecoration(
+        labelText: '指定 IP 地址',
+        suffixIcon: IconButton(
+          tooltip: '按 IP 查找设备',
+          onPressed: enabled ? _search : null,
+          icon: const Icon(Icons.search_rounded),
+        ),
+      ),
+    );
+  }
 }

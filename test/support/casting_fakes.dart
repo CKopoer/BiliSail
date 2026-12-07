@@ -73,8 +73,13 @@ class FakeCastDevices implements CastDeviceRepository {
   bool failStatus = false;
   bool failSeek = false;
   Completer<void>? pendingSeek;
+  String? searchedAddress;
   @override
-  Stream<CastDevice> discover({required RequestCancellation cancellation}) {
+  Stream<CastDevice> discover({
+    String? address,
+    required RequestCancellation cancellation,
+  }) {
+    searchedAddress = address;
     searchToken = cancellation;
     return Stream.fromIterable(found);
   }

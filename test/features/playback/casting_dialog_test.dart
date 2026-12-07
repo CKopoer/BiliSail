@@ -5,8 +5,41 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/casting_fakes.dart';
+import '../../support/material_tooltip_finder.dart';
 
 void main() {
+  testWidgets('an entered IP finds a device and uses the usual cast handoff', (
+    tester,
+  ) async {
+    final h = CastingHarness();
+    addTearDown(h.dispose);
+    h.devices.found = [];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CastingDialog(controller: h.controller)),
+      ),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, '192.168.1.2');
+    await tester.tap(findMaterialTooltip('按 IP 查找设备'));
+    await tester.pumpAndSettle();
+    expect(h.devices.searchedAddress, '192.168.1.2');
+    expect(find.text('指定 IP 地址未发现 DLNA 投屏设备'), findsOneWidget);
+    h.devices.found = [castDevice('manual', bilibili: true)];
+    await tester.tap(field);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(h.devices.media, isEmpty);
+    await tester.tap(find.text('客厅电视 manual'));
+    await tester.pumpAndSettle();
+    expect(h.devices.calls, [
+      'set:manual',
+      'play:manual',
+      'danmaku:manual:true',
+    ]);
+    expect(h.localPauses, 1);
+  });
+
   for (final compatible in [false, true]) {
     testWidgets(
       'selecting a receiver negotiates its controls on the first handoff (compatible=$compatible)',

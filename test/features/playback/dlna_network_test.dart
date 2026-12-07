@@ -213,6 +213,32 @@ void main() {
     },
   );
 
+  test('announcement reception keeps healthy interfaces when a VPN rejects membership', () async {
+    final socket = _RawSocket();
+    final transport = IoDlnaDiscoveryTransport(
+      socketBinder: (address, port) async {
+        expect(address, InternetAddress.anyIPv4);
+        expect(port, 1900);
+        return socket;
+      },
+    );
+    final bad = _Interface(19);
+    final good = _Interface(10);
+    final receiver = await transport.listenForAnnouncements([
+      DlnaNetworkAddress(
+        InternetAddress('198.18.0.1'),
+        bad.index,
+        interface: bad,
+      ),
+      for (final ip in ['192.168.1.2', '192.168.1.3'])
+        DlnaNetworkAddress(InternetAddress(ip), good.index, interface: good),
+    ], 1900);
+    expect(socket.joinAttempts, [19, 10]);
+    expect(socket.closed, isFalse);
+    receiver.close();
+    expect(socket.closed, isTrue);
+  });
+
   test('a failed multicast option closes the already-created socket', () async {
     final socket = _RawSocket()..failOption = true;
     final transport = IoDlnaDiscoveryTransport(
@@ -226,10 +252,25 @@ void main() {
   });
 }
 
+class _Interface extends Fake implements NetworkInterface {
+  _Interface(this.index);
+  @override
+  final int index;
+}
+
 class _RawSocket extends Fake implements RawDatagramSocket {
   final options = <RawSocketOption>[];
   var closed = false, failOption = false, writes = true;
   var hops = 0;
+  final joinAttempts = <int>[];
+  @override
+  void joinMulticast(InternetAddress group, [NetworkInterface? interface]) {
+    expect(group.address, '239.255.255.250');
+    final index = interface!.index;
+    joinAttempts.add(index);
+    if (index == 19) throw const OSError('Unsupported socket option', 10042);
+  }
+
   @override
   set writeEventsEnabled(bool value) => writes = value;
   @override
