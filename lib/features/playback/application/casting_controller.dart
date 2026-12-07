@@ -74,7 +74,7 @@ class CastingController extends ChangeNotifier {
     required this.source,
     required void Function() Function(RequestCancellation) trackLifetime,
     this.initialRequest,
-    this.onCompleted,
+    this.onAdvanceRequested,
     this.pollInterval = const Duration(seconds: 1),
     Duration Function()? monotonicNow,
   }) : _initialRequest = request,
@@ -93,13 +93,14 @@ class CastingController extends ChangeNotifier {
   final Future<void> Function() pauseLocal;
   final bool Function() isCurrent;
   final Listenable source;
-  final Future<void> Function(CastMediaRequest)? onCompleted;
+  final Future<void> Function(CastMediaRequest, RequestCancellation)?
+  onAdvanceRequested;
   final Duration pollInterval;
   static const _confirmationWindow = Duration(seconds: 8);
   final Duration Function() _now;
   final _lifetime = RequestCancellation();
   late final void Function() _untrack;
-  RequestCancellation? _search, _operation, _poll;
+  RequestCancellation? _search, _operation, _poll, _advance;
   Timer? _pollTimer;
   bool _pickerOperation = false, _stopUnconfirmed = false;
   int _generation = 0, _failedPolls = 0;
@@ -230,6 +231,7 @@ class CastingController extends ChangeNotifier {
   }
 
   void _clearHandoff() {
+    _advance?.cancel();
     _handoff?.clearSeek();
     _handoff?.clearTransport();
     _handoff = null;
@@ -283,6 +285,7 @@ class CastingController extends ChangeNotifier {
     String title, {
     int? expectedGeneration,
     bool Function()? mayCommit,
+    RequestCancellation? advance,
   }) async {
     final current = _handoff;
     if (current == null ||
@@ -291,14 +294,34 @@ class CastingController extends ChangeNotifier {
         expectedGeneration != null && expectedGeneration != generation) {
       return false;
     }
+    final request = next.copyWith(
+      quality: _preferredQuality ?? current.quality ?? current.request.quality,
+      danmakuEnabled: current.danmakuEnabled,
+    );
+    if (advance != null) {
+      if (!_accept(advance) || !identical(_advance, advance)) return false;
+      // Keep polling and accepting remote controls while fetching the next URL.
+      final media = await mediaRepository.resolve(
+        request,
+        includeReceiverDanmaku: current.device.bilibiliService != null,
+        cancellation: advance,
+      );
+      if (!_accept(advance) || mayCommit?.call() == false) return false;
+      return _run(
+        (token) => _handoffMedia(
+          current.device,
+          media,
+          title,
+          token,
+          play: true,
+          continueOnReceiver: true,
+        ),
+      );
+    }
     return _run(
       (token) => _load(
         current.device,
-        next.copyWith(
-          quality:
-              _preferredQuality ?? current.quality ?? current.request.quality,
-          danmakuEnabled: current.danmakuEnabled,
-        ),
+        request,
         title,
         token,
         play: current.wantsPlayback,
@@ -364,8 +387,29 @@ class CastingController extends ChangeNotifier {
       cancellation: token,
     );
     if (!_accept(token) || mayCommit?.call() == false) return false;
+    return _handoffMedia(
+      device,
+      media,
+      title,
+      token,
+      play: play,
+      pauseLocalAfterHandoff: pauseLocalAfterHandoff,
+    );
+  }
+
+  Future<bool> _handoffMedia(
+    CastDevice device,
+    CastMedia media,
+    String title,
+    RequestCancellation token, {
+    required bool play,
+    bool pauseLocalAfterHandoff = false,
+    bool continueOnReceiver = false,
+  }) async {
+    final request = media.request;
     if (_handoff case final previous?) {
-      if (previous.transport != CastingTransport.ended &&
+      if (!continueOnReceiver &&
+          previous.transport != CastingTransport.ended &&
           previous.transport != CastingTransport.stopped) {
         await _stop(previous.device, token);
         if (!_accept(token)) return false;
@@ -556,6 +600,8 @@ class CastingController extends ChangeNotifier {
     _operation = token;
     _pickerOperation = picker;
     _generation++;
+    _advance?.cancel();
+    _handoff?.tailOffered = false;
     _handoff?.lastPlaying = null;
     _handoff?.receiverTail = null;
     _cancelPoll();
@@ -640,19 +686,35 @@ class CastingController extends ChangeNotifier {
       _schedulePoll();
       _notify();
     }
-    if (completed && _current && _generation == generation) {
+    final advanceRequested = onAdvanceRequested;
+    if (!_current || _generation != generation || advanceRequested == null) {
+      return;
+    }
+    // Cloud TV can close the projection activity before a terminal SOAP poll.
+    // Offer the verified playing tail once, without marking the item ended.
+    final offerTail =
+        !current.tailOffered &&
+        current.transport == CastingTransport.playing &&
+        _recentReceiverTail(current, _now()) != null;
+    if ((completed || offerTail) && _advance?.isCancelled != false) {
+      if (offerTail) current.tailOffered = true;
+      final advance = _advance = RequestCancellation();
       try {
-        await onCompleted?.call(current.request);
-      } catch (_) {
-        if (_current && _generation == generation) {
-          _message = '无法继续投屏下一集，请手动选集';
+        await advanceRequested(current.request, advance);
+      } catch (error) {
+        if (_accept(advance)) {
+          _message = error is AppFailure ? error.message : '无法继续投屏下一集，请手动选集';
           _notify();
         }
+      } finally {
+        advance.cancel();
+        if (identical(_advance, advance)) _advance = null;
       }
     }
   }
 
   void _statusReadFailed(_CastHandoff current) {
+    if (current.transport != CastingTransport.ended) _advance?.cancel();
     current.lastPlaying = null;
     current.receiverTail = null;
     if (_failedPolls < 3) _failedPolls++;
@@ -713,6 +775,7 @@ class CastingController extends ChangeNotifier {
         if (current.transport != CastingTransport.ended &&
             current.pendingSeek == null &&
             current.pendingTransport == null) {
+          _advance?.cancel();
           current.transport = CastingTransport.stopped;
           current.canSeek = false;
           current.position = null;
@@ -760,6 +823,11 @@ class CastingController extends ChangeNotifier {
     }
     switch (status.transport) {
       case CastTransportState.playing:
+        if (current.transport == CastingTransport.ended) {
+          // The same item can be restarted from the TV during queue lookup.
+          _advance?.cancel();
+          current.completionSent = false;
+        }
         current.transport = CastingTransport.playing;
         current.intendsPlay = true;
         current.sawPlayback |= matches == true;
@@ -781,7 +849,14 @@ class CastingController extends ChangeNotifier {
             current.receiverTail ??= receiverTail;
           }
         }
+        if (_recentReceiverTail(current, now) == null &&
+            !current.completionSent) {
+          _advance?.cancel();
+          current.tailOffered = false;
+        }
       case CastTransportState.paused:
+        _advance?.cancel();
+        current.tailOffered = false;
         current.transport = CastingTransport.paused;
         current.intendsPlay = false;
         current.sawPlayback = false;
@@ -821,6 +896,11 @@ class CastingController extends ChangeNotifier {
         final possibleRelease =
             status.transport == CastTransportState.stopped ||
             status.transport == CastTransportState.noMedia && emptyTimeline;
+        if (possibleRelease &&
+            current.transport != CastingTransport.stopped &&
+            (receiverTail == null || !_couldReachTail(receiverTail, now))) {
+          _advance?.cancel();
+        }
         if (possibleRelease &&
             receiverTail != null &&
             _couldReachTail(receiverTail, now) &&
@@ -936,7 +1016,12 @@ class CastingController extends ChangeNotifier {
     if (last != null && last.duration == duration) {
       final elapsed = now - last.time;
       final progress = position - last.position;
-      if (!elapsed.isNegative && elapsed <= pollInterval * 2) {
+      // The interval starts after the preceding SOAP reads finish. A slow
+      // receiver can take more than a second to serve a complete status poll.
+      if (!elapsed.isNegative &&
+          (elapsed <= pollInterval * 2 ||
+              current.media.receiverDanmaku &&
+                  elapsed <= const Duration(seconds: 5))) {
         if (progress.isNegative ||
             progress >
                 elapsed * current.maximumExpectedRate +
@@ -1023,6 +1108,7 @@ class CastingController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _advance?.cancel();
     source.removeListener(_sourceChanged);
     _untrack();
     _lifetime.cancel();
@@ -1058,6 +1144,7 @@ final class _CastHandoff {
   bool sawPlayback = false;
   Duration? awaitingStartUntil;
   bool completionSent = false, needsForwardProgress = false;
+  bool tailOffered = false;
   _PlayingSample? lastPlaying;
   _ReceiverTail? receiverTail;
   _CastConfirmation<Duration>? pendingSeek;

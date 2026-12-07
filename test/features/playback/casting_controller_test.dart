@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/playback/application/casting_controller.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:flutter/foundation.dart';
@@ -1096,6 +1097,87 @@ void main() {
     });
   }
 
+  for (final event in [
+    'EOF',
+    'pause',
+    'stop',
+    'TV pause',
+    'TV rewind',
+    'foreign media',
+    'read failure',
+  ]) {
+    testWidgets(
+      'cloud tail lookup remains controllable until handoff ($event)',
+      (tester) async {
+        final pending = Completer<Uri>();
+        final results = <bool>[];
+        late final _PollingHarness h;
+        h = _PollingHarness(
+          tester,
+          onAdvanceRequested: (request, token) async {
+            h.media.pending = pending;
+            results.add(
+              await h.controller.replaceMedia(
+                _nextRequest,
+                '下一集',
+                advance: token,
+              ),
+            );
+          },
+        );
+        try {
+          await h.controller.connect(castDevice('tv', bilibili: true));
+          h.devices.status = _playing(46);
+          await tester.pump(const Duration(seconds: 1));
+          final delayedPoll = h.devices.pendingStatus =
+              Completer<CastRemoteStatus>();
+          await tester.pump(const Duration(seconds: 3));
+          h.devices.pendingStatus = null;
+          delayedPoll.complete(_playing(49));
+          await tester.pump();
+          expect(h.media.calls, 2);
+          expect(h.controller.busy, isFalse);
+          expect(h.controller.transport, CastingTransport.playing);
+          switch (event) {
+            case 'EOF':
+              h.devices.status = const CastRemoteStatus(
+                transport: CastTransportState.noMedia,
+                avTransportSlotCleared: true,
+              );
+            case 'pause':
+              await h.controller.control(CastCommand.pause);
+            case 'stop':
+              await h.controller.control(CastCommand.stop);
+            case 'TV pause':
+              h.devices.status = _remoteStatus(CastTransportState.paused, 49);
+            case 'TV rewind':
+              h.devices.status = _playing(2);
+            case 'foreign media':
+              h.devices.status = const CastRemoteStatus(
+                transport: CastTransportState.playing,
+                matchesMedia: false,
+              );
+            case 'read failure':
+              h.devices.failStatus = true;
+          }
+          await tester.pump(const Duration(seconds: 1));
+          if (event == 'EOF') {
+            expect(h.controller.transport, CastingTransport.ended);
+          }
+          pending.complete(_castUri);
+          await tester.pump();
+          expect(results, [event == 'EOF']);
+          expect(h.devices.media.map((item) => item.request.cid), [
+            h.localRequest.cid,
+            if (event == 'EOF') _nextRequest.cid,
+          ]);
+        } finally {
+          h.dispose();
+        }
+      },
+    );
+  }
+
   testWidgets('delayed automatic replacement cannot restart after Stop', (
     tester,
   ) async {
@@ -1186,6 +1268,8 @@ class _PollingHarness {
   _PollingHarness(
     WidgetTester tester, {
     Future<void> Function(CastMediaRequest)? onCompleted,
+    Future<void> Function(CastMediaRequest, RequestCancellation)?
+    onAdvanceRequested,
   }) {
     final start = tester.binding.clock.now();
     controller = CastingController(
@@ -1200,7 +1284,13 @@ class _PollingHarness {
       isCurrent: () => true,
       source: source,
       trackLifetime: (_) => () {},
-      onCompleted: onCompleted,
+      onAdvanceRequested:
+          onAdvanceRequested ??
+          (request, _) async {
+            if (controller.transport == CastingTransport.ended) {
+              await onCompleted?.call(request);
+            }
+          },
       monotonicNow: () => tester.binding.clock.now().difference(start),
     );
   }

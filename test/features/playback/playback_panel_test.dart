@@ -248,142 +248,152 @@ void main() {
     );
   }
 
-  testWidgets(
-    'cloud cast advances a video queue after the TV clears its slot',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 820);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final engine = _FakeEngine();
-      final session = _session(engine);
-      addTearDown(session.close);
-      final window = _FakeWindowService();
-      const duration = Duration(minutes: 3);
-      const next = VideoDetail(
-        summary: VideoSummary(
-          id: VideoId('BV1abc654321'),
-          title: '列表里的下一条视频',
-          coverUrl: '',
-          author: 'UP',
-          duration: duration,
-        ),
-        description: '',
-        parts: [
-          VideoPart(cid: '456', page: 1, title: '下一条', duration: duration),
-        ],
-      );
-      final queue = WatchLaterQueue(
-        id: 'cast-favorite-queue',
-        scope: 'guest',
-        sessionEpoch: 0,
-        favoriteTitle: '公开收藏夹',
-        items: [
-          WatchLaterQueueItem(video: _detail.summary),
-          WatchLaterQueueItem(video: next.summary),
-        ],
-      );
-      final localNavigation = <VideoId>[];
-      final devices = FakeCastDevices()
-        ..found = [castDevice('a', bilibili: true)];
-      final media = FakeCastMedia()..duration = duration;
-      final settings = AppSettings(
-        autoPlay: true,
-        playbackMode: PlaybackMode.continuous,
-        continuousPlayback: true,
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            playbackSessionProvider.overrideWithValue(session),
-            castMediaRepositoryProvider.overrideWithValue(media),
-            castDeviceRepositoryFactoryProvider.overrideWithValue(
-              () => devices,
-            ),
-            settingsRepositoryProvider.overrideWithValue(
-              _Settings()..value = settings,
-            ),
-            videoDetailProvider(_detail.summary.id)
-                .overrideWith((_) => _detail),
-            videoDetailProvider(next.summary.id).overrideWith((_) => next),
-            relatedVideosProvider(_detail.summary.id).overrideWith((_) => []),
-            videoTagsProvider(_detail.summary.id).overrideWith((_) => []),
+  for (final watchLater in [false, true]) {
+    testWidgets(
+      'cloud cast advances before the TV closes its player (watchLater=$watchLater)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 820);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        addTearDown(session.close);
+        final window = _FakeWindowService();
+        const duration = Duration(minutes: 3);
+        const next = VideoDetail(
+          summary: VideoSummary(
+            id: VideoId('BV1abc654321'),
+            title: '列表里的下一条视频',
+            coverUrl: '',
+            author: 'UP',
+            duration: duration,
+          ),
+          description: '',
+          parts: [
+            VideoPart(cid: '456', page: 1, title: '下一条', duration: duration),
           ],
-          child: InputTestApp(
-            home: Scaffold(
-              body: VideoScreen(
-                id: _detail.summary.id,
-                queue: queue,
-                onOpenQueueVideo: (id, _) => localNavigation.add(id),
-                onAdvanceVideo: (id, _) => localNavigation.add(id),
-                playerBuilder: (_, video, part) => PlaybackPanel(
-                  detail: video,
-                  part: part,
-                  settings: settings,
-                  onToggleComments: () {},
-                  window: window,
+        );
+        final queue = WatchLaterQueue(
+          id: 'cast-queue',
+          scope: 'guest',
+          sessionEpoch: 0,
+          favoriteTitle: watchLater ? null : '公开收藏夹',
+          items: [
+            WatchLaterQueueItem(video: _detail.summary),
+            WatchLaterQueueItem(video: next.summary),
+          ],
+        );
+        final localNavigation = <VideoId>[];
+        final devices = FakeCastDevices()
+          ..found = [castDevice('a', bilibili: true)];
+        final media = FakeCastMedia()..duration = duration;
+        final settings = AppSettings(
+          autoPlay: true,
+          playbackMode: PlaybackMode.continuous,
+          continuousPlayback: true,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackSessionProvider.overrideWithValue(session),
+              castMediaRepositoryProvider.overrideWithValue(media),
+              castDeviceRepositoryFactoryProvider.overrideWithValue(
+                () => devices,
+              ),
+              settingsRepositoryProvider.overrideWithValue(
+                _Settings()..value = settings,
+              ),
+              videoDetailProvider(_detail.summary.id)
+                  .overrideWith((_) => _detail),
+              videoDetailProvider(next.summary.id).overrideWith((_) => next),
+              relatedVideosProvider(_detail.summary.id).overrideWith((_) => []),
+              videoTagsProvider(_detail.summary.id).overrideWith((_) => []),
+            ],
+            child: InputTestApp(
+              home: Scaffold(
+                body: VideoScreen(
+                  id: _detail.summary.id,
+                  queue: queue,
+                  onOpenQueueVideo: (id, _) => localNavigation.add(id),
+                  onAdvanceVideo: (id, _) => localNavigation.add(id),
+                  playerBuilder: (_, video, part) => PlaybackPanel(
+                    detail: video,
+                    part: part,
+                    settings: settings,
+                    onToggleComments: () {},
+                    window: window,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await _pumpFrames(tester);
-      await _showControls(tester);
-      await tester.tap(findMaterialTooltip('投屏'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('客厅电视 a'));
-      await tester.pumpAndSettle();
-      final remote = find.byKey(const ValueKey('casting-player-view'));
-      Finder remoteTitle(String title) =>
-          find.descendant(of: remote, matching: find.text(title));
-      expect(remoteTitle(_detail.summary.title), findsOneWidget);
-      final track = devices.media.single.uri;
-      for (final position in [
-        const Duration(seconds: 178, milliseconds: 750),
-        const Duration(seconds: 179, milliseconds: 750),
-      ]) {
-        devices.status = CastRemoteStatus(
-          transport: CastTransportState.playing,
-          currentUri: track,
-          matchesMedia: true,
-          position: position,
-          duration: duration,
         );
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump();
-      }
-      devices.status = const CastRemoteStatus(
-        transport: CastTransportState.noMedia,
-        avTransportSlotCleared: true,
-      );
-      await tester.pump(const Duration(seconds: 1));
-      await _pumpFrames(tester);
+        await _pumpFrames(tester);
+        await _showControls(tester);
+        await tester.tap(findMaterialTooltip('投屏'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('客厅电视 a'));
+        await tester.pumpAndSettle();
+        final remote = find.byKey(const ValueKey('casting-player-view'));
+        Finder remoteTitle(String title) =>
+            find.descendant(of: remote, matching: find.text(title));
+        expect(remoteTitle(_detail.summary.title), findsOneWidget);
+        final track = devices.media.single.uri;
+        for (final position in [
+          const Duration(seconds: 178, milliseconds: 750),
+          const Duration(seconds: 179, milliseconds: 750),
+        ]) {
+          devices.status = CastRemoteStatus(
+            transport: CastTransportState.playing,
+            currentUri: track,
+            matchesMedia: true,
+            position: position,
+            duration: duration,
+          );
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+        }
+        await _pumpFrames(tester);
 
-      expect(devices.calls, [
-        'set:a',
-        'play:a',
-        'danmaku:a:true',
-        'set:a',
-        'play:a',
-        'danmaku:a:true',
-      ]);
-      final handoff = devices.media.last.request;
-      expect(handoff.bvid, next.summary.id.value);
-      expect(handoff.cid, '456');
-      expect(handoff.position, Duration.zero);
-      expect(remoteTitle(next.summary.title), findsOneWidget);
-      expect(remoteTitle(_detail.summary.title), findsNothing);
-      expect(session.isCastingRemotely, isTrue);
-      expect(session.part?.cid, _part.cid);
-      expect(engine.opens, 1);
-      expect(engine.activeSurfaces, 0);
-      expect(engine.currentSnapshot.desiredPlaying, isFalse);
-      expect(localNavigation, isEmpty);
-      await tester.pumpWidget(const SizedBox());
-      await _pumpFrames(tester);
-    },
-  );
+        expect(devices.calls, [
+          'set:a',
+          'play:a',
+          'danmaku:a:true',
+          'set:a',
+          'play:a',
+          'danmaku:a:true',
+        ]);
+        final handoff = devices.media.last.request;
+        expect(handoff.bvid, next.summary.id.value);
+        expect(handoff.cid, '456');
+        expect(handoff.position, Duration.zero);
+        expect(remoteTitle(next.summary.title), findsOneWidget);
+        expect(remoteTitle(_detail.summary.title), findsNothing);
+        // The last item keeps playing its tail without another handoff.
+        for (final second in [177, 178, 179]) {
+          devices.status = CastRemoteStatus(
+            transport: CastTransportState.playing,
+            matchesMedia: true,
+            position: Duration(seconds: second),
+            duration: duration,
+          );
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(devices.media, hasLength(2));
+        expect(media.requests, hasLength(2));
+        expect(findMaterialTooltip('暂停投屏'), findsOneWidget);
+        expect(session.isCastingRemotely, isTrue);
+        expect(session.part?.cid, _part.cid);
+        expect(engine.opens, 1);
+        expect(engine.activeSurfaces, 0);
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        expect(localNavigation, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+    );
+  }
 
   for (final featured in [false, true]) {
     testWidgets('chooses autoplay for the player mode (featured=$featured)', (

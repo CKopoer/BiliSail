@@ -226,104 +226,117 @@ void main() {
     expect(media.calls, 1);
   });
 
-  test('an empty cloud TV after the credits receives the next list item', () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final devices = DlnaCastRepository();
-    final source = ValueNotifier(0);
-    const items = [
-      CastMediaRequest(aid: '170001', cid: '99', quality: 80),
-      CastMediaRequest(aid: '170001', cid: '100', quality: 80),
-    ];
-    const interval = Duration(milliseconds: 150);
-    final played = <int>[];
-    final writes = <String>[];
-    int? loaded;
-    var positionMs = 99700;
-    var finished = false;
-    var clock = Duration.zero;
-    var localPauses = 0;
-    final advanced = Completer<bool>();
-    late final CastingController controller;
-    controller = CastingController(
-      request: items.first,
-      title: '第一集',
-      mediaRepository: FakeCastMedia(),
-      deviceRepository: devices,
-      source: source,
-      isCurrent: () => true,
-      pauseLocal: () async {
-        localPauses++;
-      },
-      trackLifetime: (_) => () {},
-      pollInterval: interval,
-      monotonicNow: () => clock,
-      onCompleted: (current) async {
-        expect(current.cid, items.first.cid);
-        expect(controller.canSeek, isFalse);
-        advanced.complete(await controller.replaceMedia(items.last, '第二集'));
-      },
-    );
-    addTearDown(() async {
-      controller.dispose();
-      source.dispose();
-      await server.close(force: true);
-    });
-    server.listen((message) async {
-      final body = XmlDocument.parse(await utf8.decoder.bind(message).join());
-      final action = body.rootElement.childElements.single.childElements.single;
-      final name = action.name.local;
-      if (!name.startsWith('Get')) writes.add(name);
-      if (name == 'SetAVTransportURI') {
-        final didl = XmlDocument.parse(
-          action.findElements('CurrentURIMetaData').single.innerText,
-        );
-        final description = didl.descendants
-            .whereType<XmlElement>()
-            .singleWhere((node) => node.name.local == 'longDescription');
-        loaded = decodeCastProjection(description.innerText)['cid'] as int;
-        finished = false;
-      } else if (name == 'Play') {
-        played.add(loaded!);
-      }
-      final output = switch (name) {
-        'GetTransportInfo' =>
-          '<CurrentTransportState>${finished ? 'NO_MEDIA_PRESENT' : 'PLAYING'}</CurrentTransportState>',
-        'GetPositionInfo' when finished => '<TrackURI/><RelTime>00:00:00</RelTime><TrackDuration>00:00:00</TrackDuration>',
-        'GetPlayInfo' when !finished =>
-          '<Content>${jsonEncode({'cid': loaded, 'playerStatus': 4, 'duration': 100000, 'position': positionMs})}</Content>',
-        _ => '',
-      };
-      message.response.write(
-        '<Envelope><${name}Response>$output</${name}Response></Envelope>',
+  for (final reportEnd in [true, false]) {
+    test('cloud TV receives the next list item (reportEnd=$reportEnd)', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final devices = DlnaCastRepository();
+      final source = ValueNotifier(0);
+      const items = [
+        CastMediaRequest(aid: '170001', cid: '99', quality: 80),
+        CastMediaRequest(aid: '170001', cid: '100', quality: 80),
+      ];
+      const interval = Duration(milliseconds: 150);
+      final played = <int>[];
+      final writes = <String>[];
+      int? loaded;
+      var positionMs = 99700;
+      var finished = false;
+      var clock = Duration.zero;
+      var localPauses = 0;
+      final advanced = Completer<bool>();
+      late final CastingController controller;
+      controller = CastingController(
+        request: items.first,
+        title: '第一集',
+        mediaRepository: FakeCastMedia(),
+        deviceRepository: devices,
+        source: source,
+        isCurrent: () => true,
+        pauseLocal: () async {
+          localPauses++;
+        },
+        trackLifetime: (_) => () {},
+        pollInterval: interval,
+        monotonicNow: () => clock,
+        onAdvanceRequested: (current, advance) async {
+          if (reportEnd && controller.transport != CastingTransport.ended) {
+            return;
+          }
+          expect(current.cid, items.first.cid);
+          expect(
+            controller.transport,
+            reportEnd ? CastingTransport.ended : CastingTransport.playing,
+          );
+          advanced.complete(
+            await controller.replaceMedia(items.last, '第二集', advance: advance),
+          );
+        },
       );
-      await message.response.close();
+      addTearDown(() async {
+        controller.dispose();
+        source.dispose();
+        await server.close(force: true);
+      });
+      server.listen((message) async {
+        final body = XmlDocument.parse(await utf8.decoder.bind(message).join());
+        final action =
+            body.rootElement.childElements.single.childElements.single;
+        final name = action.name.local;
+        if (!name.startsWith('Get')) writes.add(name);
+        if (name == 'SetAVTransportURI') {
+          final didl = XmlDocument.parse(
+            action.findElements('CurrentURIMetaData').single.innerText,
+          );
+          final description = didl.descendants
+              .whereType<XmlElement>()
+              .singleWhere((node) => node.name.local == 'longDescription');
+          loaded = decodeCastProjection(description.innerText)['cid'] as int;
+          finished = false;
+        } else if (name == 'Play') {
+          played.add(loaded!);
+        }
+        final output = switch (name) {
+          'GetTransportInfo' =>
+            '<CurrentTransportState>${finished ? 'NO_MEDIA_PRESENT' : 'PLAYING'}</CurrentTransportState>',
+          'GetPositionInfo' when finished => '<TrackURI/><RelTime>00:00:00</RelTime><TrackDuration>00:00:00</TrackDuration>',
+          'GetPlayInfo' when !finished =>
+            '<Content>${jsonEncode({'cid': loaded, 'playerStatus': 4, 'duration': 100000, 'position': positionMs})}</Content>',
+          _ => '',
+        };
+        message.response.write(
+          '<Envelope><${name}Response>$output</${name}Response></Envelope>',
+        );
+        await message.response.close();
+      });
+      await controller.connect(_renderer(server, enhanced: true));
+      await _waitForStatus(
+        controller,
+        () => controller.confirmedPosition?.inMilliseconds == positionMs,
+      );
+      clock += interval;
+      positionMs += interval.inMilliseconds;
+      if (reportEnd) {
+        await _waitForStatus(
+          controller,
+          () => controller.confirmedPosition?.inMilliseconds == positionMs,
+        );
+        clock += interval;
+        finished = true;
+      }
+      expect(await advanced.future.timeout(const Duration(seconds: 4)), isTrue);
+      expect(played, [99, 100]);
+      expect(controller.request.cid, items.last.cid);
+      expect(controller.title, '第二集');
+      expect(localPauses, 1);
+      expect(writes, [
+        for (final _ in items) ...[
+          'SetAVTransportURI',
+          'Play',
+          'SetDanmakuSwitch',
+        ],
+      ]);
     });
-    await controller.connect(_renderer(server, enhanced: true));
-    await _waitForStatus(
-      controller,
-      () => controller.confirmedPosition?.inMilliseconds == positionMs,
-    );
-    clock += interval;
-    positionMs += interval.inMilliseconds;
-    await _waitForStatus(
-      controller,
-      () => controller.confirmedPosition?.inMilliseconds == positionMs,
-    );
-    clock += interval;
-    finished = true;
-    expect(await advanced.future.timeout(const Duration(seconds: 4)), isTrue);
-    expect(played, [99, 100]);
-    expect(controller.request.cid, items.last.cid);
-    expect(controller.title, '第二集');
-    expect(localPauses, 1);
-    expect(writes, [
-      for (final _ in items) ...[
-        'SetAVTransportURI',
-        'Play',
-        'SetDanmakuSwitch',
-      ],
-    ]);
-  });
+  }
 
   for (final linkAvailable in [false, true]) {
     test(

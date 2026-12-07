@@ -27,6 +27,7 @@ import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/collapsed_playback_header.dart';
 import '../../../shared/ui/content_link_scope.dart';
 import '../../../domain/content_link.dart';
+import '../../../domain/request_cancellation.dart';
 import '../../../shared/ui/width_layout_builder.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/danmaku_composer_draft.dart';
@@ -868,7 +869,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             _session.sessionEpoch() == epoch,
         pauseLocal: _session.pause,
         trackLifetime: ref.read(castLifetimeTrackerProvider),
-        onCompleted: _onCastingCompleted,
+        onAdvanceRequested: _advanceCasting,
       );
       _casting = controller;
       controller.addListener(_syncCasting);
@@ -908,7 +909,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _syncFeaturedSurface();
   }
 
-  Future<void> _onCastingCompleted(CastMediaRequest current) async {
+  Future<void> _advanceCasting(
+    CastMediaRequest current,
+    RequestCancellation advance,
+  ) async {
     final controller = _remote.value;
     if (controller == null || current.isLive) return;
     final episodes = _pageCommands.value?.castingEpisodes;
@@ -924,11 +928,11 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final modeRevision = _session.playbackModeRevision;
     bool mayCommit() =>
         mounted &&
+        !advance.isCancelled &&
         identical(_remote.value, controller) &&
         _session.canAutoAdvance &&
         _session.playbackModeRevision == modeRevision &&
         (_isFeatured || widget.settings.playbackMode == mode) &&
-        controller.transport == CastingTransport.ended &&
         settings.continuousPlayback == widget.settings.continuousPlayback &&
         settings.continuousRelatedPlayback ==
             widget.settings.continuousRelatedPlayback;
@@ -947,11 +951,17 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             isCurrent: valid,
           );
     if (target == null || !valid()) return;
+    // Replaying the same item can wait for EOF so the loop includes its tail.
+    if (target.request.cid == current.cid &&
+        controller.transport != CastingTransport.ended) {
+      return;
+    }
     await controller.replaceMedia(
       target.request.copyWith(position: Duration.zero),
       target.title,
       expectedGeneration: generation,
       mayCommit: mayCommit,
+      advance: advance,
     );
   }
 
