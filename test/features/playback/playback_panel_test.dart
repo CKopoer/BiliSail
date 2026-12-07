@@ -13071,6 +13071,7 @@ final class _SponsorRepository implements SponsorRepository {
     VideoId video,
     String cid, {
     required List<String> categories,
+    Uri? serverUrl,
     required RequestCancellation cancellation,
   }) async => const [
     SponsorSegment(

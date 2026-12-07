@@ -13,6 +13,7 @@ final class ApiSponsorRepository implements SponsorRepository {
     VideoId video,
     String cid, {
     required List<String> categories,
+    Uri? serverUrl,
     required RequestCancellation cancellation,
   }) async {
     final token = ApiCancellation();
@@ -21,6 +22,7 @@ final class ApiSponsorRepository implements SponsorRepository {
       video.value,
       cid,
       categories: categories,
+      serverUrl: serverUrl,
       cancellation: token,
     );
     return result

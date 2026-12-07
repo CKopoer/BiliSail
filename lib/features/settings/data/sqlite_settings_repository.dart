@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 73;
+  static const _snapshotVersion = 74;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -366,6 +366,9 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['sponsorBlockMode'])
               .firstOrNull ??
           const AppSettings.defaults().sponsorBlockMode,
+      sponsorBlockServerUrl: decoded['sponsorBlockServerUrl'] is String
+          ? decoded['sponsorBlockServerUrl'] as String
+          : defaults.sponsorBlockServerUrl,
       autoSkipPgcIntroOutro: boolean(
         'autoSkipPgcIntroOutro',
         defaults.autoSkipPgcIntroOutro,
@@ -509,6 +512,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'subtitleBackgroundOpacity': value.subtitleBackgroundOpacity,
         'subtitleBottomPadding': value.subtitleBottomPadding,
         'sponsorBlockMode': value.sponsorBlockMode.name,
+        'sponsorBlockServerUrl': value.sponsorBlockServerUrl,
         'autoSkipPgcIntroOutro': value.autoSkipPgcIntroOutro,
         'sponsorBlockBottomPadding': value.sponsorBlockBottomPadding,
         'sponsorBlockCategories': value.sponsorBlockCategories,

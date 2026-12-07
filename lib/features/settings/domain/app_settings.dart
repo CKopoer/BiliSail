@@ -223,6 +223,7 @@ final class AppSettings {
     this.subtitleBackgroundOpacity = 0.45,
     this.subtitleBottomPadding = 24.0,
     this.sponsorBlockMode = SponsorBlockMode.manual,
+    this.sponsorBlockServerUrl = '',
     this.sponsorBlockBottomPadding = 120.0,
     List<String> sponsorBlockCategories = supportedSponsorCategories,
   }) : playbackMode =
@@ -333,6 +334,7 @@ final class AppSettings {
        subtitleBackgroundOpacity = 0.45,
        subtitleBottomPadding = 24.0,
        sponsorBlockMode = SponsorBlockMode.manual,
+       sponsorBlockServerUrl = '',
        autoSkipPgcIntroOutro = false,
        sponsorBlockBottomPadding = 120.0,
        _danmakuBlockedWords = const [],
@@ -463,6 +465,9 @@ final class AppSettings {
   final double subtitleBackgroundOpacity;
   final double subtitleBottomPadding;
   final SponsorBlockMode sponsorBlockMode;
+
+  /// An empty URL uses the default community server.
+  final String sponsorBlockServerUrl;
   final bool autoSkipPgcIntroOutro;
   final double sponsorBlockBottomPadding;
   final List<String> _sponsorBlockCategories;
@@ -564,6 +569,7 @@ final class AppSettings {
     double? subtitleBackgroundOpacity,
     double? subtitleBottomPadding,
     SponsorBlockMode? sponsorBlockMode,
+    String? sponsorBlockServerUrl,
     bool? autoSkipPgcIntroOutro,
     double? sponsorBlockBottomPadding,
     List<String>? sponsorBlockCategories,
@@ -698,6 +704,7 @@ final class AppSettings {
         subtitleBackgroundOpacity ?? this.subtitleBackgroundOpacity,
     subtitleBottomPadding: subtitleBottomPadding ?? this.subtitleBottomPadding,
     sponsorBlockMode: sponsorBlockMode ?? this.sponsorBlockMode,
+    sponsorBlockServerUrl: sponsorBlockServerUrl ?? this.sponsorBlockServerUrl,
     autoSkipPgcIntroOutro: autoSkipPgcIntroOutro ?? this.autoSkipPgcIntroOutro,
     sponsorBlockBottomPadding:
         sponsorBlockBottomPadding ?? this.sponsorBlockBottomPadding,
@@ -835,6 +842,8 @@ final class AppSettings {
       subtitleFontScale: bounded(subtitleFontScale, .5, 2, 1),
       subtitleBackgroundOpacity: bounded(subtitleBackgroundOpacity, 0, 1, .45),
       subtitleBottomPadding: bounded(subtitleBottomPadding, 0, 240, 24),
+      sponsorBlockServerUrl:
+          normalizeSponsorBlockServerUrl(sponsorBlockServerUrl) ?? '',
       sponsorBlockBottomPadding: bounded(
         sponsorBlockBottomPadding,
         0,
@@ -846,5 +855,24 @@ final class AppSettings {
           .toSet()
           .toList(),
     );
+  }
+
+  static String? normalizeSponsorBlockServerUrl(String input) {
+    final value = input.trim();
+    if (value.isEmpty) return '';
+    if (RegExp(r'[\s\\]').hasMatch(value)) return null;
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.hasPort && (uri.port < 1 || uri.port > 65535))) {
+      return null;
+    }
+    return uri
+        .replace(path: uri.path.replaceFirst(RegExp(r'/+$'), ''))
+        .toString();
   }
 }

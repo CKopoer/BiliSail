@@ -333,6 +333,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(subtitleBottomPadding: value));
   Future<void> setSponsorBlockMode(SponsorBlockMode value) =>
       update((current) => current.copyWith(sponsorBlockMode: value));
+  Future<void> setSponsorBlockServerUrl(String value) =>
+      update((current) => current.copyWith(sponsorBlockServerUrl: value));
   Future<void> setAutoSkipPgcIntroOutro(bool value) =>
       update((current) => current.copyWith(autoSkipPgcIntroOutro: value));
   Future<void> setSponsorBlockBottomPadding(double value) =>

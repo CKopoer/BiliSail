@@ -14,6 +14,7 @@ void main() {
       ).segments('BV123', '42', categories: ['sponsor']);
       expect(result.single.start, const Duration(seconds: 10));
       expect(transport.uri?.host, 'bsbsb.top');
+      expect(transport.uri?.path, '/api/skipSegments');
       expect(transport.uri?.queryParameters['categories'], '["sponsor"]');
       expect(transport.uri?.queryParameters['cid'], '42');
       expect(
@@ -21,6 +22,31 @@ void main() {
         isNot(contains('cookie')),
       );
       expect(transport.timeout, const Duration(seconds: 8));
+    },
+  );
+  test(
+    'custom server keeps its scheme, port and encoded path prefix',
+    () async {
+      final transport = _Transport(200, [_row()]);
+      final segments = await SponsorBlockClient(transport).segments(
+        'BV123',
+        '42',
+        categories: ['sponsor'],
+        serverUrl: Uri.parse('http://[::1]:8000/sponsor%20block/'),
+      );
+      expect(segments, hasLength(1));
+      final uri = transport.uri!;
+      expect(uri.toString(), startsWith('http://[::1]:8000/sponsor%20block/'));
+      expect(uri.pathSegments, ['sponsor block', 'api', 'skipSegments']);
+      expect(uri.queryParameters, {
+        'videoID': 'BV123',
+        'cid': '42',
+        'categories': '["sponsor"]',
+      });
+      expect(
+        transport.headers.keys.map((key) => key.toLowerCase()),
+        isNot(anyElement(isIn(['cookie', 'authorization']))),
+      );
     },
   );
   test(

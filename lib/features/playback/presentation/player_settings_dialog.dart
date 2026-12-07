@@ -9,6 +9,7 @@ import '../../../shared/ui/playback_rate_options_setting.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/player_controls_mode_setting.dart';
+import '../../../shared/ui/sponsor_block_server_setting.dart';
 import '../../../shared/ui/system_font_picker.dart';
 import '../../settings/application/settings_controller.dart';
 import '../../settings/domain/app_settings.dart';
@@ -564,6 +565,12 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                             },
                           ),
                         ),
+                        SponsorBlockServerSetting(
+                          serverUrl: s.sponsorBlockServerUrl,
+                          onChanged: (value) => _update(
+                            (c) => c.copyWith(sponsorBlockServerUrl: value),
+                          ),
+                        ),
                         _slider(
                           '跳过按钮底部距离',
                           s.sponsorBlockBottomPadding,
@@ -595,7 +602,7 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                         const Padding(
                           padding: EdgeInsets.all(16),
                           child: Text(
-                            '开启后向 bsbsb.top 查询当前 BV / CID 的社区片段。不会传递账号 Cookie，不上报跳过次数，也不提交片段。手动回看已跳过片段时不会反复自动跳过。',
+                            '开启后向所选服务器查询当前 BV / CID 的社区片段。不会传递账号 Cookie，不上报跳过次数，也不提交片段。手动回看已跳过片段时不会反复自动跳过。',
                           ),
                         ),
                       ],

@@ -119,6 +119,7 @@ void main() {
           danmakuBlockedWords: ['blocked'],
           subtitlesEnabled: true,
           sponsorBlockMode: SponsorBlockMode.disabled,
+          sponsorBlockServerUrl: 'https://example.com/sponsor',
           sponsorBlockBottomPadding: 40,
           sponsorBlockCategories: [],
           shortcuts: const ShortcutSettings.defaults()

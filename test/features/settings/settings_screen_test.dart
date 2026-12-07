@@ -1356,7 +1356,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(slider).value, 240);
     });
-    testWidgets('sponsor button distance saves 240 px (player: $inPlayer)', (
+    testWidgets('sponsor distance and server save (player: $inPlayer)', (
       tester,
     ) async {
       final repository = _SettingsRepository();
@@ -1384,6 +1384,40 @@ void main() {
         await tester.tap(find.text('空降设置'));
         await tester.pumpAndSettle();
       }
+      final serverTile = find.widgetWithText(ListTile, '服务器 URL');
+      await tester.ensureVisible(serverTile);
+      await tester.pumpAndSettle();
+      expect(find.text('使用默认服务器'), findsOneWidget);
+      await tester.tap(serverTile);
+      await tester.pumpAndSettle();
+
+      final dialog = find.widgetWithText(AlertDialog, '空降助手服务器');
+      final field = find.descendant(
+        of: dialog,
+        matching: find.byType(TextFormField),
+      );
+      final save = find.widgetWithText(FilledButton, '保存');
+      await tester.enterText(field, 'example.com');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('请输入有效的 HTTP 或 HTTPS 地址'), findsOneWidget);
+      expect(repository.settings.sponsorBlockServerUrl, isEmpty);
+
+      const customUrl = 'https://example.com/sponsor';
+      await tester.enterText(field, '$customUrl/');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repository.settings.sponsorBlockServerUrl, customUrl);
+      expect(find.text(customUrl), findsOneWidget);
+
+      await tester.tap(serverTile);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(repository.settings.sponsorBlockServerUrl, isEmpty);
+      expect(find.text('使用默认服务器'), findsOneWidget);
+
       final slider = find.byWidgetPredicate(
         (widget) => widget is Slider && widget.max == 240,
       );

@@ -6772,6 +6772,46 @@ void main() {
     },
   );
 
+  test('changing sponsor server replaces the in-flight query for the current video', () async {
+    final engine = _FakeEngine();
+    final sponsor = _FakeSponsor();
+    final session = PlaybackSession(
+      engine: engine,
+      repository: _FakeRepository(autoResolve: true),
+      progress: _FakeProgress(),
+      accountScope: () => 'guest',
+      sponsorRepository: sponsor,
+    );
+    addTearDown(session.close);
+    final owner = Object();
+    session.attach(owner);
+    await session.activate(owner, _detail('one'), _part('one'));
+    expect(sponsor.serverUrls['one'], isNull);
+    final defaultRequest = sponsor.pending['one']!;
+    final defaultCancellation = sponsor.cancellations['one']!;
+
+    const customUrl = 'https://example.com/sponsor';
+    session.configureSettings(AppSettings(sponsorBlockServerUrl: customUrl));
+    expect(defaultCancellation.isCancelled, isTrue);
+    expect(sponsor.serverUrls['one'], Uri.parse(customUrl));
+    defaultRequest.complete([_sponsorSegment]);
+    await _flush();
+    expect(session.sponsorSegments, isEmpty);
+    expect(session.sponsorLoading, isTrue);
+
+    sponsor.pending['one']!.complete([_sponsorSegment]);
+    await _flush();
+    expect(session.sponsorSegments, [_sponsorSegment]);
+    expect(session.sponsorLoading, isFalse);
+
+    session.configureSettings(const AppSettings.defaults());
+    expect(sponsor.serverUrls['one'], isNull);
+    expect(session.sponsorSegments, isEmpty);
+    sponsor.pending['one']!.complete(const []);
+    await _flush();
+    expect(engine.openedUris, hasLength(1));
+  });
+
   test(
     'PGC loads community segments using the selected real bvid and cid',
     () async {
@@ -9191,17 +9231,22 @@ final class _FakeSponsor implements SponsorRepository {
   final requestedVideos = <String, VideoId>{};
   final pending = <String, Completer<List<SponsorSegment>>>{};
   final requestedCategories = <String, List<String>>{};
+  final serverUrls = <String, Uri?>{};
+  final cancellations = <String, RequestCancellation>{};
   @override
   Future<List<SponsorSegment>> segments(
     VideoId video,
     String cid, {
     required List<String> categories,
+    Uri? serverUrl,
     required RequestCancellation cancellation,
   }) {
     final result = Completer<List<SponsorSegment>>();
     pending[cid] = result;
     requestedVideos[cid] = video;
     requestedCategories[cid] = List.of(categories);
+    serverUrls[cid] = serverUrl;
+    cancellations[cid] = cancellation;
     return result.future;
   }
 }

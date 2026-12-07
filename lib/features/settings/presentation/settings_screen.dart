@@ -17,6 +17,7 @@ import '../../../shared/ui/player_controls_mode_setting.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/playback_rate_options_setting.dart';
+import '../../../shared/ui/sponsor_block_server_setting.dart';
 import '../application/settings_controller.dart';
 import '../application/app_update_controller.dart';
 import '../domain/app_update.dart';
@@ -1096,13 +1097,20 @@ final class _SettingsCategoryPageState
                       if (widget.category == SettingsCategory.sponsorBlock)
                         _section('空降助手', [
                           const Text(
-                            '开启后向第三方 bsbsb.top 查询当前视频片段，不传账号。默认手动提示并选中全部类别，也可关闭或改为自动跳过。',
+                            '开启后向所选服务器查询当前视频片段，不传账号。默认手动提示并选中全部类别，也可关闭或改为自动跳过。',
                           ),
                           _choices('工作模式', s.sponsorBlockMode, const {
                             SponsorBlockMode.disabled: '关闭',
                             SponsorBlockMode.manual: '手动提示',
                             SponsorBlockMode.automatic: '自动跳过',
                           }, controller.setSponsorBlockMode),
+                          SponsorBlockServerSetting(
+                            serverUrl: s.sponsorBlockServerUrl,
+                            contentPadding: EdgeInsets.zero,
+                            onChanged: (value) => _save(
+                              () => controller.setSponsorBlockServerUrl(value),
+                            ),
+                          ),
                           _slider(
                             '跳过按钮底部距离',
                             s.sponsorBlockBottomPadding,

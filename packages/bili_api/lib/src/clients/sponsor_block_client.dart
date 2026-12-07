@@ -12,18 +12,24 @@ final class SponsorBlockClient {
     String bvid,
     String cid, {
     required List<String> categories,
+    Uri? serverUrl,
     ApiCancellation? cancellation,
   }) async {
     if (cancellation?.isCancelled ?? false) {
       throw const ApiFailure(ApiFailureCategory.cancelled, 'sponsor.segments');
     }
     if (categories.isEmpty) return const [];
+    final server = serverUrl ?? Uri.https('bsbsb.top');
+    final pathPrefix = server.path.replaceFirst(RegExp(r'/+$'), '');
     final response = await transport.get(
-      Uri.https('bsbsb.top', '/api/skipSegments', {
-        'videoID': bvid,
-        'cid': cid,
-        'categories': jsonEncode(categories.take(16).toList()),
-      }),
+      server.replace(
+        path: '$pathPrefix/api/skipSegments',
+        queryParameters: {
+          'videoID': bvid,
+          'cid': cid,
+          'categories': jsonEncode(categories.take(16).toList()),
+        },
+      ),
       headers: const {'origin': 'bilisail', 'x-ext-version': '0.1.0'},
       timeout: const Duration(seconds: 8),
       cancellation: cancellation,

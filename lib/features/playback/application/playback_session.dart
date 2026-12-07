@@ -2409,6 +2409,7 @@ class PlaybackSession extends ChangeNotifier {
       }
       if (previous.autoSkipPgcIntroOutro != _settings.autoSkipPgcIntroOutro ||
           previous.sponsorBlockMode != _settings.sponsorBlockMode ||
+          previous.sponsorBlockServerUrl != _settings.sponsorBlockServerUrl ||
           previous.sponsorBlockCategories.join(',') !=
               _settings.sponsorBlockCategories.join(',')) {
         unawaited(_loadSponsorSegments());
@@ -2460,6 +2461,9 @@ class PlaybackSession extends ChangeNotifier {
         video.summary.id,
         selected.cid,
         categories: _settings.sponsorBlockCategories,
+        serverUrl: _settings.sponsorBlockServerUrl.isEmpty
+            ? null
+            : Uri.parse(_settings.sponsorBlockServerUrl),
         cancellation: token,
       );
       if (_disposed || token.isCancelled || generation != _generation) return;

@@ -264,7 +264,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 73);
+        expect(snapshot['schemaVersion'], 74);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -943,6 +943,44 @@ void main() {
     },
   );
   test(
+    'sponsor server URL falls back for old and invalid snapshots and reloads',
+    () async {
+      expect((await repository.load()).sponsorBlockServerUrl, isEmpty);
+      for (final invalid in [
+        null,
+        7,
+        'example.com',
+        'ftp://example.com',
+        'https://',
+        'https://user@example.com',
+        'https://example.com:99999',
+        'https://example.com?key=value',
+        'https://example.com#fragment',
+      ]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 73,
+            'theme': 'dark',
+            'sponsorBlockServerUrl': ?invalid,
+          }),
+        );
+        final loaded = await repository.load();
+        expect(loaded.sponsorBlockServerUrl, isEmpty, reason: '$invalid');
+        expect(loaded.theme, AppThemePreference.dark);
+      }
+      final settings = await repository.load();
+      await repository.save(
+        settings.copyWith(
+          sponsorBlockServerUrl: '  http://localhost:8000/sponsor/  ',
+        ),
+      );
+      final reloaded = await SqliteSettingsRepository(database).load();
+      expect(reloaded.sponsorBlockServerUrl, 'http://localhost:8000/sponsor');
+      expect(reloaded.theme, AppThemePreference.dark);
+    },
+  );
+  test(
     'sponsor button distance migrates, normalizes and survives reload',
     () async {
       expect((await repository.load()).sponsorBlockBottomPadding, 120);
@@ -1466,7 +1504,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 73,
+        'schemaVersion': 74,
         'font': 'douyinSans',
       });
 

@@ -31,6 +31,7 @@ abstract interface class SponsorRepository {
     VideoId video,
     String cid, {
     required List<String> categories,
+    Uri? serverUrl,
     required RequestCancellation cancellation,
   });
 }
