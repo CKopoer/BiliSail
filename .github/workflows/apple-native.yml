@@ -83,7 +83,7 @@ jobs:
           repository: mpv-player/mpv
           ref: 41f6a645068483470267271e1d09966ca3b9f413
           path: mpv
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: slice-*
           path: downloads
