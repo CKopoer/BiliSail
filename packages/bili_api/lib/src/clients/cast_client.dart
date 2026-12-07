@@ -42,6 +42,7 @@ final class CastClient {
     required bool episode,
     required int quality,
     String? accessToken,
+    bool cloudTv = false,
     ApiRequestContext? context,
   }) async {
     if (![
@@ -61,7 +62,9 @@ final class CastClient {
       'is_proj': '1',
       'mobi_app': 'android',
       'platform': 'android',
-      'protocol': '0',
+      'protocol': '1',
+      'fnver': '0',
+      'fnval': '130',
       if (accessToken != null && accessToken.isNotEmpty) ...{
         'access_key': accessToken,
         'mobile_access_key': accessToken,
@@ -92,59 +95,67 @@ final class CastClient {
     return ApiCastPlayInfo(
       uri: uri,
       quality: actualQuality,
-      qualities: _qualities(data, actualQuality),
+      qualities: _qualities(
+        data,
+        actualQuality,
+        requested: quality,
+        signedIn: accessToken?.isNotEmpty == true,
+        cloudTv: cloudTv,
+      ),
       duration: duration,
     );
   }
 }
 
-Map<int, String> _qualities(Map<String, Object?> data, int? actualQuality) {
-  final accepted = <int, String>{};
-  final descriptions = data['accept_description'];
-  final structuredLabels = <int, String>{};
+Map<int, String> _qualities(
+  Map<String, Object?> data,
+  int? actual, {
+  required int requested,
+  required bool signedIn,
+  required bool cloudTv,
+}) {
+  final options = <int, String>{};
   final formats = data['support_formats'];
   if (formats is List) {
     for (final format in formats.take(32).whereType<Map<String, Object?>>()) {
-      final quality = _quality(format['quality']);
-      if (quality == null) continue;
-      structuredLabels[quality] =
-          _label(format['new_description']) ??
-          _label(format['description']) ??
-          _label(format['display_desc']) ??
-          '$quality';
+      final qn = _quality(format['quality']);
+      if (qn != null) {
+        options[qn] =
+            _label(format['new_description']) ??
+            _label(format['display_desc']) ??
+            _label(format['description']) ??
+            '$qn';
+      }
+    }
+  } else if (data['accept_quality'] case final List qualities) {
+    final labels = data['accept_description'];
+    for (var i = 0; i < qualities.length && i < 32; i++) {
+      final qn = _quality(qualities[i]);
+      if (qn == null) continue;
+      options[qn] =
+          (labels is List && i < labels.length ? _label(labels[i]) : null) ??
+          '$qn';
     }
   }
-  final qualities = data['accept_quality'];
-  if (qualities is List) {
-    for (var index = 0; index < qualities.length && index < 32; index++) {
-      final quality = _quality(qualities[index]);
-      if (quality == null) continue;
-      final description = descriptions is List && index < descriptions.length
-          ? _label(descriptions[index])
-          : null;
-      accepted[quality] =
-          description ?? structuredLabels[quality] ?? '$quality';
-    }
-  }
-  if (qualities == null) accepted.addAll(structuredLabels);
-  final extras = data['qn_extras'];
-  if (extras is List) {
+  final actualLabel = options[actual];
+  if (data['qn_extras'] case final List extras) {
     for (final extra in extras.take(32).whereType<Map<String, Object?>>()) {
-      // Login and VIP flags describe requirements. The service checks the
-      // active account when negotiating the requested rendition.
-      if (extra['yst_only'] == true || extra['yst_only'] == 1) {
-        accepted.remove(_quality(extra['qn']));
+      if (_flag(extra['is_preview']) ||
+          !cloudTv && _flag(extra['yst_only']) ||
+          !signedIn &&
+              (_flag(extra['need_login']) || _flag(extra['need_vip']))) {
+        options.remove(_quality(extra['qn']));
       }
     }
   }
-  if (actualQuality != null) {
-    accepted.putIfAbsent(
-      actualQuality,
-      () => structuredLabels[actualQuality] ?? '$actualQuality',
-    );
+  if (actual != null) {
+    if (actual != requested) options.remove(requested);
+    options[actual] = actualLabel ?? '$actual';
   }
-  return Map.unmodifiable(accepted);
+  return Map.unmodifiable(options);
 }
+
+bool _flag(Object? value) => value == true || value == 1 || value == '1';
 
 String? _label(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
@@ -157,7 +168,14 @@ int? _int(Object? value) => switch (value) {
 
 int? _quality(Object? value) {
   final number = _int(value);
-  return number != null && number > 0 && number <= 30000 ? number : null;
+  return switch (number) {
+    160 => 32,
+    176 => 48,
+    192 => 64,
+    208 => 80,
+    final int qn when qn > 0 && qn <= 30000 => qn,
+    _ => null,
+  };
 }
 
 Duration? _duration(Object? value) {

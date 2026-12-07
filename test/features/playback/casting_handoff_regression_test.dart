@@ -158,7 +158,8 @@ void main() {
     const initial = Duration(minutes: 2);
     const target = Duration(minutes: 10);
     const nearestKeyframe = Duration(milliseconds: 119600);
-    var position = initial;
+    var position =
+        Duration.zero; // Receiver ignored the metadata start position.
     final seeks = <int>[];
     final media = FakeCastMedia()
       ..quality = 80
@@ -173,7 +174,12 @@ void main() {
     final controls = <String>[];
     final devices = DlnaCastRepository();
     final controller = CastingController(
-      request: const CastMediaRequest(aid: '170001', cid: '99', quality: 80),
+      request: const CastMediaRequest(
+        aid: '170001',
+        cid: '99',
+        quality: 80,
+        position: initial,
+      ),
       title: '云视听跳转回归',
       mediaRepository: media,
       deviceRepository: devices,
@@ -211,8 +217,8 @@ void main() {
               .innerText,
         );
         renditions.add(projection['qn'] as int);
+        expect(projection['seekTs'], initial.inSeconds);
         if (renditions.length > 1) {
-          expect(projection['seekTs'], initial.inSeconds);
           position = nearestKeyframe;
           reportPreviousPause = true;
           playerState = 4;
@@ -244,8 +250,14 @@ void main() {
       );
       await message.response.close();
     });
-    final handled = nva.take(4).asyncMap((socket) {
-      final command = ['Pause', 'Seek', 'Resume', 'Pause'][controls.length];
+    final handled = nva.take(5).asyncMap((socket) {
+      final command = [
+        'Seek',
+        'Pause',
+        'Seek',
+        'Resume',
+        'Pause',
+      ][controls.length];
       return _serveCloudSeek(
         socket,
         (seconds) {
@@ -300,7 +312,7 @@ void main() {
       await _waitForStatus(controller, () => !controller.isAwaitingTransport);
     }
     await handled;
-    expect(seeks, [target.inSeconds]);
+    expect(seeks, [initial.inSeconds, target.inSeconds]);
     expect(position, target);
     expect(controller.transport, CastingTransport.paused);
     expect(soapWrites, [
@@ -313,7 +325,7 @@ void main() {
     ]);
     expect(media.calls, 3);
     expect(renditions, [80, 64]);
-    expect(controls, ['Pause', 'Seek', 'Resume', 'Pause']);
+    expect(controls, ['Seek', 'Pause', 'Seek', 'Resume', 'Pause']);
   });
 
   for (final reportEnd in [true, false]) {

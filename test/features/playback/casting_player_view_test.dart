@@ -99,7 +99,10 @@ void main() {
       final h = CastingHarness();
       addTearDown(h.dispose);
       h.media.quality = 80;
-      h.media.qualities = options;
+      h.media.qualities = [
+        const CastQuality(quality: 112, label: '1080P+'),
+        ...options,
+      ];
       await h.controller.connect(castDevice('tv'));
       final uri = h.devices.media.single.uri;
       h.devices.status = CastRemoteStatus(
@@ -147,9 +150,12 @@ void main() {
       await tester.pump();
       expect(findMaterialTooltip('此设备未提供电视弹幕'), findsOneWidget);
       expect(find.text('1080P'), findsOneWidget);
+      h.media.quality =
+          64; // The service also downgrades the advertised 112 to 64.
       await tester.tap(find.text('1080P'));
       await tester.pumpAndSettle();
-      h.media.quality = 64;
+      expect(find.text('1080P+'), findsNothing);
+      expect(h.media.requests.map((r) => r.quality), [80, 112, 64]);
       await tester.tap(find.widgetWithText(CheckedPopupMenuItem<int>, '720P'));
       await tester.pumpAndSettle();
       expect(h.media.requests.last.quality, 64);

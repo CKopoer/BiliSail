@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/playback/application/casting_controller.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
@@ -49,13 +50,80 @@ void main() {
       );
       addTearDown(h.dispose);
       await h.controller.connect(castDevice('tv', bilibili: true));
-      expect(h.controller.position, const Duration(seconds: 15));
+      expect(h.controller.position, isNull);
       expect(h.controller.confirmedPosition, isNull);
       expect(
         h.devices.media.single.request.position,
         const Duration(seconds: 15),
       );
       expect(h.devices.calls, ['set:tv', 'play:tv', 'danmaku:tv:true']);
+    },
+  );
+
+  for (final honorsMetadata in [true, false]) {
+    testWidgets(
+      'cloud start follows the TV clock and restores once if needed ($honorsMetadata)',
+      (tester) async {
+        final h = _PollingHarness(tester);
+        addTearDown(h.dispose);
+        h.localRequest = h.localRequest.copyWith(
+          position: const Duration(seconds: 32),
+        );
+        await h.controller.connect(castDevice('tv', bilibili: true));
+        expect(h.controller.position, isNull);
+        h.devices.status = _playing(0, canSeek: true);
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.position, Duration.zero);
+        final start = honorsMetadata ? 32 : 1;
+        h.devices.status = _playing(start, canSeek: true);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(h.controller.isSeeking, isFalse);
+        expect(h.controller.position, Duration(seconds: start));
+        h.devices.status = _playing(honorsMetadata ? 33 : 2, canSeek: true);
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          h.controller.position,
+          Duration(seconds: honorsMetadata ? 33 : 2),
+        );
+        h.devices.status = _playing(33, canSeek: true);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.controller.position, const Duration(seconds: 33));
+        expect(
+          h.devices.calls.where((c) => c.startsWith('seek:')),
+          honorsMetadata ? isEmpty : ['seek:tv:32000'],
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'a manual seek supersedes startup and foreign players never receive it',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      h.localRequest = h.localRequest.copyWith(
+        position: const Duration(seconds: 32),
+      );
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _remoteStatus(
+        CastTransportState.playing,
+        1,
+        seek: true,
+        uri: Uri.parse('https://cdn.example/previous'),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.position, isNull);
+      h.devices.status = _playing(0, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      await h.controller.seek(const Duration(seconds: 20));
+      h.devices.status = _playing(20, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.devices.calls.where((c) => c.startsWith('seek:')), [
+        'seek:tv:20000',
+      ]);
+      expect(h.controller.position, const Duration(seconds: 20));
     },
   );
 
@@ -561,12 +629,48 @@ void main() {
       await h.controller.connect(castDevice('a'));
       expect(h.devices.calls, ['set:a', 'play:a', 'seek:a:18000']);
       expect(h.localPauses, 1);
-      expect(h.controller.position, const Duration(seconds: 18));
+      expect(h.controller.position, isNull);
       expect(h.controller.confirmedPosition, isNull);
     } finally {
       h.dispose();
     }
   });
+
+  testWidgets(
+    'menu probes retry transient failures and cache only this handoff',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      h.media.quality = 80;
+      h.media.qualities = _qualities;
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      final failure = h.media.pending = Completer<Uri>();
+      final first = h.controller.availableQualities();
+      failure.completeError(
+        const AppFailure(AppFailureKind.timeout, 'timeout'),
+      );
+      expect((await first).map((q) => q.quality), [80]);
+      expect(h.controller.message, contains('重试'));
+      h.media.pending = null;
+      h.media.quality = 64;
+      expect((await h.controller.availableQualities()).map((q) => q.quality), [
+        80,
+        64,
+      ]);
+      expect(h.controller.message, isNull);
+      await h.controller.availableQualities();
+      expect(h.media.calls, 3);
+      expect(h.devices.calls.where((c) => c == 'set:tv'), hasLength(1));
+      await h.controller.replaceMedia(_nextRequest, '下一集');
+      final pending = h.media.pending = Completer<Uri>();
+      final stale = h.controller.availableQualities();
+      final probe = h.media.token;
+      await h.controller.control(CastCommand.stop);
+      expect(probe?.isCancelled, isTrue);
+      pending.complete(_castUri);
+      expect(await stale, isEmpty);
+    },
+  );
 
   testWidgets('direct quality reload preserves remote position and pause', (
     tester,

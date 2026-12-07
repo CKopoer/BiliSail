@@ -90,6 +90,7 @@ final class ApiCastMediaRepository implements CastMediaRepository {
         episode: request.episodeId != null,
         quality: request.quality,
         accessToken: token,
+        cloudTv: includeReceiverDanmaku,
         context: context,
       );
       return CastMedia(

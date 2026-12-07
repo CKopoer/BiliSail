@@ -34,6 +34,7 @@ class CastingPlayerView extends StatefulWidget {
 
 class _CastingPlayerViewState extends State<CastingPlayerView> {
   ModalRoute<void>? _episodesRoute;
+  bool _checkingQualities = false;
 
   @override
   void dispose() {
@@ -238,42 +239,77 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
     );
   }
 
+  String _qualityLabel(CastQuality item) =>
+      !controller.request.isLive && item.label == '${item.quality}'
+      ? playbackQualityLabel(item.quality)
+      : item.label;
+
+  Future<void> _openQualities(BuildContext anchor) async {
+    final remote = controller;
+    final generation = remote.generation;
+    final overlay =
+        Navigator.of(anchor).overlay!.context.findRenderObject() as RenderBox;
+    setState(() => _checkingQualities = true);
+    try {
+      final options = await remote.availableQualities();
+      if (!anchor.mounted ||
+          controller != remote ||
+          generation != remote.generation ||
+          options.isEmpty ||
+          ModalRoute.of(anchor)?.isCurrent == false) {
+        return;
+      }
+      setState(() => _checkingQualities = false);
+      final box = anchor.findRenderObject() as RenderBox;
+      final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
+      final value = await showMenu<int>(
+        context: anchor,
+        position: RelativeRect.fromRect(
+          origin & box.size,
+          Offset.zero & overlay.size,
+        ),
+        items: [
+          for (final item in options)
+            CheckedPopupMenuItem(
+              value: item.quality,
+              checked: item.quality == remote.quality,
+              child: Text(_qualityLabel(item)),
+            ),
+        ],
+      );
+      if (value != null &&
+          mounted &&
+          controller == remote &&
+          generation == remote.generation) {
+        await remote.changeQuality(value);
+      }
+    } finally {
+      if (mounted && _checkingQualities) {
+        setState(() => _checkingQualities = false);
+      }
+    }
+  }
+
   Widget _qualityMenu(ThemeData theme) {
-    final options = controller.qualities;
     final quality = controller.quality;
-    String labelFor(CastQuality item) =>
-        !controller.request.isLive && item.label == '${item.quality}'
-        ? playbackQualityLabel(item.quality)
-        : item.label;
-    final selected = options
+    final selected = controller.qualities
         .where((item) => item.quality == quality)
         .firstOrNull;
-    final enabled = ready && controller.canChangeQuality;
-    final generation = controller.generation;
-    return PopupMenuButton<int>(
-      tooltip: '投屏清晰度',
-      enabled: enabled,
-      onSelected: (value) {
-        if (mounted && generation == controller.generation) {
-          unawaited(controller.changeQuality(value));
-        }
-      },
-      itemBuilder: (_) => [
-        for (final item in options)
-          CheckedPopupMenuItem(
-            value: item.quality,
-            checked: item.quality == quality,
-            child: Text(labelFor(item)),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-        child: Text(
-          selected == null
-              ? (quality == null ? '清晰度' : playbackQualityLabel(quality))
-              : labelFor(selected),
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: enabled ? theme.colorScheme.primary : theme.disabledColor,
+    final enabled = ready && controller.canChangeQuality && !_checkingQualities;
+    return Builder(
+      builder: (anchor) => Tooltip(
+        message: '投屏清晰度',
+        child: TextButton(
+          onPressed: enabled ? () => _openQualities(anchor) : null,
+          child: Text(
+            _checkingQualities
+                ? '正在确认画质…'
+                : selected == null
+                ? (quality == null ? '清晰度' : playbackQualityLabel(quality))
+                : _qualityLabel(selected),
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: enabled ? theme.colorScheme.primary : theme.disabledColor,
+            ),
           ),
         ),
       ),

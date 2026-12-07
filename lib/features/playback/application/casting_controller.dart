@@ -241,6 +241,7 @@ class CastingController extends ChangeNotifier {
 
   void _clearHandoff() {
     _advance?.cancel();
+    _handoff?.qualityCheck?.cancel();
     _handoff?.clearSeek();
     _handoff?.clearTransport();
     _handoff = null;
@@ -358,6 +359,81 @@ class CastingController extends ChangeNotifier {
     });
   }
 
+  /// Check advertised VOD renditions only when the remote menu is opened.
+  Future<List<CastQuality>> availableQualities() async {
+    final current = _handoff;
+    if (current == null || !_current) return const [];
+    if (current.request.isLive) return current.qualities;
+    final token = RequestCancellation();
+    current.qualityCheck?.cancel();
+    current.qualityCheck = token;
+    final candidates = current.qualities
+        .where(
+          (option) =>
+              option.quality != current.quality &&
+              !current.qualityAvailability.containsKey(option.quality),
+        )
+        .toList();
+    var incomplete = false;
+    final deadline = Timer(const Duration(seconds: 8), () {
+      incomplete = true;
+      token.cancel();
+    });
+    Future<void> check(CastQuality option) async {
+      try {
+        final resolved = await mediaRepository.resolve(
+          current.request.copyWith(quality: option.quality),
+          includeReceiverDanmaku: current.media.receiverDanmaku,
+          cancellation: token,
+        );
+        if (_accept(token)) {
+          current.qualityAvailability[option.quality] =
+              resolved.quality == option.quality;
+        }
+      } on AppFailure catch (error) {
+        if (!_accept(token)) return;
+        if (error.kind == AppFailureKind.permission ||
+            error.kind == AppFailureKind.playback ||
+            error.kind == AppFailureKind.notFound) {
+          current.qualityAvailability[option.quality] = false;
+        } else {
+          incomplete = true;
+        }
+      } catch (_) {
+        incomplete = true;
+      }
+    }
+
+    try {
+      // Bound concurrent signed reads, independently of television controls.
+      for (var i = 0; i < candidates.length && _accept(token); i += 2) {
+        await Future.wait(candidates.skip(i).take(2).map(check));
+      }
+      if (!_current ||
+          !identical(current, _handoff) ||
+          !identical(token, current.qualityCheck)) {
+        return const [];
+      }
+      const retryMessage = '部分投屏清晰度未能确认，可重新打开菜单重试';
+      if (incomplete) {
+        _message = retryMessage;
+      } else if (_message == retryMessage) {
+        _message = null;
+      }
+      return [
+        for (final option in current.qualities)
+          if (option.quality == current.quality ||
+              current.qualityAvailability[option.quality] == true)
+            option,
+      ];
+    } finally {
+      deadline.cancel();
+      token.cancel();
+      if (identical(token, current.qualityCheck)) current.qualityCheck = null;
+      _notify();
+    }
+  }
+
   Future<void> changeQuality(int quality) async {
     final current = _handoff;
     if (current == null ||
@@ -375,6 +451,7 @@ class CastingController extends ChangeNotifier {
       if (!_accept(token)) return false;
       if (media.quality == current.quality &&
           (media.quality != null || media.uri == current.media.uri)) {
+        current.qualityAvailability.remove(quality);
         _message = '投屏源未提供所选清晰度，已保留当前画质';
         return false;
       }
@@ -475,11 +552,10 @@ class CastingController extends ChangeNotifier {
     if (!request.isLive && request.position > Duration.zero) {
       try {
         if (media.receiverDanmaku) {
-          // Cloud TV consumes the initial position from its direct metadata.
-          // A second seek while it is opening the stream can reset that seek.
-          _watchSeek(current, _CastConfirmation(request.position));
+          // Metadata is a request. The first television clock owns the slider.
+          current.resumeRequestedAt = _now();
         } else {
-          await _seekTo(current, request.position, token);
+          await _sendSeek(current, request.position, token);
         }
       } catch (_) {
         if (_accept(token)) {
@@ -530,6 +606,7 @@ class CastingController extends ChangeNotifier {
       return;
     }
     await _run((token) async {
+      current.resumeRequestedAt = null;
       current.writingSeek = true;
       try {
         var target = position;
@@ -560,19 +637,25 @@ class CastingController extends ChangeNotifier {
     _notify();
     try {
       if (!_accept(token) || !identical(_handoff, current)) return;
-      await deviceRepository.seek(
-        current.device,
-        target,
-        media: current.media,
-        nvaOnly: current.nvaSeekOnly,
-        cancellation: token,
-      );
+      await _sendSeek(current, target, token);
       if (_accept(token)) _watchSeek(current, pending);
     } catch (_) {
       if (identical(current.pendingSeek, pending)) current.clearSeek();
       rethrow;
     }
   }
+
+  Future<void> _sendSeek(
+    _CastHandoff current,
+    Duration target,
+    RequestCancellation token,
+  ) => deviceRepository.seek(
+    current.device,
+    target,
+    media: current.media,
+    nvaOnly: current.nvaSeekOnly,
+    cancellation: token,
+  );
 
   void _watchSeek(_CastHandoff current, _CastConfirmation<Duration> pending) {
     current.pendingSeek = pending;
@@ -777,6 +860,15 @@ class CastingController extends ChangeNotifier {
         await control(CastCommand.pause);
         return;
       }
+      if (current.resumeRequestedAt case final requestedAt?
+          when identical(current, _handoff) && !current.pauseOnStart) {
+        await _restoreStartPosition(
+          current,
+          status,
+          matches == true,
+          requestedAt,
+        );
+      }
     } on AppFailure catch (error) {
       if (_accept(token) && error.kind != AppFailureKind.cancelled) {
         _statusReadFailed(current);
@@ -814,6 +906,54 @@ class CastingController extends ChangeNotifier {
         if (identical(_advance, advance)) _advance = null;
       }
     }
+  }
+
+  Future<void> _restoreStartPosition(
+    _CastHandoff current,
+    CastRemoteStatus status,
+    bool matches,
+    Duration requestedAt,
+  ) async {
+    final elapsed = _now() - requestedAt;
+    if (elapsed > const Duration(minutes: 1) ||
+        current.transport == CastingTransport.stopped ||
+        current.transport == CastingTransport.ended) {
+      current.resumeRequestedAt = null;
+      return;
+    }
+    final position = status.position;
+    final duration = status.duration ?? current.duration;
+    final playing = status.transport == CastTransportState.playing;
+    if (!matches ||
+        status.avTransportSlotCleared ||
+        position == null ||
+        duration == null ||
+        !playing && status.transport != CastTransportState.paused) {
+      return;
+    }
+    final target = Duration(seconds: current.request.position.inSeconds);
+    const precision = Duration(seconds: 1);
+    if (target + const Duration(seconds: 3) >= duration ||
+        position >= target - precision &&
+            position <=
+                target + precision + elapsed * current.maximumExpectedRate) {
+      current.resumeRequestedAt = null;
+      return;
+    }
+    // A playing clock above zero means the receiver has opened the stream.
+    // A paused player can stay at zero indefinitely and is already seekable.
+    if (!status.canSeek || playing && position == Duration.zero) {
+      current.clockCandidate = (position: target, at: _now());
+      return;
+    }
+    current.resumeRequestedAt = null;
+    await _run((token) async {
+      current.needsForwardProgress = true;
+      await _sendSeek(current, target, token);
+      if (!_accept(token)) return false;
+      current.clockCandidate = (position: target, at: _now());
+      return true;
+    });
   }
 
   void _statusReadFailed(_CastHandoff current) {
@@ -1145,22 +1285,14 @@ class CastingController extends ChangeNotifier {
           position < wireTarget - precision) {
         return null;
       }
-      if (previous == null) {
-        // A new rendition starts from the handoff metadata. It has no prior
-        // sample of its own to compare with the first reported keyframe.
-        if (position == Duration.zero || target != current.request.position) {
-          return null;
-        }
-      } else {
-        if (observedAt == null) return null;
-        final oldAdvance = current.intendsPlay
-            ? (now - observedAt) * current.maximumExpectedRate
-            : Duration.zero;
-        if (target > previous
-            ? position <= previous + oldAdvance + precision
-            : position >= previous - precision) {
-          return null;
-        }
+      if (previous == null || observedAt == null) return null;
+      final oldAdvance = current.intendsPlay
+          ? (now - observedAt) * current.maximumExpectedRate
+          : Duration.zero;
+      if (target > previous
+          ? position <= previous + oldAdvance + precision
+          : position >= previous - precision) {
+        return null;
       }
     }
     current.clearSeek();
@@ -1288,7 +1420,14 @@ final class _CastHandoff {
   final String title;
   CastMediaRequest get request => media.request;
   int? get quality => media.quality;
-  List<CastQuality> get qualities => media.qualities;
+  RequestCancellation? qualityCheck;
+  final qualityAvailability = <int, bool>{};
+  List<CastQuality> get qualities => qualityAvailability.isEmpty
+      ? media.qualities
+      : [
+          for (final option in media.qualities)
+            if (qualityAvailability[option.quality] != false) option,
+        ];
   // Nirvana metadata requests a rate, but the receiver can still play at 1x.
   // Use the larger rate to bound samples, never to predict completion.
   double get maximumExpectedRate {
@@ -1306,7 +1445,7 @@ final class _CastHandoff {
       ? false
       : pendingTransport != null || intendsPlay;
   bool sawPlayback = false;
-  Duration? awaitingStartUntil, queuedSeek;
+  Duration? awaitingStartUntil, resumeRequestedAt, queuedSeek;
   ({Uri uri, Duration until})? replacedStream;
   ({Duration position, Duration at})? clockCandidate;
   bool writingSeek = false, pauseOnStart = false, nvaSeekOnly = false;
