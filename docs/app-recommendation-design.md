@@ -2,7 +2,7 @@
 
 日期：2026-10-27。承接[推荐流设置](recommendation-settings-design.md)，本轮接入 App 来源、独立 buvid、可选 App 授权和服务端反馈，保留原 Web 来源及已保存设置。
 
-推荐请求、扫码和 Neuron 曝光／点击统一使用 Android 手机版。App 推荐请求列数可选 1、2、3、4，默认 2。切换请求列数从首屏重新加载。切换本地封面比例时保留当前列表及分页锚点。[封面实测](validation/shared-video-cards.md#android-手机版推荐封面) · [统一登录](unified-login-design.md)
+推荐请求、扫码和 Neuron 曝光／点击统一使用 Android 手机版。App 推荐请求列数可选 1、2、3、4，默认 4。切换请求列数从首屏重新加载。切换本地封面比例时保留当前列表及分页锚点。[封面实测](validation/shared-video-cards.md#android-手机版推荐封面) · [统一登录](unified-login-design.md)
 
 2026-11-16 后续实施：flush 与官方首卡锚点一起传递，统一与 HD 凭据匹配的 profile；Android 读取公开设备事实，其他平台使用固定参考。推荐 trackid 经有界内存引用和播放会话传到既有 Web 心跳，无新增曝光上报。见[请求与播放归因修正](validation/app-recommendation-alignment-2026-11-16.md)。
 

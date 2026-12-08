@@ -73,7 +73,7 @@ void main() {
       );
     }
     expect((await mobile.load()).recommendations.keepPrevious, isTrue);
-    expect((await mobile.load()).recommendations.appColumn, 2);
+    expect((await mobile.load()).recommendations.appColumn, 4);
     for (final column in [1, 2, 3, 4]) {
       await repository.save(
         AppSettings(recommendations: RecommendationSettings(appColumn: column)),
@@ -82,7 +82,7 @@ void main() {
     }
     for (final invalid in <Object?>[null, '1', 1.0, false, -1, 0, 5]) {
       final restored = RecommendationSettings.fromJson({'appColumn': invalid});
-      expect(restored.appColumn, 2);
+      expect(restored.appColumn, 4);
     }
     expect(
       const RecommendationSettings.defaults().source,
@@ -231,13 +231,13 @@ void main() {
         for (final column in [1, 2, 3, 4]) {
           expect(tester.widget<ChoiceChip>(choice(column)).onSelected, isNull);
         }
-        expect(tester.widget<ChoiceChip>(choice(2)).selected, isTrue);
+        expect(tester.widget<ChoiceChip>(choice(4)).selected, isTrue);
         await tester.tap(find.widgetWithText(ChoiceChip, 'App 推荐'));
         await tester.pumpAndSettle();
         repository.failSave = failSave;
         await tester.tap(choice(3));
         await tester.pumpAndSettle();
-        final selectedColumn = failSave ? 2 : 3;
+        final selectedColumn = failSave ? 4 : 3;
         expect(repository.value.recommendations.appColumn, selectedColumn);
         expect(tester.widget<ChoiceChip>(choice(3)).selected, !failSave);
         final desktop = find.widgetWithText(ChoiceChip, '桌面端 / PC');
@@ -289,7 +289,7 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
-          expect(repository.value.recommendations.appColumn, 2);
+          expect(repository.value.recommendations.appColumn, 4);
           expect(
             repository.value.recommendations.openStoryCardsInFeed,
             isFalse,

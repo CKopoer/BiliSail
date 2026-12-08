@@ -323,7 +323,7 @@ void main() {
         ),
         cancellation: RequestCancellation(),
       );
-      expect(transport.uris.single.queryParameters['column'], '2');
+      expect(transport.uris.single.queryParameters['column'], '4');
       expect(transport.uris.single.queryParameters['idx'], '123');
       final video = page.items.single;
       expect(video.recommendationCard!.appReportFields, {

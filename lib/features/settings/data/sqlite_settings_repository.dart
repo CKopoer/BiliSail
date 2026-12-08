@@ -534,7 +534,7 @@ class SqliteSettingsRepository implements SettingsRepository {
       );
     }
 
-    // Older snapshots stored one mode per driver. Auto follows mpv's fallback order.
+    // Resolve old per-driver modes using the Auto order from those versions.
     final aaudio = modes[snapshot['aaudioPerformanceMode']];
     final audioTrack = modes[snapshot['audioTrackPerformanceMode']];
     final openSl = switch (snapshot['openSlPerformanceMode']) {

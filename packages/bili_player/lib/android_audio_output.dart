@@ -1,6 +1,6 @@
 /// Android PCM output selection. mpv tries the Auto list in order.
 enum AndroidAudioDriver {
-  auto('Auto', 'aaudio,opensles,audiotrack'),
+  auto('Auto', 'audiotrack,aaudio,opensles'),
   aaudio('AAudio', 'aaudio'),
   opensles('OpenSL ES', 'opensles'),
   audiotrack('AudioTrack', 'audiotrack');

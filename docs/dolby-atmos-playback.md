@@ -8,7 +8,9 @@
 
 播放器设置和全局播放设置共用「音频性能模式」，可选「系统默认」（初始值）、「低延迟」和「省电」。切换输出或由 Auto 回退到其他驱动时沿用同一选择。OpenSL ES 对这三档分别请求 `NONE`、`LATENCY` 和 `POWER_SAVING`。实时播放信息保留 OpenSL ES 的原生请求值和设备回报值。更改驱动或当前输出的性能模式时，mpv 重新打开音频输出。
 
-从旧版升级时，固定输出沿用该驱动保存的模式；Auto 按 AAudio、OpenSL ES、AudioTrack 的尝试顺序取首个有效旧值。旧版 OpenSL ES 的 `LATENCY` 和 `LATENCY_EFFECTS` 都归入「低延迟」。缺少有效值时使用「系统默认」。
+mpv 的 Auto 输出依次尝试 AudioTrack、AAudio、OpenSL ES。
+
+迁移旧版每驱动的性能模式时，固定输出沿用该驱动保存的模式。Auto 按旧版顺序 AAudio、OpenSL ES、AudioTrack 取首个有效值。旧版 OpenSL ES 的 `LATENCY` 和 `LATENCY_EFFECTS` 都归入「低延迟」。缺少有效值时使用「系统默认」。
 
 AudioTrack 的低延迟和省电通过 Android 8.0 起提供的 Builder 接口请求，仅用于 mpv 的 PCM 输出。接口不可用或按请求创建失败时使用原构造方式。AAudio 和 AudioTrack 的实际效果取决于系统、音轨格式和输出设备。Media3 成功接管 JOC 音轨时直接显示系统 AudioTrack，回退到 mpv 时应用普通音频偏好。[Android AudioTrack API](https://developer.android.com/reference/android/media/AudioTrack.Builder#setPerformanceMode(int))
 

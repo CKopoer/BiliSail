@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 extension AndroidAudioOutputDescriptions on AndroidAudioOutput {
   String get driverHint => switch (driver) {
-    AndroidAudioDriver.auto => '依次尝试 AAudio、OpenSL ES、AudioTrack。',
+    AndroidAudioDriver.auto => '依次尝试 AudioTrack、AAudio、OpenSL ES。',
     AndroidAudioDriver.opensles => '固定使用 OpenSL ES 输出。',
     AndroidAudioDriver.aaudio => '固定使用 Android 原生 AAudio 输出。',
     AndroidAudioDriver.audiotrack => '固定使用系统 AudioTrack 输出。',

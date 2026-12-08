@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('changing the driver or its active mode reloads once', () async {
     final properties = {
-      'ao': 'aaudio,opensles,audiotrack',
+      'ao': 'audiotrack,aaudio,opensles',
       'current-ao': 'opensles',
       'opensles-performance-mode': 'LATENCY',
       'aaudio-performance-mode': 'none',
@@ -114,7 +114,7 @@ void main() {
           expect(writes, isNot(contains('audio-spdif')));
           expect(
             values['ao'],
-            android ? 'aaudio,opensles,audiotrack' : 'opensles',
+            android ? 'audiotrack,aaudio,opensles' : 'opensles',
           );
           expect(values['hr-seek'], 'default');
           expect(values['hr-seek-framedrop'], 'yes');

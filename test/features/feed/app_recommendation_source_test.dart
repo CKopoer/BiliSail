@@ -41,7 +41,10 @@ void main() {
     container.dispose();
     await identity.events.close();
   });
-  Future<void> source(RecommendationSource value, {int column = 2}) async {
+  Future<void> source(
+    RecommendationSource value, {
+    int column = defaultAppRecommendationColumn,
+  }) async {
     await container
         .read(settingsControllerProvider.notifier)
         .setRecommendations(
@@ -208,14 +211,14 @@ void main() {
     'changing App columns discards pending pages and restarts pagination',
     () async {
       await source(RecommendationSource.app);
-      expect(feed.appRequests.last.column, 2);
+      expect(feed.appRequests.last.column, 4);
       complete('dual', cursor: '123');
       await container.pump();
 
       final load = controller.loadMore();
       final oldPage = feed.calls.last;
       expect(feed.appRequests.last.cursor, '123');
-      expect(feed.appRequests.last.column, 2);
+      expect(feed.appRequests.last.column, 4);
 
       await source(RecommendationSource.app, column: 3);
       expect(oldPage.cancellation.isCancelled, isTrue);

@@ -2,7 +2,7 @@
 
 2026-12-05 密码登录、短信登录和安全中心二次验证后的授权码交换统一使用 App 推荐的 Android 手机版身份。扫码继续使用专用扫码签名。升级时照常恢复已保存的 Cookie 和 App 凭据，新身份在下次主动使用密码或短信登录时生效。详见[密码／短信登录端点登记](validation/password-sms-app-login-2026-11-15.md#端点登记)。
 
-2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`。自 2026-12-06 起，`column` 可选 1、2（默认）、3、4。切换请求列数时从首屏重新加载。切换显示比例时沿用当前列表与服务端首卡游标。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
+2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`。`column` 可选 1、2、3、4，自 2026-12-09 起默认使用 4。切换请求列数时从首屏重新加载。切换显示比例时沿用当前列表与服务端首卡游标。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
 
 2026-11-24 课程（PUGV）以 Web Cookie 读取 `api.bilibili.com` 的 JSON 接口。`GET /pugv/view/web/season` 接受 `ep_id` 或 `season_id`，返回课程、章节及课时目录；`GET /pugv/player/web/playurl` 使用 `ep_id/cid/qn/fnver/fnval/fourk` 获取可播放的 DASH 音视频分轨。两者无 WBI、CSRF 或客户端翻页，沿用 25 秒总期限、账号 epoch、取消与有界读重试。课时时长以秒计，目录保留不可播项。每一课时的评论用 `oid=课时 ID, type=33`。登录账号沿用原有心跳设置和单次 CSRF POST，课程使用 `type=10, aid, cid, epid, sid`。课程与影视详情分开缓存，本地 SQLite v4 为课时新增可空列。
 

@@ -16,7 +16,7 @@ void main() {
     'OpenSL readback belongs to the active output, independent of the request',
     () async {
       final props = {
-        'ao': 'aaudio,opensles,audiotrack',
+        'ao': 'audiotrack,aaudio,opensles',
         'current-ao': 'opensles',
         'opensles-performance-mode': 'LATENCY',
         'current-opensles-performance-mode': 'NONE',
