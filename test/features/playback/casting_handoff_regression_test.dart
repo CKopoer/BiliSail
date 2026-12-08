@@ -328,6 +328,136 @@ void main() {
     expect(controls, ['Seek', 'Pause', 'Seek', 'Resume', 'Pause']);
   });
 
+  test('manual cloud episode switch keeps seeks on the selected player as old status arrives', () async {
+    final soap = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final nva = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final source = ValueNotifier(0);
+    final media = FakeCastMedia();
+    final devices = DlnaCastRepository();
+    final controller = CastingController(
+      request: const CastMediaRequest(aid: '170001', cid: '99', quality: 80),
+      title: '第一集',
+      mediaRepository: media,
+      deviceRepository: devices,
+      source: source,
+      isCurrent: () => true,
+      pauseLocal: () async {},
+      trackLifetime: (_) => () {},
+      pollInterval: const Duration(milliseconds: 100),
+    );
+    addTearDown(() async {
+      controller.dispose();
+      source.dispose();
+      await nva.close();
+      await soap.close(force: true);
+    });
+    var cid = 0;
+    var position = 0;
+    var reportOldPlayer = false;
+    var reportForeignPlayer = false;
+    String? firstUri, currentUri;
+    final played = <int>[];
+    final writes = <String>[];
+    soap.listen((message) async {
+      final xml = XmlDocument.parse(await utf8.decoder.bind(message).join());
+      final action = xml.rootElement.childElements.single.childElements.single;
+      final name = action.name.local;
+      if (!name.startsWith('Get')) writes.add(name);
+      if (name == 'SetAVTransportURI') {
+        currentUri = action.getElement('CurrentURI')!.innerText;
+        firstUri ??= currentUri;
+        final didl = XmlDocument.parse(
+          action.getElement('CurrentURIMetaData')!.innerText,
+        );
+        final description = didl.descendants
+            .whereType<XmlElement>()
+            .singleWhere((e) => e.name.local == 'longDescription');
+        cid = decodeCastProjection(description.innerText)['cid'] as int;
+        position = 2;
+      }
+      if (name == 'Play') played.add(cid);
+      // The cached AVTransport URI can lag behind the actual player.
+      final trackUri = reportOldPlayer || reportForeignPlayer
+          ? currentUri
+          : firstUri;
+      final reportedCid = reportForeignPlayer
+          ? 101
+          : (reportOldPlayer ? 99 : cid);
+      final playInfo = {
+        'cid': reportedCid,
+        'duration': reportOldPlayer ? 60000 : 100000,
+        'position': reportOldPlayer ? 60000 : position * 1000,
+        'playerStatus': reportOldPlayer ? 6 : 4,
+      };
+      final output = switch (name) {
+        'GetPositionInfo' =>
+          '<TrackURI>${XmlText(trackUri ?? '').toXmlString()}</TrackURI>',
+        'GetCurrentTransportActions' => '<Actions>Play,Stop</Actions>',
+        'GetPlayInfo' => '<Content>${jsonEncode(playInfo)}</Content>',
+        _ => '',
+      };
+      message.response.write(
+        '<Envelope><${name}Response>$output</${name}Response></Envelope>',
+      );
+      await message.response.close();
+    });
+    final seeks = <(int, int)>[];
+    final handled = nva
+        .take(1)
+        .asyncMap(
+          (socket) => _serveCloudSeek(socket, (seconds) {
+            seeks.add((cid, seconds));
+            position = seconds;
+          }, cid: cid),
+        )
+        .drain<void>();
+    await controller.connect(
+      _renderer(soap, enhanced: true, nvaPort: nva.port),
+    );
+    await _waitForStatus(controller, () => controller.canScrub);
+    media.pending = Completer<Uri>()
+      ..complete(Uri.https('cdn.example', '/second.mp4'));
+    expect(
+      await controller.replaceMedia(
+        const CastMediaRequest(aid: '170001', cid: '100', quality: 80),
+        '第二集',
+      ),
+      isTrue,
+    );
+    await _waitForStatus(controller, () => controller.canScrub);
+    reportOldPlayer = true;
+    final polled = Completer<void>();
+    void received() {
+      if (!polled.isCompleted) polled.complete();
+    }
+
+    controller.addListener(received);
+    await polled.future.timeout(const Duration(seconds: 5));
+    controller.removeListener(received);
+    expect(controller.isCasting, isTrue);
+    expect(controller.duration, const Duration(seconds: 100));
+    expect(controller.transport, CastingTransport.playing);
+    reportOldPlayer = false;
+    await controller.seek(const Duration(seconds: 94));
+    await _waitForStatus(
+      controller,
+      () => controller.confirmedPosition == const Duration(seconds: 94),
+    );
+    await handled;
+    expect(seeks, [(100, 94)]);
+    expect(played, [99, 100]);
+    expect(writes, [
+      'SetAVTransportURI',
+      'Play',
+      'SetDanmakuSwitch',
+      'SetAVTransportURI',
+      'Play',
+      'SetDanmakuSwitch',
+    ]);
+    reportForeignPlayer = true;
+    await _waitForStatus(controller, () => !controller.isCasting);
+  });
+
   for (final reportEnd in [true, false]) {
     test('cloud TV receives the next list item (reportEnd=$reportEnd)', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -507,6 +637,7 @@ Future<void> _serveCloudSeek(
   void Function(int) seek, {
   bool dropSeekReply = false,
   String command = 'Seek',
+  int cid = 99,
   void Function()? onControl,
 }) async {
   final input = StreamIterator(socket.expand((chunk) => chunk));
@@ -548,7 +679,7 @@ Future<void> _serveCloudSeek(
             'playState': 5,
             'position': 120000,
             'duration': 1200000,
-            'playItem': {'aid': 170001, 'cid': 99, 'contentType': 1},
+            'playItem': {'aid': 170001, 'cid': cid, 'contentType': 1},
           }),
         );
         socket.add([

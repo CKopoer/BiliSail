@@ -94,6 +94,35 @@ void main() {
   }
 
   testWidgets(
+    'releasing at the right edge leaves room for the TV to play the ending',
+    (tester) async {
+      final h = CastingHarness();
+      addTearDown(h.dispose);
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      await showRemote(tester, h);
+      for (final (length, target) in [(50, 47), (2, 0)]) {
+        h.devices.status = CastRemoteStatus(
+          transport: CastTransportState.playing,
+          matchesMedia: true,
+          position: Duration.zero,
+          duration: Duration(seconds: length),
+          canSeek: true,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        final slider = find.byType(Slider);
+        final edge =
+            tester.getTopRight(slider) +
+            Offset(-1, tester.getSize(slider).height / 2);
+        await tester.tapAt(edge);
+        await tester.pump();
+        expect(h.devices.calls.last, 'seek:tv:${target * 1000}');
+        expect(tester.widget<Slider>(slider).value, target.toDouble());
+      }
+    },
+  );
+
+  testWidgets(
     'standard remote scrubs on release and restores paused quality at the TV position',
     (tester) async {
       final h = CastingHarness();

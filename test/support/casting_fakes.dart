@@ -123,6 +123,7 @@ class FakeCastDevices implements CastDeviceRepository {
   Future<CastRemoteStatus> readStatus(
     CastDevice device, {
     CastMedia? media,
+    CastMedia? previousMedia,
     required RequestCancellation cancellation,
   }) async {
     statusReads++;

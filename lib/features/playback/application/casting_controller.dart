@@ -123,7 +123,18 @@ class CastingController extends ChangeNotifier {
       _handoff?.queuedSeek ??
       _handoff?.pendingSeek?.target ??
       confirmedPosition;
-  bool get canScrub => canSeek && (!busy || _handoff?.writingSeek == true);
+  bool get canScrub {
+    final current = _handoff;
+    if (current == null || current.request.isLive) return false;
+    final starting = current.awaitingStartUntil;
+    final awaitingEpisode =
+        current.changedEpisode &&
+        starting != null &&
+        _now() < starting &&
+        (current.duration ?? Duration.zero) > Duration.zero;
+    return (canSeek || awaitingEpisode) && (!busy || current.writingSeek);
+  }
+
   Duration? get confirmedPosition => _handoff?.position;
   bool get isSeeking => _handoff?.pendingSeek != null;
   bool get isAwaitingTransport => _handoff?.pendingTransport != null;
@@ -336,6 +347,7 @@ class CastingController extends ChangeNotifier {
         token,
         play: current.wantsPlayback,
         mayCommit: mayCommit,
+        continueOnReceiver: current.media.receiverDanmaku,
       ),
     );
   }
@@ -481,6 +493,7 @@ class CastingController extends ChangeNotifier {
     required bool play,
     bool pauseLocalAfterHandoff = false,
     bool Function()? mayCommit,
+    bool continueOnReceiver = false,
   }) async {
     // Resolve before stopping the current renderer. A failed read leaves its
     // transport intact and old signed media addresses are never reused.
@@ -497,6 +510,7 @@ class CastingController extends ChangeNotifier {
       token,
       play: play,
       pauseLocalAfterHandoff: pauseLocalAfterHandoff,
+      continueOnReceiver: continueOnReceiver,
     );
   }
 
@@ -511,6 +525,9 @@ class CastingController extends ChangeNotifier {
   }) async {
     final request = media.request;
     final replacingCloudStream = continueOnReceiver && media.receiverDanmaku;
+    final previousMedia = _handoff?.device.id == device.id
+        ? _handoff?.media
+        : null;
     if (_handoff case final previous?) {
       if (!continueOnReceiver &&
           previous.transport != CastingTransport.ended &&
@@ -522,13 +539,9 @@ class CastingController extends ChangeNotifier {
     }
     await deviceRepository.setMedia(device, media, title, cancellation: token);
     if (!_accept(token)) return false;
-    final startDeadline = _now() + _confirmationWindow;
-    final current = _CastHandoff(device, media, title)
-      ..awaitingStartUntil = startDeadline;
-    if (_handoff?.media.uri case final previousUri?
-        when replacingCloudStream && previousUri != media.uri) {
-      current.replacedStream = (uri: previousUri, until: startDeadline);
-    }
+    final current = _CastHandoff(device, media, title, previousMedia)
+      ..awaitingStartUntil = _now() + _confirmationWindow;
+    current.replacementUntil = current.awaitingStartUntil;
     if (replacingCloudStream) {
       // Cloud TV launches the replacement on SetAVTransportURI. Keep control
       // of that slot even if the following Play acknowledgement is lost.
@@ -542,6 +555,7 @@ class CastingController extends ChangeNotifier {
     );
     if (!_accept(token)) return false;
     current.awaitingStartUntil = _now() + _confirmationWindow;
+    current.replacementUntil = current.awaitingStartUntil;
     _handoff = current;
     _failedPolls = 0;
     _stopUnconfirmed = false;
@@ -597,9 +611,18 @@ class CastingController extends ChangeNotifier {
 
   Future<void> seek(Duration position) async {
     final current = _handoff;
-    if (current == null || !canSeek || position < Duration.zero) return;
-    final end = duration;
-    if (end != null && position > end) position = end;
+    if (current == null || !canScrub || position < Duration.zero) return;
+    position = scrubTarget(position);
+    if (!canSeek) {
+      // The new URL supplies its duration before the TV identifies its player.
+      // Preview the latest tap now and dispatch only after a matching poll.
+      current.resumeRequestedAt = null;
+      current.clearSeek();
+      _message = null;
+      _watchSeek(current, _CastConfirmation(position));
+      _notify();
+      return;
+    }
     if (current.writingSeek) {
       current.queuedSeek = position;
       _notify();
@@ -625,12 +648,22 @@ class CastingController extends ChangeNotifier {
     });
   }
 
+  /// The wire clock is in whole seconds. Leave the receiver room to resume
+  /// playback when the thumb is released at the right edge.
+  Duration scrubTarget(Duration position) {
+    final end = duration;
+    if (end == null) return Duration(seconds: position.inSeconds);
+    final lastSecond = end.inSeconds > 3 ? end.inSeconds - 3 : 0;
+    final seconds = position.inSeconds.clamp(0, lastSecond);
+    return Duration(seconds: seconds);
+  }
+
   Future<void> _seekTo(
     _CastHandoff current,
     Duration target,
     RequestCancellation token,
   ) async {
-    final pending = _CastConfirmation(target);
+    final pending = _CastConfirmation(target, sentAt: _now());
     current.clearSeek();
     current.pendingSeek = pending;
     current.needsForwardProgress = true;
@@ -638,7 +671,9 @@ class CastingController extends ChangeNotifier {
     try {
       if (!_accept(token) || !identical(_handoff, current)) return;
       await _sendSeek(current, target, token);
-      if (_accept(token)) _watchSeek(current, pending);
+      if (_accept(token)) {
+        _watchSeek(current, pending);
+      }
     } catch (_) {
       if (identical(current.pendingSeek, pending)) current.clearSeek();
       rethrow;
@@ -659,7 +694,6 @@ class CastingController extends ChangeNotifier {
 
   void _watchSeek(_CastHandoff current, _CastConfirmation<Duration> pending) {
     current.pendingSeek = pending;
-    pending.acknowledgedAt = _now();
     pending.expiry = Timer(_confirmationWindow, () {
       if (!_current ||
           !identical(_handoff, current) ||
@@ -667,7 +701,7 @@ class CastingController extends ChangeNotifier {
         return;
       }
       current.clearSeek();
-      _message = '电视未确认播放位置，请重试跳转';
+      _message = pending.sentAt == null ? '电视尚未就绪，请重试跳转' : '电视未确认播放位置，请重试跳转';
       _notify();
     });
   }
@@ -843,11 +877,16 @@ class CastingController extends ChangeNotifier {
       final status = await deviceRepository.readStatus(
         current.device,
         media: current.media,
+        previousMedia: current.previousMedia,
         cancellation: token,
       );
       if (!_accept(token) || _generation != generation) return;
       _failedPolls = 0;
       _pollMessage = null;
+      if (current.replacementUntil case final until?
+          when status.fromPreviousMedia && _now() < until) {
+        return;
+      }
       final uri = status.currentUri;
       final matches =
           status.matchesMedia ??
@@ -858,6 +897,17 @@ class CastingController extends ChangeNotifier {
           status.transport == CastTransportState.playing &&
           !status.avTransportSlotCleared) {
         await control(CastCommand.pause);
+        return;
+      }
+      if (current.pendingSeek
+          case _CastConfirmation(sentAt: null, :final target)
+          when matches == true &&
+              current.canSeek &&
+              !current.pauseOnStart &&
+              !status.avTransportSlotCleared &&
+              (status.transport == CastTransportState.playing ||
+                  status.transport == CastTransportState.paused)) {
+        await seek(target);
         return;
       }
       if (current.resumeRequestedAt case final requestedAt?
@@ -889,6 +939,7 @@ class CastingController extends ChangeNotifier {
     // Offer the verified playing tail once, without marking the item ended.
     final offerTail =
         !current.tailOffered &&
+        (!current.scrubbedTail || current.position == current.duration) &&
         current.transport == CastingTransport.playing &&
         _recentReceiverTail(current, _now()) != null;
     if ((completed || offerTail) && _advance?.isCancelled != false) {
@@ -975,10 +1026,6 @@ class CastingController extends ChangeNotifier {
       current.lastPlaying = null;
       current.receiverTail = null;
       current.sawPlayback = false;
-      if (current.replacedStream case final previous?
-          when uri == previous.uri && now < previous.until) {
-        return false;
-      }
       final deadline = current.awaitingStartUntil;
       if (current.verifiedMedia || deadline != null && now >= deadline) {
         _generation++;
@@ -993,13 +1040,14 @@ class CastingController extends ChangeNotifier {
       // Keep the pause action until the new player appears or setup times out.
       if (now < deadline &&
           (status.avTransportSlotCleared ||
+              current.changedEpisode && matches == null ||
               matches == null &&
                   (status.transport == CastTransportState.noMedia ||
                       status.transport == CastTransportState.stopped))) {
         current.transport = CastingTransport.transitioning;
         return false;
       }
-      if (matches == true ||
+      if (matches == true && !current.changedEpisode ||
           now >= deadline ||
           status.transport == CastTransportState.playing ||
           status.transport == CastTransportState.paused) {
@@ -1008,6 +1056,26 @@ class CastingController extends ChangeNotifier {
     }
     if (current.media.receiverDanmaku) {
       current.danmakuEnabled = status.danmakuEnabled ?? current.danmakuEnabled;
+    }
+    if (status.transport == CastTransportState.completed &&
+        current.pendingSeek != null) {
+      return false;
+    }
+    if (current.scrubbedTail &&
+        status.transport == CastTransportState.completed) {
+      // A terminal reply from the pre-seek clock can follow the first
+      // post-seek playing samples. Keep the controls on the verified clock.
+      final at = current.verifiedPositionAt;
+      final position = current.position;
+      final total = current.duration;
+      if (at != null && position != null && total != null && matches == true) {
+        final possibleProgress = (now - at) * current.maximumExpectedRate;
+        if (total - position > possibleProgress + const Duration(seconds: 1)) {
+          return false;
+        }
+        // A short ending may finish before a second playing poll arrives.
+        current.needsForwardProgress = false;
+      }
     }
     final last = current.lastPlaying;
     current.lastPlaying = null;
@@ -1251,23 +1319,18 @@ class CastingController extends ChangeNotifier {
   }) {
     final position = status.position;
     final pending = current.pendingSeek;
-    if (pending == null) return _receiverPosition(current, status, now);
+    final sentAt = pending?.sentAt;
+    if (pending == null || sentAt == null) {
+      return _receiverPosition(current, status, now);
+    }
     current.clockCandidate = null;
-    final sentAt = pending.acknowledgedAt;
     final playing = status.transport == CastTransportState.playing;
     if (position == null ||
-        sentAt == null ||
         !playing && status.transport != CastTransportState.paused) {
       return null;
     }
     final target = pending.target;
     final previous = current.position;
-    if (previous != null && target.inSeconds != previous.inSeconds) {
-      if (target > previous && position.inSeconds <= previous.inSeconds ||
-          target < previous && position.inSeconds >= previous.inSeconds) {
-        return null;
-      }
-    }
     // Standard REL_TIME is only precise to a second. A playing TV may also
     // have advanced while the status request was in flight.
     const precision = Duration(seconds: 1);
@@ -1276,6 +1339,27 @@ class CastingController extends ChangeNotifier {
         : Duration.zero;
     if (position > target + precision + advancedSinceSeek) {
       return null;
+    }
+    if (previous != null && target.inSeconds != previous.inSeconds) {
+      if (target > previous && position.inSeconds <= previous.inSeconds) {
+        return null;
+      }
+      if (target < previous && position.inSeconds >= previous.inSeconds) {
+        // A short rewind can cross the old thumb again before the first poll.
+        // Accept forward motion there only if it trails the old playing clock.
+        final at = current.verifiedPositionAt;
+        final minimumRate = current.media.receiverDanmaku
+            ? current.request.speed.clamp(0.0, 1.0)
+            : 1.0;
+        if (!playing ||
+            !identityConfirmed ||
+            !current.intendsPlay ||
+            at == null ||
+            position <= previous ||
+            previous + (now - at) * minimumRate - position < precision) {
+          return null;
+        }
+      }
     }
     final wireTarget = Duration(seconds: target.inSeconds);
     if (position < wireTarget) {
@@ -1296,6 +1380,9 @@ class CastingController extends ChangeNotifier {
       }
     }
     current.clearSeek();
+    final duration = current.duration;
+    current.scrubbedTail =
+        duration != null && duration - target <= _confirmationWindow;
     return position;
   }
 
@@ -1413,7 +1500,8 @@ class CastingController extends ChangeNotifier {
 }
 
 final class _CastHandoff {
-  _CastHandoff(this.device, this.media, this.title) : duration = media.duration;
+  _CastHandoff(this.device, this.media, this.title, this.previousMedia)
+    : duration = media.duration;
 
   final CastDevice device;
   final CastMedia media;
@@ -1446,11 +1534,14 @@ final class _CastHandoff {
       : pendingTransport != null || intendsPlay;
   bool sawPlayback = false;
   Duration? awaitingStartUntil, resumeRequestedAt, queuedSeek;
-  ({Uri uri, Duration until})? replacedStream;
+  final CastMedia? previousMedia;
+  bool get changedEpisode =>
+      previousMedia != null && previousMedia?.request.cid != request.cid;
+  Duration? replacementUntil;
   ({Duration position, Duration at})? clockCandidate;
   bool writingSeek = false, pauseOnStart = false, nvaSeekOnly = false;
   bool completionSent = false, needsForwardProgress = false;
-  bool tailOffered = false;
+  bool tailOffered = false, scrubbedTail = false;
   _PlayingSample? lastPlaying;
   _ReceiverTail? receiverTail;
   _CastConfirmation<Duration>? pendingSeek;
@@ -1469,10 +1560,10 @@ final class _CastHandoff {
 }
 
 final class _CastConfirmation<T> {
-  _CastConfirmation(this.target);
+  _CastConfirmation(this.target, {this.sentAt});
 
   final T target;
-  Duration? acknowledgedAt;
+  final Duration? sentAt;
   Timer? expiry;
 }
 

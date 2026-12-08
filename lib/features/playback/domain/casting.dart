@@ -137,6 +137,7 @@ final class CastRemoteStatus {
     this.duration,
     this.currentUri,
     this.matchesMedia,
+    this.fromPreviousMedia = false,
     this.canSeek = false,
     this.nvaSeekOnly = false,
     this.explicitlyStopped = false,
@@ -154,6 +155,9 @@ final class CastRemoteStatus {
 
   /// Whether the reported URI or content identity agrees with this handoff.
   final bool? matchesMedia;
+
+  /// A delayed status from the item just replaced on the same receiver.
+  final bool fromPreviousMedia;
   final bool canSeek;
 
   /// AVTransport explicitly omits Seek while Nirvana supports it.
@@ -186,6 +190,7 @@ abstract interface class CastDeviceRepository {
   Future<CastRemoteStatus> readStatus(
     CastDevice device, {
     CastMedia? media,
+    CastMedia? previousMedia,
     required RequestCancellation cancellation,
   });
   Future<void> seek(

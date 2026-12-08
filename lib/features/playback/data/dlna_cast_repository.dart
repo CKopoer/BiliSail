@@ -555,6 +555,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
   Future<CastRemoteStatus> readStatus(
     CastDevice device, {
     CastMedia? media,
+    CastMedia? previousMedia,
     required RequestCancellation cancellation,
   }) async {
     AppFailure? firstFailure;
@@ -614,13 +615,38 @@ final class DlnaCastRepository implements CastDeviceRepository {
     final projectionMatches = service != null && media != null
         ? _projectionMatchesMedia(vendorStatus, media)
         : null;
-    final useProjection = projectionMatches == true && uriMatches != false;
+    // The two services publish independently during a same-device handoff.
+    // Attribute only the known preceding URI/CID to the retired player.
+    final previousUri = previousMedia?.uri;
+    final previousTrack =
+        previousUri != null &&
+        uriMatches == false &&
+        (reportedUri == previousUri ||
+            reportedUri == _nirvanaMediaUri(previousUri));
+    final previousProjection =
+        previousMedia != null &&
+        projectionMatches == false &&
+        _projectionMatchesMedia(vendorStatus, previousMedia) == true;
+    final newEpisode = media?.request.cid != previousMedia?.request.cid;
+    final useProjection =
+        projectionMatches == true &&
+        (uriMatches != false || previousTrack && newEpisode);
+    if (!useProjection &&
+        (previousTrack && (projectionMatches != false || previousProjection) ||
+            previousProjection && uriMatches != false)) {
+      return const CastRemoteStatus(
+        transport: CastTransportState.unknown,
+        fromPreviousMedia: true,
+        matchesMedia: false,
+      );
+    }
     final projection = useProjection ? vendorStatus : const <String, Object?>{};
     if (transport == null && position == null && vendorStatus.isEmpty) {
       throw firstFailure ??
           const AppFailure(AppFailureKind.protocol, '设备没有返回可读的投屏状态');
     }
-    if (_childOrNull(transport, 'CurrentTransportStatus') == 'ERROR_OCCURRED') {
+    if (!previousTrack &&
+        _childOrNull(transport, 'CurrentTransportStatus') == 'ERROR_OCCURRED') {
       throw const AppFailure(AppFailureKind.playback, '投屏设备报告播放错误');
     }
     final playerStatus = useProjection ? vendorPlayerStatus : null;
@@ -633,7 +659,7 @@ final class DlnaCastRepository implements CastDeviceRepository {
       5 => CastTransportState.paused,
       6 => CastTransportState.completed,
       7 => CastTransportState.stopped,
-      _ => switch (standardState) {
+      _ => switch (previousTrack ? null : standardState) {
         'PLAYING' => CastTransportState.playing,
         'PAUSED_PLAYBACK' => CastTransportState.paused,
         'STOPPED' => CastTransportState.stopped,
@@ -669,7 +695,9 @@ final class DlnaCastRepository implements CastDeviceRepository {
         : actions
               ?.split(',')
               .any((action) => action.trim().toLowerCase() == 'seek');
-    final matchesMedia = uriMatches == false || projectionMatches == false
+    final matchesMedia = useProjection
+        ? true
+        : uriMatches == false || projectionMatches == false
         ? false
         : uriMatches ?? projectionMatches;
     final reportedDuration = duration == Duration.zero ? null : duration;
@@ -683,7 +711,9 @@ final class DlnaCastRepository implements CastDeviceRepository {
       transport: transportState,
       position: elapsed,
       duration: reportedDuration,
-      currentUri: service != null && uriMatches == false && reportedUri != null
+      currentUri: previousTrack && useProjection
+          ? null
+          : service != null && uriMatches == false && reportedUri != null
           ? _withoutNirvanaSuffix(reportedUri)
           : currentUri,
       matchesMedia: matchesMedia,
@@ -710,8 +740,8 @@ final class DlnaCastRepository implements CastDeviceRepository {
           seekDuration > Duration.zero &&
           // AVTransport requires Seek but makes GetCurrentTransportActions optional.
           // A renderer can still reject REL_TIME for the specific track.
-          (seekReported != false || hasNvaSeek),
-      nvaSeekOnly: seekReported == false && hasNvaSeek,
+          (hasNvaSeek || !previousTrack && seekReported != false),
+      nvaSeekOnly: hasNvaSeek && (previousTrack || seekReported == false),
       danmakuEnabled: switch (_statusInt(projection['danmakuStatus'])) {
         1 => true,
         0 => false,

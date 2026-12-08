@@ -231,6 +231,21 @@ void main() {
           ...history,
           advanced ? '123' : '456',
         ]);
+        devices.status = CastRemoteStatus(
+          transport: CastTransportState.playing,
+          currentUri: devices.media.last.uri,
+          matchesMedia: true,
+          position: const Duration(seconds: 2),
+          duration: const Duration(seconds: 60),
+          canSeek: true,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        await tester.tap(
+          find.descendant(of: remote, matching: find.byType(Slider)),
+        );
+        await tester.pump();
+        expect(devices.calls.last, 'seek:a:30000');
         expect(engine.opens, 1);
         await tester.tap(findMaterialTooltip('暂停投屏'));
         await _pumpFrames(tester);

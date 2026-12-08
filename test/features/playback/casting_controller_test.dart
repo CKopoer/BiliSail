@@ -760,6 +760,124 @@ void main() {
     expect(h.controller.position, const Duration(seconds: 30));
   });
 
+  testWidgets(
+    'a playing TV may have moved before the seek acknowledgement arrives',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _playing(2, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      final ack = h.devices.pendingSeek = Completer<void>();
+      final write = h.controller.seek(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 3));
+      ack.complete();
+      await write;
+      h.devices.status = _playing(24, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.isSeeking, isFalse);
+      expect(h.controller.position, const Duration(seconds: 24));
+      expect(h.devices.calls.where((call) => call.startsWith('seek:')), [
+        'seek:tv:20000',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'a short rewind can cross the previous thumb before the next poll',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _playing(20, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      await h.controller.seek(const Duration(seconds: 19));
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.isSeeking, isTrue);
+      h.devices.status = _playing(21, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.isSeeking, isFalse);
+      expect(h.controller.position, const Duration(seconds: 21));
+    },
+  );
+
+  testWidgets(
+    'taps during episode startup wait for the selected player and keep the last target',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      h.media.duration = _castDuration;
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _playing(10, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      await h.controller.replaceMedia(_nextRequest, '第二集');
+      expect(h.controller.canScrub, isTrue);
+      expect(h.controller.canSeek, isFalse);
+      await h.controller.seek(const Duration(seconds: 20));
+      await h.controller.seek(const Duration(seconds: 30));
+      h.devices.status = const CastRemoteStatus(
+        transport: CastTransportState.playing,
+        position: Duration(seconds: 12),
+        duration: _castDuration,
+        canSeek: true,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.position, const Duration(seconds: 30));
+      expect(h.controller.canSeek, isFalse);
+      expect(h.devices.calls.where((c) => c.startsWith('seek:')), isEmpty);
+      h.devices.status = _playing(1, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      h.devices.status = _playing(31, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.confirmedPosition, const Duration(seconds: 31));
+      expect(h.controller.isSeeking, isFalse);
+      expect(h.devices.calls.where((c) => c.startsWith('seek:')), [
+        'seek:tv:30000',
+      ]);
+    },
+  );
+
+  testWidgets('a manual scrub six seconds before EOF plays out the tail', (
+    tester,
+  ) async {
+    final advances = <CastingTransport?>[];
+    late final _PollingHarness h;
+    h = _PollingHarness(
+      tester,
+      onAdvanceRequested: (_, _) async {
+        advances.add(h.controller.transport);
+      },
+    );
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv', bilibili: true));
+    Future<void> sample(int seconds) async {
+      h.devices.status = _playing(seconds, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await sample(10);
+    await h.controller.seek(const Duration(milliseconds: 44900));
+    expect(h.devices.calls.last, 'seek:tv:44000');
+    await sample(44);
+    await sample(45);
+    const ended = CastRemoteStatus(
+      transport: CastTransportState.completed,
+      matchesMedia: true,
+    );
+    h.devices.status = ended;
+    await tester.pump(const Duration(seconds: 1));
+    expect(h.controller.transport, CastingTransport.playing);
+    expect(h.controller.canSeek, isTrue);
+    for (final position in [47, 48, 49]) {
+      await sample(position);
+      expect(advances, isEmpty);
+    }
+    h.devices.status = ended;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(advances, [CastingTransport.ended]);
+  });
+
   testWidgets('cloud TV completion has one application owner across reloads', (
     tester,
   ) async {
