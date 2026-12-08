@@ -355,6 +355,7 @@ void main() {
     var position = 0;
     var reportOldPlayer = false;
     var reportForeignPlayer = false;
+    var endedOnSeek = false;
     String? firstUri, currentUri;
     final played = <int>[];
     final writes = <String>[];
@@ -387,7 +388,7 @@ void main() {
         'cid': reportedCid,
         'duration': reportOldPlayer ? 60000 : 100000,
         'position': reportOldPlayer ? 60000 : position * 1000,
-        'playerStatus': reportOldPlayer ? 6 : 4,
+        'playerStatus': reportOldPlayer || endedOnSeek ? 6 : 4,
       };
       final output = switch (name) {
         'GetPositionInfo' =>
@@ -407,7 +408,9 @@ void main() {
         .asyncMap(
           (socket) => _serveCloudSeek(socket, (seconds) {
             seeks.add((cid, seconds));
-            position = seconds;
+            // Model a receiver that ends playback on a seek into the last 3s.
+            endedOnSeek = seconds >= 97;
+            position = endedOnSeek ? 100 : seconds;
           }, cid: cid),
         )
         .drain<void>();
@@ -438,13 +441,22 @@ void main() {
     expect(controller.duration, const Duration(seconds: 100));
     expect(controller.transport, CastingTransport.playing);
     reportOldPlayer = false;
-    await controller.seek(const Duration(seconds: 94));
+    await controller.seek(const Duration(seconds: 99));
+    await handled;
+    expect(seeks, [(100, 95)]);
+    expect(endedOnSeek, isFalse);
     await _waitForStatus(
       controller,
-      () => controller.confirmedPosition == const Duration(seconds: 94),
+      () => controller.confirmedPosition == const Duration(seconds: 95),
     );
-    await handled;
-    expect(seeks, [(100, 94)]);
+    for (var second = 96; second <= 99; second++) {
+      position = second;
+      await _waitForStatus(
+        controller,
+        () => controller.confirmedPosition == Duration(seconds: second),
+      );
+      expect(controller.transport, CastingTransport.playing);
+    }
     expect(played, [99, 100]);
     expect(writes, [
       'SetAVTransportURI',

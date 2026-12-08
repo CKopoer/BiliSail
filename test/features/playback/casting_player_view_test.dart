@@ -93,38 +93,46 @@ void main() {
     );
   }
 
-  testWidgets(
-    'releasing at the right edge leaves room for the TV to play the ending',
-    (tester) async {
-      final h = CastingHarness();
-      addTearDown(h.dispose);
-      await h.controller.connect(castDevice('tv', bilibili: true));
-      await showRemote(tester, h);
-      for (final (milliseconds, target) in [
-        (50000, 49),
-        (2000, 1),
-        (2400, 2),
-      ]) {
-        h.devices.status = CastRemoteStatus(
-          transport: CastTransportState.playing,
-          matchesMedia: true,
-          position: Duration.zero,
-          duration: Duration(milliseconds: milliseconds),
-          canSeek: true,
-        );
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump();
+  for (final cloud in [false, true]) {
+    testWidgets(
+      'right edge taps let the receiver play through the tail (cloud=$cloud)',
+      (tester) async {
+        final h = CastingHarness();
+        addTearDown(h.dispose);
+        await h.controller.connect(castDevice('tv', bilibili: cloud));
+        await showRemote(tester, h);
+        Future<void> sample(int milliseconds) async {
+          h.devices.status = CastRemoteStatus(
+            transport: CastTransportState.playing,
+            matchesMedia: true,
+            position: Duration(milliseconds: milliseconds),
+            duration: const Duration(milliseconds: 50400),
+            canSeek: true,
+          );
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+        }
+
+        await sample(4000);
         final slider = find.byType(Slider);
         final edge =
             tester.getTopRight(slider) +
             Offset(-1, tester.getSize(slider).height / 2);
         await tester.tapAt(edge);
         await tester.pump();
-        expect(h.devices.calls.last, 'seek:tv:${target * 1000}');
-        expect(tester.widget<Slider>(slider).value, target.toDouble());
-      }
-    },
-  );
+        expect(tester.widget<Slider>(slider).value, 45);
+        for (final ms in [45000, 46000, 47000, 48000, 49000, 50000, 50400]) {
+          await sample(ms);
+          if (ms == 48000) await tester.tapAt(edge);
+          await tester.pump();
+          expect(tester.widget<Slider>(slider).value, ms / 1000);
+        }
+        expect(h.devices.calls.where((c) => c.startsWith('seek:')), [
+          'seek:tv:45000',
+        ]);
+      },
+    );
+  }
 
   testWidgets(
     'standard remote scrubs on release and restores paused quality at the TV position',

@@ -650,10 +650,11 @@ class CastingController extends ChangeNotifier {
     return _accept(token);
   }
 
-  Future<void> seek(Duration position) async {
+  Future<void> seek(Duration requested) async {
     final current = _handoff;
-    if (current == null || !canScrub || position < Duration.zero) return;
-    position = scrubTarget(position);
+    if (current == null || !canScrub || requested < Duration.zero) return;
+    final position = scrubTarget(requested);
+    if (position == null) return;
     if (!canSeek) {
       // The new URL supplies its duration before the TV identifies its player.
       // Preview the latest tap now and dispatch only after a matching poll.
@@ -689,15 +690,31 @@ class CastingController extends ChangeNotifier {
     });
   }
 
-  /// DLNA and NVA seek to whole seconds. At the right edge select the
-  /// last playable second, including the partial second of a fractional duration.
-  Duration scrubTarget(Duration position) {
+  /// Both transports seek in whole seconds. Some receivers treat a seek into
+  /// the final seconds as EOF. Leave the same five seconds as the Android
+  /// sender's compatibility path, without limiting the reported playback clock.
+  /// Null means the TV is already closer to the requested ending.
+  Duration? scrubTarget(Duration requested) {
     final end = duration;
-    if (end == null) return Duration(seconds: position.inSeconds);
-    final lastSecond =
-        (end.inMicroseconds - 1) ~/ Duration.microsecondsPerSecond;
-    final seconds = position.inSeconds.clamp(0, lastSecond);
-    return Duration(seconds: seconds);
+    const leadIn = Duration(seconds: 5);
+    final seconds = Duration(seconds: requested.inSeconds);
+    if (end == null) return seconds;
+    final latest = Duration(
+      seconds: end > leadIn ? (end - leadIn).inSeconds : 0,
+    );
+    if (requested <= latest) return seconds;
+    final current = _handoff;
+    final clock = current?.position;
+    if (current != null &&
+        current.canSeek &&
+        current.pendingSeek == null &&
+        !current.writingSeek &&
+        clock != null &&
+        requested >= clock &&
+        clock >= latest) {
+      return null;
+    }
+    return latest;
   }
 
   Future<void> _seekTo(
@@ -1099,25 +1116,10 @@ class CastingController extends ChangeNotifier {
     if (current.media.receiverDanmaku) {
       current.danmakuEnabled = status.danmakuEnabled ?? current.danmakuEnabled;
     }
-    if (current.pendingSeek case final pending?
-        when status.transport == CastTransportState.completed) {
-      // A seek into the last second can go straight to EOF between polls.
-      // Require the same track's final clock and enough time since the write.
-      final total = current.duration;
-      final sentAt = pending.sentAt;
-      if (matches == true &&
-          current.sawPlayback &&
-          current.wantsPlayback &&
-          sentAt != null &&
-          total != null &&
-          status.duration == total &&
-          status.position == total &&
-          pending.target == scrubTarget(total) &&
-          (now - sentAt) * current.maximumExpectedRate >=
-              total - pending.target) {
-        current.clearSeek();
-        return _complete(current);
-      }
+    if (current.pendingSeek != null &&
+        status.transport == CastTransportState.completed) {
+      // A late EOF from before the seek can arrive even after the write is
+      // acknowledged. Only a playing or paused clock can confirm the landing.
       return false;
     }
     if (current.scrubbedTail &&

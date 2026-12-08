@@ -896,7 +896,7 @@ void main() {
     expect(advances, [CastingTransport.ended]);
   });
 
-  testWidgets('a last-second seek can finish before the next playing poll', (
+  testWidgets('a last-second tap waits for the TV to play the ending', (
     tester,
   ) async {
     final completed = <CastMediaRequest>[];
@@ -908,15 +908,51 @@ void main() {
     await h.controller.connect(castDevice('tv', bilibili: true));
     h.devices.status = _playing(10, canSeek: true);
     await tester.pump(const Duration(seconds: 1));
-    await h.controller.seek(_castDuration);
-    expect(h.devices.calls.last, 'seek:tv:49000');
+    final ack = h.devices.pendingSeek = Completer<void>();
+    final seek = h.controller.seek(const Duration(seconds: 49));
+    await tester.pump(const Duration(seconds: 5));
+    ack.complete();
+    await seek;
+    expect(h.devices.calls.last, 'seek:tv:45000');
     h.devices.status = _remoteStatus(CastTransportState.completed, 50);
     await tester.pump(const Duration(seconds: 1));
+    expect(h.controller.isSeeking, isTrue);
+    expect(h.controller.transport, CastingTransport.playing);
+    expect(completed, isEmpty);
+    for (var second = 45; second < 50; second++) {
+      h.devices.status = _playing(second, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.confirmedPosition, Duration(seconds: second));
+      expect(completed, isEmpty);
+    }
+    h.devices.status = _remoteStatus(CastTransportState.completed, 50);
     await tester.pump(const Duration(seconds: 1));
     expect(h.controller.isSeeking, isFalse);
     expect(h.controller.confirmedPosition, _castDuration);
     expect(h.controller.transport, CastingTransport.ended);
     expect(completed, [h.controller.request]);
+  });
+
+  testWidgets('a short clip plays through a forward tap and can be replayed', (
+    tester,
+  ) async {
+    final h = _PollingHarness(tester);
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv', bilibili: true));
+    h.devices.status = const CastRemoteStatus(
+      transport: CastTransportState.playing,
+      matchesMedia: true,
+      position: Duration(seconds: 1),
+      duration: Duration(milliseconds: 2400),
+      canSeek: true,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await h.controller.seek(const Duration(seconds: 2));
+    expect(h.controller.position, const Duration(seconds: 1));
+    expect(h.controller.isSeeking, isFalse);
+    expect(h.devices.calls.where((call) => call.startsWith('seek:')), isEmpty);
+    await h.controller.seek(Duration.zero);
+    expect(h.devices.calls.last, 'seek:tv:0');
   });
 
   testWidgets('cloud TV completion has one application owner across reloads', (
@@ -1267,7 +1303,7 @@ void main() {
             case 'disconnect':
               h.controller.disconnect();
             case 'pending seek':
-              await h.controller.seek(_castDuration);
+              await h.controller.seek(const Duration(seconds: 20));
               expect(h.controller.isSeeking, isTrue);
           }
           expect(completed, isEmpty);
@@ -1350,7 +1386,10 @@ void main() {
         final cloud = caseName.contains('cloud');
         await h.controller.connect(castDevice('a', bilibili: cloud));
         final positions = switch (caseName) {
-          'remote seek into the tail' || 'distant terminal jump' => [14, 15],
+          'seek into the tail' ||
+          'remote seek into the tail' ||
+          'cloud completion during unconfirmed seek' ||
+          'distant terminal jump' => [14, 15],
           'no matching URI' ||
           'no media at end' ||
           'cloud explicit Stop at the end' => [48, 49],

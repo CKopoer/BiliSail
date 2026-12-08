@@ -434,7 +434,7 @@ class _RemoteTimeline extends StatefulWidget {
     required this.onSeek,
   });
   final Duration? position, duration;
-  final Duration Function(Duration) scrubTarget;
+  final Duration? Function(Duration) scrubTarget;
   final ValueChanged<Duration>? onSeek;
 
   @override
@@ -444,8 +444,8 @@ class _RemoteTimeline extends StatefulWidget {
 class _RemoteTimelineState extends State<_RemoteTimeline> {
   Duration? _dragging;
 
-  Duration _target(double seconds) =>
-      widget.scrubTarget(Duration(milliseconds: (seconds * 1000).round()));
+  Duration _position(double seconds) =>
+      Duration(milliseconds: (seconds * 1000).round());
 
   @override
   void didUpdateWidget(_RemoteTimeline oldWidget) {
@@ -486,12 +486,14 @@ class _RemoteTimelineState extends State<_RemoteTimeline> {
               value: seconds.clamp(0, maximum).toDouble(),
               max: maximum > 0 ? maximum.toDouble() : 1,
               onChanged: enabled
-                  ? (value) => setState(() => _dragging = _target(value))
+                  ? (value) => setState(
+                      () => _dragging = widget.scrubTarget(_position(value)),
+                    )
                   : null,
               onChangeEnd: enabled
                   ? (value) {
                       setState(() => _dragging = null);
-                      widget.onSeek?.call(_target(value));
+                      widget.onSeek?.call(_position(value));
                     }
                   : null,
             ),
