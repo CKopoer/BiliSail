@@ -547,14 +547,14 @@ void main() {
       );
       clock += interval;
       positionMs += interval.inMilliseconds;
-      if (reportEnd) {
-        await _waitForStatus(
-          controller,
-          () => controller.confirmedPosition?.inMilliseconds == positionMs,
-        );
-        clock += interval;
-        finished = true;
-      }
+      await _waitForStatus(
+        controller,
+        () => controller.confirmedPosition?.inMilliseconds == positionMs,
+      );
+      expect(played, [99]);
+      clock += interval;
+      finished = reportEnd;
+      positionMs = 100000;
       expect(await advanced.future.timeout(const Duration(seconds: 4)), isTrue);
       expect(played, [99, 100]);
       expect(controller.request.cid, items.last.cid);

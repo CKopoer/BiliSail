@@ -265,7 +265,7 @@ void main() {
 
   for (final watchLater in [false, true]) {
     testWidgets(
-      'cloud cast advances before the TV closes its player (watchLater=$watchLater)',
+      'cloud cast keeps the final three seconds before advancing (watchLater=$watchLater)',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 820);
@@ -356,8 +356,8 @@ void main() {
         expect(remoteTitle(_detail.summary.title), findsOneWidget);
         final track = devices.media.single.uri;
         for (final position in [
-          const Duration(seconds: 178, milliseconds: 750),
-          const Duration(seconds: 179, milliseconds: 750),
+          for (final second in [176, 177, 178, 179]) Duration(seconds: second),
+          const Duration(milliseconds: 179999),
         ]) {
           devices.status = CastRemoteStatus(
             transport: CastTransportState.playing,
@@ -368,7 +368,30 @@ void main() {
           );
           await tester.pump(const Duration(seconds: 1));
           await tester.pump();
+          expect(
+            devices.media,
+            hasLength(1),
+            reason: 'Still playing at $position',
+          );
+          expect(remoteTitle(_detail.summary.title), findsOneWidget);
+          final slider = find.descendant(
+            of: remote,
+            matching: find.byType(Slider),
+          );
+          expect(
+            tester.widget<Slider>(slider).value,
+            position.inMilliseconds / 1000,
+          );
         }
+        expect(media.requests, hasLength(2), reason: 'The next URL is ready');
+        devices.status = CastRemoteStatus(
+          transport: CastTransportState.playing,
+          currentUri: track,
+          matchesMedia: true,
+          position: duration,
+          duration: duration,
+        );
+        await tester.pump(const Duration(seconds: 1));
         await _pumpFrames(tester);
 
         expect(devices.calls, [
@@ -404,6 +427,24 @@ void main() {
         expect(engine.activeSurfaces, 0);
         expect(engine.currentSnapshot.desiredPlaying, isFalse);
         expect(localNavigation, isEmpty);
+        devices.status = const CastRemoteStatus(
+          transport: CastTransportState.completed,
+          matchesMedia: true,
+          position: duration,
+          duration: duration,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await _pumpFrames(tester);
+        expect(remoteTitle('播放完毕'), findsOneWidget);
+        final slider = find.descendant(
+          of: remote,
+          matching: find.byType(Slider),
+        );
+        expect(
+          tester.widget<Slider>(slider).value,
+          duration.inSeconds.toDouble(),
+        );
+        expect(devices.media, hasLength(2));
         await tester.pumpWidget(const SizedBox());
         await _pumpFrames(tester);
       },

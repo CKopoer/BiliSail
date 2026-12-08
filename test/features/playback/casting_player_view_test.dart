@@ -100,12 +100,16 @@ void main() {
       addTearDown(h.dispose);
       await h.controller.connect(castDevice('tv', bilibili: true));
       await showRemote(tester, h);
-      for (final (length, target) in [(50, 47), (2, 0)]) {
+      for (final (milliseconds, target) in [
+        (50000, 49),
+        (2000, 1),
+        (2400, 2),
+      ]) {
         h.devices.status = CastRemoteStatus(
           transport: CastTransportState.playing,
           matchesMedia: true,
           position: Duration.zero,
-          duration: Duration(seconds: length),
+          duration: Duration(milliseconds: milliseconds),
           canSeek: true,
         );
         await tester.pump(const Duration(seconds: 1));

@@ -455,16 +455,15 @@ class _RemoteTimelineState extends State<_RemoteTimeline> {
 
   @override
   Widget build(BuildContext context) {
-    final maximum = widget.duration?.inSeconds ?? 0;
+    final duration = widget.duration ?? Duration.zero;
+    final maximum = duration.inMicroseconds / Duration.microsecondsPerSecond;
     final displayed = _dragging ?? widget.position;
     final seconds = (displayed?.inMilliseconds ?? 0) / 1000.0;
     final position = displayed?.inSeconds;
     final enabled = widget.onSeek != null && maximum > 0;
     final labelStyle = Theme.of(context).textTheme.labelSmall
         ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    final totalLabel = maximum > 0
-        ? formatPlaybackTime(Duration(seconds: maximum))
-        : '--:--';
+    final totalLabel = maximum > 0 ? formatPlaybackTime(duration) : '--:--';
     String positionLabel() {
       if (position == null) return maximum >= 3600 ? '-:--:--' : '--:--';
       final label = formatPlaybackTime(Duration(seconds: position));

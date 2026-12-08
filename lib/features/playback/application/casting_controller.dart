@@ -327,6 +327,9 @@ class CastingController extends ChangeNotifier {
         includeReceiverDanmaku: current.device.bilibiliService != null,
         cancellation: advance,
       );
+      if (!_accept(advance) || !await _waitForPlaybackEnd(current, advance)) {
+        return false;
+      }
       if (!_accept(advance) || mayCommit?.call() == false) return false;
       return _run(
         (token) => _handoffMedia(
@@ -350,6 +353,44 @@ class CastingController extends ChangeNotifier {
         continueOnReceiver: current.media.receiverDanmaku,
       ),
     );
+  }
+
+  Future<bool> _waitForPlaybackEnd(
+    _CastHandoff current,
+    RequestCancellation advance,
+  ) async {
+    bool reachedEnd() {
+      if (current.transport == CastingTransport.ended) return true;
+      final tail = _recentReceiverTail(current, _now());
+      return current.transport == CastingTransport.playing &&
+          tail != null &&
+          tail.sample.position >= tail.sample.duration;
+    }
+
+    if (reachedEnd()) return true;
+    final ready = Completer<bool>();
+    void check() {
+      if (!ready.isCompleted && reachedEnd()) ready.complete(true);
+    }
+
+    final unlink = advance.onCancel(() {
+      if (!ready.isCompleted) ready.complete(false);
+    });
+    addListener(check);
+    try {
+      // Discard the prefetched URL if the receiver stalls. Elapsed time
+      // alone never authorizes replacing the currently playing item.
+      return await ready.future.timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          current.tailOffered = false;
+          return false;
+        },
+      );
+    } finally {
+      unlink();
+      removeListener(check);
+    }
   }
 
   Future<void> setReceiverDanmaku(bool enabled) async {
@@ -648,12 +689,13 @@ class CastingController extends ChangeNotifier {
     });
   }
 
-  /// The wire clock is in whole seconds. Leave the receiver room to resume
-  /// playback when the thumb is released at the right edge.
+  /// DLNA and NVA seek to whole seconds. At the right edge select the
+  /// last playable second, including the partial second of a fractional duration.
   Duration scrubTarget(Duration position) {
     final end = duration;
     if (end == null) return Duration(seconds: position.inSeconds);
-    final lastSecond = end.inSeconds > 3 ? end.inSeconds - 3 : 0;
+    final lastSecond =
+        (end.inMicroseconds - 1) ~/ Duration.microsecondsPerSecond;
     final seconds = position.inSeconds.clamp(0, lastSecond);
     return Duration(seconds: seconds);
   }
@@ -935,8 +977,8 @@ class CastingController extends ChangeNotifier {
     if (!_current || _generation != generation || advanceRequested == null) {
       return;
     }
-    // Cloud TV can close the projection activity before a terminal SOAP poll.
-    // Offer the verified playing tail once, without marking the item ended.
+    // Start fetching in the tail. replaceMedia waits for the actual end
+    // before sending the next URL to the TV.
     final offerTail =
         !current.tailOffered &&
         (!current.scrubbedTail || current.position == current.duration) &&
@@ -984,7 +1026,7 @@ class CastingController extends ChangeNotifier {
     }
     final target = Duration(seconds: current.request.position.inSeconds);
     const precision = Duration(seconds: 1);
-    if (target + const Duration(seconds: 3) >= duration ||
+    if (target >= duration ||
         position >= target - precision &&
             position <=
                 target + precision + elapsed * current.maximumExpectedRate) {
@@ -1057,8 +1099,25 @@ class CastingController extends ChangeNotifier {
     if (current.media.receiverDanmaku) {
       current.danmakuEnabled = status.danmakuEnabled ?? current.danmakuEnabled;
     }
-    if (status.transport == CastTransportState.completed &&
-        current.pendingSeek != null) {
+    if (current.pendingSeek case final pending?
+        when status.transport == CastTransportState.completed) {
+      // A seek into the last second can go straight to EOF between polls.
+      // Require the same track's final clock and enough time since the write.
+      final total = current.duration;
+      final sentAt = pending.sentAt;
+      if (matches == true &&
+          current.sawPlayback &&
+          current.wantsPlayback &&
+          sentAt != null &&
+          total != null &&
+          status.duration == total &&
+          status.position == total &&
+          pending.target == scrubTarget(total) &&
+          (now - sentAt) * current.maximumExpectedRate >=
+              total - pending.target) {
+        current.clearSeek();
+        return _complete(current);
+      }
       return false;
     }
     if (current.scrubbedTail &&

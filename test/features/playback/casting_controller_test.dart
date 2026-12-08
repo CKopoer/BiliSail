@@ -127,6 +127,24 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a receiver starting from zero restores an initial position in the final seconds',
+    (tester) async {
+      final h = _PollingHarness(tester);
+      addTearDown(h.dispose);
+      h.localRequest = h.localRequest.copyWith(
+        position: const Duration(seconds: 49),
+      );
+      await h.controller.connect(castDevice('tv', bilibili: true));
+      h.devices.status = _playing(1, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.devices.calls.last, 'seek:tv:49000');
+      h.devices.status = _playing(49, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.confirmedPosition, const Duration(seconds: 49));
+    },
+  );
+
   test(
     'unconfirmed TV danmaku switch preserves a successful handoff',
     () async {
@@ -878,6 +896,29 @@ void main() {
     expect(advances, [CastingTransport.ended]);
   });
 
+  testWidgets('a last-second seek can finish before the next playing poll', (
+    tester,
+  ) async {
+    final completed = <CastMediaRequest>[];
+    final h = _PollingHarness(
+      tester,
+      onCompleted: (request) async => completed.add(request),
+    );
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv', bilibili: true));
+    h.devices.status = _playing(10, canSeek: true);
+    await tester.pump(const Duration(seconds: 1));
+    await h.controller.seek(_castDuration);
+    expect(h.devices.calls.last, 'seek:tv:49000');
+    h.devices.status = _remoteStatus(CastTransportState.completed, 50);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(h.controller.isSeeking, isFalse);
+    expect(h.controller.confirmedPosition, _castDuration);
+    expect(h.controller.transport, CastingTransport.ended);
+    expect(completed, [h.controller.request]);
+  });
+
   testWidgets('cloud TV completion has one application owner across reloads', (
     tester,
   ) async {
@@ -1508,6 +1549,35 @@ void main() {
     } finally {
       h.dispose();
     }
+  });
+
+  testWidgets('rewinding cancels a next URL already prepared during the tail', (
+    tester,
+  ) async {
+    final results = <bool>[];
+    late final _PollingHarness h;
+    h = _PollingHarness(
+      tester,
+      onAdvanceRequested: (_, token) async {
+        results.add(
+          await h.controller.replaceMedia(_nextRequest, '下一集', advance: token),
+        );
+      },
+    );
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv', bilibili: true));
+    for (final second in [46, 47]) {
+      h.devices.status = _playing(second, canSeek: true);
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(h.media.calls, 2);
+    expect(results, isEmpty);
+    await h.controller.seek(const Duration(seconds: 20));
+    h.devices.status = _playing(20, canSeek: true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(results, [false]);
+    expect(h.devices.media, hasLength(1));
+    expect(h.controller.confirmedPosition, const Duration(seconds: 20));
   });
 
   test(
