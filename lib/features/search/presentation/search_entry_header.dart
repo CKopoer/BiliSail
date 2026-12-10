@@ -165,6 +165,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                           focusNode: _focus,
                           contextMenuBuilder: _buildContextMenu,
                           readOnly: useSearchPage,
+                          enableInteractiveSelection: !useSearchPage,
                           onTap: useSearchPage ? _openSearchPage : _show,
                           textInputAction: TextInputAction.search,
                           style: const TextStyle(fontSize: 13),

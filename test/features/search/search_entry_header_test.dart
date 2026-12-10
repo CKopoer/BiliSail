@@ -165,21 +165,7 @@ void main() {
   testWidgets(
     'inline search stays focused and centered during context menu edits',
     (tester) async {
-      var clipboard = '';
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          switch (call.method) {
-            case 'Clipboard.hasStrings':
-              return {'value': clipboard.isNotEmpty};
-            case 'Clipboard.setData':
-              clipboard = (call.arguments as Map)['text'] as String;
-            case 'Clipboard.getData':
-              return {'text': clipboard};
-          }
-          return null;
-        },
-      );
+      final clipboard = _TestClipboard(tester);
       final calls = <String>[];
       await _mount(tester, width: 1200, inline: true, calls: calls);
       final field = find.byKey(const ValueKey('workspace-search'));
@@ -219,8 +205,8 @@ void main() {
         TextSelection(baseOffset: 0, extentOffset: '搜索草稿'.length),
       );
       await choose(labels.copyButtonLabel);
-      expect(clipboard, '搜索草稿');
-      clipboard = '替换内容';
+      expect(clipboard.text, '搜索草稿');
+      clipboard.text = '替换内容';
       await choose(labels.pasteButtonLabel);
       expect(input.controller!.text, '替换内容');
       expect(calls, isEmpty);
@@ -235,6 +221,102 @@ void main() {
       expect(panel, findsNothing);
     },
     variant: desktop,
+  );
+
+  testWidgets(
+    'touch long press pastes into the focused wide search field',
+    (tester) async {
+      _TestClipboard(tester, text: '搜索草稿');
+      final calls = <String>[];
+      await _mount(tester, width: 1200, inline: true, calls: calls);
+      final entry = find.byKey(const ValueKey('workspace-search'));
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      final field = find.byType(EditableText);
+      final editor = tester.widget<EditableText>(field);
+      final initialLeft = tester.getTopLeft(field).dx;
+      await tester.longPress(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paste'));
+      await tester.pumpAndSettle();
+      expect(editor.controller.text, '搜索草稿');
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(tester.getTopLeft(field).dx, initialLeft);
+      expect(
+        find.byKey(const ValueKey('search-discovery-panel')),
+        findsOneWidget,
+      );
+      expect(calls, isEmpty);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  testWidgets(
+    'a retained mobile draft can be selected only on the search page',
+    (tester) async {
+      final clipboard = _TestClipboard(tester);
+      final calls = <String>[];
+      await _mount(tester, width: 1200, inline: true, calls: calls);
+      final entry = find.byKey(const ValueKey('workspace-search'));
+      final input = find.byKey(const ValueKey('search-page-input'));
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      await tester.enterText(input, 'hello world');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final preview = tester.widget<TextField>(entry);
+      final draft = preview.controller!.value;
+      final field = find.byType(EditableText);
+      Future<void> longPressFirstWord() async {
+        await tester.longPressAt(
+          tester.getRect(field).centerLeft + const Offset(12, 0),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await longPressFirstWord();
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+      expect(preview.controller!.value, draft);
+      expect(preview.focusNode!.hasFocus, isFalse);
+      expect(input, findsNothing);
+
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      final editor = tester.state<EditableTextState>(field);
+      final controller = editor.widget.controller;
+      expect(controller.text, 'hello world');
+      await longPressFirstWord();
+      await tester.tap(find.textContaining(RegExp('Select [Aa]ll')));
+      await tester.pumpAndSettle();
+      expect(controller.selection.textInside(controller.text), 'hello world');
+
+      final render = editor.renderEditable;
+      final endpoints = render.getEndpointsForSelection(controller.selection);
+      final end = endpoints.last.point;
+      await tester.dragFrom(
+        render.localToGlobal(end) + const Offset(2, 4),
+        (endpoints.first.point - end) / 2,
+      );
+      await tester.pumpAndSettle();
+      final selected = controller.selection.textInside(controller.text);
+      expect(selected, isNotEmpty);
+      expect(selected.length, lessThan(controller.text.length));
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(clipboard.text, selected);
+      expect(editor.widget.focusNode.hasFocus, isTrue);
+      expect(calls, isEmpty);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   for (final width in [760.0, 1600.0]) {
@@ -589,6 +671,27 @@ void main() {
     },
     variant: desktop,
   );
+}
+
+final class _TestClipboard {
+  _TestClipboard(WidgetTester tester, {this.text = ''}) {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        switch (call.method) {
+          case 'Clipboard.hasStrings':
+            return {'value': text.isNotEmpty};
+          case 'Clipboard.setData':
+            text = (call.arguments as Map)['text'] as String;
+          case 'Clipboard.getData':
+            return {'text': text};
+        }
+        return null;
+      },
+    );
+  }
+
+  String text;
 }
 
 Future<void> _mount(
