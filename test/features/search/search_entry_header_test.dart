@@ -162,6 +162,81 @@ void main() {
     variant: desktop,
   );
 
+  testWidgets(
+    'inline search stays focused and centered during context menu edits',
+    (tester) async {
+      var clipboard = '';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          switch (call.method) {
+            case 'Clipboard.hasStrings':
+              return {'value': clipboard.isNotEmpty};
+            case 'Clipboard.setData':
+              clipboard = (call.arguments as Map)['text'] as String;
+            case 'Clipboard.getData':
+              return {'text': clipboard};
+          }
+          return null;
+        },
+      );
+      final calls = <String>[];
+      await _mount(tester, width: 1200, inline: true, calls: calls);
+      final field = find.byKey(const ValueKey('workspace-search'));
+      final panel = find.byKey(const ValueKey('search-discovery-panel'));
+      final initial = tester.getRect(field);
+      await tester.enterText(field, '搜索草稿');
+      await tester.pumpAndSettle();
+      final expanded = tester.getRect(field);
+      final input = tester.widget<TextField>(field);
+      final labels = MaterialLocalizations.of(tester.element(field));
+      expect(expanded.center.dx, closeTo(600, 1));
+
+      Future<void> choose(String label) async {
+        await tester.tap(
+          field,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+        final press = await tester.startGesture(
+          tester.getCenter(find.text(label)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(input.focusNode!.hasFocus, isTrue, reason: label);
+        await press.up();
+        await press.removePointer();
+        await tester.pumpAndSettle();
+        expect(input.focusNode!.hasFocus, isTrue, reason: label);
+        expect(tester.getRect(field), expanded, reason: label);
+        expect(panel, findsOneWidget, reason: label);
+      }
+
+      await choose(labels.selectAllButtonLabel);
+      expect(
+        input.controller!.selection,
+        TextSelection(baseOffset: 0, extentOffset: '搜索草稿'.length),
+      );
+      await choose(labels.copyButtonLabel);
+      expect(clipboard, '搜索草稿');
+      clipboard = '替换内容';
+      await choose(labels.pasteButtonLabel);
+      expect(input.controller!.text, '替换内容');
+      expect(calls, isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('outside')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(input.focusNode!.hasFocus, isFalse);
+      expect(tester.getRect(field), initial);
+      expect(panel, findsNothing);
+    },
+    variant: desktop,
+  );
+
   for (final width in [760.0, 1600.0]) {
     testWidgets(
       'inline search keeps account visible and clickable at width $width',

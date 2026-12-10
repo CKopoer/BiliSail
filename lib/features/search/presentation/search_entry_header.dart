@@ -163,6 +163,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                           key: const ValueKey('workspace-search'),
                           controller: widget.controller,
                           focusNode: _focus,
+                          contextMenuBuilder: _buildContextMenu,
                           readOnly: useSearchPage,
                           onTap: useSearchPage ? _openSearchPage : _show,
                           textInputAction: TextInputAction.search,
@@ -297,6 +298,16 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       );
     },
   );
+
+  // The toolbar lives in a separate overlay. Treat its pointer downs as
+  // inside this search entry so they don't close it before the action runs.
+  Widget _buildContextMenu(BuildContext context, EditableTextState state) =>
+      TapRegion(
+        groupId: _tapGroup,
+        child: AdaptiveTextSelectionToolbar.editableText(
+          editableTextState: state,
+        ),
+      );
 
   Widget _buildOverlay(BuildContext context, OverlayChildLayoutInfo info) {
     final rect = MatrixUtils.transformRect(
