@@ -19,28 +19,21 @@ void main() {
         final page = await api.getDesktopFeatured(
           batch: batch,
           refresh: refresh,
-          weChatInstalled: batch == 2,
         );
         final uri = transport.requests.last;
         expect(uri.host, 'api.bilibili.com');
         expect(uri.path, '/x/web-interface/wbi/index/top/feed/rcmd');
-        expect(uri.queryParameters['pc_wx_install'], batch == 2 ? '1' : '0');
-        expect(uri.queryParameters['pc_wx_gm_install'], '0');
-        expect(uri.queryParameters['plat'], '1');
-        expect(uri.queryParameters.containsKey('x_num'), isFalse);
-        expect(uri.queryParameters.containsKey('y_num'), isFalse);
-        expect(uri.queryParameters, containsPair('fresh_type', type));
-        expect(uri.queryParameters, containsPair('fresh_idx', '$batch'));
-        expect(uri.queryParameters, containsPair('ps', '10'));
-        expect(
-          uri.queryParameters,
-          containsPair('feed_version', 'CLIENT_SELECTED'),
-        );
-        expect(
-          uri.queryParameters,
-          containsPair('web_location', 'bilibili-electron'),
-        );
-        expect(uri.queryParameters['w_rid'], hasLength(32));
+        final query = Map.of(uri.queryParameters);
+        expect(query.remove('w_rid'), matches(RegExp(r'^[0-9a-f]{32}$')));
+        expect(int.tryParse(query.remove('wts') ?? ''), isNotNull);
+        expect(query, {
+          'plat': '1',
+          'feed_version': 'CLIENT_SELECTED',
+          'ps': '10',
+          'fresh_idx': '$batch',
+          'fresh_type': type,
+          'web_location': 'bilibili-electron',
+        });
         expect(page.items.single.previewCid, '77');
         expect(page.items.single.featuredTrackId, 'sample-track');
       }
@@ -122,8 +115,6 @@ void main() {
           'fresh_type': freshType,
           'x_num': '3',
           'y_num': '4',
-          'pc_wx_install': '0',
-          'pc_wx_gm_install': '0',
         });
         expect(page.items.single.bvid, 'BV1234567890');
         expect(page.hasMore, isTrue);

@@ -80,31 +80,6 @@ void main() {
   });
 
   test(
-    'desktop featured reads the platform installation flag per batch',
-    () async {
-      var installed = true;
-      final desktop = ApiFeedRepository(
-        api,
-        repository.requests,
-        hasDesktopWeChat: () async => installed,
-      );
-      for (final batch in [1, 2]) {
-        await desktop.loadFeatured(
-          source: FeaturedSource.desktop,
-          batch: batch,
-          refresh: false,
-          cancellation: RequestCancellation(),
-        );
-        final uri = transport.uris.last;
-        expect(uri.path, '/x/web-interface/wbi/index/top/feed/rcmd');
-        expect(uri.queryParameters['pc_wx_install'], installed ? '1' : '0');
-        expect(uri.queryParameters['pc_wx_gm_install'], '0');
-        installed = false;
-      }
-    },
-  );
-
-  test(
     'Story keeps card context but sends entry fields only on the first pull',
     () async {
       transport.entries = [

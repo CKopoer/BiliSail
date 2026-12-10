@@ -12,7 +12,7 @@ PR 早期评论中的 `fresh_type=8`、`web_location=1430650` 和 `fresh_idx_1h`
 
 - “设置 → 推荐流 → 推荐来源”增加“桌面端 / PC”，所有平台都可以选择。该名称表示推荐协议来源，不是仅 Windows 可用的功能。缺失／非法设置与恢复默认仍为 Web，原有 Web／App 选择保持。
 - 桌面端使用 `api.bilibili.com` GET `/x/web-interface/wbi/index/top/feed/rcmd`，复用 Web Cookie、WBI 签名、共享设备上下文、风控、取消、session epoch 和有界读取。无需 App access token。
-- 固定参数：`plat=1`、`feed_version=V1`、`ps=30`、`x_num=3`、`y_num=4`、`pc_wx_install=0`、`pc_wx_gm_install=0`；不传网页专用的 `homepage_ver`、`fresh_idx_1h`、`web_location`、`brush`。
+- 固定参数为 `plat=1`、`feed_version=V1`、`ps=30`、`x_num=3`、`y_num=4`。不传网页专用的 `homepage_ver`、`fresh_idx_1h`、`web_location`、`brush`。2026-12-10 起省略微信安装状态字段。
 - `fresh_idx` 与 Web 分开计数，同账号 epoch 首次从 0 开始。首次请求 `fresh_type=0`，后续第一页刷新为 3，翻页为 4；账号 epoch 改变时重置。PR 代码实际仅按索引发送 0／4，本项目依据其最终说明将刷新操作明确发送为 3。
 - 失败页显式重试复用该页采样序号；新刷新、成功空批次与过滤后空批次继续消费序号。弱引用查询作用域不永久保留关闭页面；旧响应不能清除新请求的重试状态。
 - 设置保存成功立即切换来源，清空原来源推荐、分页、反馈和保留内容；隐藏推荐只失效缓存，返回后才加载。沿用既有过滤、稳定去重、双空页预算、推荐理由、关注标记、视频导航与 Web 反馈协议。请求 30 张卡片不保证显示 30 条视频，广告和非视频仍被过滤。

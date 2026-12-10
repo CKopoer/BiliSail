@@ -3,27 +3,11 @@ import 'dart:async';
 import 'package:bili_api/bili_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-/// Reads platform facts for recommendation requests without hardware IDs.
+/// Reads public Android OS facts without hardware IDs or new plugin dependencies.
 final class AppRequestDevice {
   const AppRequestDevice();
   static const _channel = MethodChannel('dev.bilisail/app_request_device');
-
-  Future<bool> hasDesktopWeChat() async {
-    if (defaultTargetPlatform != TargetPlatform.windows) return false;
-    try {
-      // Only query the registered protocol handler. Never launch the app.
-      return await canLaunchUrl(Uri.parse('weixin://'))
-          .timeout(const Duration(seconds: 1));
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    } on TimeoutException {
-      return false;
-    }
-  }
 
   Future<Map<String, Object?>?> _read({
     Duration timeout = const Duration(seconds: 2),

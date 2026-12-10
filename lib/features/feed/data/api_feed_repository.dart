@@ -28,14 +28,8 @@ class ApiFeedRepository
         FeaturedFeedRepository,
         RecommendationReportingRepository,
         RecommendationFeedbackRepository {
-  ApiFeedRepository(
-    this.api,
-    this.requests, {
-    this.appIdentity,
-    this.hasDesktopWeChat,
-  });
+  ApiFeedRepository(this.api, this.requests, {this.appIdentity});
   final AppRecommendationIdentityStore? appIdentity;
-  final Future<bool> Function()? hasDesktopWeChat;
   final BiliApiClient api;
   final ApiRequests requests;
 
@@ -211,7 +205,6 @@ class ApiFeedRepository
         await api.getDesktopFeatured(
           batch: batch,
           refresh: refresh,
-          weChatInstalled: await hasDesktopWeChat?.call() ?? false,
           context: context,
         ),
       );

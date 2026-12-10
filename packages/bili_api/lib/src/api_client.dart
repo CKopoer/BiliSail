@@ -2338,8 +2338,6 @@ final class BiliApiClient {
         'fresh_type': freshIndex == 0 ? '0' : (loadMore ? '4' : '3'),
         'x_num': '3',
         'y_num': '4',
-        'pc_wx_install': '0',
-        'pc_wx_gm_install': '0',
       },
       'recommended',
       context,
@@ -2350,7 +2348,6 @@ final class BiliApiClient {
   Future<ApiPage<ApiVideoSummary>> getDesktopFeatured({
     required int batch,
     bool refresh = false,
-    bool weChatInstalled = false,
     ApiRequestContext? context,
   }) async {
     if (batch < 1) throw ArgumentError.value(batch, 'batch');
@@ -2360,8 +2357,6 @@ final class BiliApiClient {
         'plat': '1',
         'ps': '10',
         'feed_version': 'CLIENT_SELECTED',
-        'pc_wx_install': weChatInstalled ? '1' : '0',
-        'pc_wx_gm_install': '0',
         'fresh_idx': '$batch',
         'fresh_type': batch > 1
             ? '4'

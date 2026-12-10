@@ -674,7 +674,6 @@ class AppDependencies {
             api,
             requests,
             appIdentity: appRecommendationIdentity,
-            hasDesktopWeChat: const AppRequestDevice().hasDesktopWeChat,
           ),
         ),
         appRecommendationIdentityRepositoryProvider.overrideWithValue(
