@@ -16,6 +16,15 @@ final class FeedCardActionsClient {
     }, context: context);
   }
 
+  Future<void> clearWatchLater({
+    required bool watchedOnly,
+    ApiRequestContext? context,
+  }) async {
+    await api.submitForm('/x/v2/history/toview/clear', 'watch_later_clear', {
+      if (watchedOnly) 'clean_type': '2',
+    }, context: context);
+  }
+
   Future<void> rejectRecommendation(
     ApiRecommendationFeedback feedback, {
     ApiRequestContext? context,

@@ -56,6 +56,27 @@ void main() {
   });
 
   test(
+    'bulk cleanup expires card membership and rejects a late read',
+    () async {
+      expect(await controller.addWatchLater(id), WatchLaterResult.added);
+      watchLater.read = Completer<Map<VideoId, String>>();
+      final old = controller.refreshWatchLater();
+      controller.invalidateWatchLaterMembership(clearedAll: true);
+      expect(controller.isAdded(id), false);
+      watchLater.read?.complete({id: '42'});
+      expect(await old, false);
+      expect(controller.isAdded(id), false);
+      expect(await controller.refreshWatchLater(), true);
+      expect(controller.isAdded(id), true);
+      controller.invalidateWatchLaterMembership(clearedAll: false);
+      watchLater.read = null;
+      expect(await controller.refreshWatchLater(), true);
+      expect(controller.isAdded(id), false);
+      expect(watchLater.reads, 3);
+    },
+  );
+
+  test(
     'membership reads are shared and recognize videos added before startup',
     () async {
       watchLater.read = Completer<Map<VideoId, String>>();

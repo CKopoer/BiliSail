@@ -32,8 +32,7 @@ import '../../../shared/ui/video_card.dart';
 import '../../../shared/ui/video_card_interaction_scope.dart';
 import '../../video/domain/video_card_interactions.dart';
 import '../../video/domain/video_actions_repository.dart';
-import '../../video/domain/watch_later_queue.dart';
-import '../../video/application/watch_later_queue_registry.dart';
+import 'watch_later_toolbar.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/workspace_link.dart';
@@ -74,6 +73,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
   HomeQuery? _bodyQuery;
   Set<(HomeEntryKind, String)>? _bodyUnsubscribing;
   Set<String>? _bodyWatchLaterPending;
+  bool _bodyClearing = false;
   bool? _bodyHasLogin;
   bool? _bodyCanUnsubscribe;
   bool? _bodyCanFavorite;
@@ -408,6 +408,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         query == _bodyQuery &&
         setEquals(feed.unsubscribing, _bodyUnsubscribing) &&
         setEquals(watchLaterActions?.pending, _bodyWatchLaterPending) &&
+        _bodyClearing == (watchLaterActions?.clearing != null) &&
         (widget.onLogin != null) == _bodyHasLogin &&
         canUnsubscribe == _bodyCanUnsubscribe &&
         canFavorite == _bodyCanFavorite) {
@@ -420,6 +421,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     _bodyUnsubscribing = feed.unsubscribing;
     _bodyCanFavorite = canFavorite;
     _bodyWatchLaterPending = watchLaterActions?.pending;
+    _bodyClearing = watchLaterActions?.clearing != null;
     _bodyHasLogin = widget.onLogin != null;
     _bodyCanUnsubscribe = canUnsubscribe;
     if (widget.channel == HomeChannel.dynamic) {
@@ -467,6 +469,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                   ? VideoCardMenu(
                       actions: const [VideoCardMenuAction.removeWatchLater],
                       busy:
+                          watchLaterActions?.clearing != null ||
                           watchLaterActions?.pending.contains(item.id) == true,
                       onSelected: (_) => _removeWatchLater(item, query.scope),
                     )
@@ -864,40 +867,15 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         await _playFavorites(request, initial: VideoId(entry.bvid!));
         return;
       }
-      if (widget.channel == HomeChannel.watchLater && visibleItems != null) {
-        final scope = ref.read(homeRepositoryProvider).accountScope;
-        final queue = ref
-            .read(watchLaterQueueRegistryProvider)
-            .capture(
-              scope: scope,
-              sessionEpoch: ref.read(sessionEpochProvider)(),
-              items: [
-                for (final candidate in visibleItems)
-                  if (candidate.kind == HomeEntryKind.video &&
-                      VideoId(candidate.bvid ?? '').isValid)
-                    WatchLaterQueueItem(
-                      entryId: candidate.id,
-                      aid: candidate.aid,
-                      video: VideoSummary(
-                        id: VideoId(candidate.bvid!),
-                        access: candidate.access,
-                        partCount: candidate.partCount,
-                        title: candidate.title,
-                        coverUrl: candidate.coverUrl?.toString() ?? '',
-                        cover43Url: candidate.cover43Url,
-                        author: candidate.authorName,
-                        duration: candidate.duration ?? Duration.zero,
-                        authorId: UserId.tryParse(candidate.authorMid),
-                      ),
-                      playCountText: candidate.playCountText,
-                      danmakuCountText: candidate.danmakuCountText,
-                    ),
-              ],
-            );
-        if (queue != null && queue.indexOf(VideoId(entry.bvid!)) >= 0) {
-          context.openWorkspaceLink('/video/${entry.bvid}?queue=${queue.id}');
-          return;
-        }
+      if (widget.channel == HomeChannel.watchLater &&
+          visibleItems != null &&
+          openWatchLaterQueue(
+            context,
+            ref,
+            visibleItems,
+            initial: VideoId(entry.bvid!),
+          )) {
+        return;
       }
       context.openWorkspaceLink('/video/${entry.bvid}');
       return;

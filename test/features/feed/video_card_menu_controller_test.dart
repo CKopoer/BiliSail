@@ -332,6 +332,60 @@ void main() {
       expect(await next, false);
     },
   );
+  test(
+    'cleanup serializes removals and supersedes stale reads in both tabs',
+    () async {
+      final (container, repo, removals) = await _home();
+      final oldRead = repo.pending!;
+      final stale = container
+          .read(homeControllerProvider(_all).notifier)
+          .refresh();
+      final write = removals.clear(WatchLaterClear.watched);
+      expect(await removals.clear(WatchLaterClear.all), false);
+      expect(await removals.remove(_entry), false);
+      expect(repo.cleanups, [WatchLaterClear.watched]);
+      repo.pending = Completer<HomePage>()
+        ..complete(const HomePage([], hasMore: false));
+      repo.writes.single.complete();
+      expect(await write, true);
+      await container.pump();
+      await Future<void>.delayed(Duration.zero);
+      oldRead.complete(const HomePage([_entry], hasMore: false));
+      await stale;
+      for (final query in [_all, _unfinished]) {
+        expect(
+          container.read(homeControllerProvider(query)).items.requireValue,
+          isEmpty,
+        );
+      }
+      final single = removals.remove(_entry);
+      expect(await removals.clear(WatchLaterClear.all), false);
+      repo.writes.last.complete();
+      expect(await single, true);
+    },
+  );
+  test(
+    'uncertain cleanup retains both lists and disposal cancels a new write',
+    () async {
+      final (container, repo, removals) = await _home();
+      final write = removals.clear(WatchLaterClear.all);
+      final check = expectLater(write, throwsA(isA<UnknownWriteOutcome>()));
+      repo.writes.single.completeError(const UnknownWriteOutcome());
+      await check;
+      expect(repo.cleanups, [WatchLaterClear.all]);
+      for (final query in [_all, _unfinished]) {
+        expect(
+          container.read(homeControllerProvider(query)).items.requireValue,
+          [_entry],
+        );
+      }
+      final next = removals.clear(WatchLaterClear.watched);
+      container.invalidate(watchLaterRemovalProvider);
+      expect(repo.tokens.last.isCancelled, true);
+      repo.writes.last.complete();
+      expect(await next, false);
+    },
+  );
   test('delete updates both subtabs and filters late refresh until confirmed add restores it', () async {
     final (container, repo, removals) = await _home();
     final refresh = container
@@ -505,12 +559,30 @@ final class _Feed extends Fake
   }
 }
 
-final class _Home implements HomeRepository, HomeWatchLaterRepository {
+final class _Home
+    implements
+        HomeRepository,
+        HomeWatchLaterRepository,
+        HomeWatchLaterCleanupRepository {
   @override
   String accountScope = 'user:7';
   final writes = <Completer<void>>[];
   final tokens = <RequestCancellation>[];
   final entries = <HomeEntry>[];
+  final cleanups = <WatchLaterClear>[];
+  @override
+  Future<void> clearWatchLater(
+    WatchLaterClear mode, {
+    required String scope,
+    required RequestCancellation cancellation,
+  }) {
+    cleanups.add(mode);
+    tokens.add(cancellation);
+    final result = Completer<void>();
+    writes.add(result);
+    return result.future;
+  }
+
   Completer<HomePage>? pending;
   @override
   Future<HomePage> load(

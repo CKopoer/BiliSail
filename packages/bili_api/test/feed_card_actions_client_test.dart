@@ -49,6 +49,31 @@ void main() {
       expect(transport.posts, 1);
     },
   );
+  for (final watchedOnly in [true, false]) {
+    test(
+      'clear watch later sends a single scoped form (watchedOnly=$watchedOnly)',
+      () async {
+        await FeedCardActionsClient(
+          api,
+        ).clearWatchLater(watchedOnly: watchedOnly);
+        expect(transport.uri?.path, '/x/v2/history/toview/clear');
+        expect(transport.fields, {
+          if (watchedOnly) 'clean_type': '2',
+          'csrf': 'fixture-csrf',
+        });
+        expect(transport.headers['Cookie'], contains('SESSDATA=fixture'));
+        expect(transport.posts, 1);
+      },
+    );
+  }
+  test('a failed watch-later cleanup is never replayed', () async {
+    transport.result = _response(null, status: 503);
+    await expectLater(
+      FeedCardActionsClient(api).clearWatchLater(watchedOnly: true),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(transport.posts, 1);
+  });
   test(
     'feedback preserves raw tracking context and official reason without encoding twice',
     () async {

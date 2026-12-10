@@ -47,6 +47,9 @@ const _desktopSpacing = 20.0;
   );
 }
 
+double cardGridHorizontalInset(double width, {double desktopInset = 20}) =>
+    width < 600 ? 4 : desktopInset;
+
 /// Shared list insets measured before padding, including resizable windows.
 final class SliverCardGridPadding extends StatelessWidget {
   const SliverCardGridPadding({
@@ -63,7 +66,10 @@ final class SliverCardGridPadding extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverLayoutBuilder(
     builder: (context, constraints) {
-      final inset = constraints.crossAxisExtent < 600 ? 4.0 : desktopInset;
+      final inset = cardGridHorizontalInset(
+        constraints.crossAxisExtent,
+        desktopInset: desktopInset,
+      );
       return SliverPadding(
         padding: EdgeInsets.fromLTRB(inset, top, inset, bottom),
         sliver: sliver,

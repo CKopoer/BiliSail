@@ -16,6 +16,7 @@ final class ApiHomeEntry {
     this.bvid,
     this.aid,
     this.previewCid,
+    this.isPgc = false,
     this.partCount,
     this.access = const ApiVideoAccess(),
     this.url,
@@ -48,6 +49,7 @@ final class ApiHomeEntry {
   /// Decimal archive ID, independent of the card's stable BVID identity.
   final String? aid;
   final String? previewCid;
+  final bool isPgc;
   final int? partCount;
   final ApiVideoAccess access;
   final Uri? url;

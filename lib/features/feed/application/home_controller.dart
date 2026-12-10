@@ -146,7 +146,14 @@ final class HomeController extends Notifier<HomeState> {
   @override
   HomeState build() {
     if (query.channel == HomeChannel.watchLater) {
-      ref.listen(watchLaterRemovalProvider(query.scope), (_, next) {
+      ref.listen(watchLaterRemovalProvider(query.scope), (previous, next) {
+        if (previous != null && next.clearRevision > previous.clearRevision) {
+          // The server decides which entries have been watched. Supersede any
+          // pre-cleanup read in each retained tab, including other workspaces.
+          ref.invalidateSelf();
+          return;
+        }
+        if (previous?.removed.length == next.removed.length) return;
         final items = state.items.asData?.value;
         state = HomeState(
           items: items == null

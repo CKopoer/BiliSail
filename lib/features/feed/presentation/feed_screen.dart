@@ -27,6 +27,7 @@ import 'home_channel_swipe.dart';
 import 'popular_feed.dart';
 import 'feed_video_grid.dart';
 import 'dynamic_author_filter.dart';
+import 'watch_later_toolbar.dart';
 
 typedef _FeedContent = ({
   HomeChannel channel,
@@ -550,6 +551,13 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
                       child: sectionTabs,
                     ),
                   ),
+                )
+              else if (channel == HomeChannel.watchLater)
+                WatchLaterToolbar(
+                  section: section ?? channel.sections.first,
+                  signedIn: widget.isSignedIn,
+                  active: widget.active,
+                  tabs: sectionTabs,
                 )
               else
                 sectionTabs,

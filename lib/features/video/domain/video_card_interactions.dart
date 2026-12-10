@@ -33,6 +33,7 @@ abstract interface class VideoCardInteractions {
 
 /// Optional synchronization port for explicit deletion from the watch-later list.
 abstract interface class VideoCardWatchLaterRemovalSync {
+  void invalidateWatchLaterMembership({required bool clearedAll});
   bool beginWatchLaterRemoval(VideoId id);
   void finishWatchLaterRemoval(
     VideoId id, {

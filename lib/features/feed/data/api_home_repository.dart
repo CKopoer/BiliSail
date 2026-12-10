@@ -22,7 +22,8 @@ final class ApiHomeRepository
         HomeSubscriptionRepository,
         HomeFavoriteRepository,
         HomeFavoriteContentRepository,
-        HomeWatchLaterRepository {
+        HomeWatchLaterRepository,
+        HomeWatchLaterCleanupRepository {
   ApiHomeRepository(
     this.client,
     this.requests, {
@@ -246,23 +247,42 @@ final class ApiHomeRepository
     HomeEntry entry, {
     required String scope,
     required RequestCancellation cancellation,
-  }) => requests.run((context) async {
+  }) => _writeWatchLater(scope, cancellation, (actions, context) {
+    if (entry.kind != HomeEntryKind.video) {
+      throw const AppFailure(AppFailureKind.protocol, '无法识别稍后再看视频');
+    }
+    final aid = entry.aid;
+    if (aid == null) {
+      throw const AppFailure(AppFailureKind.protocol, '稍后再看条目缺少视频标识，请刷新');
+    }
+    return actions.removeWatchLater(aid, context: context);
+  });
+
+  @override
+  Future<void> clearWatchLater(
+    WatchLaterClear mode, {
+    required String scope,
+    required RequestCancellation cancellation,
+  }) => _writeWatchLater(scope, cancellation, (actions, context) {
+    return actions.clearWatchLater(
+      watchedOnly: mode == WatchLaterClear.watched,
+      context: context,
+    );
+  });
+
+  Future<void> _writeWatchLater(
+    String scope,
+    RequestCancellation cancellation,
+    Future<void> Function(FeedCardActionsClient, ApiRequestContext) write,
+  ) => requests.run((context) async {
     if (scope != accountScope) {
       throw const AppFailure(AppFailureKind.cancelled, '请求已取消');
     }
     if (!scope.startsWith('user:')) {
       throw const AppFailure(AppFailureKind.authentication, '请先登录');
     }
-    if (entry.kind != HomeEntryKind.video) {
-      throw const AppFailure(AppFailureKind.protocol, '无法识别稍后再看视频');
-    }
     try {
-      final aid = entry.aid;
-      if (aid == null) {
-        throw const AppFailure(AppFailureKind.protocol, '稍后再看条目缺少视频标识，请刷新');
-      }
-      await FeedCardActionsClient(client.api)
-          .removeWatchLater(aid, context: context);
+      await write(FeedCardActionsClient(client.api), context);
     } on ApiFailure catch (failure) {
       if (context.cancellation?.isCancelled != true &&
           {
@@ -398,6 +418,7 @@ final class ApiHomeRepository
     bvid: item.bvid,
     aid: item.aid,
     previewCid: item.previewCid,
+    isPgc: item.isPgc,
     partCount: item.partCount,
     access: mapVideoAccess(item.access),
     url: item.url,

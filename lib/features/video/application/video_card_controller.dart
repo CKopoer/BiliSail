@@ -137,6 +137,20 @@ final class VideoCardController
   }
 
   @override
+  void invalidateWatchLaterMembership({required bool clearedAll}) {
+    if (_disposed) return;
+    _membershipRevision++;
+    _membershipLoadedAt = null;
+    if (!clearedAll) return;
+    final changed = {..._membership.keys, ..._added};
+    _membership.clear();
+    _added.clear();
+    for (final id in changed) {
+      _changes.add(id);
+    }
+  }
+
+  @override
   bool beginWatchLaterRemoval(VideoId id) {
     if (_disposed || _writes.containsKey(id) || _removing.contains(id)) {
       return false;

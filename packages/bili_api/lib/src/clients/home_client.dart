@@ -627,6 +627,7 @@ final class HomeClient {
       bvid: bvid,
       aid: aid,
       previewCid: _positiveId(m['cid']),
+      isPgc: m['is_pgc'] == true || _text(m['pgc_label']) != null,
       partCount:
           _number(m['videos']) ??
           switch (m['pages']) {

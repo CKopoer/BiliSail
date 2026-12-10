@@ -160,7 +160,7 @@ final class FavoritePlaybackQueueController
   }
 }
 
-List<WatchLaterQueueItem> homeQueueItems(List<HomeEntry> entries) {
+List<WatchLaterQueueItem> homeQueueItems(Iterable<HomeEntry> entries) {
   final known = <VideoId>{};
   return [
     for (final entry in entries)
@@ -175,6 +175,7 @@ List<WatchLaterQueueItem> homeQueueItems(List<HomeEntry> entries) {
             partCount: entry.partCount,
             title: entry.title,
             coverUrl: entry.coverUrl?.toString() ?? '',
+            cover43Url: entry.cover43Url,
             author: entry.authorName,
             authorId: UserId.tryParse(entry.authorMid),
             duration: entry.duration ?? Duration.zero,

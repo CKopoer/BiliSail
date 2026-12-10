@@ -545,6 +545,7 @@ void main() {
                 'title': '有播放量',
                 'pic': 'http://i0.hdslb.com/wide.jpg',
                 'cover43': '//i0.hdslb.com/standard.jpg',
+                'pgc_label': '',
                 'cid': '12345',
                 'videos': 2,
                 'progress': 30,
@@ -553,6 +554,7 @@ void main() {
               {
                 'bvid': 'BV1234567891',
                 'title': '零播放量',
+                'pgc_label': '番剧',
                 'pages': [
                   {'cid': '101'},
                 ],
@@ -563,6 +565,7 @@ void main() {
               {
                 'bvid': 'BV1234567892',
                 'title': '缺少播放量',
+                'is_pgc': true,
                 'cover43': 'https:/broken.jpg',
                 'progress': 0,
                 'stat': {'danmaku': 3},
@@ -594,6 +597,7 @@ void main() {
         '3',
       ]);
       expect(result.items.map((item) => item.partCount), [2, 1, null]);
+      expect(result.items.map((item) => item.isPgc), [false, true, true]);
       expect(result.items.map((item) => item.previewCid), [
         '12345',
         null,
