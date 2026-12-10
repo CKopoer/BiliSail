@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'clients/recommendation_report_client.dart';
 import 'cookies.dart';
 import 'decoding/pgc_season_decoder.dart';
+import 'decoding/web_channel_directory.dart';
 import 'models.dart';
 import 'models/popular_models.dart';
 import 'models/dynamic_composer_models.dart';
@@ -2488,6 +2489,18 @@ final class BiliApiClient {
     );
   }
 
+  Future<List<({String id, String name})>> getVideoRegions({
+    ApiRequestContext? context,
+  }) async {
+    const endpoint = 'video_regions';
+    final data = await _json(WebChannelDirectory.uri, endpoint, context);
+    return WebChannelDirectory.decode(
+      data,
+      orderKey: 'channel_list.sort',
+      endpoint: endpoint,
+    );
+  }
+
   Future<ApiPage<ApiVideoSummary>> getRegionalVideos({
     required String categoryId,
     int page = 1,
@@ -2496,24 +2509,30 @@ final class BiliApiClient {
     if ((int.tryParse(categoryId) ?? 0) < 1 || page < 1) {
       throw ArgumentError('Invalid region input');
     }
-    final data = await _json(
-      _api.replace(
-        path: '/x/web-interface/newlist',
-        queryParameters: {'rid': categoryId, 'pn': '$page', 'ps': '20'},
-      ),
-      'regional_videos',
-      context,
-    );
-    final items = _list(data['archives'], 'regional_videos')
-        .map(
-          (entry) =>
-              _videoSummary(_map(entry, 'regional_videos'), 'regional_videos'),
-        )
-        .toList();
-    final total = _int(_optionalMap(data['page'])?['count']);
-    final hasMore =
-        items.isNotEmpty &&
-        (total == null ? items.length >= 20 : page * 20 < total);
+    const endpoint = 'regional_videos';
+    final Map<String, Object?> data;
+    try {
+      data = await _wbiJson(
+        '/x/web-interface/region/feed/rcmd',
+        {
+          'from_region': categoryId,
+          'display_id': '$page',
+          'request_cnt': '15',
+          'device': 'web',
+          'plat': '30',
+        },
+        endpoint,
+        context,
+      );
+    } on ApiFailure catch (failure) {
+      if (failure.businessCode != 62013) rethrow;
+      return const ApiPage([], hasMore: false);
+    }
+    final items = [
+      for (final entry in _list(data['archives'], endpoint))
+        _videoSummary(_map(entry, endpoint), endpoint),
+    ];
+    final hasMore = items.isNotEmpty;
     return ApiPage(
       items,
       hasMore: hasMore,
@@ -3927,7 +3946,9 @@ final class BiliApiClient {
         data['title'],
         endpoint,
       ).replaceAll(RegExp(r'<[^>]*>'), ''),
-      coverUrl: _uri(data['pic']),
+      coverUrl:
+          _uri(data['pic']) ??
+          (endpoint == 'regional_videos' ? _uri(data['cover']) : null),
       cover43Url:
           _cover43Uri(data['cover43']) ??
           (endpoint == 'recommended' ? _cover43Uri(data['pic_4_3']) : null),
@@ -3945,7 +3966,11 @@ final class BiliApiClient {
       },
       danmakuCount: _count(stat?['danmaku'] ?? data['video_review']),
       publishedAt: _publishedAt(data['pubdate']),
-      recommendationReason: _recommendationReason(data['rcmd_reason']),
+      recommendationReason: _recommendationReason(
+        endpoint == 'regional_videos'
+            ? data['rec_reason']
+            : data['rcmd_reason'],
+      ),
       featuredTrackId: switch (data['track_id']) {
         final String id
             when (endpoint == 'desktop_featured' ||

@@ -513,7 +513,7 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
     final entries = <(String, String)>[
       if (channel == HomeChannel.ranking) ('0', '全站'),
       if (categories != null)
-        for (final category in categories.asData?.value ?? const [])
+        for (final category in categories.value ?? const [])
           (category.id, category.name)
       else
         for (final label in channel.sections) (label, label),
@@ -598,18 +598,19 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
                           SliverToBoxAdapter(
                             child: StateView.error(
                               message: '分区列表加载失败',
-                              onAction: () {
-                                if (channel == HomeChannel.ranking) {
-                                  ref.invalidate(rankingCategoriesProvider);
-                                } else {
-                                  ref.invalidate(feedCategoriesProvider);
-                                }
-                              },
+                              onAction: channel == HomeChannel.ranking
+                                  ? () => ref.invalidate(
+                                      rankingCategoriesProvider,
+                                    )
+                                  : _refreshFeed,
                             ),
                           ),
-                        SliverCardGridPadding(
-                          sliver: _videoItemsSliver(feed, channel),
-                        ),
+                        if (channel != HomeChannel.categories ||
+                            categories?.hasError != true ||
+                            categories?.hasValue == true)
+                          SliverCardGridPadding(
+                            sliver: _videoItemsSliver(feed, channel),
+                          ),
                       ],
                     ),
                   ),

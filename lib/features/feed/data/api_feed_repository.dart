@@ -553,20 +553,13 @@ class ApiFeedRepository
   @override
   Future<List<VideoCategory>> loadCategories({
     required RequestCancellation cancellation,
-  }) async => const [
-    VideoCategory(id: '1', name: '动画'),
-    VideoCategory(id: '3', name: '音乐'),
-    VideoCategory(id: '4', name: '游戏'),
-    VideoCategory(id: '5', name: '娱乐'),
-    VideoCategory(id: '36', name: '知识'),
-    VideoCategory(id: '188', name: '科技'),
-    VideoCategory(id: '160', name: '生活'),
-    VideoCategory(id: '211', name: '美食'),
-    VideoCategory(id: '217', name: '动物圈'),
-    VideoCategory(id: '119', name: '鬼畜'),
-    VideoCategory(id: '155', name: '时尚'),
-    VideoCategory(id: '181', name: '影视'),
-  ];
+  }) => requests.run((context) async {
+    final regions = await api.getVideoRegions(context: context);
+    return List.unmodifiable([
+      for (final region in regions)
+        VideoCategory(id: region.id, name: region.name),
+    ]);
+  }, cancellation: cancellation);
 
   @override
   Future<List<VideoCategory>> loadRankingCategories({

@@ -35,7 +35,7 @@ abstract interface class FeedRepository {
 
 /// Rankings are an optional capability, separate from recommendation pagination.
 abstract interface class RankingFeedRepository {
-  /// Ranking region IDs are independent of the legacy newlist categories.
+  /// Only regions listed in the official ranking directory have charts.
   Future<List<VideoCategory>> loadRankingCategories({
     required RequestCancellation cancellation,
   });

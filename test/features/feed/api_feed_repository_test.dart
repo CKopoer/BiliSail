@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'current ranking regions reach the API independently of newlist IDs',
+    'ranking and video feeds use their own official directory orders',
     () async {
       final transport = _Transport();
       final requests = ApiRequests();
@@ -52,17 +52,22 @@ void main() {
       final categories = await repository.loadCategories(
         cancellation: RequestCancellation(),
       );
-      for (final (name, id) in [('动画', '1'), ('音乐', '3'), ('游戏', '4')]) {
-        expect(categories.singleWhere((region) => region.name == name).id, id);
+      expect(categories.map((region) => (region.name, region.id)), [
+        ('动物', '1024'),
+        ('舞蹈', '1004'),
+        ('新动画名称', '1005'),
+      ]);
+      for (final category in categories) {
+        final id = category.id;
         await repository.loadFeed(
           page: 2,
           categoryId: id,
           cancellation: RequestCancellation(),
         );
         final uri = transport.requests.last;
-        expect(uri.path, '/x/web-interface/newlist');
-        expect(uri.queryParameters['rid'], id);
-        expect(uri.queryParameters['pn'], '2');
+        expect(uri.path, '/x/web-interface/region/feed/rcmd');
+        expect(uri.queryParameters['from_region'], id);
+        expect(uri.queryParameters['display_id'], '2');
       }
       expect(
         transport.requests
@@ -108,11 +113,30 @@ final class _Transport implements ApiTransport {
             'anime',
             'all',
           ]),
+          'channel_list.sort': jsonEncode([
+            'anime',
+            'animal',
+            'missing',
+            'dance',
+            'douga',
+            'duplicate',
+            'all',
+          ]),
           'channel_list.game': jsonEncode({'tid': 1008, 'name': '游戏'}),
           'channel_list.douga': jsonEncode({'tid': 1005, 'name': '新动画名称'}),
           'channel_list.future': jsonEncode({'tid': 9999, 'name': '新增分区'}),
           'channel_list.anime': jsonEncode({'seasonType': 1, 'name': '番剧'}),
           'channel_list.all': jsonEncode({'tid': 0, 'name': '全部'}),
+          'channel_list.animal': jsonEncode({
+            'tid': 1024,
+            'channelId': 22,
+            'name': '动物',
+            'sub': [
+              {'tid': 2167, 'name': '猫'},
+            ],
+          }),
+          'channel_list.dance': jsonEncode({'tid': 1004, 'name': '舞蹈'}),
+          'channel_list.duplicate': jsonEncode({'tid': '1004', 'name': '重复'}),
         },
       };
     } else {
@@ -128,9 +152,8 @@ final class _Transport implements ApiTransport {
         '/x/web-interface/ranking/v2' => {
           'list': [entry],
         },
-        '/x/web-interface/newlist' => {
+        '/x/web-interface/region/feed/rcmd' => {
           'archives': [entry],
-          'page': {'count': 41},
         },
         _ => throw StateError('Unexpected endpoint: ${uri.path}'),
       };

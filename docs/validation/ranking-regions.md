@@ -12,7 +12,7 @@
 
 ## 当前目录与实现
 
-排行榜通过独立 Repository 能力与 Provider 动态加载官网配置，普通分区 `/newlist` 仍使用自己的目录。`RankingClient.getRegions` 请求 HTTPS GET `api.bilibili.com/x/kv-frontend/namespace/data`，参数 `appKey=333.1339`、`nscode=10`，Web profile、Cookie 可选、无签名、JSON、无分页。按 `data.data["channel_list.popular_page_sort"]` 中 JSON 字符串的顺序读取各 `channel_list.<key>` 的 JSON 字符串，使用其中 `name` 和 `tid`；仅采用目录实际引用的 UGC 项，跳过全站 `tid=0` 和带 `seasonType` 的 PGC 项，按 ID 去重。不写死分区 ID、名称或允许列表。
+排行榜通过独立 Repository 能力与 Provider 动态加载官网配置。2026-12-11 起，[首页分区](api-endpoints.md#首页分区目录与推荐流)也读取官网配置，使用完整频道目录的排序字段。`RankingClient.getRegions` 请求 HTTPS GET `api.bilibili.com/x/kv-frontend/namespace/data`，参数 `appKey=333.1339`、`nscode=10`，Web profile、Cookie 可选、无签名、JSON、无分页。按 `data.data["channel_list.popular_page_sort"]` 中 JSON 字符串的顺序读取各 `channel_list.<key>` 的 JSON 字符串，使用其中 `name` 和 `tid`；仅采用目录实际引用的 UGC 项，跳过全站 `tid=0` 和带 `seasonType` 的 PGC 项，按 ID 去重。
 
 首次访问加载目录，当前工作区作用域内保留；排行榜刷新和目录失败重试都会重新请求配置。当前选中分区若被新目录撤下，回到 `rid=0` 全站并取消旧读取；目录失败呈现错误及重试入口，不退回可能已过期的固定分区目录。解码限制排序项 128 个、字符串 64 KiB、名称 128 字符；损坏的已引用配置返回分类协议错误，缺失项按官网方式跳过。
 

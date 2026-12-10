@@ -418,6 +418,10 @@ void main() {
               },
             });
           }
+          if (uri.path == '/x/web-interface/region/feed/rcmd' &&
+              uri.queryParameters['display_id'] == '3') {
+            return _jsonResponse({'code': 62013});
+          }
           return _jsonResponse({
             'code': 0,
             'data': switch (uri.path) {
@@ -431,9 +435,22 @@ void main() {
                   {'goto': 'live', 'title': 'Live card'},
                 ],
               },
-              '/x/web-interface/newlist' => {
-                'archives': [entry],
-                'page': {'count': 41},
+              '/x/web-interface/region/feed/rcmd' => {
+                'archives': uri.queryParameters['display_id'] == '2'
+                    ? [
+                        {
+                          'bvid': entry['bvid'],
+                          'cid': 77,
+                          'title': 'Animal video',
+                          'cover': '//i0.hdslb.com/animal.jpg',
+                          'author': {'mid': 7, 'name': '动物 UP'},
+                          'duration': 60,
+                          'pubdate': 1700000000,
+                          'rec_reason': '动物推荐',
+                          'stat': {'view': 42, 'danmaku': 2, 'like': 3},
+                        },
+                      ]
+                    : [],
               },
               '/x/web-interface/ranking/v2' => {
                 'list': [entry],
@@ -454,12 +471,37 @@ void main() {
       expect(recommended.nextCursor, '3');
       expect(requests.last.queryParameters['fresh_idx'], '2');
       expect(requests.last.queryParameters['w_rid'], isNotNull);
-      final region = await client.getRegionalVideos(categoryId: '3', page: 2);
+      final region = await client.getRegionalVideos(
+        categoryId: '1024',
+        page: 2,
+      );
       expect(region.hasMore, isTrue);
-      expect(requests.last.queryParameters['rid'], '3');
-      expect(requests.last.queryParameters['pn'], '2');
+      expect(region.nextCursor, '3');
+      final animal = region.items.single;
+      expect(animal.title, 'Animal video');
+      expect(animal.coverUrl, Uri.parse('https://i0.hdslb.com/animal.jpg'));
+      expect(animal.ownerName, '动物 UP');
+      expect(animal.ownerMid, '7');
+      expect(animal.previewCid, '77');
+      expect(animal.likeCount, 3);
+      expect(animal.categoryName, isNull);
+      expect(animal.recommendationReason, '动物推荐');
+      expect(requests.last.path, '/x/web-interface/region/feed/rcmd');
+      expect(requests.last.queryParameters, {
+        'from_region': '1024',
+        'display_id': '2',
+        'request_cnt': '15',
+        'device': 'web',
+        'plat': '30',
+        'w_rid': isNotEmpty,
+        'wts': isNotEmpty,
+      });
       expect(
-        (await client.getRegionalVideos(categoryId: '3', page: 3)).hasMore,
+        (await client.getRegionalVideos(categoryId: '1024', page: 3)).hasMore,
+        isFalse,
+      );
+      expect(
+        (await client.getRegionalVideos(categoryId: '1024')).hasMore,
         isFalse,
       );
       final ranking = await client.getRanking(categoryId: '1008');

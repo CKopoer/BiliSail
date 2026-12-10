@@ -25,7 +25,7 @@ final feedCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   return ref
       .read(feedRepositoryProvider)
       .loadCategories(cancellation: cancellation);
-});
+}, retry: (_, _) => null);
 
 final rankingCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   final cancellation = RequestCancellation();
@@ -461,14 +461,11 @@ final class FeedController extends Notifier<FeedState> {
     state = _withFeedback(
       FeedState(
         channel: channel,
-        categoryId: channel == HomeChannel.categories
-            ? '1'
-            : channel == HomeChannel.ranking
-            ? '0'
-            : null,
+        categoryId: channel == HomeChannel.ranking ? '0' : null,
       ),
     );
     await refresh(
+      reloadCategories: false,
       reloadRankingRegions: channel != HomeChannel.ranking,
       appReason: channel == HomeChannel.recommended
           ? AppRecommendationLoadReason.tabClick
@@ -530,12 +527,31 @@ final class FeedController extends Notifier<FeedState> {
   Future<void> selectCategory(String id) async {
     if (state.categoryId == id) return;
     state = state.copyWith(categoryId: id);
-    await refresh(reloadRankingRegions: false);
+    await refresh(reloadCategories: false, reloadRankingRegions: false);
+  }
+
+  Future<List<VideoCategory>> _loadCategories({required bool reload}) async {
+    final snapshot = ref.read(feedCategoriesProvider);
+    final cached = snapshot.value;
+    if (reload && !snapshot.isLoading) {
+      ref.invalidate(feedCategoriesProvider);
+    } else if (!snapshot.isLoading && cached != null) {
+      return cached;
+    }
+    try {
+      return await ref.read(feedCategoriesProvider.future);
+    } on AppFailure catch (failure) {
+      if (cached != null && failure.kind != AppFailureKind.cancelled) {
+        return cached;
+      }
+      rethrow;
+    }
   }
 
   Future<void> refresh({
     bool reloadWeeklyIndex = true,
     bool reloadRankingRegions = true,
+    bool reloadCategories = true,
     AppRecommendationLoadReason? appReason,
   }) async {
     final failedAppRefresh = _failedAppRefresh;
@@ -583,6 +599,31 @@ final class FeedController extends Notifier<FeedState> {
       return;
     }
     try {
+      String? categoryName;
+      if (state.channel == HomeChannel.categories) {
+        final categories = await _loadCategories(reload: reloadCategories);
+        if (!ref.mounted ||
+            generation != _generation ||
+            cancellation.isCancelled) {
+          return;
+        }
+        final selected =
+            categories
+                .where((category) => category.id == state.categoryId)
+                .firstOrNull ??
+            categories.firstOrNull;
+        if (selected == null) {
+          state = state.copyWith(
+            clearCategory: true,
+            items: const AsyncData([]),
+          );
+          return;
+        }
+        categoryName = selected.name;
+        if (selected.id != state.categoryId) {
+          state = state.copyWith(categoryId: selected.id);
+        }
+      }
       final result = await _loadPage(
         1,
         cancellation,
@@ -597,6 +638,7 @@ final class FeedController extends Notifier<FeedState> {
       final index = FilteredFeedIndex(
         ref.read(recommendationFilterProvider),
         _surface(state),
+        fallbackCategoryName: categoryName,
       );
       final merged = index.merge(result.items);
       final freshCount = merged.length;

@@ -306,10 +306,10 @@ void main() {
     expect(repository.calls, ['recommended:1', 'popular:1']);
     channel.value = HomeChannel.categories;
     await tester.pumpAndSettle();
-    expect(find.text('分区1视频'), findsOneWidget);
+    expect(find.text('分区1024视频'), findsOneWidget);
     await tester.tap(find.text('音乐'));
     await tester.pumpAndSettle();
-    expect(find.text('分区3视频'), findsOneWidget);
+    expect(find.text('分区1003视频'), findsOneWidget);
     channel.value = HomeChannel.ranking;
     await tester.pumpAndSettle();
     expect(find.text('排行0视频'), findsOneWidget);
@@ -337,7 +337,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('音乐'));
     await tester.pumpAndSettle();
-    expect(repository.calls.last, '3:1');
+    expect(repository.calls.last, '1003:1');
     final calls = repository.calls.length;
     channel.value = HomeChannel.ranking;
     await tester.pumpAndSettle();
@@ -360,6 +360,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.calls.last, 'ranking:0');
   });
+
+  testWidgets(
+    'video region refresh uses the last directory and replaces a removed tab',
+    (tester) async {
+      final repository = _FeedRepository()..failRegionDirectory = true;
+      final channel = ValueNotifier(HomeChannel.categories);
+      addTearDown(channel.dispose);
+      await tester.pumpWidget(_app(repository, channel: channel));
+      await tester.pumpAndSettle();
+      expect(find.text('分区列表加载失败'), findsOneWidget);
+      expect(repository.calls, isEmpty);
+
+      repository.failRegionDirectory = false;
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('动物'), findsOneWidget);
+      expect(find.text('分区1024视频'), findsOneWidget);
+      await tester.tap(find.text('音乐'));
+      await tester.pumpAndSettle();
+      expect(repository.calls, ['1024:1', '1003:1']);
+
+      repository.failRegionDirectory = true;
+      await tester.tap(findMaterialTooltip('刷新视频'));
+      await tester.pumpAndSettle();
+      expect(find.text('分区列表加载失败'), findsOneWidget);
+      expect(find.text('音乐'), findsOneWidget);
+      expect(find.text('分区1003视频'), findsOneWidget);
+
+      repository.failRegionDirectory = false;
+      repository.videoCategories = const [
+        VideoCategory(id: '1004', name: '舞蹈'),
+      ];
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('音乐'), findsNothing);
+      expect(find.text('舞蹈'), findsOneWidget);
+      expect(find.text('分区1004视频'), findsOneWidget);
+      expect(repository.calls, ['1024:1', '1003:1', '1003:1', '1004:1']);
+    },
+  );
 
   testWidgets('native content subnavigation and login work at narrow width', (
     tester,
@@ -570,18 +610,26 @@ final class _FeedRepository implements FeedRepository, RankingFeedRepository {
   final bool paginated;
   final int itemCount;
   final List<String> calls = [];
+  List<VideoCategory> videoCategories = const [
+    VideoCategory(id: '1024', name: '动物'),
+    VideoCategory(id: '1003', name: '音乐'),
+  ];
   List<VideoCategory> rankingCategories = const [
     VideoCategory(id: '1005', name: '动画'),
     VideoCategory(id: '1003', name: '音乐'),
   ];
+  bool failRegionDirectory = false;
   bool _pageFailed = false;
   @override
   Future<List<VideoCategory>> loadCategories({
     required RequestCancellation cancellation,
-  }) async => const [
-    VideoCategory(id: '1', name: '动画'),
-    VideoCategory(id: '3', name: '音乐'),
-  ];
+  }) async {
+    if (failRegionDirectory) {
+      throw const AppFailure(AppFailureKind.network, '网络暂时不可用');
+    }
+    return videoCategories;
+  }
+
   @override
   Future<List<VideoCategory>> loadRankingCategories({
     required RequestCancellation cancellation,

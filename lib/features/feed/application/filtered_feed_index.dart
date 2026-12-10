@@ -5,9 +5,10 @@ import 'feed_item_index.dart';
 /// Keeps the original page metadata so changing a local rule needs no reads.
 /// With no rules, there is only the existing chunked index and its snapshot.
 final class FilteredFeedIndex {
-  FilteredFeedIndex(this._filter, this.surface);
+  FilteredFeedIndex(this._filter, this.surface, {this.fallbackCategoryName});
 
   final RecommendationSurface surface;
+  final String? fallbackCategoryName;
   final _raw = FeedItemIndex();
   FeedItemIndex? _visible;
   RecommendationFilter _filter;
@@ -26,7 +27,8 @@ final class FilteredFeedIndex {
     _locatePrevious();
   }
 
-  bool _allows(VideoSummary item) => _filter.allows(item, surface);
+  bool _allows(VideoSummary item) =>
+      _filter.allows(item, surface, fallbackCategoryName: fallbackCategoryName);
 
   List<VideoSummary> merge(List<VideoSummary> incoming) {
     if (!_filter.enabledFor(surface)) return _raw.merge(incoming);

@@ -149,6 +149,22 @@ void main() {
       expect(allows(_video(title: 'spam title')), isFalse);
       expect(allows(_video(category: '网络游戏')), isFalse);
       expect(allows(_video(category: null)), isTrue);
+      expect(
+        filter.allows(
+          _video(),
+          RecommendationSurface.discovery,
+          fallbackCategoryName: '游戏',
+        ),
+        isFalse,
+      );
+      expect(
+        filter.allows(
+          _video(category: '音乐'),
+          RecommendationSurface.discovery,
+          fallbackCategoryName: '游戏',
+        ),
+        isTrue,
+      );
     },
   );
 

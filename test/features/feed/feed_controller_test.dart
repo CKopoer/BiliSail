@@ -209,14 +209,17 @@ void main() {
   test('category change isolates the pending page and its error', () async {
     final (container, repository, controller) = _setup();
     final select = controller.selectChannel(HomeChannel.categories);
-    expect(repository.calls.last.categoryId, '1');
+    expect(repository.calls, isEmpty);
+    await Future<void>.delayed(Duration.zero);
+    expect(repository.calls.last.categoryId, '1024');
     repository.calls.last.result.complete(_videos(['1'], hasMore: true));
     await select;
     final oldMore = controller.loadMore();
     final oldCall = repository.calls.last;
-    final newCategory = controller.selectCategory('3');
+    final newCategory = controller.selectCategory('1004');
     expect(oldCall.cancellation.isCancelled, isTrue);
-    expect(repository.calls.last.categoryId, '3');
+    await Future<void>.delayed(Duration.zero);
+    expect(repository.calls.last.categoryId, '1004');
     expect(repository.calls.last.page, 1);
     repository.calls.last.result.complete(_videos(['3'], hasMore: true));
     await newCategory;
@@ -342,7 +345,10 @@ final class _Repository implements FeedRepository {
   @override
   Future<List<VideoCategory>> loadCategories({
     required RequestCancellation cancellation,
-  }) async => [];
+  }) async => const [
+    VideoCategory(id: '1024', name: '动物'),
+    VideoCategory(id: '1004', name: '舞蹈'),
+  ];
   @override
   Future<PageResult<VideoSummary>> loadFeed({
     required int page,

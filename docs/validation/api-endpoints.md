@@ -1,6 +1,6 @@
 # Web API 端点与首轮验证
 
-2026-11-01 Web 推荐的 `fresh_idx`／`fresh_idx_1h` 改为由应用仓储分配的采样序号；新刷新继续递增，同一查询失败页的重试复用原序号，成功空批次不阻塞下一次刷新。分区 `pn` 与 App 推荐 `idx`／`pull` 沿用各自语义，实施和验证见[推荐刷新记录](../recommendation-settings-design.md#web-推荐刷新采样序号2026-11-01)。
+2026-11-01 Web 推荐的 `fresh_idx`／`fresh_idx_1h` 改为由应用仓储分配的采样序号；新刷新继续递增，同一查询失败页的重试复用原序号，成功空批次不阻塞下一次刷新。实施和验证见[推荐刷新记录](../recommendation-settings-design.md#web-推荐刷新采样序号2026-11-01)。2026-12-11 起首页分区使用[新版目录与推荐流](#首页分区目录与推荐流)。
 
 密码／短信由内嵌官网登录页处理，应用只接入 Cookie 和账号 nav 校验；协议边界、平台依赖与验证见 [登录验证](password-sms-login.md)。
 
@@ -24,7 +24,7 @@
 | --- | --- | --- | --- | --- |
 | 热门 `getPopular` | `api.bilibili.com` GET `/x/web-interface/popular` | Web，Cookie 可选，无签名 | JSON；`pn`、`ps=20`；只读网络/超时/指定 5xx 最多 2 次额外尝试 | 成功，列表可解析 |
 | 推荐 `getRecommended` | `api.bilibili.com` GET `/x/web-interface/index/top/feed/rcmd` | Web，Cookie 可选，WBI | JSON `data.item[]`；`ps=20`、`fresh_idx`/`fresh_idx_1h`、`fresh_type=4`、`feed_version=V8`、`y_num=5`；索引递增，非空视频页可继续读取；同上 | 本轮成功解析 20 条视频；未测登录推荐与连续分页 |
-| 分区投稿 `getRegionalVideos` | `api.bilibili.com` GET `/x/web-interface/newlist` | Web，Cookie 可选，无签名 | JSON `data.archives[]`；`rid`、`pn`、`ps=20`；以 `data.page.count` 判断结束，缺省时按页大小判断；同上 | 本轮动画分区返回 20 条；未测所有分区与真实跨页读取 |
+| 旧分区投稿（历史） | `api.bilibili.com` GET `/x/web-interface/newlist` | Web，Cookie 可选，无签名 | JSON `data.archives[]`；`rid`、`pn`、`ps=20`；`data.page.count` 为旧分页字段 | 首轮动画分区返回 20 条；现已迁移至[新版推荐流](#首页分区目录与推荐流) |
 | 排行目录 `RankingClient.getRegions` | `api.bilibili.com` GET `/x/kv-frontend/namespace/data` | Web，Cookie 可选，无签名 | `appKey=333.1339`、`nscode=10`；JSON `data.data`；按 `channel_list.popular_page_sort` 引用各项的 name/tid，跳过 PGC；无分页；同上；[动态目录](ranking-regions.md) | 官网配置游客读取成功，当前 14 个 UGC 排行分区 |
 | 排行榜 `getRanking` | `api.bilibili.com` GET `/x/web-interface/ranking/v2` | Web，Cookie 可选，WBI | JSON `data.list[]`；`rid`（0=全站，UGC 使用上述配置返回的 ID）、`type=all`；单份榜单无分页；同上；[目录修正](ranking-regions.md) | 完整应用烟测全站与动画 `1005` 各成功解析 100 条；其他时段游客遭遇 `-352`，按限流停止重试；未验证所有榜单日期；界面显示错误，不替换成热门 |
 | 搜索 `searchVideos` | `api.bilibili.com` GET `/x/web-interface/wbi/search/type` | Web，Cookie 可选，WBI | JSON；`keyword`、`search_type=video`、`page`、`page_size=20`；同上 | 成功；视频搜索结果中出现空 bvid 的内嵌直播卡，已排除 |
@@ -84,3 +84,16 @@ WBI 密钥由 nav 的图片 URL 提取并单飞缓存；遇到 `-403` 仅刷新�
 Windows 发布版随后使用应用已有登录会话，在 `BV146V86eEbB` 评论中实际显示等级、粉丝勋章和内联表情；表情面板成功显示非空“小黄脸”包，选择表情后原文 token 插入草稿。测试草稿已清空，没有执行发送或点赞；没有提取账号凭据。这是一个登录会话的界面读取证据，不改变游客空包响应的结论。
 
 新增字段来自 `member.level_info`、`official_verify`、`vip`、`fans_detail` 和 `content.emote/pictures`，缺省独立降级，不使纯文本评论失效。内联表情最多 100 项，图片最多 9 张；面板最多 50 个包、每包最多 200 项，界面只懒加载所选包的可见项。图片统一为 HTTPS，不携带账号凭据；发送沿用原文 token、Web Cookie/CSRF 和单次 POST，没有自动重放或新增图片上传接口。
+
+## 首页分区目录与推荐流
+
+2026-12-11 对照[官网动物频道](https://www.bilibili.com/c/animal/)、[频道页脚本](https://s1.hdslb.com/bfs/static/shanks/channel/assets/index-bedd2c00.js)和[新版分区表](https://github.com/pskdje/bilibili-API-collect/blob/main/docs/video/video_zone_v2.md)。旧 `newlist` 对动物圈 `rid=217` 返回成功空列表，动画结果有稿件但 `page.count=0`。新版动物频道的分区 `tid` 为 `1024`。
+
+| 能力 | Host / 方法 / Path | Profile、鉴权和签名 | 目录或分页 |
+| --- | --- | --- | --- |
+| 视频分区目录 `getVideoRegions` | `api.bilibili.com` GET `/x/kv-frontend/namespace/data` | Web，Cookie 可选，无签名 | `appKey=333.1339`、`nscode=10`，解码 JSON `data.data` 中的 `channel_list.sort` 及其引用项，按有效一级 `tid` 去重。无分页。 |
+| 分区推荐 `getRegionalVideos` | `api.bilibili.com` GET `/x/web-interface/region/feed/rcmd` | Web，Cookie 可选，WBI | `from_region=tid`、`display_id` 从 1 开始、`request_cnt=15`、`device=web`、`plat=30`。读取 JSON `data.archives[]`，业务码 `62013` 或成功空批次结束。 |
+
+目录与视频流复用 Web 设备上下文、账号隔离、取消、期限及有界只读重试。首页目录缓存最近一次成功结果，刷新时重取。当前分区撤下时选中新版目录的首项，视频从第一批重新加载。分区流按 BV 号继续使用共享去重逻辑，视频缺少分区名时使用选中的分区名进行关键词过滤。
+
+[游客烟测](../../packages/bili_api/tool/feed_smoke.dart)经项目 Web 请求链路取得 30 个视频分区、动物前两批各 15 条，第二批新增 15 条。离线用例覆盖目录筛选、目录刷新失败及分区撤下、WBI 参数、响应字段、结束语义和迟到分区响应。本轮未构建应用或进行实机测试。

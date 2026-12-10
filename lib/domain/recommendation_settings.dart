@@ -221,7 +221,11 @@ final class RecommendationFilter {
           surface != RecommendationSurface.discovery &&
               settings.minimumDurationSeconds > 0);
 
-  bool allows(VideoSummary video, RecommendationSurface surface) {
+  bool allows(
+    VideoSummary video,
+    RecommendationSurface surface, {
+    String? fallbackCategoryName,
+  }) {
     if (!enabledFor(surface)) return true;
     if (surface == RecommendationSurface.recommended &&
         settings.exemptFollowed &&
@@ -247,7 +251,7 @@ final class RecommendationFilter {
       final title = video.title.toLowerCase();
       if (_titles.any(title.contains)) return false;
     }
-    final category = video.categoryName;
+    final category = video.categoryName ?? fallbackCategoryName;
     if (_categories.isNotEmpty && category != null) {
       final name = category.toLowerCase();
       if (_categories.any(name.contains)) return false;

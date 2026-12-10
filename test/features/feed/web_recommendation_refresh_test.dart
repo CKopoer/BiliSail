@@ -283,10 +283,10 @@ void main() {
         () async {
           await load(
             page: 3,
-            categoryId: '1',
+            categoryId: '1005',
             cancellation: RequestCancellation(),
           );
-          expect(transport.regional.single.queryParameters['pn'], '3');
+          expect(transport.regional.single.queryParameters['display_id'], '3');
           expect(
             transport.regional.single.queryParameters.containsKey('fresh_idx'),
             isFalse,
@@ -388,7 +388,7 @@ final class _Transport implements ApiTransport {
         },
       });
     }
-    if (uri.path == '/x/web-interface/newlist') {
+    if (uri.path == '/x/web-interface/region/feed/rcmd') {
       regional.add(uri);
       return _json({
         'code': 0,
