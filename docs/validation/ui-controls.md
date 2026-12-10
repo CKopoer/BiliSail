@@ -52,7 +52,7 @@ SQLite 的 `settings` 表和数据库版本仍为 1。本轮仅扩展 `preferenc
 - 动态：`api.bilibili.com/x/polymer/web-dynamic/v1/feed/all`，沿用 Web 会话与 cursor 分页，增加现有响应中的展示字段，不添加账号写操作。
 - 推荐直播（未选分区）：Web profile、游客可用的 HTTPS GET `api.live.bilibili.com/xlive/web-interface/v1/index/getList?platform=web`，无签名；合并 `recommend_room_list` 与 `room_list[].list`，按房间 ID 去重并排除明确广告/非房间卡；该端点没有分页游标，`hasMore=false`。沿用只读总 deadline 和最多 2 次额外网络/指定 5xx 重试；风控不重试、不自动改端点。
 - 直播分区：`api.live.bilibili.com/room/v1/Area/getList`；分区房间列表：`api.live.bilibili.com/xlive/web-interface/v1/second/getList`，父/子分区分别传 `parent_area_id` / `area_id`，按页请求。选中父区/子区后仍使用该分页端点，不将推荐首页数据冒充筛选结果。
-- 空降助手默认对 `https://bsbsb.top/api/skipSegments` 发起单次 HTTPS GET，传递 BV、CID 和类别，8 秒超时。响应是 JSON 片段列表，无分页，404 视为无片段。独立无凭据传输仅读取片段。类别为 `sponsor/intro/outro/selfpromo/interaction/preview`。工作模式提供关闭、手动提示和自动跳过。
+- 空降助手默认对 `https://bsb.prts.cc/api/skipSegments` 发起单次 HTTPS GET，传递 BV、CID 和类别，8 秒超时。响应是 JSON 片段列表，无分页，404 视为无片段。独立无凭据传输仅读取片段。类别为 `sponsor/intro/outro/selfpromo/interaction/preview`。工作模式提供关闭、手动提示和自动跳过。
 - 全局设置和播放器设置的「空降助手」页均可填写兼容服务器的 HTTP／HTTPS 基地址。支持端口和路径前缀，客户端在基地址后追加 `/api/skipSegments`。留空恢复默认服务器，账号信息、查询参数和片段标识不可用于基地址。设置存入 `preferences.v1`（版本 74），旧快照或无效地址使用默认服务器。切换服务器会取消正在进行的查询，当前视频重新获取社区片段。
 - 空降响应限制 512 KiB / 512 段，验证 CID、动作、类别、时间范围与视频时长；异步结果需在当前源和取消令牌仍有效时应用。自动跳过通过播放位置驱动，手动回看已跳过片段不应循环跳转。已补 source generation、取消和微任务执行时的播放状态复核。
 
@@ -84,7 +84,7 @@ Windows 已运行 `tool/test-windows-media.ps1`：4 项本地实测通过，另�
 
 Windows 发布版已实机查看原有会话恢复后的用户头像、三列视频动态卡片和作者头像；用户截图同一视频已显示1080P画面/弹幕、UP信息、操作栏及播放/弹幕/空降配置弹窗。全局设置页也已查看。最终便携版直播推荐已显示真实房间封面、主播、人气与分区；1266宽三列、1920宽五列均实机查看。没有更改登录信息或启用空降服务。
 
-空降API另外用独立游客客户端做一次只读烟测：公开视频首P详情成功，独立无凭据 SponsorBlockClient 查询成功、0条有效片段。服务访问已验证；没有真实非空样本，跳过行为和字段边界仍以fixture/fake测试为依据。
+原默认服务器 `bsbsb.top` 曾使用独立游客客户端做只读烟测。公开视频首 P 详情和无凭据的空降查询均成功，返回 0 条有效片段。2026-12-10 对新默认服务器 `bsb.prts.cc` 的无凭据查询返回 HTTP 200 和空片段列表。跳过行为和字段边界以 fixture 和 fake 测试为依据。
 
 本记录不宣称真实账号写操作已完成在线验证；测试没有真实点赞、投币、收藏或发送弹幕。性能未测量。
 

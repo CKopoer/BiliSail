@@ -13,7 +13,7 @@ void main() {
         transport,
       ).segments('BV123', '42', categories: ['sponsor']);
       expect(result.single.start, const Duration(seconds: 10));
-      expect(transport.uri?.host, 'bsbsb.top');
+      expect(transport.uri?.origin, 'https://bsb.prts.cc');
       expect(transport.uri?.path, '/api/skipSegments');
       expect(transport.uri?.queryParameters['categories'], '["sponsor"]');
       expect(transport.uri?.queryParameters['cid'], '42');

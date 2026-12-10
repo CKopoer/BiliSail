@@ -19,7 +19,7 @@ final class SponsorBlockClient {
       throw const ApiFailure(ApiFailureCategory.cancelled, 'sponsor.segments');
     }
     if (categories.isEmpty) return const [];
-    final server = serverUrl ?? Uri.https('bsbsb.top');
+    final server = serverUrl ?? Uri.https('bsb.prts.cc');
     final pathPrefix = server.path.replaceFirst(RegExp(r'/+$'), '');
     final response = await transport.get(
       server.replace(
