@@ -1908,9 +1908,13 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
           _composerDialogRoute = ModalRoute.of<void>(context);
           return UncontrolledProviderScope(
             container: container,
-            child: PlayerDanmakuDialog(
-              autofocus: autofocus,
-              composer: Builder(builder: builder),
+            // Shortcuts open outside the dark controls used by the white-text composer.
+            child: Theme(
+              data: _playerControlsTheme(context),
+              child: PlayerDanmakuDialog(
+                autofocus: autofocus,
+                composer: Builder(builder: builder),
+              ),
             ),
           );
         },

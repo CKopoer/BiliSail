@@ -2298,6 +2298,7 @@ void main() {
               playbackSessionProvider.overrideWithValue(session),
             ],
             child: InputTestApp(
+              theme: BiliTheme.light(),
               shortcuts: settings.shortcuts,
               builder: AppNoticeHost.builder,
               home: Scaffold(
@@ -2379,10 +2380,21 @@ void main() {
         await tester.pumpAndSettle();
         final dialog = find.byKey(const ValueKey('player-danmaku-dialog'));
         expect(dialog, findsOneWidget);
-        final edit = tester.widget<EditableText>(
-          find.descendant(of: dialog, matching: find.byType(EditableText)),
+        final editor = find.descendant(
+          of: dialog,
+          matching: find.byType(EditableText),
         );
+        final edit = tester.widget<EditableText>(editor);
         expect(edit.focusNode.hasPrimaryFocus, isTrue);
+        await tester.enterText(editor, '测试弹幕');
+        await tester.pump();
+        expect(edit.controller.text, '测试弹幕');
+        expect(edit.style.color, Colors.white);
+        expect(Theme.of(tester.element(editor)).brightness, Brightness.dark);
+        final decorator = tester.widget<InputDecorator>(
+          find.descendant(of: dialog, matching: find.byType(InputDecorator)),
+        );
+        expect(decorator.decoration.filled, isNot(true));
         await tester.tap(findMaterialTooltip('关闭发送窗口'));
         await tester.pumpAndSettle();
         expect(window.fullScreen, fullscreen);
