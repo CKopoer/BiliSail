@@ -12,6 +12,7 @@ abstract interface class ArticleRepository {
     RequestCancellation cancellation,
   );
   Future<ArticleStats> viewInfo(String cvId, RequestCancellation cancellation);
+  Future<void> reportHistory(String cvId, RequestCancellation cancellation);
   Future<void> setFavorite(
     ArticleAddress address,
     bool favorite,

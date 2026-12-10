@@ -150,6 +150,14 @@ final class ArticleClient {
     return ArticleParser.viewInfo(data);
   }
 
+  Future<void> reportHistory(String cvId, {ApiRequestContext? context}) async {
+    if (!isArticleId(cvId)) throw ArgumentError('Invalid article ID');
+    await api.submitForm('/x/v2/history/report', 'article_history_report', {
+      'aid': cvId,
+      'type': '5',
+    }, context: context);
+  }
+
   Future<void> setFavorite(
     String id, {
     required bool opus,

@@ -79,6 +79,47 @@ void main() {
   );
 
   test(
+    'article history uses the authenticated CV form and never retries',
+    () async {
+      final transport = _Transport({});
+      final api = BiliApiClient(transport: transport);
+      final client = ArticleClient(api);
+      await expectLater(
+        client.reportHistory('123'),
+        throwsA(
+          isA<ApiFailure>().having(
+            (e) => e.category,
+            'category',
+            ApiFailureCategory.authentication,
+          ),
+        ),
+      );
+      api.cookieJar.receive(Uri.https('api.bilibili.com', '/'), [
+        'SESSDATA=fixture; Path=/; Secure',
+        'bili_jct=fixture-csrf; Path=/; Secure',
+      ]);
+      await expectLater(client.reportHistory('cv123'), throwsArgumentError);
+      expect(transport.posts, isEmpty);
+      await client.reportHistory('123');
+      expect(
+        transport.posts.single.$1,
+        Uri.https('api.bilibili.com', '/x/v2/history/report'),
+      );
+      expect(transport.posts.single.$2, {
+        'aid': '123',
+        'type': '5',
+        'csrf': 'fixture-csrf',
+      });
+      transport.postCode = -400;
+      await expectLater(
+        client.reportHistory('456'),
+        throwsA(isA<ApiFailure>().having((e) => e.businessCode, 'code', -400)),
+      );
+      expect(transport.posts, hasLength(2));
+    },
+  );
+
+  test(
     'favorites select CV form or opus JSON, use CSRF and send each write once',
     () async {
       final transport = _Transport({});
@@ -791,11 +832,12 @@ final class _Transport
   final getCalls = <Uri>[];
 
   final posts = <(Uri, Map<String, Object?>)>[];
+  int postCode = 0;
   ApiHttpResponse _record(Uri uri, Map<String, Object?> body) {
     posts.add((uri, body));
     return ApiHttpResponse(
       200,
-      Uint8List.fromList(utf8.encode('{"code":0}')),
+      Uint8List.fromList(utf8.encode('{"code":$postCode}')),
       const {},
     );
   }

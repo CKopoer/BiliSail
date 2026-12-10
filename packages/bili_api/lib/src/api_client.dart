@@ -734,6 +734,7 @@ final class BiliApiClient {
       '/x/v2/history/toview/clear',
       '/x/v2/history/delete',
       '/x/v2/history/clear',
+      '/x/v2/history/report',
       '/x/web-interface/feedback/dislike',
       '/x/web-interface/feedback/dislike/cancel',
       '/x/click-interface/web/heartbeat',

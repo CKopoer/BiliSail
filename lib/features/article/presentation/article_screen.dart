@@ -46,13 +46,11 @@ final class ArticleScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = articleProvider(address);
     final state = address.isValid ? ref.watch(provider) : null;
-    final document = state?.asData?.value;
+    final document = state?.asData?.value.document;
     final url = document?.url ?? address.webUri;
     final post = document?.actionPost(document.stats);
     final canMessage =
-        post != null &&
-        post.authorId != null &&
-        post.commentTarget?.type.value == 12;
+        post != null && post.authorId != null && document?.cvId != null;
     final messageBusy =
         canMessage &&
         ref.watch(
@@ -134,16 +132,17 @@ final class ArticleScreen extends ConsumerWidget {
     return state.when(
       skipLoadingOnReload: false,
       skipLoadingOnRefresh: false,
-      data: (document) => ArticleReaderLayout(
+      data: (reading) => ArticleReaderLayout(
         key: PageStorageKey(address.location),
-        document: document,
+        document: reading.document,
+        onRead: reading.markRead,
         actions: actions,
         onLogin: onLogin,
         onOpenUser: onOpenUser,
         onBack: onBack,
         focusComments: focusComments,
         sliver: _ArticleContent(
-          document: document,
+          document: reading.document,
           onOpenUser: onOpenUser,
           onOpenLink: onOpenLink,
         ),

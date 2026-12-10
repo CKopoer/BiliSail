@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/app_foreground.dart';
 import '../../../core/presentation/motion_preferences.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
@@ -19,6 +22,7 @@ class ArticleReaderLayout extends ConsumerStatefulWidget {
   const ArticleReaderLayout({
     super.key,
     required this.document,
+    required this.onRead,
     required this.sliver,
     required this.actions,
     required this.onLogin,
@@ -27,6 +31,7 @@ class ArticleReaderLayout extends ConsumerStatefulWidget {
     this.focusComments = false,
   });
   final ArticleDocument document;
+  final Future<void> Function() onRead;
   final Widget sliver;
   final List<Widget> actions;
   final VoidCallback onLogin;
@@ -43,6 +48,7 @@ class _ArticleReaderLayoutState extends ConsumerState<ArticleReaderLayout> {
   final _reading = ScrollController();
   final _showBar = ValueNotifier(true);
   final _commentBack = PageBackController();
+  Future<void> Function()? _notifiedRead;
   bool _commentsSelected = false, _mountedComments = false;
   int _scrollCommentsToTop = 0;
   double? _articleFractionDraft;
@@ -72,6 +78,9 @@ class _ArticleReaderLayoutState extends ConsumerState<ArticleReaderLayout> {
 
   @override
   Widget build(BuildContext context) => _layout(
+    WorkspaceActivity.isActive(context) &&
+        ModalRoute.isCurrentOf(context) != false &&
+        ref.watch(appForegroundProvider),
     ref.watch(
       settingsControllerProvider.select(
         (settings) => settings.value?.responsiveLayout.articleWidthFraction,
@@ -79,7 +88,7 @@ class _ArticleReaderLayoutState extends ConsumerState<ArticleReaderLayout> {
     ),
   );
 
-  Widget _layout(double? savedArticleFraction) => LayoutBuilder(
+  Widget _layout(bool active, double? savedArticleFraction) => LayoutBuilder(
     builder: (context, bounds) {
       final width = bounds.maxWidth.clamp(0.0, 1440.0);
       final wide =
@@ -92,6 +101,13 @@ class _ArticleReaderLayoutState extends ConsumerState<ArticleReaderLayout> {
           widget.document.accessMessage == null;
       final commentsOnly =
           !wide && widget.document.accessMessage == null && _commentsSelected;
+      if (active && !commentsOnly && _notifiedRead != widget.onRead) {
+        final onRead = widget.onRead;
+        _notifiedRead = onRead;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.onRead == onRead) unawaited(onRead());
+        });
+      }
       final showComments = wide || commentsOnly;
       if (showComments) _mountedComments = true;
       final articleFraction =

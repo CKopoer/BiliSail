@@ -10,12 +10,38 @@ import '../domain/article_repository.dart';
 
 final articleRepositoryProvider = Provider<ArticleRepository?>((ref) => null);
 
+typedef ArticleReading = ({
+  ArticleDocument document,
+  Future<void> Function() markRead,
+});
+
 final articleProvider = FutureProvider.autoDispose
-    .family<ArticleDocument, ArticleAddress>(
-      (ref, address) => _read(
-        ref,
-        (repository, cancellation) => repository.read(address, cancellation),
-      ),
+    .family<ArticleReading, ArticleAddress>(
+      (ref, address) => _read(ref, (repository, cancellation) async {
+        final epoch = ref.read(sessionEpochProvider)();
+        final signedIn = ref.read(authControllerProvider).isSignedIn;
+        final document = await repository.read(address, cancellation);
+        var reported = false;
+        Future<void> markRead() async {
+          final cvId = document.cvId;
+          if (reported ||
+              !signedIn ||
+              cvId == null ||
+              document.accessMessage != null ||
+              cancellation.isCancelled ||
+              ref.read(sessionEpochProvider)() != epoch) {
+            return;
+          }
+          reported = true;
+          try {
+            await repository.reportHistory(cvId, cancellation);
+          } on AppFailure {
+            // An uncertain write must not be replayed or interrupt reading.
+          }
+        }
+
+        return (document: document, markRead: markRead);
+      }),
       retry: (_, _) => null,
     );
 

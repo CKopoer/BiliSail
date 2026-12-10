@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/presentation/app_image_provider.dart';
+import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/article_address.dart';
@@ -269,9 +270,134 @@ void main() {
         final viewer = tester.widget<ImageViewer>(find.byType(ImageViewer));
         expect(viewer.request.images, images);
         expect(viewer.request.initialIndex, 3);
+        expect(articles.history, isEmpty);
       },
     );
   }
+
+  test(
+    'a migrated column reports its CV once even if the write times out',
+    () async {
+      final auth = DynamicAuthFake();
+      addTearDown(auth.stream.close);
+      final articles = _Repository(
+        (_, _) async => ArticleDocument(
+          url: _opus.webUri,
+          title: '迁移后的专栏',
+          blocks: _longArticle(paragraphs: 1).blocks,
+          commentTarget: _commentTarget,
+          commentForbidden: true,
+          stats: const ArticleStats(),
+        ),
+      )..pending = Completer<void>();
+      final container = ProviderContainer.test(
+        overrides: [
+          articleRepositoryProvider.overrideWithValue(articles),
+          authRepositoryProvider.overrideWithValue(auth),
+        ],
+      );
+      final provider = articleProvider(_opus);
+      container.listen(provider, (_, _) {});
+      final reading = await container.read(provider.future);
+      expect(articles.history, isEmpty);
+      final write = reading.markRead();
+      await reading.markRead();
+      expect(articles.history, ['789']);
+      articles.pending!.completeError(
+        const AppFailure(AppFailureKind.timeout, '超时'),
+      );
+      await write;
+      await reading.markRead();
+      expect(articles.history, ['789']);
+      expect(container.read(provider).requireValue.document, reading.document);
+    },
+  );
+
+  test(
+    'history follows the reading session and skips restricted content',
+    () async {
+      final auth = DynamicAuthFake();
+      addTearDown(auth.stream.close);
+      var epoch = 0;
+      final articles = _Repository(
+        (_, _) async => _longArticle(
+          paragraphs: 1,
+          accessMessage: epoch == 2 ? '暂无权限' : null,
+        ),
+      );
+      final container = ProviderContainer.test(
+        overrides: [
+          articleRepositoryProvider.overrideWithValue(articles),
+          authRepositoryProvider.overrideWithValue(auth),
+          sessionEpochProvider.overrideWithValue(() => epoch),
+        ],
+      );
+      final provider = articleProvider(_column);
+      container.listen(provider, (_, _) {});
+      final stale = await container.read(provider.future);
+      epoch++;
+      await stale.markRead();
+      expect(articles.history, isEmpty);
+      auth.change(const AuthState(status: AuthStatus.signedIn, mid: '8'));
+      final current = await container.read(provider.future);
+      articles.pending = Completer<void>();
+      final write = current.markRead();
+      expect(articles.history, ['789']);
+      epoch++;
+      auth.change(const AuthState(status: AuthStatus.signedIn, mid: '9'));
+      final restricted = await container.read(provider.future);
+      expect(articles.lastWrite!.isCancelled, isTrue);
+      articles.pending!.complete();
+      await write;
+      await restricted.markRead();
+      expect(articles.history, ['789']);
+    },
+  );
+
+  testWidgets('a loaded preview waits for activation and reports only once', (
+    tester,
+  ) async {
+    final auth = DynamicAuthFake();
+    addTearDown(auth.stream.close);
+    final articles = _Repository((_, _) async => _longArticle(paragraphs: 1));
+    final active = ValueNotifier(false);
+    addTearDown(active.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(auth),
+          articleRepositoryProvider.overrideWithValue(articles),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: active,
+              builder: (_, value, child) => WorkspaceActivity(
+                active: value,
+                previewing: !value,
+                child: child!,
+              ),
+              child: ArticleScreen(
+                address: _column,
+                onOpenUser: (_) {},
+                onOpenLink: (_) {},
+                onOpenWeb: (_) {},
+                onLogin: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('正文第 0 段'), findsOneWidget);
+    expect(articles.history, isEmpty);
+    for (final value in [true, false, true]) {
+      active.value = value;
+      await tester.pumpAndSettle();
+      expect(articles.history, ['789']);
+    }
+  });
 
   testWidgets('iOS Back retraces an article dialog comment thread', (
     tester,
@@ -1240,8 +1366,19 @@ final class _WritableSettings implements SettingsRepository {
 
 final class _Repository extends Fake implements ArticleRepository {
   final writes = <(ArticleAddress, bool)>[];
+  final history = <String>[];
   Completer<void>? pending;
   RequestCancellation? lastWrite;
+
+  @override
+  Future<void> reportHistory(
+    String cvId,
+    RequestCancellation cancellation,
+  ) async {
+    lastWrite = cancellation;
+    history.add(cvId);
+    await pending?.future;
+  }
 
   @override
   Future<void> setFavorite(

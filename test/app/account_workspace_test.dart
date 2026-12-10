@@ -252,6 +252,7 @@ void main() {
         expect(find.text('根楼层的评论正文').hitTestable(), findsOneWidget);
         expect(find.text('被定位的回复').hitTestable(), findsOneWidget);
         expect(external, isEmpty);
+        expect(articles.history, isEmpty);
 
         await tester.tap(findMaterialTooltip('返回评论'));
         await tester.pumpAndSettle();
@@ -270,6 +271,10 @@ void main() {
         }
         final photo = find.bySemanticsLabel('查看图片 2');
         await tester.ensureVisible(photo);
+        expect(
+          articles.history,
+          target.type == CommentTargetType.article ? [target.oid] : isEmpty,
+        );
         final pixels = find.descendant(
           of: photo,
           matching: find.byType(RawImage),
@@ -444,6 +449,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri, inboxLocation);
       expect(articles.reads, isEmpty);
+      expect(articles.history, isEmpty);
 
       if (mode == WorkspaceNavigationMode.multipleTabs) {
         expect(links.reads, [Uri.parse('https://$url')]);
@@ -456,6 +462,7 @@ void main() {
       expect(links.reads, [Uri.parse('https://$url')]);
       expect(router.routeInformationProvider.value.uri.path, address.location);
       expect(articles.reads, [address]);
+      expect(articles.history, ['100']);
       expect(external, isEmpty);
 
       if (mode == WorkspaceNavigationMode.multipleTabs) {
@@ -1097,6 +1104,15 @@ final class _NotificationArticles extends Fake implements ArticleRepository {
   _NotificationArticles(this.target);
   final CommentTarget target;
   final reads = <ArticleAddress>[];
+  final history = <String>[];
+
+  @override
+  Future<void> reportHistory(
+    String cvId,
+    RequestCancellation cancellation,
+  ) async {
+    history.add(cvId);
+  }
 
   @override
   Future<ArticleDocument> read(
