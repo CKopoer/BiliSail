@@ -553,7 +553,15 @@ final class _WorkspacePage extends ConsumerWidget {
 
       RecommendationPlaybackContext? recommendation;
       FeaturedSeed? seed;
-      if (location.pathSegments.first == 'story') {
+      final origin = Uri.tryParse(query['returnTo'] ?? '');
+      final isStory = location.pathSegments.first == 'story';
+      final returnsToVideo =
+          isStory &&
+          origin != null &&
+          !origin.hasScheme &&
+          !origin.hasAuthority &&
+          origin.path == '/video/${location.pathSegments.last}';
+      if (isStory) {
         final id = VideoId(location.pathSegments.last);
         if (!id.isValid) return const StateView.empty(message: '视频地址无效');
         recommendation = ref
@@ -568,15 +576,9 @@ final class _WorkspacePage extends ConsumerWidget {
           cid: numeric('cid'),
           aid: numeric('aid'),
           trackId: recommendation?.trackId,
+          storyCard: returnsToVideo ? null : recommendation?.storyCard,
         );
       }
-      final origin = Uri.tryParse(query['returnTo'] ?? '');
-      final returnsToVideo =
-          seed != null &&
-          origin != null &&
-          !origin.hasScheme &&
-          !origin.hasAuthority &&
-          origin.path == '/video/${seed.video.value}';
       void restoreVideo() {
         if (!returnsToVideo) return;
         final page = WorkspacePageNavigation.maybeOf(context);

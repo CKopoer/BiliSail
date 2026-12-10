@@ -2350,15 +2350,18 @@ final class BiliApiClient {
   Future<ApiPage<ApiVideoSummary>> getDesktopFeatured({
     required int batch,
     bool refresh = false,
+    bool weChatInstalled = false,
     ApiRequestContext? context,
   }) async {
     if (batch < 1) throw ArgumentError.value(batch, 'batch');
     final data = await _wbiJson(
-      '/x/web-interface/index/top/feed/rcmd',
+      '/x/web-interface/wbi/index/top/feed/rcmd',
       {
         'plat': '1',
         'ps': '10',
         'feed_version': 'CLIENT_SELECTED',
+        'pc_wx_install': weChatInstalled ? '1' : '0',
+        'pc_wx_gm_install': '0',
         'fresh_idx': '$batch',
         'fresh_type': batch > 1
             ? '4'
@@ -2382,6 +2385,12 @@ final class BiliApiClient {
     String? bvid,
     String? cid,
     String? trackId,
+    int from = 6,
+    String fromSpmid = '',
+    String spmid = 'main.ugc-video-detail-vertical.0.0',
+    int requestFrom = 0,
+    String goto = '',
+    String storyParam = '',
     ApiRequestContext? context,
   }) async {
     if (batch < 1) throw ArgumentError.value(batch, 'batch');
@@ -2391,6 +2400,17 @@ final class BiliApiClient {
       '/x/v2/feed/index/story',
       {
         'display_id': '$batch',
+        'pull': batch == 1 ? '1' : '0',
+        'request_from': '$requestFrom',
+        // The current feed never requests a refresh pinned to the playing card.
+        'contain': 'false',
+        'story_param': storyParam,
+        'goto': batch == 1 ? goto : '',
+        if (batch == 1) ...{
+          'from': '$from',
+          'from_spmid': fromSpmid,
+          'spmid': spmid,
+        },
         'build': AndroidPhoneProfile.build,
         'mobi_app': AndroidPhoneProfile.mobiApp,
         'platform': 'android',

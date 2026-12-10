@@ -1,4 +1,5 @@
 import '../../../domain/recommendation_card.dart';
+import '../../../domain/recommendation_playback_context.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/page_result.dart';
 import '../../../domain/request_cancellation.dart';
@@ -106,6 +107,7 @@ typedef FeaturedSeed = ({
   String? cid,
   String? aid,
   String? trackId,
+  StoryCardContext? storyCard,
 });
 
 abstract interface class FeaturedFeedRepository {

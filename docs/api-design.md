@@ -386,3 +386,9 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 ## 精选视频流
 
 桌面精选使用 Web Cookie 和 WBI 签名，移动端 Story 使用 App 签名，可复用与当前账号匹配的 App 授权。两端分别使用 fresh_idx 和 display_id 计数，应用层在请求成功后推进批号。接口参数、种子字段、返回卡片结构和样本记录见[精选视频流调研与接入](ui-redesign/featured-video-feed-2026-11-28.md)。
+
+2026-12-10 对照[官网下载包](https://app.bilibili.com/)的 Windows 1.21.1.5306 和 Android 9.23.0（9230300）更新以下请求。11 月调研中的旧路径和游客样本仅供历史对照。
+
+- 桌面精选使用 `GET https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd`。保留 `CLIENT_SELECTED`、`ps=10`、`plat=1`、`web_location=bilibili-electron` 和首次／刷新／续批的 `fresh_type=0/3/4`。签名前加入 `pc_wx_gm_install=0` 和 `pc_wx_install`。Windows 仅检查系统是否注册 `weixin:` 协议，已注册取 1，其他情况取 0。该检查不会启动外部应用。参考渲染包 `index.1f1d2768.js` 的 Selected 调用。
+- 移动端使用 `GET https://app.bilibili.com/x/v2/feed/index/story`。新流首批 `pull=1`，后续 `pull=0`。当前没有固定正在播放的卡片再刷新的操作，均发 `contain=false`。首批附 `from/from_spmid/spmid`，`goto` 在续批置空，`request_from` 和 `story_param` 随入口保留。参考 `StoryBiliAppService.getStoryList`、`StoryVideoFragment`、`StoryShortcutFragment`、`cun2`、`pvp2` 和 Pegasus 首页卡片跳转。
+- 无种子的精选根页按官方无种子快捷入口映射到 `main.switch-mode.story.0`。有种子的上下滑页使用 `main.ugc-video-detail-vertical.0.0`。普通视频菜单的来源页为 `main.ugc-video-detail.0.0`，与根页一样使用默认 `from=6`。首页 Story 卡默认 `from=7`、`from_spmid=tm.recommend.0.0`，优先采用匹配稿件的跳转信息。卡片上下文仅保存在按视频和账号会话隔离的内存注册表，导航地址只带引用。普通视频菜单进入时不沿用首页卡片的 Story 专属参数。

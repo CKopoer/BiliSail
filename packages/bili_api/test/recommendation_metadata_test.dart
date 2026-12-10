@@ -19,10 +19,16 @@ void main() {
         final page = await api.getDesktopFeatured(
           batch: batch,
           refresh: refresh,
+          weChatInstalled: batch == 2,
         );
         final uri = transport.requests.last;
         expect(uri.host, 'api.bilibili.com');
-        expect(uri.path, '/x/web-interface/index/top/feed/rcmd');
+        expect(uri.path, '/x/web-interface/wbi/index/top/feed/rcmd');
+        expect(uri.queryParameters['pc_wx_install'], batch == 2 ? '1' : '0');
+        expect(uri.queryParameters['pc_wx_gm_install'], '0');
+        expect(uri.queryParameters['plat'], '1');
+        expect(uri.queryParameters.containsKey('x_num'), isFalse);
+        expect(uri.queryParameters.containsKey('y_num'), isFalse);
         expect(uri.queryParameters, containsPair('fresh_type', type));
         expect(uri.queryParameters, containsPair('fresh_idx', '$batch'));
         expect(uri.queryParameters, containsPair('ps', '10'));
@@ -55,6 +61,11 @@ void main() {
           cid: '77',
           bvid: 'BV1234567890',
           trackId: 'sample',
+          from: 7,
+          fromSpmid: 'tm.recommend.0.0',
+          goto: 'vertical_av',
+          storyParam: 'entry%2Fa +&=',
+          requestFrom: 3,
         );
         final uri = transport.requests.last;
         expect(uri.host, 'app.bilibili.com');
@@ -62,6 +73,18 @@ void main() {
         expect(uri.queryParameters, containsPair('display_id', '$batch'));
         expect(uri.queryParameters, containsPair('aid', '4'));
         expect(uri.queryParameters, containsPair('trackid', 'sample'));
+        final query = uri.queryParameters;
+        expect(query['pull'], batch == 1 ? '1' : '0');
+        expect(query['request_from'], '3');
+        expect(query['contain'], 'false');
+        expect(query['story_param'], 'entry%2Fa +&=');
+        expect(query['goto'], batch == 1 ? 'vertical_av' : '');
+        expect(query['from'], batch == 1 ? '7' : isNull);
+        expect(query['from_spmid'], batch == 1 ? 'tm.recommend.0.0' : isNull);
+        expect(
+          query['spmid'],
+          batch == 1 ? 'main.ugc-video-detail-vertical.0.0' : isNull,
+        );
         expect(uri.queryParameters['sign'], hasLength(32));
         expect(uri.queryParameters.containsKey('access_key'), isFalse);
         expect(page.items.single.previewCid, '77');

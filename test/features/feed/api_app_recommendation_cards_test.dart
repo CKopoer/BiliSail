@@ -79,6 +79,145 @@ void main() {
     await database.close();
   });
 
+  test(
+    'desktop featured reads the platform installation flag per batch',
+    () async {
+      var installed = true;
+      final desktop = ApiFeedRepository(
+        api,
+        repository.requests,
+        hasDesktopWeChat: () async => installed,
+      );
+      for (final batch in [1, 2]) {
+        await desktop.loadFeatured(
+          source: FeaturedSource.desktop,
+          batch: batch,
+          refresh: false,
+          cancellation: RequestCancellation(),
+        );
+        final uri = transport.uris.last;
+        expect(uri.path, '/x/web-interface/wbi/index/top/feed/rcmd');
+        expect(uri.queryParameters['pc_wx_install'], installed ? '1' : '0');
+        expect(uri.queryParameters['pc_wx_gm_install'], '0');
+        installed = false;
+      }
+    },
+  );
+
+  test(
+    'Story keeps card context but sends entry fields only on the first pull',
+    () async {
+      transport.entries = [
+        _entry(
+          'vertical_av',
+          uri:
+              'bilibili://story/170001?jumpFrom=21&request_from=3'
+              '&from_spmid=home.custom.0.0&goto=av&trackid=card-track'
+              '&story_param=a%252Fb%2B%26%3D&display_id=99&pull=0',
+        ),
+      ];
+      final page = await repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(),
+        cancellation: RequestCancellation(),
+      );
+      final video = page.items.single;
+      final attribution = video.recommendationPlayback!;
+      final seed = (
+        video: VideoId(video.recommendationTarget!.id),
+        cid: video.previewCid,
+        aid: video.recommendationTarget!.storyAid,
+        trackId: attribution.trackId,
+        storyCard: attribution.storyCard,
+      );
+      for (final batch in [1, 2]) {
+        await repository.loadFeatured(
+          source: FeaturedSource.mobile,
+          batch: batch,
+          refresh: false,
+          seed: seed,
+          cancellation: RequestCancellation(),
+        );
+        final query = transport.uris.last.queryParameters;
+        expect(query['display_id'], '$batch');
+        expect(query['pull'], batch == 1 ? '1' : '0');
+        expect(query['request_from'], '3');
+        expect(query['contain'], 'false');
+        expect(query['trackid'], 'card-track');
+        expect(query['story_param'], 'a%2Fb+&=');
+        expect(query['goto'], batch == 1 ? 'av' : '');
+        expect(query['from'], batch == 1 ? '21' : isNull);
+        expect(query['from_spmid'], batch == 1 ? 'home.custom.0.0' : isNull);
+        expect(
+          query['spmid'],
+          batch == 1 ? 'main.ugc-video-detail-vertical.0.0' : isNull,
+        );
+      }
+    },
+  );
+
+  test(
+    'Story defaults cover home, mismatched IDs and invalid or duplicate values',
+    () async {
+      for (final uri in [
+        'bilibili://story/170001',
+        'bilibili://story/999?jumpFrom=99&story_param=wrong&request_from=3',
+        'bilibili://story/170001?jumpFrom=bad&request_from=9999999999'
+            '&story_param=one&story_param=two&goto=x%0A&from_spmid=%0D',
+      ]) {
+        transport.entries = [_entry('vertical_av', uri: uri)];
+        final page = await repository.loadAppRecommendations(
+          request: const AppRecommendationRequest(),
+          cancellation: RequestCancellation(),
+        );
+        expect(page.items.single.recommendationPlayback?.storyCard, (
+          from: 7,
+          fromSpmid: 'tm.recommend.0.0',
+          requestFrom: 0,
+          goto: 'vertical_av',
+          storyParam: '',
+        ));
+      }
+    },
+  );
+
+  test(
+    'unseeded Story and video menu have separate first-page sources',
+    () async {
+      for (final seeded in [false, true]) {
+        await repository.loadFeatured(
+          source: FeaturedSource.mobile,
+          batch: 1,
+          refresh: !seeded,
+          seed: seeded
+              ? (
+                  video: const VideoId('BV17x411w7KC'),
+                  cid: '99',
+                  aid: '170001',
+                  trackId: null,
+                  storyCard: null,
+                )
+              : null,
+          cancellation: RequestCancellation(),
+        );
+        final query = transport.uris.last.queryParameters;
+        expect(query['aid'], seeded ? '170001' : isNull);
+        expect(query['from'], '6');
+        expect(query['from_spmid'], seeded ? 'main.ugc-video-detail.0.0' : '');
+        expect(
+          query['spmid'],
+          seeded
+              ? 'main.ugc-video-detail-vertical.0.0'
+              : 'main.switch-mode.story.0',
+        );
+        expect(query['pull'], '1');
+        expect(query['request_from'], '0');
+        expect(query['contain'], 'false');
+        expect(query['story_param'], '');
+        expect(query['goto'], '');
+      }
+    },
+  );
+
   for (final (column, ratio) in [
     for (final column in appRecommendationColumns)
       for (final ratio in CardCoverRatio.values) (column, ratio),
@@ -689,6 +828,7 @@ final class _Transport implements ApiTransport {
             'code': 0,
             'data': switch (uri.path) {
               '/x/v2/feed/index' => {'items': entries},
+              '/x/v2/feed/index/story' => {'items': []},
               '/x/web-interface/nav' => {
                 'wbi_img': {
                   'img_url': 'https://i0.hdslb.com/bfs/wbi/${'a' * 32}.png',

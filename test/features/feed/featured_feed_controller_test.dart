@@ -71,7 +71,13 @@ void main() {
       repo,
       FeaturedSource.mobile,
       RecommendationFilter(const RecommendationSettings.defaults()),
-      seed: (video: _item(0).id, cid: '1', aid: '4', trackId: null),
+      seed: (
+        video: _item(0).id,
+        cid: '1',
+        aid: '4',
+        trackId: null,
+        storyCard: null,
+      ),
     );
     addTearDown(feed.dispose);
     feed.setActive(true);

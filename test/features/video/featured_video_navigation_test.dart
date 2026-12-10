@@ -1033,7 +1033,13 @@ Widget _screen(
     FeaturedSource.desktop,
     RecommendationFilter(const RecommendationSettings.defaults()),
     seed: seeded
-        ? (video: videos.items.first.id, cid: '1', aid: null, trackId: null)
+        ? (
+            video: videos.items.first.id,
+            cid: '1',
+            aid: null,
+            trackId: null,
+            storyCard: null,
+          )
         : null,
   ),
   playerBuilder:
