@@ -84,3 +84,15 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供双／
 项目自有源码采用 [GPL-3.0-only](LICENSE)。各依赖和素材的来源与许可见[第三方说明](THIRD_PARTY_NOTICES.md)。
 
 感谢 [biliuwp-lite](https://github.com/xiaoyaocz/biliuwp-lite)、[bili-kernel](https://github.com/Richasy/bili-kernel)、[PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 及所有[贡献者](https://github.com/CKopoer/BiliSail/graphs/contributors)。
+
+## Star 趋势
+
+如果 BiliSail 对你有帮助，欢迎点亮 Star，支持项目持续完善。
+
+<a href="https://www.star-history.com/?repos=CKopoer%2FBiliSail&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=CKopoer/BiliSail&amp;type=date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=CKopoer/BiliSail&amp;type=date">
+    <img src="https://api.star-history.com/chart?repos=CKopoer/BiliSail&amp;type=date" alt="BiliSail Star 数量随时间的变化趋势">
+  </picture>
+</a>
