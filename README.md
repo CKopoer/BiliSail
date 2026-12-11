@@ -1,15 +1,41 @@
 <p align="center">
-  <img src="assets/branding/app_icon.png" width="96" height="96" alt="BiliSail 哔帆应用图标">
+  <img src="assets/branding/app_icon.png" width="144" height="144" alt="BiliSail 哔帆应用图标">
 </p>
 
 <h1 align="center">BiliSail · 哔帆</h1>
 
-<p align="center">专注观看体验的跨平台 Bilibili 第三方客户端</p>
+<p align="center">
+  专注观看体验的跨平台 Bilibili 第三方客户端<br>
+  基于 Flutter 与 Dart，面向 Windows、Android、macOS、iOS 和 Linux
+</p>
 
 <p align="center">
-  <a href="#下载与安装"><strong>下载 BiliSail</strong></a> ·
-  <a href="https://github.com/CKopoer/BiliSail/issues">问题反馈</a>
+  <a href="https://github.com/CKopoer/BiliSail/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/CKopoer/BiliSail/ci.yml?label=CI" alt="CI 状态"></a>
+  <a href="pubspec.yaml"><img src="https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FCKopoer%2FBiliSail%2Fmaster%2Fpubspec.yaml&amp;query=%24.version&amp;label=version&amp;color=fb7299" alt="源码版本（pubspec.yaml）"></a>
+  <a href="https://github.com/CKopoer/BiliSail/releases"><img src="https://img.shields.io/github/v/release/CKopoer/BiliSail?include_prereleases&amp;sort=date&amp;label=release&amp;color=fb7299" alt="最新公开发布版本（含预发布）"></a>
+  <a href="docs/validation/ci-cd.md"><img src="https://img.shields.io/badge/Flutter-stable-02569B?logo=flutter&amp;logoColor=white" alt="Flutter stable"></a>
+  <a href="https://github.com/CKopoer/BiliSail/stargazers"><img src="https://img.shields.io/github/stars/CKopoer/BiliSail?style=flat" alt="GitHub Stars"></a>
+  <a href="https://github.com/CKopoer/BiliSail/forks"><img src="https://img.shields.io/github/forks/CKopoer/BiliSail?style=flat" alt="GitHub Forks"></a>
 </p>
+
+<p align="center">
+  <a href="#下载与安装">下载与安装</a> ·
+  <a href="docs/README.md">项目文档</a> ·
+  <a href="https://github.com/CKopoer/BiliSail/issues">问题反馈</a> ·
+  <a href="#参与贡献">参与贡献</a>
+</p>
+
+---
+
+BiliSail（哔帆）支持视频、影视、直播和课程播放，提供双／多标签浏览、原生播放、弹幕、云端观看历史与本地续播，以及下载队列和离线播放。晴湾界面采用桌面分组侧栏与窄屏四项底部导航，结合自适应网格、视频卡片悬停预览、播放详情分栏和可配置快捷键。
+
+## 使用声明
+
+本应用是哔哩哔哩第三方客户端，视频、影视、直播、课程及相关内容均来自哔哩哔哩，与官方无隶属关系。
+
+本项目可作为学习交流与编程技术研究的参考。
+
+如果侵犯了您的合法权益，请及时联系开发者，我们会第一时间处理并删除相关内容。可通过[项目问题反馈](https://github.com/CKopoer/BiliSail/issues)联系我们。
 
 ## 功能亮点
 
@@ -49,9 +75,11 @@
 
 使用测试签名的 Windows 安装包前，请先信任随包提供的证书。iOS 的 IPA 需自行签名。[Windows 安装说明](docs/validation/ci-cd.md#windows-msix-签名与安装) · [macOS 安装说明](docs/validation/ci-cd.md#macos-dmg-安装)
 
-## 许可与致谢
+## 参与贡献
 
-BiliSail 是独立开发的第三方客户端，与哔哩哔哩官方无隶属关系。视频、直播及相关内容来自哔哩哔哩。如有权利问题，欢迎通过 [Issues](https://github.com/CKopoer/BiliSail/issues) 联系项目维护者。
+欢迎通过 [Issues](https://github.com/CKopoer/BiliSail/issues) 反馈问题和建议，也欢迎提交 [Pull Requests](https://github.com/CKopoer/BiliSail/pulls)。
+
+## 许可与致谢
 
 项目自有源码采用 [GPL-3.0-only](LICENSE)。各依赖和素材的来源与许可见[第三方说明](THIRD_PARTY_NOTICES.md)。
 
