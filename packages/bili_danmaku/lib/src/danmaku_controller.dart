@@ -641,7 +641,7 @@ final class DanmakuController extends ChangeNotifier
         dropped++;
         continue;
       }
-      final lane = _findLane(event, width, at, lanes[event.mode.index]);
+      final lane = _findLane(event, width, at, start, lanes[event.mode.index]);
       if (lane < 0) {
         dropped++;
         continue;
@@ -658,8 +658,12 @@ final class DanmakuController extends ChangeNotifier
     DanmakuEvent event,
     double textWidth,
     Duration at,
+    Duration start,
     List<List<_Active>> lanes,
   ) {
+    final newSpeed = (_width + textWidth) / _scrollLifetime.inMicroseconds;
+    // Aged arrivals (seek history, late events) start partway across.
+    final newHead = _width - newSpeed * (at - start).inMicroseconds;
     for (var lane = 0; lane < lanes.length; lane++) {
       var free = true;
       for (final prior in lanes[lane]) {
@@ -669,10 +673,9 @@ final class DanmakuController extends ChangeNotifier
         }
         final oldSpeed =
             (_width + prior.width) / _scrollLifetime.inMicroseconds;
-        final newSpeed = (_width + textWidth) / _scrollLifetime.inMicroseconds;
         final elapsed = (at - prior.start).inMicroseconds;
         final oldTailNow = _width - oldSpeed * elapsed + prior.width;
-        if (oldTailNow + 8 > _width) {
+        if (oldTailNow + 8 > newHead) {
           free = false;
           break;
         }
@@ -681,7 +684,7 @@ final class DanmakuController extends ChangeNotifier
             0,
             _scrollLifetime.inMicroseconds,
           ));
-          if (_width - newSpeed * remaining <
+          if (newHead - newSpeed * remaining <
               oldTailNow - oldSpeed * remaining + 8) {
             free = false;
             break;

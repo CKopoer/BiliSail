@@ -549,4 +549,33 @@ void main() {
       controller.dispose();
     },
   );
+
+  test('seek history keeps aged scrolling comments in separate lanes', () {
+    final controller = DanmakuController(monotonicNow: () => Duration.zero);
+    addTearDown(controller.dispose);
+    controller.setViewport(width: 1000, height: 384);
+    controller.replaceEvents(const [
+      DanmakuEvent(id: 'a', at: Duration.zero, text: 'aaaa'),
+      DanmakuEvent(id: 'b', at: Duration.zero, text: 'bbbb'),
+    ]);
+    // Both comments are rebuilt four seconds into an eight-second scroll.
+    controller.seekConfirmed(const Duration(seconds: 4));
+    final frame = controller.frame();
+    expect(frame.map((item) => item.x), [452, 452]);
+    expect(frame.map((item) => item.y), [0, 29]);
+  });
+
+  test('seek history checks catch-up from the aged comment position', () {
+    final controller = DanmakuController(monotonicNow: () => Duration.zero);
+    addTearDown(controller.dispose);
+    controller.setViewport(width: 1000, height: 384);
+    controller.replaceEvents([
+      const DanmakuEvent(id: 'short', at: Duration.zero, text: 'aa'),
+      DanmakuEvent(id: 'long', at: const Duration(seconds: 2), text: 'b' * 20),
+    ]);
+    // The faster long comment starts clear of the short one but would reach
+    // it before the short one leaves the screen.
+    controller.seekConfirmed(const Duration(seconds: 4));
+    expect(controller.frame().map((item) => item.y), [0, 29]);
+  });
 }
