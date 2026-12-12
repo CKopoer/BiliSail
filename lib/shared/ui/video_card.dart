@@ -339,8 +339,18 @@ final class _VideoCardState extends State<VideoCard> {
     final operations = tv
         ? VideoCardInteractionScope.maybeOf(context)?.interactions
         : null;
-    final titleSize = tv ? 18.0 : _titleFontSize;
-    final lineHeight = tv ? 24.0 : _titleLineHeight;
+    final dense =
+        tv && CardCoverScope.groupOf(context) == CardCoverGroup.videoDynamic;
+    final titleSize = dense
+        ? 17.0
+        : tv
+        ? 18.0
+        : _titleFontSize;
+    final lineHeight = dense
+        ? 21.0
+        : tv
+        ? 24.0
+        : _titleLineHeight;
     final coverRatio = CardCoverScope.ratioOf(context);
     final standardCover = coverRatio == CardCoverRatio.standard;
     final coverImage = _buildCoverImage(context, standardCover: standardCover);
@@ -483,7 +493,7 @@ final class _VideoCardState extends State<VideoCard> {
                   },
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(top: 9, bottom: 1),
+                  padding: EdgeInsets.only(top: dense ? 5 : 9, bottom: 1),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -522,7 +532,7 @@ final class _VideoCardState extends State<VideoCard> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      SizedBox(height: dense ? 2 : 6),
                       _AuthorMetadata(
                         video: video,
                         onOpenUser: widget.feedback == null

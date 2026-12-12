@@ -236,11 +236,14 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: LayoutBuilder(
                         builder: (context, constraints) {
+                          final tv = TelevisionScope.active(context);
                           final inlineSearch =
+                              tv ||
                               constraints.maxWidth >=
-                              840 *
-                                  MediaQuery.textScalerOf(context).scale(14) /
-                                  14;
+                                  840 *
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(14) /
+                                      14;
                           final search = _HistorySearchField(
                             keyword: history.keyword,
                             enabled: !history.writeBusy,
@@ -311,7 +314,15 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                               ),
                               if (inlineSearch) ...[
                                 const SizedBox(width: 16),
-                                SizedBox(width: 320, child: search),
+                                if (tv)
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 160,
+                                    ),
+                                    child: search,
+                                  )
+                                else
+                                  SizedBox(width: 320, child: search),
                               ] else
                                 IconButton(
                                   key: const ValueKey('history-search-toggle'),

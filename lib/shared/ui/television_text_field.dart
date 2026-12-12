@@ -5,9 +5,60 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform/text_input_settings.dart';
 import '../../core/presentation/workspace_activity.dart';
 import 'app_dialog.dart';
+import 'bili_icons.dart';
 
-/// Focus alone never opens the IME. Save returns a draft to the caller; only
-/// the caller's separate submit action may start a search or send a message.
+/// The workspace opens search discovery. Local filters open their own editor
+/// and display the active filter on the button when space permits.
+class TelevisionSearchButton extends StatelessWidget {
+  const TelevisionSearchButton({
+    super.key,
+    required this.onPressed,
+    this.focusNode,
+    this.autofocus = false,
+    this.iconOnly = false,
+    this.tooltip = '搜索',
+    this.query = '',
+  });
+
+  final VoidCallback? onPressed;
+  final FocusNode? focusNode;
+  final bool autofocus, iconOnly;
+  final String tooltip, query;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final label = query.isEmpty ? '搜索' : query;
+      if (iconOnly || constraints.maxWidth < 80 * scale || scale > 1.25) {
+        return IconButton.filledTonal(
+          focusNode: focusNode,
+          autofocus: autofocus,
+          tooltip: query.isEmpty ? tooltip : '$tooltip · $query',
+          onPressed: onPressed,
+          icon: Icon(query.isEmpty ? BiliIcons.search : Icons.saved_search),
+        );
+      }
+      final button = FilledButton.tonalIcon(
+        focusNode: focusNode,
+        autofocus: autofocus,
+        onPressed: onPressed,
+        icon: const Icon(BiliIcons.search, size: 20),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(80, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+      );
+      return tooltip == label
+          ? button
+          : Tooltip(message: tooltip, child: button);
+    },
+  );
+}
+
+/// Focus and IME completion never submit. Only the editor's explicit search
+/// action applies a local filter. Other fields return a draft on Save.
 class TelevisionTextField extends StatefulWidget {
   const TelevisionTextField({
     super.key,
@@ -17,19 +68,22 @@ class TelevisionTextField extends StatefulWidget {
     this.focusNode,
     this.maxLength,
     this.onChanged,
+    this.onSearch,
     this.enabled = true,
     this.fallbackHint,
     this.stillCurrent,
     this.multiline = false,
     this.obscureText = false,
     this.keyboardType,
-  }) : assert(!multiline || !obscureText);
+  }) : assert(!multiline || !obscureText),
+       assert(onSearch == null || !obscureText);
 
   final TextEditingController controller;
   final FocusNode? focusNode;
   final int? maxLength;
   final bool enabled;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSearch;
   final String label;
   final bool autofocus, multiline, obscureText;
   final TextInputType? keyboardType;
@@ -90,6 +144,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
           _checkOwner();
           return _TextEditor(
             label: source.label,
+            search: source.onSearch != null,
             initial: original,
             maxLength: source.maxLength,
             fallbackHint: source.fallbackHint,
@@ -105,6 +160,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
       }
       if (result != null) {
         controller.value = result;
+        if (mounted) widget.onSearch?.call(result.text);
         if (mounted && original.text != result.text) {
           widget.onChanged?.call(result.text);
         }
@@ -125,30 +181,45 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
   }
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    autofocus: widget.autofocus,
-    focusNode: widget.focusNode ?? _focus,
-    onPressed: widget.enabled ? _edit : null,
-    style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-    icon: const Icon(Icons.edit_outlined),
-    label: ValueListenableBuilder<TextEditingValue>(
-      valueListenable: widget.controller,
-      builder: (_, value, _) => Text(
-        value.text.isEmpty
-            ? widget.label
-            : widget.obscureText
-            ? '${widget.label} · ••••'
-            : value.text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    if (widget.onSearch != null) {
+      return ValueListenableBuilder<TextEditingValue>(
+        valueListenable: widget.controller,
+        builder: (_, value, _) => TelevisionSearchButton(
+          autofocus: widget.autofocus,
+          focusNode: widget.focusNode ?? _focus,
+          tooltip: widget.label,
+          query: value.text.trim(),
+          onPressed: widget.enabled ? _edit : null,
+        ),
+      );
+    }
+    return OutlinedButton.icon(
+      autofocus: widget.autofocus,
+      focusNode: widget.focusNode ?? _focus,
+      onPressed: widget.enabled ? _edit : null,
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+      icon: const Icon(Icons.edit_outlined),
+      label: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: widget.controller,
+        builder: (_, value, _) => Text(
+          value.text.isEmpty
+              ? widget.label
+              : widget.obscureText
+              ? '${widget.label} · ••••'
+              : value.text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _TextEditor extends StatefulWidget {
   const _TextEditor({
     required this.label,
+    required this.search,
     required this.initial,
     required this.maxLength,
     required this.fallbackHint,
@@ -159,6 +230,7 @@ class _TextEditor extends StatefulWidget {
   });
 
   final String label;
+  final bool search;
   final String? fallbackHint;
   final TextEditingValue initial;
   final int? maxLength;
@@ -287,6 +359,9 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
         if (!popped && _field.hasFocus) _save.requestFocus();
       },
       child: Dialog(
+        // The floating Android TV keyboard can cover the lower half of the
+        // screen without reporting a bottom view inset.
+        alignment: widget.search && !_panel ? const Alignment(0, -.55) : null,
         insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
         child: SizedBox(
           width: 760,
@@ -346,7 +421,7 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
                         context,
                         _draft.value.copyWith(composing: TextRange.empty),
                       ),
-                      child: const Text('保存'),
+                      child: Text(widget.search ? '搜索' : '保存'),
                     ),
                     TextButton(
                       onPressed: () => Navigator.pop(context),

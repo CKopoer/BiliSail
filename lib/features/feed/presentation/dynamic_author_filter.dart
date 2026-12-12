@@ -2,12 +2,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/user.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../application/dynamic_authors_controller.dart';
 import '../application/home_controller.dart';
 import '../domain/dynamic_author.dart';
+
+part 'television_dynamic_toolbar.dart';
 
 /// Lives outside the channel pager so its selection and scroll positions do not
 /// belong to either the rich dynamic feed or the video-only feed.
@@ -40,6 +44,9 @@ final class _DynamicFeedLayoutState extends ConsumerState<DynamicFeedLayout> {
     if (supported && widget.visible) _visited = true;
     final scope = repository?.accountScope ?? 'guest';
     final state = _visited ? ref.watch(dynamicAuthorsProvider(scope)) : null;
+    // TV places the selector in each channel's toolbar. Keep the shared
+    // provider alive across channel changes without reserving another row.
+    if (TelevisionScope.active(context)) return widget.child;
     final visible = supported && widget.visible;
     final active = visible && WorkspaceActivity.isActive(context);
     return LayoutBuilder(
@@ -99,6 +106,7 @@ final class DynamicAuthorFilter extends StatefulWidget {
     required this.onSelected,
     required this.onRefresh,
     required this.onLoadMore,
+    this.television = false,
   });
 
   final bool wide;
@@ -106,6 +114,7 @@ final class DynamicAuthorFilter extends StatefulWidget {
   final ValueChanged<UserId?> onSelected;
   final VoidCallback onRefresh;
   final VoidCallback onLoadMore;
+  final bool television;
 
   @override
   State<DynamicAuthorFilter> createState() => _DynamicAuthorFilterState();
@@ -113,7 +122,15 @@ final class DynamicAuthorFilter extends StatefulWidget {
 
 final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
   final _horizontal = ScrollController();
-  final _vertical = ScrollController();
+  late final _vertical = ScrollController(
+    initialScrollOffset: widget.television && widget.state.selected != null
+        ? (widget.state.items.indexWhere(
+                    (a) => a.id == widget.state.selected?.id,
+                  ) +
+                  1) *
+              56.0
+        : 0,
+  );
   final _storage = PageStorageBucket();
 
   @override
@@ -143,24 +160,32 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
         itemCount: items.length + 2,
         itemBuilder: (context, index) {
           if (index == items.length + 1) {
+            const spinner = SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            );
+            if (state.loading && !widget.television) {
+              return const Center(child: spinner);
+            }
+            // Keep the TV focus target mounted while its page is loading.
             return Center(
-              child: state.loading
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : IconButton(
-                      tooltip: state.error != null
-                          ? 'UP 主列表加载失败，点击重试'
-                          : state.hasMore
-                          ? '加载更多 UP 主'
-                          : '刷新 UP 主列表',
-                      onPressed:
-                          state.error != null && state.items.isEmpty ||
-                              !state.hasMore
-                          ? widget.onRefresh
-                          : widget.onLoadMore,
-                      icon: Icon(
+              child: IconButton(
+                tooltip: state.loading
+                    ? '正在加载 UP 主'
+                    : state.error != null
+                    ? 'UP 主列表加载失败，点击重试'
+                    : state.hasMore
+                    ? '加载更多 UP 主'
+                    : '刷新 UP 主列表',
+                onPressed: state.loading
+                    ? () {}
+                    : state.error != null && state.items.isEmpty ||
+                          !state.hasMore
+                    ? widget.onRefresh
+                    : widget.onLoadMore,
+                icon: state.loading
+                    ? spinner
+                    : Icon(
                         state.error != null
                             ? Icons.refresh
                             : state.hasMore
@@ -170,13 +195,14 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
                             ? colors.error
                             : colors.onSurfaceVariant,
                       ),
-                    ),
+              ),
             );
           }
           final author = index == 0 ? null : items[index - 1];
           return _AuthorChoice(
             key: ValueKey('dynamic-author-${author?.id.value ?? 'all'}'),
             author: author,
+            television: widget.television,
             wide: widget.wide,
             selected: state.selected?.id == author?.id,
             onTap: () => widget.onSelected(author?.id),
@@ -244,17 +270,29 @@ final class _AuthorChoice extends StatelessWidget {
     required this.wide,
     required this.selected,
     required this.onTap,
+    this.television = false,
+    this.dropdown = false,
+    this.compact = false,
   });
 
   final DynamicAuthor? author;
   final bool wide;
   final bool selected;
   final VoidCallback onTap;
+  final bool television;
+  final bool dropdown;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final label = author?.name ?? (wide ? '全部动态' : '全部');
+    final label =
+        author?.name ??
+        (television
+            ? '全部 UP 主'
+            : wide
+            ? '全部动态'
+            : '全部');
     final avatar = Stack(
       clipBehavior: Clip.none,
       children: [
@@ -297,14 +335,56 @@ final class _AuthorChoice extends StatelessWidget {
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      textAlign: wide ? TextAlign.start : TextAlign.center,
+      textAlign: wide || television ? TextAlign.start : TextAlign.center,
       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-        fontSize: wide ? 14 : null,
+        fontSize: wide || television ? 14 : null,
         height: wide ? 1.25 : null,
         color: colors.onSurface,
         fontWeight: !wide && selected ? FontWeight.w600 : FontWeight.w400,
       ),
     );
+    if (television) {
+      return Semantics(
+        selected: selected,
+        child: Tooltip(
+          message: dropdown ? '筛选 UP 主 · $label' : label,
+          child: TextButton(
+            autofocus: wide && selected,
+            style:
+                TextButton.styleFrom(
+                  backgroundColor: selected || dropdown
+                      ? colors.primaryContainer.withValues(alpha: .45)
+                      : null,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  minimumSize: const Size(48, 48),
+                ).copyWith(
+                  side: WidgetStateProperty.resolveWith(
+                    (states) => BorderSide(
+                      width: 3,
+                      color: states.contains(WidgetState.focused)
+                          ? colors.primary
+                          : Colors.transparent,
+                    ),
+                  ),
+                ),
+            onPressed: onTap,
+            child: Row(
+              children: [
+                avatar,
+                if (!compact) ...[
+                  const SizedBox(width: 4),
+                  Expanded(child: name),
+                ],
+                if (dropdown) const Icon(Icons.expand_more, size: 20),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.all(2),
       child: Semantics(

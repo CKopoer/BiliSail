@@ -9,6 +9,7 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../video/domain/video_actions_repository.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/state_view.dart';
@@ -22,6 +23,7 @@ import '../application/feed_controller.dart';
 import '../domain/app_recommendation_request.dart';
 import '../application/app_recommendation_identity.dart';
 import '../domain/home_channel.dart';
+import '../domain/dynamic_author.dart';
 import 'home_content.dart';
 import 'home_channel_swipe.dart';
 import 'popular_feed.dart';
@@ -518,6 +520,13 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
       else
         for (final label in channel.sections) (label, label),
     ];
+    final tvDirectory =
+        (channel == HomeChannel.dynamic ||
+                channel == HomeChannel.videoDynamic) &&
+            widget.isSignedIn &&
+            TelevisionScope.active(context)
+        ? ref.watch(homeRepositoryProvider)
+        : null;
     final sectionTabs = ContentSectionTabs<String>(
       entries: entries,
       value: categories != null ? feed.categoryId : section,
@@ -538,7 +547,18 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
       children: [
         Column(
           children: [
-            if (entries.isNotEmpty &&
+            if (tvDirectory != null && tvDirectory is HomeDynamicRepository)
+              TelevisionDynamicToolbar(
+                scope: tvDirectory.accountScope,
+                sections: channel == HomeChannel.dynamic
+                    ? DynamicComposeToolbar(
+                        onLogin: widget.onLogin,
+                        onPublished: _refreshDynamic,
+                        child: sectionTabs,
+                      )
+                    : null,
+              )
+            else if (entries.isNotEmpty &&
                 channel != HomeChannel.videoDynamic &&
                 (channel != HomeChannel.live || widget.showLiveSectionTabs))
               if (channel == HomeChannel.dynamic && widget.isSignedIn)

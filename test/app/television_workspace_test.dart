@@ -5,6 +5,7 @@ import 'package:bilisail/core/platform/android_device.dart';
 import 'package:bilisail/core/presentation/app_input_host.dart';
 import 'package:bilisail/core/presentation/television_playback_scope.dart';
 import 'package:bilisail/domain/video.dart';
+import 'package:bilisail/features/search/presentation/search_entry_header.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:bilisail/shared/ui/video_grid.dart';
@@ -45,6 +46,7 @@ Future<GoRouter> _open(
   VoidCallback? play,
   VoidCallback? exit,
   ValueNotifier<bool>? loaded,
+  bool showAccount = false,
 }) async {
   tester.view.devicePixelRatio = 2;
   tester.view.physicalSize = const Size(1920, 1080);
@@ -71,6 +73,13 @@ Future<GoRouter> _open(
         observers: [input.routes.child()],
         builder: (context, state, child) => BiliAppShell(
           navigationMode: mode,
+          accountBuilder: showAccount
+              ? (_) => IconButton(
+                  tooltip: '账号',
+                  icon: const Icon(Icons.person),
+                  onPressed: () {},
+                )
+              : null,
           location: state.uri.toString(),
           onExitRequested: () async {
             exit?.call();
@@ -171,6 +180,63 @@ Future<GoRouter> _open(
 }
 
 void main() {
+  testWidgets(
+    'TV browse tabs, account and search share one row at 1080p and in a narrow view',
+    (tester) async {
+      final router = await _open(
+        tester,
+        WorkspaceNavigationMode.singlePage,
+        showAccount: true,
+      );
+      final search = find.byKey(const ValueKey('workspace-search'));
+      final tools = find.byKey(const ValueKey('workspace-common-tools'));
+      for (final (channel, key) in [
+        ('recommended', 'channel-recommended'),
+        ('live', 'workspace-live-section-推荐直播'),
+        ('dynamic', 'channel-dynamic'),
+        ('videoDynamic', 'channel-videoDynamic'),
+      ]) {
+        router.go('/?channel=$channel');
+        await tester.pumpAndSettle();
+        final controller = tester
+            .widget<SearchEntryHeader>(find.byType(SearchEntryHeader))
+            .controller;
+        controller.text = 'a very long draft which should stay in the editor';
+        await tester.pumpAndSettle();
+        final y = tester.getCenter(search).dy;
+        expect(tester.getCenter(find.byKey(ValueKey(key))).dy, closeTo(y, 4));
+        expect(tester.getCenter(find.byTooltip('账号')).dy, closeTo(y, 4));
+        expect(tester.getSize(tools).height, lessThanOrEqualTo(56));
+        expect(tester.getSize(search).width, inInclusiveRange(48, 100));
+        expect(find.text('搜索'), findsOneWidget);
+        expect(find.text(controller.text), findsNothing);
+      }
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(search).width, lessThanOrEqualTo(52));
+      expect(find.byTooltip('搜索'), findsOneWidget);
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('channel-videoDynamic'))).dy,
+        closeTo(tester.getCenter(search).dy, 4),
+      );
+      router.go('/');
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('推荐'))).requestFocus();
+      await tester.pumpAndSettle();
+      await _keys(tester, List.filled(5, _right));
+      expect(find.text('分区').hitTestable(), findsOneWidget);
+      expect(Focus.of(tester.element(find.text('分区'))).hasFocus, isTrue);
+      expect(
+        tester.getTopRight(find.text('分区')).dx,
+        lessThan(tester.getTopLeft(search).dx),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets(
     'TV enters the empty downloads page and keeps focus on its actions',
     (tester) async {
@@ -342,6 +408,10 @@ void main() {
       play: () => plays++,
     );
     await _keys(tester, [_up, _up, _ok]);
+    expect(find.text('搜索历史'), findsOneWidget);
+    await _back(tester);
+    expect(find.text('搜索历史'), findsNothing);
+    await _keys(tester, [_ok]);
     expect(find.text('搜索历史'), findsOneWidget);
     await _keys(tester, [
       _enter,

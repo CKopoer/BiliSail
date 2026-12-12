@@ -12,6 +12,7 @@ import '../../core/presentation/television_scope.dart';
 import '../../core/presentation/television_grid_focus.dart';
 import 'paged_scroll_viewport.dart';
 import 'dynamic_post_interactions.dart';
+import 'television_browse_card.dart';
 import 'widget_measurement.dart';
 
 /// Natural-height, lazy dynamic cards with a known extent for every loaded post.
@@ -214,6 +215,7 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
       final cached = _sliver;
       if (cached != null) return cached;
 
+      final tv = TelevisionScope.active(context);
       final missing = widget.posts.where(
         (post) => !identical(_extents[post.id]?.$1, post),
       );
@@ -224,14 +226,23 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
         );
         try {
           for (final post in missing) {
+            // The detached tree has neither TelevisionScope nor the
+            // focus border reserved by TelevisionBrowseCard on each side.
+            final card = DynamicPostCard.forLayout(
+              television: tv,
+              key: ValueKey(post.id),
+              post: post,
+              expansionState: _expansionState,
+              onOpenLink: widget.onOpenLink,
+            );
             final height = measurement.height(
               _row(
-                DynamicPostCard.forLayout(
-                  key: ValueKey(post.id),
-                  post: post,
-                  expansionState: _expansionState,
-                  onOpenLink: widget.onOpenLink,
-                ),
+                tv
+                    ? Padding(
+                        padding: TelevisionBrowseCard.contentInsets,
+                        child: card,
+                      )
+                    : card,
               ),
             );
             _extents[post.id] = (post, height);
@@ -247,7 +258,6 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
       final indices = {
         for (final (index, post) in widget.posts.indexed) post.id: index,
       };
-      final tv = TelevisionScope.active(context);
       final list = _KnownExtentSliverList(
         delegate: _KnownExtentDelegate(
           (context, index) {

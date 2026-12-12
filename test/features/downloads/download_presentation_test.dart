@@ -233,7 +233,17 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      final search = find.text('搜索');
+      expect(
+        tester.getCenter(search).dy,
+        closeTo(tester.getCenter(find.text('队列')).dy, 5),
+      );
+      expect(
+        tester.getCenter(search).dx,
+        lessThan(tester.getCenter(find.byTooltip('刷新下载')).dx),
+      );
       await key(LogicalKeyboardKey.arrowDown);
+      expect(Focus.of(tester.element(find.text('继续'))).hasFocus, isTrue);
       await key(LogicalKeyboardKey.enter);
       expect(repository.resumed, ['1']);
       repository.setTasks([_task(1, DownloadStatus.downloading)]);

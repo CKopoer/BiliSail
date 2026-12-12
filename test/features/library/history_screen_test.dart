@@ -24,6 +24,41 @@ import 'package:flutter/gestures.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  testWidgets('TV history searches from the tab row only after confirmation', (
+    tester,
+  ) async {
+    const ime = MethodChannel('dev.bilisail.bilisail/text_input');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ime, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(ime, null));
+    await tester.binding.setSurfaceSize(const Size(646, 440));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repository = _HistoryRepository(_entries());
+    await _pump(tester, repository, television: true, showHeading: false);
+    final search = find.byKey(const ValueKey('history-search'));
+    final tabs = find.byType(ContentSectionTabs<HistoryCategory>);
+    expect(tester.getCenter(search).dy, closeTo(tester.getCenter(tabs).dy, 4));
+    expect(tester.getSize(search).width, lessThanOrEqualTo(100));
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '取消草稿');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(repository.keywords, ['']);
+    await pressRemote(tester);
+    await tester.enterText(find.byType(TextField), 'Flutter');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(repository.keywords, ['']);
+    await pressRemote(tester);
+    expect(repository.keywords, ['', 'Flutter']);
+    expect(find.text('Flutter'), findsOneWidget);
+    await tester.tap(findMaterialTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(repository.keywords, ['', 'Flutter', '']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV deletes only the selected part after scoped confirmation', (
     tester,
   ) async {

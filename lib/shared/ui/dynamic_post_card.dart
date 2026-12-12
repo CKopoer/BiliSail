@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/public_image_variant.dart';
+import '../../core/presentation/television_scope.dart';
 import '../../domain/dynamic_post.dart';
 import '../../domain/user.dart';
 import '../../domain/video.dart';
@@ -36,7 +37,8 @@ class DynamicPostCard extends StatelessWidget {
     this.expansionState,
     this.inDetail = false,
     this.contentCardBuilder,
-  }) : _layoutOnly = false;
+  }) : _layoutOnly = false,
+       _measureForTv = false;
 
   /// Uses the same layout without image requests or account state subscriptions.
   /// Only the detached extent measurement tree should use this constructor.
@@ -45,7 +47,9 @@ class DynamicPostCard extends StatelessWidget {
     required this.post,
     this.onOpenLink,
     this.expansionState,
+    bool television = false,
   }) : _layoutOnly = true,
+       _measureForTv = television,
        inDetail = false,
        onOpenUser = null,
        onOpenVideo = null,
@@ -60,7 +64,7 @@ class DynamicPostCard extends StatelessWidget {
        busy = false,
        contentCardBuilder = null;
 
-  final bool _layoutOnly;
+  final bool _layoutOnly, _measureForTv;
   final bool inDetail;
   final DynamicPostExpansionState? expansionState;
   final DynamicPost post;
@@ -73,13 +77,14 @@ class DynamicPostCard extends StatelessWidget {
   final bool? liked;
   final int? likeCount, repostCount;
   final bool busy;
-  final Widget Function(DynamicPost, DynamicContentCard)? contentCardBuilder;
+  final Widget? Function(DynamicPost, DynamicContentCard)? contentCardBuilder;
 
   @override
   Widget build(BuildContext context) => PostCardSurface(
     onTap: onOpenDetail,
     onMore: onMore,
     child: _PostBody(
+      tv: !inDetail && (_measureForTv || TelevisionScope.active(context)),
       post: post,
       contentCardBuilder: contentCardBuilder,
       inDetail: inDetail,
@@ -106,6 +111,7 @@ class DynamicPostCard extends StatelessWidget {
 
 class _PostBody extends StatelessWidget {
   const _PostBody({
+    required this.tv,
     required this.post,
     this.onOpenUser,
     this.onOpenVideo,
@@ -127,9 +133,9 @@ class _PostBody extends StatelessWidget {
   final VoidCallback? onMore;
   final int depth;
   final Widget? actions;
-  final bool layoutOnly, inDetail;
+  final bool layoutOnly, inDetail, tv;
   final DynamicPostExpansionState? expansionState;
-  final Widget Function(DynamicPost, DynamicContentCard)? contentCardBuilder;
+  final Widget? Function(DynamicPost, DynamicContentCard)? contentCardBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -265,7 +271,7 @@ class _PostBody extends StatelessWidget {
           ),
         ],
         if (post.text.isNotEmpty || post.spans.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          SizedBox(height: tv ? 6 : 12),
           DynamicPostText(
             post: post,
             inDetail: inDetail,
@@ -294,7 +300,7 @@ class _PostBody extends StatelessWidget {
             child: Text('原动态已不可用'),
           ),
         if (video != null) ...[
-          const SizedBox(height: 12),
+          SizedBox(height: tv ? 8 : 12),
           Material(
             color: scheme.surfaceContainerHighest.withValues(alpha: .55),
             borderRadius: BorderRadius.circular(10),
@@ -305,81 +311,23 @@ class _PostBody extends StatelessWidget {
                 context,
                 openVideo,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        _image(
-                          Uri.tryParse(video.coverUrl),
-                          layoutOnly: layoutOnly,
-                          fit: BoxFit.cover,
-                          decodeWidth: 960,
-                        ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Colors.black87],
-                              ),
-                            ),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              spacing: 8,
-                              children: [
-                                Text(
-                                  '${compactCount(video.playCount)}播放 · ${compactCount(video.danmakuCount)}弹幕',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Text(
-                                  durationLabel(video.duration),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      video.title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ),
-                ],
+              child: _VideoPreview(
+                video: video,
+                tv: tv,
+                layoutOnly: layoutOnly,
               ),
             ),
           ),
         ],
         if (post.imageUrls.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          SizedBox(height: tv ? 8 : 12),
           if (post.imageUrls.length == 1)
             Align(
               alignment: Alignment.centerLeft,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
+                constraints: BoxConstraints(
                   maxWidth: 320,
-                  maxHeight: 360,
+                  maxHeight: tv ? 140 : 360,
                 ),
                 // Image loading and visibility must never change the sliver's
                 // geometry. Missing metadata keeps a square slot even after
@@ -400,10 +348,23 @@ class _PostBody extends StatelessWidget {
           else
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = post.imageUrls.length == 4 ? 2 : 3;
+                final count = post.imageUrls.length;
+                final columns = tv
+                    ? (constraints.maxWidth / 84).floor().clamp(
+                        1,
+                        count.clamp(1, 6),
+                      )
+                    : count == 4
+                    ? 2
+                    : 3;
+                final tvTile = count <= columns ? 140.0 : 68.0;
                 final gridWidth = constraints.maxWidth.clamp(
                   0.0,
-                  columns == 2 ? 300.0 : 400.0,
+                  tv
+                      ? columns * tvTile + (columns - 1) * 6
+                      : columns == 2
+                      ? 300.0
+                      : 400.0,
                 );
                 final width = (gridWidth - (columns - 1) * 6) / columns;
                 return Align(
@@ -443,6 +404,7 @@ class _PostBody extends StatelessWidget {
           contentCardBuilder?.call(post, card) ??
               DynamicContentCardView(
                 card: card,
+                inlineCover: tv,
                 onOpenLink: onOpenLink,
                 layoutOnly: layoutOnly,
               ),
@@ -521,6 +483,7 @@ class _PostBody extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
             ),
             child: _PostBody(
+              tv: tv,
               post: original,
               contentCardBuilder: contentCardBuilder,
               inDetail: inDetail,
@@ -533,8 +496,89 @@ class _PostBody extends StatelessWidget {
             ),
           ),
         ],
-        if (depth == 0) ...[const SizedBox(height: 16), ?actions],
+        if (depth == 0) ...[SizedBox(height: tv ? 6 : 16), ?actions],
       ],
+    );
+  }
+}
+
+class _VideoPreview extends StatelessWidget {
+  const _VideoPreview({
+    required this.video,
+    required this.tv,
+    required this.layoutOnly,
+  });
+
+  final VideoSummary video;
+  final bool tv, layoutOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final counts =
+        '${compactCount(video.playCount)}播放 · ${compactCount(video.danmakuCount)}弹幕';
+    const overlay = TextStyle(color: Colors.white, fontSize: 12);
+    final cover = Stack(
+      fit: StackFit.expand,
+      children: [
+        _image(
+          Uri.tryParse(video.coverUrl),
+          layoutOnly: layoutOnly,
+          fit: BoxFit.cover,
+          decodeWidth: tv ? 520 : 960,
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.black87],
+              ),
+            ),
+            child: Wrap(
+              alignment: tv ? WrapAlignment.end : WrapAlignment.spaceBetween,
+              spacing: 8,
+              children: [
+                if (!tv) Text(counts, style: overlay),
+                Text(durationLabel(video.duration), style: overlay),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    final title = Text(
+      video.title,
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      style: tv ? theme.textTheme.titleMedium : theme.textTheme.titleSmall,
+    );
+    return DynamicMediaLayout(
+      inline: tv,
+      cover: cover,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: tv
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  title,
+                  const SizedBox(height: 8),
+                  Text(
+                    counts,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              )
+            : title,
+      ),
     );
   }
 }

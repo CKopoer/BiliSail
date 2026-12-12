@@ -39,14 +39,16 @@ class ContentSearchField extends StatelessWidget {
     );
     if (TelevisionScope.active(context)) {
       return Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           ?prefixIcon,
-          Expanded(
+          Flexible(
             child: TelevisionTextField(
               controller: controller,
               label: hintText,
               focusNode: focusNode,
               stillCurrent: stillCurrent,
+              onSearch: onSearch,
             ),
           ),
           if (onClear != null)
@@ -55,7 +57,6 @@ class ContentSearchField extends StatelessWidget {
               onPressed: onClear,
               icon: const Icon(Icons.close),
             ),
-          submit,
         ],
       );
     }

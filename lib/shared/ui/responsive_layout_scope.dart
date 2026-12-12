@@ -28,11 +28,12 @@ class CardCoverScope extends InheritedWidget {
 
   final CardCoverGroup group;
 
-  static CardCoverRatio ratioOf(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<CardCoverScope>();
-    return ResponsiveLayoutScope.of(context)
-        .cardCoverRatioFor(scope?.group ?? CardCoverGroup.home);
-  }
+  static CardCoverGroup groupOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CardCoverScope>()?.group ??
+      CardCoverGroup.home;
+
+  static CardCoverRatio ratioOf(BuildContext context) =>
+      ResponsiveLayoutScope.of(context).cardCoverRatioFor(groupOf(context));
 
   @override
   bool updateShouldNotify(CardCoverScope oldWidget) => group != oldWidget.group;

@@ -1107,6 +1107,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final compact = _usesBottomNavigation(availableWidth);
               final tv = TelevisionWorkspace.of(context);
               final immersive = tv.immersive;
+              // TV already reserves the configured overscan margin around the
+              // workspace. Keep the browse header level with the rail logo.
+              final tvBrowse =
+                  _television &&
+                  (tab.isBrowse || tab.location.path == '/search');
               final bottomNavigation =
                   compact &&
                   !tab.isPlayback &&
@@ -1220,7 +1225,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     Expanded(
                       child: AnimatedPadding(
                         duration:
-                            compact || immersive || shouldReduceMotion(context)
+                            compact ||
+                                immersive ||
+                                _television ||
+                                shouldReduceMotion(context)
                             ? Duration.zero
                             : const Duration(milliseconds: 240),
                         curve: Curves.easeInOutCubic,
@@ -1228,9 +1236,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                             ? EdgeInsets.zero
                             : EdgeInsets.fromLTRB(
                                 _sidebarCollapsed ? 16 : 0,
-                                12,
+                                tvBrowse ? 0 : 12,
                                 16,
-                                16,
+                                tvBrowse ? 0 : 16,
                               ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(
@@ -2606,6 +2614,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       }
       return navigation ?? const SizedBox.shrink();
     }
+    if (_television) return _tools(context, navigation: navigation);
     return compact || constraints.maxWidth < 760
         ? Column(
             mainAxisSize: MainAxisSize.min,

@@ -154,6 +154,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
           if (mounted && _useSearchPage) _close();
         });
       }
+      if (television) return _televisionHeader(context, constraints.maxWidth);
       final inline = widget.inlineNavigation;
       final duration = shouldReduceMotion(context)
           ? Duration.zero
@@ -165,98 +166,74 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       final tools = Row(
         children: [
           Expanded(
-            child: television
-                ? OutlinedButton.icon(
-                    key: const ValueKey('workspace-search'),
-                    focusNode: _focus,
-                    onPressed: _openSearchPage,
-                    icon: const Icon(BiliIcons.search),
-                    label: ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: widget.controller,
-                      builder: (_, value, _) => Text(
-                        value.text.isEmpty ? '搜索' : value.text,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  )
-                : OverlayPortal.overlayChildLayoutBuilder(
-                    controller: _overlay,
-                    overlayChildBuilder: _buildOverlay,
-                    child: TapRegion(
-                      groupId: _tapGroup,
-                      onTapOutside: (_) => _close(),
-                      child: SizedBox(
-                        height: 36,
-                        child: CallbackShortcuts(
-                          bindings: {
-                            const SingleActivator(LogicalKeyboardKey.escape):
-                                _close,
-                          },
-                          child: _SearchFieldScrollBoundary(
-                            child: ValueListenableBuilder<TextEditingValue>(
-                              valueListenable: widget.controller,
-                              builder: (context, value, child) => TextField(
-                                key: const ValueKey('workspace-search'),
-                                controller: widget.controller,
-                                focusNode: _focus,
-                                contextMenuBuilder: _buildContextMenu,
-                                readOnly: useSearchPage,
-                                enableInteractiveSelection: !useSearchPage,
-                                onTap: useSearchPage ? _openSearchPage : _show,
-                                textInputAction: TextInputAction.search,
-                                style: const TextStyle(fontSize: 13),
-                                onSubmitted: _submit,
-                                decoration: InputDecoration(
-                                  hintText: '搜索视频、UP 主、番剧',
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
+            child: OverlayPortal.overlayChildLayoutBuilder(
+              controller: _overlay,
+              overlayChildBuilder: _buildOverlay,
+              child: TapRegion(
+                groupId: _tapGroup,
+                onTapOutside: (_) => _close(),
+                child: SizedBox(
+                  height: 36,
+                  child: CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.escape): _close,
+                    },
+                    child: _SearchFieldScrollBoundary(
+                      child: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: widget.controller,
+                        builder: (context, value, child) => TextField(
+                          key: const ValueKey('workspace-search'),
+                          controller: widget.controller,
+                          focusNode: _focus,
+                          contextMenuBuilder: _buildContextMenu,
+                          readOnly: useSearchPage,
+                          enableInteractiveSelection: !useSearchPage,
+                          onTap: useSearchPage ? _openSearchPage : _show,
+                          textInputAction: TextInputAction.search,
+                          style: const TextStyle(fontSize: 13),
+                          onSubmitted: _submit,
+                          decoration: InputDecoration(
+                            hintText: '搜索视频、UP 主、番剧',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                            ),
+                            suffixIcon: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (value.text.isNotEmpty)
+                                  IconButton(
+                                    tooltip: '清空输入',
+                                    onPressed: () {
+                                      widget.controller.clear();
+                                      if (!useSearchPage) {
+                                        _focus.requestFocus();
+                                      }
+                                    },
+                                    icon: const Icon(Icons.close, size: 18),
                                   ),
-                                  suffixIcon: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (value.text.isNotEmpty)
-                                        IconButton(
-                                          tooltip: '清空输入',
-                                          onPressed: () {
-                                            widget.controller.clear();
-                                            if (!useSearchPage) {
-                                              _focus.requestFocus();
-                                            }
-                                          },
-                                          icon: const Icon(
-                                            Icons.close,
-                                            size: 18,
-                                          ),
-                                        ),
-                                      IconButton(
-                                        tooltip: '搜索',
-                                        onPressed: useSearchPage
-                                            ? _openSearchPage
-                                            : () =>
-                                                  widget.controller.text
-                                                      .trim()
-                                                      .isEmpty
-                                                  ? _show()
-                                                  : _submit(
-                                                      widget.controller.text,
-                                                    ),
-                                        icon: const Icon(
-                                          BiliIcons.search,
-                                          size: 18,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                IconButton(
+                                  tooltip: '搜索',
+                                  onPressed: useSearchPage
+                                      ? _openSearchPage
+                                      : () =>
+                                            widget.controller.text
+                                                .trim()
+                                                .isEmpty
+                                            ? _show()
+                                            : _submit(widget.controller.text),
+                                  icon: const Icon(BiliIcons.search, size: 18),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
+                ),
+              ),
+            ),
           ),
           if (widget.trailing case final trailing?)
             _collapsingTool(trailing, inline: inline, duration: duration),
@@ -346,6 +323,48 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       );
     },
   );
+
+  Widget _televisionHeader(BuildContext context, double width) {
+    final textSize = MediaQuery.textScalerOf(context).scale(16);
+    final header = SizedBox(
+      height: math.max(52, textSize * 1.3 + 16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          children: [
+            ?widget.leading,
+            Expanded(
+              child: CallbackShortcuts(
+                // Keep the familiar Up shortcut from a channel to search.
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.arrowUp):
+                      _focus.requestFocus,
+                },
+                child: widget.navigation ?? const SizedBox.shrink(),
+              ),
+            ),
+            const SizedBox(width: 6),
+            TelevisionSearchButton(
+              key: const ValueKey('workspace-search'),
+              focusNode: _focus,
+              iconOnly: width < 540,
+              onPressed: _openSearchPage,
+            ),
+            ?widget.trailing,
+          ],
+        ),
+      ),
+    );
+    // A narrow split screen may leave less than one tab between the back,
+    // account, search and interface buttons. Keep all targets reachable.
+    const minimumWidth = 320.0;
+    return width >= minimumWidth
+        ? header
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(width: minimumWidth, child: header),
+          );
+  }
 
   // The toolbar lives in a separate overlay. Treat its pointer downs as
   // inside this search entry so they don't close it before the action runs.

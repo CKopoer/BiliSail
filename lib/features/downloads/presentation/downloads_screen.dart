@@ -119,16 +119,11 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
   DownloadTask? _task(String id) =>
       ref.read(downloadQueueIndexProvider).tasksById[id];
 
-  @override
-  void initState() {
-    super.initState();
-    _searchController.addListener(() {
-      final text = _searchController.text;
-      if (_query == text) return;
-      setState(() {
-        _query = text;
-        _normalizedQuery = text.trim().toLowerCase();
-      });
+  void _filter(String text) {
+    if (_query == text) return;
+    setState(() {
+      _query = text;
+      _normalizedQuery = text.trim().toLowerCase();
     });
   }
 
@@ -277,8 +272,10 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
-            final actionsInHeading =
-                screen.showHeading && constraints.maxWidth >= 600;
+            // The TV rail already identifies Downloads. Keep search left of
+            // refresh/settings and the destructive actions on the far right.
+            final showHeading = screen.showHeading && !tv;
+            final actionsInHeading = showHeading && constraints.maxWidth >= 600;
             final actions = [
               IconButton(
                 tooltip: '刷新下载',
@@ -302,7 +299,7 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (screen.showHeading)
+                if (showHeading)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
                     child: Row(
@@ -352,6 +349,26 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                           ),
                         ),
                       ),
+                      if (tv) ...[
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth < 460 ? 48 : 140,
+                          ),
+                          child: TelevisionTextField(
+                            controller: _searchController,
+                            label: _completed ? '搜索合集、标题或分集' : '搜索标题或分集',
+                            autofocus: restore == null,
+                            onSearch: _filter,
+                            stillCurrent: () =>
+                                mounted &&
+                                ref
+                                        .read(downloadSourceRepositoryProvider)
+                                        .sessionEpoch ==
+                                    epoch,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
                       if (!actionsInHeading) ...[
                         ...actions,
                         const SizedBox(width: 12),
@@ -400,32 +417,17 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                       builder: (context, constraints) {
                         final search = ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 360),
-                          child: tv
-                              ? TelevisionTextField(
-                                  controller: _searchController,
-                                  label: _completed ? '搜索合集、标题或分集' : '搜索标题或分集',
-                                  autofocus: restore == null,
-                                  stillCurrent: () =>
-                                      mounted &&
-                                      ref
-                                              .read(
-                                                downloadSourceRepositoryProvider,
-                                              )
-                                              .sessionEpoch ==
-                                          epoch,
-                                )
-                              : TextField(
-                                  controller: _searchController,
-                                  decoration: InputDecoration(
-                                    prefixIcon: const Icon(
-                                      Icons.search_rounded,
-                                      size: 20,
-                                    ),
-                                    hintText: _completed
-                                        ? '搜索合集、标题或分集'
-                                        : '搜索标题或分集',
-                                  ),
-                                ),
+                          child: TextField(
+                            controller: _searchController,
+                            onChanged: _filter,
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                              ),
+                              hintText: _completed ? '搜索合集、标题或分集' : '搜索标题或分集',
+                            ),
+                          ),
                         );
                         final actions = Wrap(
                           spacing: 8,
@@ -450,6 +452,9 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                             ),
                           ],
                         );
+                        if (tv) {
+                          return _completed ? const SizedBox.shrink() : actions;
+                        }
                         final textScale =
                             MediaQuery.textScalerOf(context).scale(14) / 14;
                         if (_completed) {

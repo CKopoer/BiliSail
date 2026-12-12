@@ -721,6 +721,7 @@ class _InboxListState extends ConsumerState<_InboxList> {
             },
           );
     if (!isPrivate) return list;
+    final tv = TelevisionScope.active(context);
     return Column(
       children: [
         Padding(
@@ -733,22 +734,38 @@ class _InboxListState extends ConsumerState<_InboxList> {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-              IconButton(
-                key: const ValueKey('message-search-toggle'),
-                tooltip: _searching ? '关闭会话搜索' : '搜索会话',
-                onPressed: () => setState(() {
-                  _searching = !_searching;
-                  if (!_searching) {
-                    _query = '';
-                    _search.clear();
-                  } else {
-                    _search.text = _query;
-                  }
-                }),
-                icon: Icon(
-                  _searching ? Icons.search_off_rounded : Icons.search_rounded,
+              if (tv)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 112),
+                  child: TelevisionTextField(
+                    key: const ValueKey('message-search-field'),
+                    controller: _search,
+                    label: '搜索已加载的会话',
+                    onSearch: (value) => setState(() {
+                      _query = value;
+                      _searching = value.isNotEmpty;
+                    }),
+                  ),
+                )
+              else
+                IconButton(
+                  key: const ValueKey('message-search-toggle'),
+                  tooltip: _searching ? '关闭会话搜索' : '搜索会话',
+                  onPressed: () => setState(() {
+                    _searching = !_searching;
+                    if (!_searching) {
+                      _query = '';
+                      _search.clear();
+                    } else {
+                      _search.text = _query;
+                    }
+                  }),
+                  icon: Icon(
+                    _searching
+                        ? Icons.search_off_rounded
+                        : Icons.search_rounded,
+                  ),
                 ),
-              ),
               FilterChip(
                 key: const ValueKey('message-unread-filter'),
                 label: const Text('未读'),
@@ -758,28 +775,20 @@ class _InboxListState extends ConsumerState<_InboxList> {
             ],
           ),
         ),
-        if (_searching)
+        if (!tv && _searching)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: TelevisionScope.active(context)
-                ? TelevisionTextField(
-                    key: const ValueKey('message-search-field'),
-                    controller: _search,
-                    label: '搜索已加载的会话',
-                    autofocus: true,
-                    onChanged: (value) => setState(() => _query = value),
-                  )
-                : TextFormField(
-                    key: const ValueKey('message-search-field'),
-                    initialValue: _query,
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: const InputDecoration(
-                      hintText: '搜索已加载的会话',
-                      prefixIcon: Icon(Icons.search),
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
+            child: TextFormField(
+              key: const ValueKey('message-search-field'),
+              initialValue: _query,
+              onChanged: (value) => setState(() => _query = value),
+              decoration: const InputDecoration(
+                hintText: '搜索已加载的会话',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
           ),
         const _InboxWriteMessage(),
         Expanded(child: list),

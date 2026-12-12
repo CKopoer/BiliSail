@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/television_grid_focus.dart';
 import '../../core/presentation/television_scope.dart';
+import '../../domain/responsive_layout_settings.dart';
 import 'paged_scroll_viewport.dart';
 import 'sliver_cached_extent_list.dart';
 import 'text_measurement_cache.dart';
@@ -34,7 +35,9 @@ const _desktopSpacing = 20.0;
       columns: columns,
       width: (extent - (columns - 1) * gap) / columns,
       spacing: gap,
-      runSpacing: 20.0,
+      runSpacing: CardCoverScope.groupOf(context) == CardCoverGroup.videoDynamic
+          ? 12.0
+          : 20.0,
     );
   }
   final minimum = (260 * titleScale).clamp(260, 450);

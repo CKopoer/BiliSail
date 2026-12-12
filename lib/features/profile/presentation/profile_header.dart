@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/retained_tab_view.dart';
 
@@ -727,7 +728,8 @@ class _ProfileVideoToolbarState extends State<ProfileVideoToolbar> {
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 600) {
+        if (constraints.maxWidth <
+            (TelevisionScope.active(context) ? 460 : 600)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

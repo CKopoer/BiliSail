@@ -2,6 +2,16 @@
 
 2026-12-12，基线 `359bbcf7`。沿用 [W1](w1-native.md) 的 Android TV API 36 x86_64 开发环境、签名和身份。设备记录与自动化均不计入 ARM 验收。
 
+## 浏览页顶部布局复测
+
+2026-12-12，[工作区测试](../../test/app/television_workspace_test.dart)覆盖 1920×1080、设备像素比 2 的首页、直播和两类动态。默认字号下顶栏高度为 52 逻辑像素，账号、频道和搜索同排。窄至 720 逻辑像素、字号放大到 1.4 倍后，方向键仍能移动到“分区”，焦点移到的标签会滚入可视区。电视沿用用户设置的安全边距。
+
+本轮复测使用 Google Android TV API 36 x86_64 的 1920×1080、320 dpi 模拟器，保留原有登录状态和安全边距。开发 Release 包 `dev.bilisail.bilisail.test` 的 SHA-256 为 `f9b01391d81667cb627c98c5c8404e56b5fc7dd04d3e2d2012c82ab9f9160d73`。方向键、确认、返回均由 adb 注入。首页、直播与动态的搜索按钮和频道同排，从视频动态频道按上、确认进入搜索，取消后回到搜索按钮。侧栏复测中误打开一条推荐视频后返回，可能产生播放历史。未测试实体遥控器和 ARM 电视。
+
+执行 `tool/check.ps1 -SkipPub`，页内搜索收尾后重跑 Lint 和 RootTests。格式、分析和打包边界脚本通过。根应用 6689 项、bili_api 1131 项、bili_player 312 项、bili_danmaku 168 项、bili_mux 19 项通过。配置了 Windows mux 原生库和 ffprobe。根应用与播放器共跳过 23 项，含 Windows 符号链接权限和需专门媒体环境的测试。
+
+## 初次验证
+
 - N01、N02。电视左栏、频道、右侧工具和[懒加载网格](../../lib/core/presentation/television_grid_focus.dart)按区域移动。只记录已挂载单元的节点，离开前保留内容键和出现次序，跨页回到原卡。覆盖同列分页、刷新、删除、重复内容、字号重排及隐藏页。远距视觉、大字号覆盖所有页面和真实低内存延迟待测。
 - N03、N04。沿用 AppInputHost 与快捷键分发器，方向键、激活键和播放快捷键分流。按压期间取消、焦点变化、合成抬起和模态隔离使用[宿主测试](../../test/core/presentation/television_input_host_test.dart)与[分发器测试](../../test/core/input/television_input_test.dart)验证。卡片长按 500 ms 打开菜单，工具栏也可指定任一卡片。
 - N05、N08。[六键测试](../../test/app/television_workspace_test.dart)经过路由、真实网格、搜索页、字符面板、结果页、替身详情播放按钮和返回原卡。检查三种标签模式、后台未激活标签、工具菜单、首页返回和退出释放顺序。修复了搜索返回时初次加载的聚焦请求覆盖原卡片的问题。播放器实际按键和媒体交接见 W5。

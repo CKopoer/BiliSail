@@ -15,6 +15,7 @@ import 'package:bilisail/features/search/application/search_controller.dart';
 import 'package:bilisail/features/search/domain/search_repository.dart';
 import 'package:bilisail/features/search/domain/search_result.dart';
 import 'package:bilisail/features/search/presentation/search_category_bar.dart';
+import 'package:bilisail/features/search/presentation/search_entry_header.dart';
 import 'package:bilisail/features/search/presentation/search_history_chip.dart';
 import 'package:bilisail/features/search/presentation/search_screen.dart';
 import 'package:bilisail/features/video/application/video_card_preview_playback.dart';
@@ -185,12 +186,18 @@ void main() {
   testWidgets('search categories reveal the final user tab before loading it', (
     tester,
   ) async {
+    final draft = TextEditingController(text: '测试');
+    addTearDown(draft.dispose);
     await mount(
       tester,
-      const Column(
+      Column(
         children: [
-          SearchCategoryBar(),
-          Expanded(child: SearchScreen(query: '测试')),
+          SearchEntryHeader(
+            controller: draft,
+            onSearch: (_) {},
+            navigation: const SearchCategoryBar(),
+          ),
+          const Expanded(child: SearchScreen(query: '测试')),
         ],
       ),
       width: 410,
@@ -200,6 +207,15 @@ void main() {
       await key(tester, LogicalKeyboardKey.arrowRight);
     }
     expect(find.text('用户').hitTestable(), findsOneWidget);
+    final search = find.byKey(const ValueKey('workspace-search'));
+    expect(
+      tester.getCenter(search).dy,
+      closeTo(tester.getCenter(find.text('用户')).dy, 4),
+    );
+    expect(
+      tester.getTopRight(find.text('用户')).dx,
+      lessThan(tester.getTopLeft(search).dx),
+    );
     expect(repo.calls, ['all']);
     await key(tester, LogicalKeyboardKey.enter);
     expect(repo.calls, ['all', 'user']);

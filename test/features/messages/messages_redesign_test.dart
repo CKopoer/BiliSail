@@ -1,4 +1,7 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
+
+import 'package:flutter/services.dart';
 
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/user.dart';
@@ -20,6 +23,7 @@ void main() {
     WidgetTester tester, {
     required double width,
     double scale = 1,
+    bool television = false,
     MessageRepositoryFake? repository,
   }) async {
     tester.view.physicalSize = Size(width, 900);
@@ -42,7 +46,10 @@ void main() {
                 .copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
-          home: const Scaffold(body: MessagesScreen()),
+          home: withTelevisionScope(
+            const Scaffold(body: MessagesScreen()),
+            enabled: television,
+          ),
         ),
       ),
     );
@@ -101,6 +108,29 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('TV conversation filter stays beside unread after search', (
+    tester,
+  ) async {
+    const ime = MethodChannel('dev.bilisail.bilisail/text_input');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ime, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(ime, null));
+    await mount(tester, width: 646, television: true);
+    final search = find.byKey(const ValueKey('message-search-field'));
+    final unread = find.byKey(const ValueKey('message-unread-filter'));
+    final y = tester.getCenter(unread).dy;
+    expect(tester.getCenter(search).dy, closeTo(y, 3));
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '另一');
+    await tester.tap(find.text('搜索').last);
+    await tester.pumpAndSettle();
+    expect(find.text('测试会话'), findsNothing);
+    expect(find.text('另一会话'), findsOneWidget);
+    expect(tester.getCenter(search).dy, closeTo(y, 3));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('search and unread filter affect only loaded conversations', (
     tester,

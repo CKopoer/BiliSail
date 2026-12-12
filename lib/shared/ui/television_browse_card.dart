@@ -6,6 +6,9 @@ import 'workspace_link.dart';
 
 /// One activation target for composite catalog, user, article and live cards.
 class TelevisionBrowseCard extends StatefulWidget {
+  static const borderWidth = 3.0;
+  static const contentInsets = EdgeInsets.all(borderWidth);
+
   const TelevisionBrowseCard({
     super.key,
     required this.identity,
@@ -110,13 +113,16 @@ class _TelevisionBrowseCardState extends State<TelevisionBrowseCard> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          width: 3,
+          width: TelevisionBrowseCard.borderWidth,
           color: _focused
               ? Theme.of(context).colorScheme.primary
               : Colors.transparent,
         ),
       ),
-      child: Padding(padding: const EdgeInsets.all(3), child: widget.child),
+      child: Padding(
+        padding: TelevisionBrowseCard.contentInsets,
+        child: widget.child,
+      ),
     ),
   );
 }
