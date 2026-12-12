@@ -16,6 +16,8 @@
 
 表情面板按需读取房间表情包，最多 30 包／500 项；显示名称、图片和解锁提示。普通表情插入文本，图片表情选择后预览，仍需显式发送。权限不明／未解锁项不可选择。图片统一 HTTPS，不携带 Cookie；未新增离线图片资源或账号付费操作。表情读取失败可手动重试，不影响文字输入。
 
+2026-12-12 更新。选中的图片表情占用整条草稿。点预览上的 × 或在标签内按一次退格、删除，就会同时移除图片、标签和待发送的表情 ID。手动输入的同名文字仍可逐字编辑。电视编辑弹窗中的操作先更新预览，保存后同步到播放器和侧栏，取消会恢复原表情。见 [P07 直播图片表情移除](../android-tv/w5-playback.md#直播图片表情移除)。
+
 全屏路由保留所属播放页的 `ProviderContainer`，因此侧栏、内嵌和全屏发送栏使用同一个作用域，不额外创建播放器或发送控制器。
 
 ## 协议登记和来源
@@ -23,7 +25,7 @@
 | 端点 | profile／鉴权／格式 | 参数与重试 | 本轮在线验证 |
 | --- | --- | --- | --- |
 | `api.live.bilibili.com` POST `/msg/send` | Web Cookie `SESSDATA` + `bili_jct`；`csrf`／`csrf_token`；form／JSON | canonical `roomid`；文字 `dm_type=0,msg=正文`，图片表情 `dm_type=1,msg=emoticon_unique`；`rnd` 秒时间戳、白色滚动 25 字号；沿用 25 秒总 deadline，单次 POST，无分页／自动重试 | 未执行真实账号发送；只用脱敏 fake transport 验证 |
-| `api.live.bilibili.com` GET `/xlive/web-ucenter/v2/emoticon/GetEmoticons` | Web Cookie，JSON `data.data` 包列表 | `platform=pc,room_id=canonical`；沿用有界只读重试／deadline，鉴权失败不循环重试 | 游客读取返回 `-101`；登录非空表情列表尚未在线验证 |
+| `api.live.bilibili.com` GET `/xlive/web-ucenter/v2/emoticon/GetEmoticons` | Web Cookie，JSON `data.data` 包列表 | `platform=pc,room_id=canonical`；沿用有界只读重试／deadline，鉴权失败不循环重试 | 游客读取返回 `-101`。2026-12-12 在已登录的 Android TV 模拟器上读取到非空表情列表，未发送 |
 
 独立的 live mutation allowlist 固定发送 host 和 Origin／Referer，Cookie 仍由域、路径和 secure 规则决定，不将视频 host-only Cookie 扩散到直播 host。直播成功码 0 但带拒绝信息也按失败处理；频率和权限错误分别反馈，服务端文本不进入日志。
 
@@ -38,7 +40,7 @@
 - `flutter build windows --release --no-pub --target lib/main.dart` 通过，最终入口恢复为应用。程序位于 `build/windows/x64/runner/Release/bili_lite.exe`，运行时需保留同目录依赖与资源。日志：`artifacts/player-danmaku/windows-build.log`。
 - `flutter build apk --release --target-platform android-arm64 --target lib/main.dart` 通过，产物 `build/app/outputs/flutter-apk/app-release.apk`。首次 `--no-pub` 构建遇到 Windows 集成测试遗留的 `integration_test` 插件注册信息；常规构建重新生成注册文件后通过，没有手改生成物。日志：`artifacts/player-danmaku/android-build.log`。构建不代表 Android 实机验收。
 
-真实账号文字／图片表情发送、登录后的非空直播表情包、Android／macOS 实机和性能未验收。
+本节初次验证未覆盖真实账号文字／图片表情发送、登录后的非空直播表情包、Android／macOS 实机和性能。
 
 ## 2026-10-11 缓存显示补充验证
 
