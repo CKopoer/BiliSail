@@ -4,6 +4,19 @@ import 'package:bili_player/bili_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('only explicit media HTTP denials request new addresses', () {
+    for (final (prefix, message, denied) in [
+      ('ffmpeg', 'http: HTTP error 403 Forbidden', true),
+      ('ffmpeg/demuxer', 'Server returned 410 Gone', true),
+      ('lavf', 'HTTP error 503 Service Unavailable', false),
+      ('vo', 'HTTP error 403 Forbidden', false),
+      ('ffmpeg', 'https://cdn.example/403?deadline=410', false),
+    ]) {
+      final summary = NativeErrorSummary.classify(message, prefix: prefix);
+      expect(summary.isMediaAccessRejected, denied, reason: message);
+    }
+  });
+
   test(
     'hardware frame warnings and nested output failures keep safe categories',
     () {

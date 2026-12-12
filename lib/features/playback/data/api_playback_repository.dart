@@ -232,6 +232,7 @@ class ApiPlaybackRepository
     preferredCodec: preferredCodec,
     cancellation: cancellation,
     voice: voice,
+    usePrepared: false,
   );
 
   Future<PlaybackMedia> resolveForFeaturedPreparation(
@@ -268,10 +269,11 @@ class ApiPlaybackRepository
     required VideoCodecPreference preferredCodec,
     required RequestCancellation cancellation,
     bool speculative = false,
+    bool usePrepared = true,
   }) => requests.run((context) async {
     // Discover the full entitled DASH ladder before applying the preference.
     // Some responses omit a lower representation until it is requested alone.
-    final pending = voice.isOriginal
+    final pending = usePrepared && voice.isOriginal
         ? featuredPlayInfo.take(
             video,
             cid,

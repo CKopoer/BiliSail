@@ -2076,6 +2076,223 @@ void main() {
     expect(content.preferences.last, saved);
   });
 
+  group('VOD recovery per interruption', () {
+    late _FakeEngine engine;
+    late _FakeRepository repository;
+    late _FakeContentRepository content;
+    late PlaybackSession session;
+
+    void setupSession() {
+      engine = _FakeEngine(openDuration: const Duration(hours: 9));
+      repository = _FakeRepository(autoResolve: true)
+        ..resolvedMedia = _backupMedia();
+      content = _FakeContentRepository();
+      session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        contentRepository: content,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      session.configureSettings(
+        AppSettings(autoPlay: true, resumePlayback: false),
+      );
+      addTearDown(session.close);
+    }
+
+    Future<void> open() => session.open(_detail('one'), _part('one'));
+
+    void advance(int seconds) {
+      engine.emit(
+        engine.currentSnapshot.copyWith(position: Duration(seconds: seconds)),
+      );
+    }
+
+    void fail(PlayerFailureKind kind) {
+      engine.emit(
+        engine.currentSnapshot.copyWith(
+          phase: PlaybackPhase.failed,
+          desiredPlaying: false,
+        ),
+      );
+      engine._failures.add(
+        PlayerFailure(kind, 'read failed', engine.currentSnapshot.generation),
+      );
+    }
+
+    for (final startup in [true, false]) {
+      testWidgets(
+        'a later independent failure gets one retry after startup=$startup',
+        (tester) async {
+          setupSession();
+          if (startup) engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+          await open();
+          if (!startup) {
+            advance(20);
+            fail(PlayerFailureKind.cacheUnderrun);
+            await tester.pump(Duration.zero);
+          }
+          expect(engine.sources, hasLength(2));
+          expect(engine.confirmedRoutes, isEmpty);
+          advance(21);
+          advance(25);
+          expect(engine.confirmedRoutes, [true]);
+          fail(PlayerFailureKind.networkRead);
+          await tester.pump(Duration.zero);
+          expect(engine.sources, hasLength(3));
+          expect(
+            engine.openOptions.last.startPosition,
+            const Duration(seconds: 25),
+          );
+          expect(repository.qualities, hasLength(1));
+          fail(PlayerFailureKind.networkRejected);
+          await tester.pump(const Duration(seconds: 4));
+          expect(engine.sources, hasLength(3));
+          expect(repository.qualities, hasLength(1));
+          expect(session.error, isNotNull);
+        },
+      );
+    }
+
+    testWidgets('buffering interrupts the four seconds of confirmed progress', (
+      tester,
+    ) async {
+      setupSession();
+      await open();
+      advance(20);
+      fail(PlayerFailureKind.networkRead);
+      await tester.pump(Duration.zero);
+      advance(22);
+      engine.emit(engine.currentSnapshot.copyWith(isBuffering: true));
+      engine.emit(engine.currentSnapshot.copyWith(isBuffering: false));
+      advance(25);
+      expect(engine.confirmedRoutes, isEmpty);
+      advance(26);
+      expect(engine.confirmedRoutes, [true]);
+    });
+
+    testWidgets(
+      'replaying cached frames up to the stall does not reset the retry',
+      (tester) async {
+        setupSession();
+        await open();
+        advance(30);
+        fail(PlayerFailureKind.networkRead);
+        await tester.pump(Duration.zero);
+        await session.seek(const Duration(seconds: 20));
+        advance(21);
+        advance(29);
+        advance(30);
+        fail(PlayerFailureKind.networkRead);
+        await tester.pump(Duration.zero);
+        expect(engine.confirmedRoutes, isEmpty);
+        expect(engine.sources, hasLength(2));
+        expect(session.error, isNotNull);
+      },
+    );
+
+    for (final kind in [
+      PlayerFailureKind.networkRead,
+      PlayerFailureKind.cacheUnderrun,
+      PlayerFailureKind.videoInterrupted,
+      PlayerFailureKind.networkRejected,
+    ]) {
+      testWidgets('refreshes both tracks at the confirmed position on $kind', (
+        tester,
+      ) async {
+        setupSession();
+        repository.resolvedMedia = _signedMedia(
+          'old',
+          expiredAudio: kind != PlayerFailureKind.networkRejected,
+        );
+        await open();
+        await session.setRate(2);
+        await session.setVolume(35);
+        advance(7300);
+        repository.resolvedMedia = _signedMedia('fresh');
+        fail(kind);
+        await tester.pump(Duration.zero);
+        expect(repository.qualities, [80, 64]);
+        expect(repository.codecs.last, VideoCodecPreference.hevc);
+        final source = engine.sources.last as DashPairSource;
+        expect(source.video.uri.host, 'fresh.example.test');
+        expect(source.audio!.uri.path, '/high.m4s');
+        expect(source.audio!.uri.host, 'fresh.example.test');
+        final options = engine.openOptions.last;
+        expect(options.startPosition, const Duration(seconds: 7300));
+        expect(options.volume, 35);
+        expect(options.rate, 2);
+        expect(options.retainPresentation, true);
+        expect(engine.currentSnapshot.desiredPlaying, true);
+        expect(engine.sources, hasLength(2));
+        advance(7301);
+        advance(7305);
+        expect(engine.confirmedRoutes, [false]);
+        fail(PlayerFailureKind.networkRejected);
+        await tester.pump(Duration.zero);
+        expect(repository.qualities, hasLength(3));
+      });
+    }
+
+    testWidgets(
+      'an expired opening pair bypasses its backup and cannot recurse',
+      (tester) async {
+        setupSession();
+        repository.resolvedMedia = _signedMedia('old', expiredAudio: true);
+        engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+        engine.onOpenFailure = () {
+          repository.resolvedMedia = _backupMedia();
+          engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+        };
+        await open();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 5));
+        expect(repository.qualities, hasLength(2));
+        expect(engine.openedUris.last, _backupMedia().video.urls.first);
+        expect(engine.sources, hasLength(2));
+        expect(session.error, isNotNull);
+      },
+    );
+
+    testWidgets('a late refreshed pair cannot replace a new part', (
+      tester,
+    ) async {
+      setupSession();
+      await open();
+      repository.autoResolve = false;
+      fail(PlayerFailureKind.networkRejected);
+      await tester.pump(Duration.zero);
+      final request = repository.resolveCancellations['one']!;
+      repository.autoResolve = true;
+      await session.open(_detail('two'), _part('two'));
+      expect(request.isCancelled, true);
+      repository.pendingResolves['one']!.complete(_signedMedia('late'));
+      await tester.pump();
+      expect(session.part!.cid, 'two');
+      expect(engine.openedUris, hasLength(2));
+      expect(engine.openedUris.last.host, isNot('late.example.test'));
+    });
+
+    testWidgets('PGC refresh keeps the episode and respects a pending pause', (
+      tester,
+    ) async {
+      setupSession();
+      const episode = PgcPlaybackTarget('7');
+      content.resolvedMedia = _signedMedia('old', expiredAudio: true);
+      await session.open(null, null, target: episode);
+      final pending = content.pending = Completer<PlaybackMedia>();
+      fail(PlayerFailureKind.networkRead);
+      await tester.pump(Duration.zero);
+      await session.pause();
+      pending.complete(_signedMedia('fresh'));
+      await tester.pump();
+      expect(content.targets, [episode, episode]);
+      expect(repository.qualities, isEmpty);
+      expect(engine.openedUris.last.host, 'fresh.example.test');
+      expect(engine.currentSnapshot.desiredPlaying, false);
+    });
+  });
+
   group('interrupted DASH video recovery', () {
     late _FakeEngine engine;
     late _FakeRepository repository;
@@ -8653,6 +8870,33 @@ PlaybackMedia _colorMedia(int quality) {
   );
 }
 
+PlaybackMedia _signedMedia(String host, {bool expiredAudio = false}) {
+  PlaybackTrack track(String name, {bool expired = false}) => PlaybackTrack(
+    urls: [
+      for (final node in [host, if (expiredAudio) 'backup'])
+        Uri.https('$node.example.test', '/$name.m4s', {
+          'deadline': expired ? '1600000000' : '4102444800',
+        }),
+    ],
+    codec: name == 'video' ? 'hvc1' : 'mp4a',
+    bandwidth: 1000,
+  );
+  final low = track('low');
+  final high = track('high', expired: expiredAudio);
+  return PlaybackMedia(
+    video: track('video'),
+    audio: host == 'old' ? high : low,
+    audioTracks: [
+      PlaybackAudioTrack(quality: AudioQualityPreference.aac64, track: low),
+      PlaybackAudioTrack(quality: AudioQualityPreference.aac192, track: high),
+    ],
+    quality: 64,
+    qualities: const [64],
+    duration: const Duration(hours: 9),
+    headers: const {},
+  );
+}
+
 PlaybackMedia _backupMedia() => PlaybackMedia(
   video: PlaybackTrack(
     urls: [
@@ -8947,6 +9191,10 @@ final class _FakeEngine
   final Duration openDuration;
   final Duration openBufferAhead;
   bool cacheRecoveryDisabled = false;
+  final confirmedRoutes = <bool>[];
+  @override
+  void confirmNetworkRecovery({required bool hasNetworkAlternative}) =>
+      confirmedRoutes.add(hasNetworkAlternative);
   @override
   void disableCacheUnderrunRecovery() => cacheRecoveryDisabled = true;
   final _snapshots = StreamController<PlaybackSnapshot>.broadcast(sync: true);

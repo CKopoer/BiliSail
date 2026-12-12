@@ -279,6 +279,9 @@ enum PlayerFailureKind {
   nativePlayback,
   networkOpen,
   networkRead,
+
+  /// The media server denied a request (HTTP 403 or 410).
+  networkRejected,
   cacheUnderrun,
   liveReadTerminated,
   videoInterrupted,
@@ -339,7 +342,8 @@ abstract interface class PlaybackCacheControl {
   Future<void> setCacheLimits(PlaybackCacheLimits limits);
 }
 
-/// Withdraw the current source's alternate-route offer without reloading it.
+/// Update route recovery for the current source without reloading it.
 abstract interface class PlaybackRouteControl {
+  void confirmNetworkRecovery({required bool hasNetworkAlternative});
   void disableCacheUnderrunRecovery();
 }

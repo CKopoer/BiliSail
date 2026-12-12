@@ -303,6 +303,10 @@ final class NativeErrorSummary {
       const {'ffmpeg', 'ffmpeg/demuxer', 'lavf'}.contains(component) &&
       (cause == NativeErrorCause.tls || cause == NativeErrorCause.inputOutput);
 
+  bool get isMediaAccessRejected =>
+      (httpStatus == 403 || httpStatus == 410) &&
+      const {'ffmpeg', 'ffmpeg/demuxer', 'lavf', 'stream'}.contains(component);
+
   bool get isVideoDecodeError =>
       const {'vd', 'ffmpeg/video'}.contains(component) &&
       const {

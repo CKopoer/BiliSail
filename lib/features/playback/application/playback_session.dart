@@ -261,7 +261,8 @@ class PlaybackSession extends ChangeNotifier {
   final _liveReadRetries = <({Duration time, int line})>[];
   bool _liveCacheRecoveryUsed = false;
   bool _reopening = false;
-  bool _vodRecoveryUsed = false;
+  Duration? _vodRecoveryPosition;
+  bool get _vodRecoveryUsed => _vodRecoveryPosition != null;
   VodRoute? _vodRoute;
   final VodRouteHealth? vodRouteHealth;
   void Function()? _confirmRoute;
@@ -301,8 +302,18 @@ class PlaybackSession extends ChangeNotifier {
     final terminalLiveRead =
         target is LivePlaybackTarget &&
         kind == PlayerFailureKind.liveReadTerminated;
+    final rejected =
+        target is! LivePlaybackTarget &&
+        kind == PlayerFailureKind.networkRejected;
+    final failedRoute = _vodRoute;
+    final expiredInterruption =
+        kind == PlayerFailureKind.videoInterrupted &&
+        failedRoute != null &&
+        vodRouteNeedsRefresh(failedRoute, DateTime.now());
     if (source == null ||
         (!terminalLiveRead &&
+            !rejected &&
+            !expiredInterruption &&
             kind != PlayerFailureKind.cacheUnderrun &&
             kind != PlayerFailureKind.networkRead &&
             kind != PlayerFailureKind.networkOpen) ||
@@ -355,6 +366,8 @@ class PlaybackSession extends ChangeNotifier {
     // A terminal network error has no active reader left to check.
     _recoveryTimer = Timer(
       kind == PlayerFailureKind.networkRead ||
+              rejected ||
+              expiredInterruption ||
               kind == PlayerFailureKind.cacheUnderrun
           ? Duration.zero
           : const Duration(seconds: 3),
@@ -409,7 +422,15 @@ class PlaybackSession extends ChangeNotifier {
           }
         }
         if (current()) {
-          await _retry(source, liveLine: _liveLinePinned ? null : nextLine);
+          await _retry(
+            source,
+            refreshUrls:
+                rejected ||
+                expiredInterruption ||
+                (failedRoute != null &&
+                    vodRouteNeedsRefresh(failedRoute, DateTime.now())),
+            liveLine: _liveLinePinned ? null : nextLine,
+          );
         }
       },
     );
@@ -1169,6 +1190,7 @@ class PlaybackSession extends ChangeNotifier {
     bool allowColorFallback = true,
     Duration? startupBudget,
     PlaybackMedia? retryMedia,
+    bool refreshUrls = false,
     PlaybackMedia? selectedLiveMedia,
     RecommendationPlaybackContext? recommendation,
     bool useRouteAttribution = false,
@@ -1214,14 +1236,16 @@ class PlaybackSession extends ChangeNotifier {
     _featuredPlaying = null;
     _featuredWaitingForBuffer = false;
     final generation = ++_generation;
-    final failedRoute = retryMedia == null ? null : _vodRoute;
+    final failedRoute = retryMedia == null || refreshUrls ? null : _vodRoute;
     _vodRoute = null;
     _confirmRoute = null;
     _routePlayingFrom = null;
     _cancelRecovery();
     if (_interruptedGeneration != null) unawaited(_releaseAudioFocus());
     _reopening = retryMedia != null;
-    _vodRecoveryUsed = retryMedia != null && target is! LivePlaybackTarget;
+    _vodRecoveryPosition = retryMedia != null && target is! LivePlaybackTarget
+        ? position ?? Duration.zero
+        : null;
     if (retryMedia == null) {
       _liveReadRetries.clear();
       _liveCacheRecoveryUsed = false;
@@ -1235,8 +1259,11 @@ class PlaybackSession extends ChangeNotifier {
     sleepTimer.checkDeadline();
     // Capture source settings together; a preference change during resolution
     // applies to the next open rather than half of this source generation.
+    final retryCodec = refreshUrls && retryMedia != null
+        ? VideoCodecPreference.fromCodec(retryMedia.video.codec)
+        : null;
     final preferredCodec = allowColorFallback
-        ? _settings.preferredVideoCodec
+        ? retryCodec ?? _settings.preferredVideoCodec
         : VideoCodecPreference.h264;
     final videoDecoding = switch (_settings.videoDecoding) {
       VideoDecodingPreference.automatic => VideoDecodingMode.automatic,
@@ -1411,7 +1438,7 @@ class PlaybackSession extends ChangeNotifier {
         generation,
         PlaybackStartupStage.resolve,
         () async {
-          if (retryMedia != null) return retryMedia;
+          if (retryMedia != null && !refreshUrls) return retryMedia;
           if (selectedLiveMedia != null) return selectedLiveMedia;
           if (resumeFeaturedMedia) {
             return featuredVisit!.media;
@@ -1446,7 +1473,9 @@ class PlaybackSession extends ChangeNotifier {
             );
           } else if (video != null && selected != null) {
             final resolver = repository;
-            if (!requestedVoice.isOriginal &&
+            // Explicit voice selection bypasses speculative playurl responses,
+            // including when refreshing the original audio.
+            if ((refreshUrls || !requestedVoice.isOriginal) &&
                 resolver is VoicePlaybackRepository) {
               return (resolver as VoicePlaybackRepository).resolveVoice(
                 video.summary.id,
@@ -1667,10 +1696,17 @@ class PlaybackSession extends ChangeNotifier {
           );
         } on PlayerFailure catch (failure) {
           if (isCurrent() &&
-              canSwitchRoute &&
               !_vodRecoveryUsed &&
               failure.kind == PlayerFailureKind.networkOpen) {
-            _vodRecoveryUsed = true;
+            final attempted = route;
+            if (attempted != null &&
+                vodRouteNeedsRefresh(attempted, DateTime.now())) {
+              // Same-batch backups usually carry the same signatures.
+              _vodRoute = attempted;
+              rethrow;
+            }
+            if (!canSwitchRoute) rethrow;
+            _vodRecoveryPosition = resume;
             replaced = route;
             route = choose(replaced);
             if (network == null) readNetwork();
@@ -1710,10 +1746,17 @@ class PlaybackSession extends ChangeNotifier {
       if (!isCurrent()) return;
       media = resolved;
       _vodRoute = route;
-      if ((replaced, route) case (final from?, final to?)
-          when health != null && from != to) {
+      if (_vodRecoveryUsed) {
         _confirmRoute = () {
-          if (network case final id?) {
+          _vodRecoveryPosition = null;
+          if (engine case final PlaybackRouteControl control) {
+            control.confirmNetworkRecovery(
+              hasNetworkAlternative: canSwitchRoute,
+            );
+          }
+          if ((replaced, route, network)
+              case (final from?, final to?, final id?)
+              when health != null && from != to) {
             health.recovered(sourceScope, sourceEpoch, id, from, to);
           }
         };
@@ -1948,12 +1991,19 @@ class PlaybackSession extends ChangeNotifier {
     }
     sleepTimer.checkDeadline();
     final previous = snapshots.value;
-    if (_confirmRoute case final confirm?) {
-      if (!sourceMatchesAccount ||
+    if ((_confirmRoute, _vodRecoveryPosition) case (
+      final confirm?,
+      final stalledAt?,
+    )) {
+      if (!_desiredPlaying ||
+          !_playbackAllowed ||
+          !sourceMatchesAccount ||
           value.isSeeking ||
           value.isBuffering ||
           value.phase != PlaybackPhase.playing ||
-          !value.desiredPlaying) {
+          !value.desiredPlaying ||
+          value.position < stalledAt ||
+          value.position < previous.position) {
         _routePlayingFrom = null;
       } else {
         _routePlayingFrom ??= value.position;
@@ -3241,6 +3291,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> seek(Duration target) async {
     if (isLive || _disposed || _closing) return;
+    _routePlayingFrom = null;
     if (_recoveryTimer != null) _cancelRecovery();
     if (target < Duration.zero) target = Duration.zero;
     final revision = ++_seekRevision;
@@ -3698,7 +3749,11 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> retry() => _retry(null);
 
-  Future<void> _retry(PlaybackMedia? retryMedia, {int? liveLine}) async {
+  Future<void> _retry(
+    PlaybackMedia? retryMedia, {
+    int? liveLine,
+    bool refreshUrls = false,
+  }) async {
     final video = detail;
     final selected = part;
     if (contentTarget != null || (video != null && selected != null)) {
@@ -3706,7 +3761,8 @@ class PlaybackSession extends ChangeNotifier {
         video,
         selected,
         force: true,
-        quality: _quality,
+        quality: refreshUrls ? retryMedia?.quality ?? _quality : _quality,
+        audioQuality: refreshUrls ? retryMedia?.audioQuality : null,
         position: media == null ? _openingPosition : snapshots.value.position,
         rate:
             _temporaryRateOriginal ??
@@ -3717,6 +3773,7 @@ class PlaybackSession extends ChangeNotifier {
         title: contentTitle,
         allowColorFallback: _allowColorFallback,
         retryMedia: retryMedia,
+        refreshUrls: refreshUrls,
         liveLine: liveLine,
       );
     }
@@ -3724,6 +3781,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> stop({bool clearCheckpoints = true}) async {
     _confirmRoute = null;
+    _vodRecoveryPosition = null;
     _vodRoute = null;
     _featuredWaitingForBuffer = false;
     _featuredPresentation = null;

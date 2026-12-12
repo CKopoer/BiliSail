@@ -1217,6 +1217,18 @@ final class MediaKitBackend
           // when mpv keeps the file open and emits no SDK error.
           if (networkSource &&
               _liveCache == false &&
+              summary.isMediaAccessRejected) {
+            if (_snapshot.phase == PlaybackPhase.opening) {
+              _networkOpenError = true;
+            }
+            event(
+              const BackendEvent(
+                BackendEventKind.networkError,
+                failureKind: PlayerFailureKind.networkRejected,
+              ),
+            );
+          } else if (networkSource &&
+              _liveCache == false &&
               ((severity != NativeLogSeverity.warning &&
                       summary.isTransportReadError) ||
                   summary.detail == NativeErrorDetail.httpReconnectBackoff)) {

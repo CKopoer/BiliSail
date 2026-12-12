@@ -169,6 +169,16 @@ class _Backend extends Fake implements PlaybackBackend {
   }
 }
 
+final class _CacheBackend extends _Backend implements NativeCacheReader {
+  int samples = 0;
+
+  @override
+  Future<NativePlaybackState?> sampleCache() async {
+    samples++;
+    return null;
+  }
+}
+
 final class _ReusableBackend extends _Backend
     implements ReusablePlaybackBackend {
   int resets = 0;
@@ -196,6 +206,150 @@ MediaTrack track(String name) => MediaTrack(
 void main() {
   final pair = DashPairSource(video: track('v'), audio: track('a'));
   TestWidgetsFlutterBinding.ensureInitialized();
+  const rejected = BackendEvent(
+    BackendEventKind.networkError,
+    failureKind: PlayerFailureKind.networkRejected,
+  );
+  const buffering = BackendEvent(BackendEventKind.buffering, value: true);
+
+  testWidgets('a rejected prefetch waits for confirmed starvation', (
+    tester,
+  ) async {
+    final backend = _Backend()..pausedForCache = true;
+    final engine = SharedPlayerEngine(createBackend: () => backend);
+    final failures = <PlayerFailure>[];
+    engine.failures.listen(failures.add);
+    await engine.open(pair, const OpenOptions(play: true));
+    backend.signals.add(rejected);
+    await tester.pump(const Duration(seconds: 3));
+    expect(failures, isEmpty);
+    backend.signals.add(buffering);
+    backend.signals.add(const BackendEvent(BackendEventKind.networkError));
+    await tester.pump(const Duration(seconds: 2));
+    expect(failures, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(failures.single.kind, PlayerFailureKind.networkRejected);
+    await tester.runAsync(engine.dispose);
+  });
+
+  testWidgets('a real refill during the rejection check lets mpv continue', (
+    tester,
+  ) async {
+    final backend = _Backend()..pausedForCache = true;
+    final engine = SharedPlayerEngine(createBackend: () => backend);
+    final failures = <PlayerFailure>[];
+    engine.failures.listen(failures.add);
+    await engine.open(pair, const OpenOptions(play: true));
+    backend.signals.add(buffering);
+    backend.signals.add(rejected);
+    backend.signals.add(
+      const BackendEvent(
+        BackendEventKind.sample,
+        buffered: Duration(seconds: 2),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(failures, isEmpty);
+    await tester.runAsync(engine.dispose);
+  });
+
+  testWidgets('pause cancels a rejected read check, resume rechecks it', (
+    tester,
+  ) async {
+    final backend = _Backend()..pausedForCache = true;
+    final engine = SharedPlayerEngine(createBackend: () => backend);
+    final failures = <PlayerFailure>[];
+    engine.failures.listen(failures.add);
+    await engine.open(pair, const OpenOptions(play: true));
+    backend.signals.add(buffering);
+    backend.signals.add(rejected);
+    await engine.pause();
+    await tester.pump(const Duration(seconds: 3));
+    expect(failures, isEmpty);
+    await engine.play();
+    await tester.pump(const Duration(seconds: 3));
+    expect(failures.single.kind, PlayerFailureKind.networkRejected);
+    await tester.runAsync(engine.dispose);
+  });
+
+  test(
+    'an HTTP denial during initial load survives terminal open failure',
+    () async {
+      final gate = Completer<void>();
+      final backend = _Backend()..preparing = gate;
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      addTearDown(engine.dispose);
+      final opening = engine.open(pair, const OpenOptions(play: true));
+      await tick();
+      backend.signals.add(rejected);
+      gate.completeError(StateError('load failed'));
+      await expectLater(
+        opening,
+        throwsA(
+          isA<PlayerFailure>().having(
+            (failure) => failure.kind,
+            'kind',
+            PlayerFailureKind.networkRejected,
+          ),
+        ),
+      );
+    },
+  );
+
+  for (final action in ['eof', 'refill', 'replace']) {
+    test('rejected reads are scoped to the stalled reader ($action)', () async {
+      final backend = _ReusableBackend();
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      final failures = <PlayerFailure>[];
+      engine.failures.listen(failures.add);
+      await engine.open(pair, const OpenOptions(play: true));
+      backend.signals.add(rejected);
+      if (action == 'refill') {
+        backend.signals.add(
+          const BackendEvent(
+            BackendEventKind.sample,
+            buffered: Duration(seconds: 8),
+          ),
+        );
+      } else if (action == 'replace') {
+        await engine.open(pair, const OpenOptions(play: true));
+      }
+      backend.signals.add(const BackendEvent(BackendEventKind.ended));
+      await tick();
+      expect(
+        failures.single.kind,
+        action == 'eof'
+            ? PlayerFailureKind.networkRejected
+            : PlayerFailureKind.videoInterrupted,
+      );
+      await engine.dispose();
+    });
+  }
+
+  testWidgets('a recovered VOD can monitor later underruns again', (
+    tester,
+  ) async {
+    final backend = _CacheBackend();
+    final engine = SharedPlayerEngine(createBackend: () => backend);
+    await engine.open(
+      pair,
+      const OpenOptions(play: true, retainPresentation: true),
+    );
+    for (var i = 1; i <= 2; i++) {
+      if (i == 2) engine.confirmNetworkRecovery(hasNetworkAlternative: true);
+      backend.signals.add(
+        BackendEvent(BackendEventKind.sample, position: Duration(seconds: i)),
+      );
+      backend.signals.add(buffering);
+      await tester.pump(const Duration(seconds: 2));
+      expect(backend.samples, i - 1);
+      backend.signals.add(
+        const BackendEvent(BackendEventKind.buffering, value: false),
+      );
+    }
+    await tester.runAsync(engine.dispose);
+  });
+
   for (final source in [
     ManifestSource(track('hls'), isLive: true),
     ProgressiveSource(track('flv'), isLive: true),

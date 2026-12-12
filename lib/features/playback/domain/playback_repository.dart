@@ -243,6 +243,7 @@ final class SubtitleTrack {
 
 /// Optional online capability; offline and content resolvers keep their contract.
 abstract interface class VoicePlaybackRepository {
+  /// Resolve a fresh pair for this voice, even for the original language.
   Future<PlaybackMedia> resolveVoice(
     VideoId video,
     String cid, {

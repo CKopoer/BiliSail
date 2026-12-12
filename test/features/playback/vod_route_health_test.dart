@@ -19,6 +19,26 @@ void main() {
     headers: const {},
   );
 
+  test('checks the wall-clock deadline on either active track only', () {
+    final now = DateTime.fromMillisecondsSinceEpoch(1800000000000);
+    Uri track(String deadline) =>
+        Uri.parse('https://example.test/v?deadline=$deadline');
+    final valid = track('1800000061');
+    expect(
+      vodRouteNeedsRefresh((video: valid, audio: track('1800000060')), now),
+      isTrue,
+    );
+    expect(
+      vodRouteNeedsRefresh((video: track('1799999999'), audio: valid), now),
+      isTrue,
+    );
+    expect(vodRouteNeedsRefresh((video: null, audio: valid), now), isFalse);
+    expect(
+      vodRouteNeedsRefresh((video: valid, audio: track('bad')), now),
+      isFalse,
+    );
+  });
+
   test(
     'audio-only backup retains the sole video URI and deduplicates the pair',
     () {

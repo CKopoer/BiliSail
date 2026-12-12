@@ -9,6 +9,20 @@ extension on VodRoute {
   (String?, String?) get hosts => (video?.host, audio?.host);
 }
 
+/// Signatures expire in Unix seconds, independently of the playback position.
+/// Check only the tracks used by this route, and only when recovering.
+bool vodRouteNeedsRefresh(VodRoute route, DateTime now) {
+  final threshold = now.millisecondsSinceEpoch ~/ 1000 + 60;
+  for (final uri in [route.video, route.audio]) {
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      continue;
+    }
+    final deadline = int.tryParse(uri.queryParameters['deadline'] ?? '');
+    if (deadline != null && deadline > 0 && deadline <= threshold) return true;
+  }
+  return false;
+}
+
 /// Keep the resolver's order and original signed addresses on each track.
 List<VodRoute> vodRoutes(PlaybackMedia media, {required bool audioOnly}) {
   final video = audioOnly ? const <Uri>[] : media.video.urls;
