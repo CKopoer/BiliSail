@@ -45,6 +45,21 @@ class ApkTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 apk.check_entries(invalid, abi, "release")
 
+    def test_debug_validation_layer_matches_the_flutter_engine_for_each_abi(self):
+        for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+            with self.subTest(abi=abi):
+                libraries = apk.REQUIRED - {"libapp.so"}
+                layer = "libVkLayer_khronos_validation.so"
+                if abi == "arm64-v8a":
+                    libraries.add(layer)
+                entries = [f"lib/{abi}/{name}" for name in libraries]
+                self.assertEqual(set(apk.check_entries(entries, abi, "debug")), libraries)
+                wrong = [f"lib/{abi}/{name}" for name in libraries ^ {layer}]
+                with self.assertRaises(ValueError):
+                    apk.check_entries(wrong, abi, "debug")
+                with self.assertRaises(ValueError):
+                    apk.check_entries(entries, abi, "release")
+
     def test_header_checks_class_and_machine_independently(self):
         for target, wrong in ((ARM, ARM64), (ARM64, ARM)):
             valid = header(target)

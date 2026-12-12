@@ -18,6 +18,10 @@
 
 ## B05
 
+2026-12-12 补测。固定 Flutter 引擎 `243fd893673d44defeb76ee3f6d310a5f386b419` 的 Android Debug 归档中，只有 `arm64-v8a` 包含 `libVkLayer_khronos_validation.so`。[整包检查](../../tool/verify-android-apk.py)按 ABI 检查该库，[离线回归](../../tool/test_android_apk.py)覆盖三个 ABI 的缺失或多余文件。Profile 和 Release 的校验规则不变。
+
+临时 Google Android TV API 36 x86_64 虚拟机按 Release → Debug → Release 覆盖安装同一测试包。Debug 包通过原生检查、启动和 Flutter 热重启。ARM 的 Debug 库清单已核对 SDK 归档，未在 ARM 设备上运行。
+
 [开发入口离线回归](../../tool/test-android-development.ps1)覆盖三种开发模式、三种 ABI、版本与证书不匹配、设备 API 和 ABI 拒绝、安装失败保留原应用。模拟安装结果只验证脚本执行路径。
 
 Android TV 虚拟机 `BiliSail_TV_1080p_API_36` 使用 `system-images;android-36;android-tv;x86_64` 修订版 4，1920×1080、320 dpi、2 GB，4 KiB 内存页，系统报告 `x86_64,arm64-v8a`。模拟器 36.1.9 使用主机图形加速并关闭模拟 Vulkan，启动到电视桌面。系统同时声明 Leanback 和触屏。这里只运行原生 x86_64 测试包，不将翻译执行视作 ARM 验收。

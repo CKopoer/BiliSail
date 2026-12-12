@@ -59,7 +59,9 @@ def check_entries(names, abi, mode):
     expected = REQUIRED.copy()
     if mode == "debug":
         expected.remove("libapp.so")
-        expected.add("libVkLayer_khronos_validation.so")
+        # The pinned Flutter engine bundles this layer only in its arm64 debug jar.
+        if abi == "arm64-v8a":
+            expected.add("libVkLayer_khronos_validation.so")
     elif mode == "profile":
         expected.add("libvmservice_snapshot.so")
     if len(files) != len(entries) or files != expected:
