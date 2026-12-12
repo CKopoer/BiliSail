@@ -10,7 +10,6 @@ import '../../../domain/user.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../application/auth_controller.dart';
 import '../domain/auth_repository.dart';
-import 'web_login_presenter.dart';
 import 'password_sms_login_dialog.dart';
 import '../../../shared/ui/app_dialog.dart';
 
@@ -25,11 +24,9 @@ class AccountDialog extends ConsumerStatefulWidget {
 class _AccountDialogState extends ConsumerState<AccountDialog>
     with WidgetsBindingObserver {
   late final AuthRepository _repository;
-  final _web = FocusNode(), _password = FocusNode(), _switch = FocusNode();
-  bool _openingWeb = false;
+  final _password = FocusNode(), _switch = FocusNode();
   bool _openingPasswordSms = false;
   bool _closed = false;
-  bool _webFailed = false;
   int _generation = 0;
 
   @override
@@ -42,26 +39,19 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_openingPasswordSms || _closed) return;
-    if ((state == AppLifecycleState.paused ||
-            state == AppLifecycleState.hidden) &&
-        _repository.current.status != AuthStatus.waitingWeb) {
-      // Reading an SMS in another app is allowed while the official page waits.
-      // Authentication requests and QR polling still cancel on backgrounding.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
       _generation++;
       _repository.cancelSignIn();
-      if (_openingWeb) setState(() => _openingWeb = false);
     }
   }
 
   Future<void> _openPasswordSmsLogin() async {
-    if (_openingPasswordSms || _openingWeb || _closed) return;
+    if (_openingPasswordSms || _closed) return;
     final controller = ref.read(authControllerProvider.notifier);
     final attempt = controller.beginPasswordSmsLogin();
     if (attempt == null) return;
-    setState(() {
-      _openingPasswordSms = true;
-      _webFailed = false;
-    });
+    setState(() => _openingPasswordSms = true);
     try {
       await showAppDialog<void>(
         context: context,
@@ -83,7 +73,6 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
     WidgetsBinding.instance.removeObserver(this);
     if (!_closed) _repository.cancelSignIn();
     _password.dispose();
-    _web.dispose();
     _switch.dispose();
     super.dispose();
   }
@@ -119,49 +108,10 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
   }
 
   void _startQr() {
-    if (_closed ||
-        _openingPasswordSms ||
-        _openingWeb ||
-        _repository.current.isBusy) {
+    if (_closed || _openingPasswordSms || _repository.current.isBusy) {
       return;
     }
-    if (_webFailed) setState(() => _webFailed = false);
     ref.read(authControllerProvider.notifier).signIn();
-  }
-
-  Future<void> _openWebLogin() async {
-    if (_openingWeb || _openingPasswordSms || _closed) return;
-    final controller = ref.read(authControllerProvider.notifier);
-    final attempt = controller.beginWebLogin();
-    if (attempt == null) return;
-    final generation = ++_generation;
-    final presenter = ref.read(webLoginPresenterProvider);
-    setState(() {
-      _openingWeb = true;
-      _webFailed = false;
-    });
-    try {
-      final cookies = await presenter(context);
-      if (!mounted || generation != _generation) return;
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      if (lifecycle == AppLifecycleState.paused ||
-          lifecycle == AppLifecycleState.hidden) {
-        return;
-      }
-      if (cookies != null) await controller.completeWebLogin(attempt, cookies);
-    } catch (_) {
-      // WebView exceptions may contain credentials, paths or full URLs.
-      if (mounted && generation == _generation) _webFailed = true;
-    } finally {
-      if (mounted && generation == _generation) {
-        if (_repository.current.status == AuthStatus.waitingWeb) {
-          controller.cancelSignIn();
-        }
-        setState(() => _openingWeb = false);
-        _restoreFocus(_web);
-        _returnAfterLogin();
-      }
-    }
   }
 
   @override
@@ -181,10 +131,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
         previous,
         signedIn,
       ) {
-        if (previous == false &&
-            signedIn &&
-            !_openingPasswordSms &&
-            !_openingWeb) {
+        if (previous == false && signedIn && !_openingPasswordSms) {
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => _returnAfterLogin(),
           );
@@ -316,19 +263,13 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                                   : controller.cancelSignIn,
                               child: const Text('切换登录方式'),
                             ),
-                          ] else if (auth.status == AuthStatus.creatingQr ||
-                              _openingWeb) ...[
+                          ] else if (auth.status == AuthStatus.creatingQr) ...[
                             const Center(
                               child: Padding(
                                 padding: EdgeInsets.all(32),
                                 child: CircularProgressIndicator(),
                               ),
                             ),
-                            if (_openingWeb)
-                              const Text(
-                                '正在等待官网登录完成',
-                                textAlign: TextAlign.center,
-                              ),
                           ] else ...[
                             const Icon(Icons.qr_code_2_rounded, size: 80),
                             const SizedBox(height: 16),
@@ -338,7 +279,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                             ),
                             const SizedBox(height: 20),
                             FilledButton(
-                              autofocus: tv && !_webFailed,
+                              autofocus: tv,
                               onPressed: auth.isBusy ? null : _startQr,
                               child: Text(
                                 tv && auth.status == AuthStatus.expired
@@ -355,27 +296,6 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                                     : () => unawaited(_openPasswordSmsLogin()),
                                 child: const Text('密码 / 短信登录'),
                               ),
-                            ],
-                            if (ref.watch(webLoginSupportedProvider) ||
-                                (tv &&
-                                    _repository is WebAuthRepository &&
-                                    ref.watch(
-                                      televisionWebLoginSupportedProvider,
-                                    ))) ...[
-                              const SizedBox(height: 12),
-                              OutlinedButton(
-                                focusNode: _web,
-                                autofocus: tv && _webFailed,
-                                onPressed: auth.isBusy
-                                    ? null
-                                    : () => unawaited(_openWebLogin()),
-                                child: const Text('官网登录'),
-                              ),
-                              if (_webFailed)
-                                const Text(
-                                  '无法打开网页登录，请重试或使用扫码登录。',
-                                  textAlign: TextAlign.center,
-                                ),
                             ],
                           ],
                         ],

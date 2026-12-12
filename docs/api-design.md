@@ -12,7 +12,7 @@
 
 2026-11-15 PGC 沿用 `GET https://api.bilibili.com/pgc/player/web/playurl` 的 Web Cookie profile、`ep_id/qn/fnver/fnval/fourk/module/voice_balance` 参数、JSON `result`、有界只读重试、总 deadline 和取消／epoch；无新增签名、CSRF 或分页。增加可选 `clip_info_list` 元数据解析：`CLIP_TYPE_OP/ED`、以秒计的 `start/end`，转换为毫秒后检查源时长与正向区间，最多 64 项。未知／非法项和缺失列表不阻塞播放，试看不启用整集跳过数据。官方与空降优先级、精确参考提交及在线样本见[PGC 跳过记录](validation/pgc-skip-segments-2026-11-15.md)。
 
-2026-11-15 密码／短信登录接入 App Passport：RSA 密码、App 短信、极验与安全中心手机号验证，成功后由 SessionRepository 校验并原子保存 Cookie／App token。具体 method、签名、端点和重试边界见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。明确的官网登录仍可保存 Web-only 会话，已有会话不自动转换。
+2026-11-15 密码／短信登录接入 App Passport：RSA 密码、App 短信、极验与安全中心手机号验证，成功后由 SessionRepository 校验并原子保存 Cookie／App token。具体 method、签名、端点和重试边界见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。仅含 Cookie 的旧会话仍可恢复，见[统一登录](unified-login-design.md)。
 
 同日安全中心 captcha/pre 单独使用无 Cookie／签名及 App buvid 的 Web 注册上下文，并校验 recaptcha_type；实测携带 App buvid 返回第四代注册，不能交给第三代 fullpage。安全中心短信及授权码交换仍使用 App 签名；来源、在线对照及验证见上述记录。
 
@@ -144,7 +144,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | 能力/阶段 | 参考端点或方法 | 源码入口 | Flutter 归属及验证点 |
 | --- | --- | --- | --- |
 | 扫码登录 M0/M2 | `/x/passport-login/web/qrcode/generate`、`/poll` | U `Models/Requests/Api/AccountApi.cs` | AuthClient；Web 二维码与 Set-Cookie，取消/过期/确认 |
-| 密码/短信登录（提前实现） | 内嵌 `https://passport.bilibili.com/login`；应用调用 `/x/web-interface/nav` 验证 | U AccountApi、LoginVM、LoginDialog；dart_simple_live Web 登录页 | Platform WebView → 会话控制器；保留 Cookie 作用域、账号校验和安全存储；不在 API 包维护官网表单 POST；见 [登录验证](validation/password-sms-login.md) |
+| 密码/短信登录 | `/x/passport-login/oauth2/login`、`/x/passport-login/login/sms` | PiliPlus 登录协议 | App Passport 返回双凭据，由 SessionRepository 验证账号并安全保存。见[端点登记](validation/password-sms-app-login-2026-11-15.md#端点登记) |
 | 统一 Web/App 扫码登录 | `passport.bilibili.com` POST `/x/passport-tv-login/qrcode/auth_code`、`/poll` | [扫码端点和 Android 密钥配对](https://github.com/Goooler/bilibili-API-collect/blob/c8bb8c9df0992e0db9e2ba2f26b3ec45e96795db/docs/login/login_action/QR.md#appkey-可用列表) | 申请与轮询均用手机版扫码签名和同一 buvid。确认后校验 token 的 MID 与 Web Cookie 的 nav 身份，一起保存。 |
 | 会话与 WBI M0/M2 | `/x/web-interface/nav`、cookie info/refresh/confirm | K `BiliKernel.Abstractions/Bili/BiliApis.cs`、Core Authenticator；U AccountApi | SessionStore；刷新要取得所需 refresh 数据，缺失则重新登录 |
 | 推荐 | Web `/x/web-interface/index/top/feed/rcmd`；桌面端 `/x/web-interface/wbi/index/top/feed/rcmd`；App `app.bilibili.com` GET `/x/v2/feed/index` | K VideoDiscoveryClient；PiliPlus `lib/http/video.dart`、[PR #3463](https://github.com/bggRGjQaUbCoE/PiliPlus/pull/3463) | Web/桌面端为 `api.bilibili.com` GET、可选 Web Cookie、WBI 签名；桌面端 `plat=1`、`feed_version=V1`、`ps=30`、`fresh_type=0/3/4`，从 0 开始的独立采样序号；App 签名、稳定 buvid、可选 access_key，idx 从 0 开始、首请求 pull=true；25 秒总 deadline、读最多三次、2 MiB/100 卡片、双空页预算；失败页显式重试复用采样序号，不重放反馈写入 |
@@ -254,9 +254,9 @@ SC 快照 `time` 可为 `ts` 时刻的剩余秒数，实时事件的 `time` 通�
 stateDiagram-v2
   [*] --> Guest
   Guest --> CreatingQr: 用户获取二维码
-  Guest --> WaitingWeb: 用户打开内嵌官网登录页
-  WaitingWeb --> Validating: 官网完成登录并取得可用 Cookie
-  WaitingWeb --> Guest: 关闭或超时
+  Guest --> Passport: 用户选择密码或短信登录
+  Passport --> Validating: 完成所需验证并取得双凭据
+  Passport --> Guest: 关闭或超时
   CreatingQr --> WaitingScan: 获取成功
   WaitingScan --> WaitingConfirm: 已扫描
   WaitingConfirm --> Validating: 已确认
@@ -279,7 +279,7 @@ QR 轮询按服务端状态和间隔执行，只有一个活跃轮询；关闭�
 
 Cookie 由 domain/path/secure/expiry 规则的 CookieStore 维护，持久化整个必要的作用域信息，不能只保存 `name=value` 字符串。接收 Set-Cookie 时检查来源域，限制跳转后的凭据发送；账号 Cookie 不发送到任意 CDN、字幕外链或外部浏览器。
 
-会话刷新使用单飞：同一账号并发请求共享一次刷新，成功后仅按策略重放可安全重试的读请求。禁止每个 401 单独刷新；Bilibili 的业务码也可能表示失效，应经端点映射识别。密码／短信及验证码由内嵌官网完成，应用不持有表单字段、不保存密码、不自动提交登录写请求；只导入适用于 API 根路径的 Cookie，经 nav 校验后安全保存。账号验证有 25 秒 deadline，网页登录等待最多 10 分钟；网页等待允许用户切换应用查看短信，返回前暂停 Cookie 提取。协议与平台边界见 [登录验证](validation/password-sms-login.md)。
+会话刷新使用单飞：同一账号并发请求共享一次刷新，成功后仅按策略重放可安全重试的读请求。禁止每个 401 单独刷新；Bilibili 的业务码也可能表示失效，应经端点映射识别。密码与短信登录按需完成极验及绑定手机号二次验证。登录流程中的 WebView 仅用于验证码，不导入网页 Cookie。应用不保存密码，不自动重放登录或短信发送请求。详见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。
 
 退出流程：递增 epoch → 取消账号请求/QR/WS/上报 → 停止依赖该账号的播放和下载 → 清理内存凭据与安全存储 → 清理私有缓存 → 进入 guest。离线文件单独询问用户是否删除，不能让普通退出自动破坏文件。
 

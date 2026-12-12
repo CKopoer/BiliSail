@@ -133,7 +133,7 @@
 | [空间与消息反馈修复](validation/profile-message-fixes-2026-11-05.md) | 空间头图徽章、隐私提示与操作、私信助手入口及宽窄屏通知布局 |
 | [UP 主主页应用内举报](validation/profile-report-2026-11-05.md) | 内容多选、可选理由、空间 Cookie/CSRF 单次提交、账号隔离与验证边界 |
 | [搜索历史与热搜](validation/search-discovery-2026-11-01.md) | 居中搜索动效、宽窄屏入口、账号历史存储、热搜协议与自动验证边界 |
-| [密码、短信与移动登录窗口](validation/password-sms-login.md) | 三种 Web 登录、交互验证码、安全会话与小屏/键盘布局 |
+| [密码、短信与移动登录窗口](validation/password-sms-login.md) | 历史网页登录实现与布局记录，现行入口见[统一登录](unified-login-design.md) |
 | [播放、直播与弹幕](playback-and-danmaku.md) | DASH 分轨、播放状态机、直播连接、渲染时钟与性能 |
 | [PiliPlus 播放入口与双后端换源复用](validation/player-source-reuse-2026-11-12.md) | EDL、SDK 事件、取消额外音频轮询、兼容实例复用与 fvp 平台边界 |
 | [media_kit 与 fvp 播放后端重构方案](player-backend-refactor-design.md) | 共享状态机、原生适配接口、两端行为差异、迁移顺序与验收矩阵；[实施与验证](validation/player-backend-refactor-2026-11-08.md) |

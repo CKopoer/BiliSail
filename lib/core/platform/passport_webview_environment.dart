@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:webview_all/webview_all.dart';
 
-/// Owns the login view and its cookies until the view has been removed.
+/// Owns the captcha view and its private website data.
 final class PassportWebViewEnvironment {
   PassportWebViewEnvironment._(this.session, this.platform);
 
@@ -16,9 +16,9 @@ final class PassportWebViewEnvironment {
     final target = platform ?? defaultTargetPlatform;
     final android = target == TargetPlatform.android;
     // Android's WebView has a shared store even in incognito mode. Reserve it
-    // through cleanup so a closing attempt cannot clear a new login's cookies.
+    // through cleanup so a closing challenge cannot clear a new one's data.
     if (android && _androidInUse) {
-      throw StateError('A WebView login is already closing or active');
+      throw StateError('A captcha WebView is already closing or active');
     }
     if (android) _androidInUse = true;
     WebViewSession? session;
@@ -30,7 +30,7 @@ final class PassportWebViewEnvironment {
         onPermissionRequest: (request) => request.deny(),
       );
       if (session == null || !session.capabilities.scopedCookies) {
-        throw UnsupportedError('A private login store is unavailable');
+        throw UnsupportedError('A private captcha store is unavailable');
       }
       final environment = PassportWebViewEnvironment._(session, target);
       if (android) await environment._clearAndroidStore();
@@ -55,11 +55,11 @@ final class PassportWebViewEnvironment {
     };
     if (!result.clearedDataTypes.containsAll(required) ||
         result.failures.isNotEmpty) {
-      throw StateError('Unable to clear the login WebView store');
+      throw StateError('Unable to clear the captcha WebView store');
     }
   }
 
-  /// Remove the native widget and finish pending cookie reads before calling.
+  /// Remove the native widget before calling.
   Future<void> dispose() => _disposal ??= _dispose();
 
   Future<void> _dispose() async {

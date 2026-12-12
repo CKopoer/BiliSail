@@ -2,6 +2,8 @@
 
 日期：2026-11-14。
 
+2026-12-12 更新。各平台已移除官网登录与网页 Cookie 导入。下文记录当时的迁移过程。当前登录流程只在极验环节使用 WebView，见[统一登录](../unified-login-design.md)和[验证码与私有存储测试](../../integration_test/windows_passport_webview_test.dart)。
+
 ## 来源与范围
 
 参考 [PiliPlus PR #3423](https://github.com/bggRGjQaUbCoE/PiliPlus/pull/3423)（合并提交 `0fa4323cbc9ac44b74df498d18c748c1ecfc8b5d`）选择 WebKitGTK 路线。该 PR 只迁移 Linux，本项目按用户要求将 Android、iOS、macOS、Windows 和 Linux 统一改为精确版本 [webview_all 1.5.0](https://pub.dev/packages/webview_all/versions/1.5.0)。未复制 GPLv3 的 PiliPlus 应用代码；使用插件的公开 API 独立实现，`webview_all` 为 MIT，各平台派生实现另保留 Flutter 上游 BSD 通知。完整依赖摘要在根锁文件，四个独立包的依赖未变。
@@ -10,10 +12,10 @@
 
 ## 登录与数据边界
 
-- [登录窗口](../../lib/core/platform/passport_web_login.dart)使用统一 `WebViewWidget`，Linux 开放与其他平台相同的密码／短信官网入口。主框架导航只允许 HTTPS 的 Bilibili 域，保留系统 TLS 验证，不添加 JavaScript 登录桥。
-- [会话所有者](../../lib/core/platform/passport_webview_environment.dart)在 Windows／Apple／Linux 请求 `isolatedIncognito`，不支持时明确失败并可继续扫码。插件自行管理原生私有存储和控制器；移除原 Windows 独立目录管理。
+- [登录窗口](https://github.com/CKopoer/BiliSail/blob/fbf031ac4dc04ab851856cf0c1c582ea4e48ce23/lib/core/platform/passport_web_login.dart)使用统一 `WebViewWidget`，Linux 开放与其他平台相同的密码／短信官网入口。主框架导航只允许 HTTPS 的 Bilibili 域，保留系统 TLS 验证，不添加 JavaScript 登录桥。
+- [会话所有者](https://github.com/CKopoer/BiliSail/blob/fbf031ac4dc04ab851856cf0c1c582ea4e48ce23/lib/core/platform/passport_webview_environment.dart)在 Windows／Apple／Linux 请求 `isolatedIncognito`，不支持时明确失败并可继续扫码。插件自行管理原生私有存储和控制器；移除原 Windows 独立目录管理。
 - Android 系统 WebView 的 incognito 仅限制缓存／表单，存储仍共享。登录前后清理本应用 WebView 的 Cookie、缓存、localStorage 和 IndexedDB；清理失败不加载官网。共享存储从创建到清理完毕独占，旧登录关闭不会清理新登录。应用会话凭据仍只进入既有安全存储，不向网页注入。
-- [Cookie 读取器](../../lib/core/platform/passport_web_cookies.dart)只通过该会话的 CookieManager 读取 API 根地址，包含 HttpOnly；先检查元数据能力，拒绝缺失作用域、安全属性、会话／过期时间或超量结果。插件统一返回 `DateTime`，映射为 UTC，不再按平台猜测秒／毫秒。
+- [Cookie 读取器](https://github.com/CKopoer/BiliSail/blob/fbf031ac4dc04ab851856cf0c1c582ea4e48ce23/lib/core/platform/passport_web_cookies.dart)只通过该会话的 CookieManager 读取 API 根地址，包含 HttpOnly；先检查元数据能力，拒绝缺失作用域、安全属性、会话／过期时间或超量结果。插件统一返回 `DateTime`，映射为 UTC，不再按平台猜测秒／毫秒。
 - 保留 10 秒读取期限、10 分钟总期限、后台停止读取／返回继续、单飞、关闭取消和迟到结果隔离。Windows／Linux 原生网页取得焦点导致 Flutter inactive 时继续轮询，真正隐藏／暂停时停止。GTK 原生网页位于 Flutter 绘制之上，加载错误时用 Offstage 隐藏原生区域，保留会话后显示重试；重试只 GET 初始地址。
 - 原生控件移除并完成已有读取后关闭会话；账号 nav 验证、epoch、凭据保存与升级流程继续由既有 SessionRepository 执行。
 
@@ -31,7 +33,7 @@ Windows x64／Flutter 3.47.6、Dart 3.13.5：
 
 - `tool/check.ps1 -EnforceLockfile` 完成五份锁文件的严格解析／可复现检查；按 `-Stage Lint -SkipPub`、`-Stage RootTests -SkipPub`、`-Stage PackageTests -SkipPub` 收尾通过。根应用全套 5523 项通过，13 项符号链接用例因 Windows 权限条件跳过；四个包分别通过 API 948、播放器 318、弹幕 161、mux 5 项。播放器另有 3 项环境跳过，未配置 `BILI_MUX_LIBRARY` 的 10 项 mux 原生用例跳过，不计为原生通过。数量包含同期其他修改。
 - 最终登录定向 55 项通过，覆盖元数据能力／作用域／UTC、私有存储、Android 清理独占、桌面原生焦点、主框架导航取消与证书错误、GET 重试、迟到响应和关闭释放。根全套第一次发现 Offstage 后测试查找器跳过控件，修正查找器后全套通过；最终另补证书错误回归并定向通过。
-- Windows Debug 整应用构建通过；[原生用例](../../integration_test/windows_passport_web_login_test.dart)两项通过，包括弹窗／共享输入宿主中的 DOM 鼠标点击、编辑及重新加载，以及真实网页加载／JavaScript、HttpOnly／有效期和两路仍存活私有会话隔离。已启动普通入口并完成热重载，随后关闭本次调试实例。
+- Windows Debug 整应用构建通过；[原生用例](https://github.com/CKopoer/BiliSail/blob/fbf031ac4dc04ab851856cf0c1c582ea4e48ce23/integration_test/windows_passport_web_login_test.dart)两项通过，包括弹窗／共享输入宿主中的 DOM 鼠标点击、编辑及重新加载，以及真实网页加载／JavaScript、HttpOnly／有效期和两路仍存活私有会话隔离。已启动普通入口并完成热重载，随后关闭本次调试实例。
 - 最终全仓格式、静态分析与打包边界检查通过。日志位于 `build/webview-migration/`。
 
 WSL Ubuntu 24.04.4 x64：

@@ -65,17 +65,4 @@ class AuthController extends Notifier<AuthState> {
     PasswordSmsLoginAttempt attempt,
     String code,
   ) => _passwordSms.verifyLoginPhone(attempt, code);
-
-  WebAuthRepository? get _webAuth {
-    final repository = ref.read(authRepositoryProvider);
-    return repository is WebAuthRepository ? repository : null;
-  }
-
-  WebLoginAttempt? beginWebLogin() => _webAuth?.beginWebLogin();
-  Future<void> completeWebLogin(
-    WebLoginAttempt attempt,
-    List<LoginCookie> cookies,
-  ) async {
-    await _webAuth?.completeWebLogin(attempt, cookies);
-  }
 }

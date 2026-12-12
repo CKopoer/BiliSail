@@ -12,7 +12,6 @@ import 'package:bilisail/features/auth/presentation/account_dialog.dart';
 import 'package:bilisail/features/auth/presentation/account_menu.dart';
 import 'package:bilisail/features/auth/presentation/account_screen.dart';
 import 'package:bilisail/features/auth/presentation/password_sms_login_dialog.dart';
-import 'package:bilisail/features/auth/presentation/web_login_presenter.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/ui/app_dialog.dart';
 import 'package:bilisail/shared/ui/television_text_field.dart';
@@ -58,7 +57,6 @@ void main() {
 
   Future<void> mount(
     WidgetTester tester, {
-    WebLoginPresenter? web,
     LoginCaptchaPresenter? captcha,
     Widget? home,
   }) async {
@@ -81,7 +79,6 @@ void main() {
         overrides: [
           authRepositoryProvider.overrideWithValue(auth),
           accountOverviewProvider.overrideWith((_) async => null),
-          if (web != null) webLoginPresenterProvider.overrideWithValue(web),
           if (captcha != null)
             loginCaptchaPresenterProvider.overrideWithValue(captcha),
         ],
@@ -169,42 +166,22 @@ void main() {
     _focused(tester, '账号');
   });
 
-  testWidgets(
-    'official login failure is private, retry and return to QR stay reachable',
-    (tester) async {
-      var opens = 0;
-      await mount(
-        tester,
-        web: (context) async {
-          if (++opens == 1) throw PlatformException(code: 'plugin-error');
-          return showAppDialog<List<LoginCookie>>(
-            context: context,
-            builder: (context) => const Dialog(child: Text('网页登录替身')),
-          );
-        },
-      );
-      await _press(tester, _down);
-      await _press(tester, _down);
-      _focused(tester, '官网登录');
-      await _press(tester, _select);
-      expect(find.textContaining('plugin-error'), findsNothing);
-      expect(find.textContaining('无法打开网页登录'), findsOneWidget);
-      _focused(tester, '官网登录');
-      await tester.sendKeyEvent(_enter);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('网页登录替身'), findsOneWidget);
-      await _back(tester);
-      expect(auth.webCommits, 0);
-      _focused(tester, '官网登录');
-      await _press(tester, _up);
-      await _press(tester, _up);
-      _focused(tester, '获取登录二维码');
-      await _press(tester, _enter);
-      expect(auth.qrStarts, 1);
-      await _back(tester);
-    },
-  );
+  testWidgets('TV offers QR and password or SMS with no website login action', (
+    tester,
+  ) async {
+    await mount(tester);
+    expect(find.text('官网登录'), findsNothing);
+    await _press(tester, _down);
+    _focused(tester, '密码 / 短信登录');
+    await _press(tester, _up);
+    _focused(tester, '获取登录二维码');
+    await _press(tester, _enter);
+    expect(auth.qrStarts, 1);
+    await _press(tester, _select);
+    _focused(tester, '获取登录二维码');
+    expect(find.text('官网登录'), findsNothing);
+    await _back(tester);
+  });
 
   Future<void> password(WidgetTester tester) async {
     await _press(tester, _down);
@@ -408,14 +385,9 @@ void main() {
 
 const _signedIn = AuthState(status: AuthStatus.signedIn, mid: '1');
 
-final class _Auth implements PasswordSmsAuthRepository, WebAuthRepository {
+final class _Auth implements PasswordSmsAuthRepository {
   final events = StreamController<AuthState>.broadcast(sync: true);
-  int qrStarts = 0,
-      cancels = 0,
-      webCommits = 0,
-      passwordCalls = 0,
-      sends = 0,
-      verifies = 0;
+  int qrStarts = 0, cancels = 0, passwordCalls = 0, sends = 0, verifies = 0;
   bool challenge = false;
 
   @override
@@ -449,19 +421,6 @@ final class _Auth implements PasswordSmsAuthRepository, WebAuthRepository {
 
   @override
   Future<void> signOut() async => emit(const AuthState());
-  @override
-  WebLoginAttempt beginWebLogin() {
-    emit(const AuthState(status: AuthStatus.waitingWeb));
-    return WebLoginAttempt();
-  }
-
-  @override
-  Future<void> completeWebLogin(
-    WebLoginAttempt attempt,
-    List<LoginCookie> cookies,
-  ) async {
-    webCommits++;
-  }
 
   @override
   PasswordSmsLoginAttempt beginPasswordSmsLogin() {

@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late _Auth repository;
   setUp(() => repository = _Auth());
-  Future<void> open(
+  Future<void> showMethods(
     WidgetTester tester, {
     double textScale = 1,
     LoginCaptchaPresenter? captcha,
@@ -36,6 +36,31 @@ void main() {
         ),
       ),
     );
+  }
+
+  testWidgets(
+    'mobile and desktop offer QR and password or SMS without website login',
+    (tester) async {
+      await showMethods(tester);
+      expect(find.text('获取登录二维码'), findsOneWidget);
+      expect(find.text('密码 / 短信登录'), findsOneWidget);
+      expect(find.text('官网登录'), findsNothing);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
+  Future<void> open(
+    WidgetTester tester, {
+    double textScale = 1,
+    LoginCaptchaPresenter? captcha,
+  }) async {
+    await showMethods(tester, textScale: textScale, captcha: captcha);
     await tester.ensureVisible(find.text('密码 / 短信登录'));
     await tester.tap(find.text('密码 / 短信登录'));
     await tester.pumpAndSettle();

@@ -1,10 +1,12 @@
 # 统一 Web / App 登录
 
+全平台（含 Android TV）已移除“官网登录”和从网页登录页导入 Cookie 的流程。保留扫码、密码和短信登录，极验仍使用独立 WebView，绑定手机号二次验证继续可用。已有仅含 Cookie 的安全快照仍可恢复，不自动兑换 App token。下文按日期保留历次方案。
+
 日期：2026-10-28。取代 App 推荐的独立扫码授权，由既有 SessionRepository 统一拥有 Cookie、App token 和登录提交。
 
 2026-11-28 普通扫码的申请和轮询都发送 `platform=android`、`mobi_app=android` 和同一 buvid，使用手机版扫码 appkey。确认后取得的 token 可用于手机版推荐签名。SessionRepository 核对 Cookie 和 token 的账号后继续成对保存。密码和短信仍使用各自的 Passport 流程。[扫码端点与 appkey 配对说明](https://github.com/Goooler/bilibili-API-collect/blob/c8bb8c9df0992e0db9e2ba2f26b3ec45e96795db/docs/login/login_action/QR.md#appkey-可用列表)
 
-2026-11-15：按用户后续要求，密码／短信入口已改为 App Passport 流程，与扫码一样取得并校验双凭据，包含极验和绑定手机号验证。明确的“官网登录”入口仍支持仅 Cookie 会话；不自动转换已有会话。推荐设置的来源说明和身份摘要已移除。当前实现及验证见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。以下 2026-10-28 的“密码／短信继续使用官网”等内容保留当时事实。
+2026-11-15：按用户后续要求，密码／短信入口已改为 App Passport 流程，与扫码一样取得并校验双凭据，包含极验和绑定手机号验证。当时的“官网登录”入口支持仅 Cookie 会话；不自动转换已有会话。推荐设置的来源说明和身份摘要已移除。当前实现及验证见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。以下 2026-10-28 的“密码／短信继续使用官网”等内容保留当时事实。
 
 ## 2026-10-28 的协议与职责
 

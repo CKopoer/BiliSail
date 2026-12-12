@@ -8,7 +8,6 @@ class FakePassportPlatform extends WebViewPlatform {
   final cookies = FakePassportCookies();
   final data = FakePassportData();
   Set<WebViewSessionMode> modes = WebViewSessionMode.values.toSet();
-  Completer<void>? preparing;
   FakePassportController get controller => controllers.last;
 
   @override
@@ -42,14 +41,13 @@ class FakePassportPlatform extends WebViewPlatform {
 class FakePassportController extends PlatformWebViewController {
   FakePassportController(super.params, this.owner) : super.implementation();
   final FakePassportPlatform owner;
-  final requests = <LoadRequestParams>[];
   final channels = <String, JavaScriptChannelParams>{};
   String? html;
   late FakePassportNavigation navigation;
   int closes = 0;
 
   @override
-  Future<void> prepareSession() async => owner.preparing?.future;
+  Future<void> prepareSession() async {}
   @override
   Future<void> closeWebViewSession() async => closes++;
   @override
@@ -72,31 +70,20 @@ class FakePassportController extends PlatformWebViewController {
   Future<void> setPlatformNavigationDelegate(
     PlatformNavigationDelegate handler,
   ) async => navigation = handler as FakePassportNavigation;
-  @override
-  Future<void> loadRequest(LoadRequestParams params) async =>
-      requests.add(params);
 }
 
 class FakePassportNavigation extends PlatformNavigationDelegate {
   FakePassportNavigation(super.params) : super.implementation();
   NavigationRequestCallback? request;
-  PageEventCallback? started;
   PageEventCallback? finished;
-  UrlChangeCallback? changed;
   WebResourceErrorCallback? error;
   @override
   Future<void> setOnNavigationRequest(
     NavigationRequestCallback callback,
   ) async => request = callback;
   @override
-  Future<void> setOnPageStarted(PageEventCallback callback) async =>
-      started = callback;
-  @override
   Future<void> setOnPageFinished(PageEventCallback callback) async =>
       finished = callback;
-  @override
-  Future<void> setOnUrlChange(UrlChangeCallback callback) async =>
-      changed = callback;
   @override
   Future<void> setOnWebResourceError(WebResourceErrorCallback callback) async =>
       error = callback;
@@ -105,26 +92,6 @@ class FakePassportNavigation extends PlatformNavigationDelegate {
 class FakePassportCookies extends PlatformWebViewCookieManager {
   FakePassportCookies()
     : super.implementation(const PlatformWebViewCookieManagerCreationParams());
-  List<WebViewCookie> value = [];
-  Completer<List<WebViewCookie>>? pending;
-  Set<WebViewCookieAttribute> attributes = WebViewCookieAttribute.values
-      .toSet();
-  int reads = 0;
-  @override
-  Future<WebViewCookieCapabilities> getCapabilities() async =>
-      WebViewCookieCapabilities(readableAttributes: attributes);
-  @override
-  Future<List<WebViewCookie>> getCookies(Uri url) async {
-    expectApiRoot(url);
-    reads++;
-    return pending?.future ?? value;
-  }
-
-  void expectApiRoot(Uri url) {
-    if (url.toString() != 'https://api.bilibili.com/') {
-      throw StateError('Incorrect cookie scope');
-    }
-  }
 }
 
 class FakePassportData extends PlatformWebViewDataManager {

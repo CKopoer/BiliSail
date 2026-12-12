@@ -692,3 +692,9 @@ Flutter 3.50.0 的 Windows x64 Profile 对照使用 RTX 4070 Ti SUPER、165 Hz �
 macOS Runner 在 [Info.plist](../macos/Runner/Info.plist) 中将 `FLTEnableImpeller` 设为布尔值 `false`，主窗口和独立播放窗口共用 Skia（Metal）。Debug、Profile 和 Release 均使用这份配置。重新构建后，从动态打开视频和恢复播放窗口尺寸的行为仍需在 Mac 上复测。
 
 Linux 按用户选择同样使用 Skia。[GTK Runner](../linux/runner/my_application.cc) 在创建 Flutter 视图前调用 `fl_dart_project_set_enable_impeller(project, FALSE)`。AppImage 和 Flatpak 均使用此 Runner。
+
+## D101：统一移除官网登录
+
+2026-12-12，更新 D29、D91 和 D92 中关于官网登录的决定。Android TV 与其他平台统一提供扫码、密码和短信登录。移除官网页面、浏览器 Cookie 读取及其会话提交入口。密码和短信流程按需使用独立的极验 WebView，保留私有存储隔离和电视遥控器焦点支持。
+
+[会话仓储](../lib/features/auth/data/session_repository.dart)在新登录时核对 Cookie 与 App 凭据的账号，再一起保存。升级后仍可恢复仅含 Cookie 的旧会话，不强制退出或自动申请 App 凭据。详见[统一登录](unified-login-design.md)。

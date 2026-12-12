@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:bilisail/core/input/shortcut_dispatcher.dart';
 import 'package:bilisail/core/platform/passport_captcha.dart';
-import 'package:bilisail/core/platform/passport_web_cookies.dart';
 import 'package:bilisail/core/platform/passport_webview_environment.dart';
 import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/core/presentation/app_input_host.dart';
@@ -233,16 +232,15 @@ libraryReady();BiliSailCaptchaConfiguration({status:'success',data:{}});
         ),
       );
       await tester.pumpAndSettle();
-      await session.controller.loadHtmlString('<h1>Private login probe</h1>');
+      await session.controller.loadHtmlString('<h1>Private store probe</h1>');
       for (var tick = 0; tick < 30 && !loaded; tick++) {
         await tester.pump(const Duration(seconds: 1));
       }
       expect(loaded, isTrue);
       expect(await session.controller.runJavaScriptReturningResult('1 + 1'), 2);
-      final reader = PassportWebCookieReader();
-      await reader.checkSupport(session);
-      expect(await reader.read(session), isEmpty);
-      final expiry = DateTime.utc(2027);
+      expect(await session.cookieManager.getCookies(domain: url), isEmpty);
+      final now = DateTime.timestamp();
+      final expiry = DateTime.utc(now.year, now.month, now.day + 30);
       await session.cookieManager.setCookie(
         WebViewCookie(
           name: 'bilisail_login_probe',
