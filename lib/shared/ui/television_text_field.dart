@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform/text_input_settings.dart';
@@ -68,6 +69,7 @@ class TelevisionTextField extends StatefulWidget {
     this.focusNode,
     this.maxLength,
     this.onChanged,
+    this.onDraftPreview,
     this.onSearch,
     this.enabled = true,
     this.fallbackHint,
@@ -75,6 +77,7 @@ class TelevisionTextField extends StatefulWidget {
     this.multiline = false,
     this.obscureText = false,
     this.keyboardType,
+    this.inputFormatters,
   }) : assert(!multiline || !obscureText),
        assert(onSearch == null || !obscureText);
 
@@ -83,10 +86,15 @@ class TelevisionTextField extends StatefulWidget {
   final int? maxLength;
   final bool enabled;
   final ValueChanged<String>? onChanged;
+
+  /// Opt in to previewing edits before Save. Null restores the committed
+  /// display on close. A saved edit can end with the original text again.
+  final ValueChanged<String?>? onDraftPreview;
   final ValueChanged<String>? onSearch;
   final String label;
   final bool autofocus, multiline, obscureText;
   final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
   final String? fallbackHint;
   final bool Function()? stillCurrent;
 
@@ -97,6 +105,7 @@ class TelevisionTextField extends StatefulWidget {
 class _TelevisionTextFieldState extends State<TelevisionTextField> {
   final _focus = FocusNode(debugLabel: 'TV text entry');
   bool _open = false;
+  String? _preview;
   ModalRoute<Object?>? _editor;
   bool Function()? _valid;
 
@@ -127,6 +136,13 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
     final original = controller.value;
     final current = widget.stillCurrent;
     final source = widget;
+    final preview = source.onDraftPreview;
+    void previewDraft(String text) {
+      if (!mounted || text == (_preview ?? original.text)) return;
+      setState(() => _preview = text);
+      preview?.call(text);
+    }
+
     bool valid() =>
         mounted &&
         widget.enabled &&
@@ -151,6 +167,8 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
             multiline: source.multiline,
             obscureText: source.obscureText,
             keyboardType: source.keyboardType,
+            inputFormatters: source.inputFormatters,
+            onDraftPreview: preview == null ? null : previewDraft,
             valid: valid,
           );
         },
@@ -161,12 +179,16 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
       if (result != null) {
         controller.value = result;
         if (mounted) widget.onSearch?.call(result.text);
-        if (mounted && original.text != result.text) {
+        if (mounted && (original.text != result.text || _preview != null)) {
           widget.onChanged?.call(result.text);
         }
       }
       if (mounted) (widget.focusNode ?? _focus).requestFocus();
     } finally {
+      if (_preview != null) {
+        if (mounted) setState(() => _preview = null);
+        preview?.call(null);
+      }
       _open = false;
       _editor = null;
       _valid = null;
@@ -202,15 +224,18 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
       icon: const Icon(Icons.edit_outlined),
       label: ValueListenableBuilder<TextEditingValue>(
         valueListenable: widget.controller,
-        builder: (_, value, _) => Text(
-          value.text.isEmpty
-              ? widget.label
-              : widget.obscureText
-              ? '${widget.label} · ••••'
-              : value.text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        builder: (_, value, _) {
+          final text = _preview ?? value.text;
+          return Text(
+            text.isEmpty
+                ? widget.label
+                : widget.obscureText
+                ? '${widget.label} · ••••'
+                : text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        },
       ),
     );
   }
@@ -226,6 +251,8 @@ class _TextEditor extends StatefulWidget {
     required this.multiline,
     required this.obscureText,
     required this.keyboardType,
+    required this.inputFormatters,
+    required this.onDraftPreview,
     required this.valid,
   });
 
@@ -236,6 +263,8 @@ class _TextEditor extends StatefulWidget {
   final int? maxLength;
   final bool multiline, obscureText;
   final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onDraftPreview;
   final bool Function() valid;
 
   @override
@@ -258,7 +287,12 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _field.addListener(_focusChanged);
+    if (widget.onDraftPreview != null) _draft.addListener(_previewDraft);
     unawaited(_probe());
+  }
+
+  void _previewDraft() {
+    if (_current) widget.onDraftPreview?.call(_draft.text);
   }
 
   void _focusChanged() {
@@ -325,10 +359,16 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
     if (limit != null && !backspace && updated.characters.length > limit) {
       return;
     }
-    _draft.value = TextEditingValue(
+    var next = TextEditingValue(
       text: updated,
       selection: TextSelection.collapsed(offset: start + text.length),
     );
+    // The character panel bypasses TextField's IME formatting pipeline.
+    for (final formatter
+        in widget.inputFormatters ?? const <TextInputFormatter>[]) {
+      next = formatter.formatEditUpdate(value, next);
+    }
+    _draft.value = next;
   }
 
   @override
@@ -399,6 +439,7 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
                     maxLength: widget.maxLength,
                     obscureText: widget.obscureText,
                     keyboardType: widget.keyboardType,
+                    inputFormatters: widget.inputFormatters,
                     enableInteractiveSelection: !widget.obscureText,
                     enableIMEPersonalizedLearning: !widget.obscureText,
                     enableSuggestions: !widget.obscureText,

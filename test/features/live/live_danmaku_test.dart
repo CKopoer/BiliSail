@@ -1,9 +1,4 @@
-import '../../support/material_tooltip_finder.dart';
-
 import 'dart:async';
-
-import 'package:bilisail/core/presentation/television_scope.dart';
-import 'package:flutter/services.dart';
 
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
@@ -15,10 +10,15 @@ import 'package:bilisail/features/live/domain/live_danmaku_repository.dart';
 import 'package:bilisail/features/live/domain/live_room.dart';
 import 'package:bilisail/features/live/presentation/live_danmaku_composer.dart';
 import 'package:bilisail/features/live/presentation/live_screen.dart';
+import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
 
 const _requested = RoomId('12');
 const _room = LiveRoom(
@@ -27,9 +27,10 @@ const _room = LiveRoom(
   anchorName: '主播',
   isLive: true,
 );
-const _sticker = LiveEmoticon(
+final _sticker = LiveEmoticon(
   unique: 'room_12345_1',
   text: '[干杯]',
+  imageUrl: Uri.https('example.invalid', '/sticker.png'),
   isSticker: true,
   allowed: true,
 );
@@ -41,31 +42,131 @@ const _locked = LiveEmoticon(
 );
 const _textEmote = LiveEmoticon(unique: 'text', text: '[笑]', allowed: true);
 
-void main() {
-  testWidgets('TV fallback editor saves a draft before explicit sending', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: h.container,
-        child: TelevisionScope(
-          enabled: true,
-          safeInsetPercent: 4,
-          economy: false,
-          chooseMode: null,
-          offerMode: null,
-          child: MaterialApp(
-            builder: AppNoticeHost.builder,
-            home: Scaffold(
-              body: LiveDanmakuComposer(roomId: _requested, onLogin: () {}),
-            ),
+Future<_Harness> _pumpTvSticker(
+  WidgetTester tester, {
+  bool imeAvailable = false,
+}) async {
+  if (imeAvailable) {
+    const ime = MethodChannel('dev.bilisail.bilisail/text_input');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ime, (call) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(ime, null));
+  }
+  final h = _Harness();
+  addTearDown(h.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: h.container,
+      child: withTelevisionScope(
+        enabled: true,
+        MaterialApp(
+          builder: AppNoticeHost.builder,
+          home: Scaffold(
+            body: LiveDanmakuComposer(roomId: _requested, onLogin: () {}),
           ),
         ),
       ),
-    );
+    ),
+  );
+  await h.controller.loadEmoticons();
+  h.controller.chooseEmoticon(_sticker);
+  await tester.pumpAndSettle();
+  return h;
+}
+
+void main() {
+  testWidgets('TV can cancel an edit and remove the preview by remote', (
+    tester,
+  ) async {
+    final h = await _pumpTvSticker(tester);
+    await tester.tap(find.text(_sticker.text));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppNetworkImage), findsNothing);
+    expect(find.text(_sticker.text), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(h.state.selected, same(_sticker));
+    expect(h.state.draft, _sticker.text);
+    await pressRemote(tester, LogicalKeyboardKey.arrowLeft);
+    expect(
+      Focus.of(tester.element(find.byType(AppNetworkImage))).hasFocus,
+      isTrue,
+    );
+    await pressRemote(tester);
+    expect(h.state.draft, isEmpty);
+    expect(h.state.selected, isNull);
+    expect(find.byType(AppNetworkImage), findsNothing);
+    expect(Focus.of(tester.element(find.text('编辑弹幕'))).hasFocus, isTrue);
+    expect(h.repository.posts, 0);
+  });
+
+  testWidgets('TV IME deletes a sticker as a unit and keeps new text', (
+    tester,
+  ) async {
+    final h = await _pumpTvSticker(tester, imeAvailable: true);
+    await tester.tap(find.text(_sticker.text));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    final text = tester.widget<TextField>(field).controller!;
+    text.selection = const TextSelection.collapsed(offset: 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(text.text, isEmpty);
+    expect(find.byType(AppNetworkImage), findsNothing);
+    expect(find.text(_sticker.text), findsNothing);
+    await tester.enterText(field, '你好');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(h.state.draft, '你好');
+    expect(h.state.selected, isNull);
+    expect(h.repository.posts, 0);
+    expect(await h.controller.send(), isTrue);
+    expect(h.repository.emoticon, isNull);
+    expect(h.repository.text, '你好');
+  });
+
+  testWidgets('TV retyping a removed label saves only plain text', (
+    tester,
+  ) async {
+    final h = await _pumpTvSticker(tester, imeAvailable: true);
+    await tester.tap(find.text(_sticker.text));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清空'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppNetworkImage), findsNothing);
+    await tester.enterText(find.byType(TextField), _sticker.text);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(h.state.draft, _sticker.text);
+    expect(h.state.selected, isNull);
+    expect(h.repository.posts, 0);
+  });
+
+  testWidgets('a discarded TV preview cannot overwrite a newer draft', (
+    tester,
+  ) async {
+    final h = await _pumpTvSticker(tester);
+    await tester.tap(find.text(_sticker.text));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    h.controller.setDraft('新草稿');
+    await tester.pumpAndSettle();
+    expect(find.text('保存'), findsNothing);
+    expect(find.text('新草稿'), findsOneWidget);
+    expect(h.state.selected, isNull);
+    expect(h.repository.posts, 0);
+    h.controller.chooseEmoticon(_sticker);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppNetworkImage), findsOneWidget);
+  });
+
+  testWidgets('TV fallback editor saves a draft before explicit sending', (
+    tester,
+  ) async {
+    final h = await _pumpTvSticker(tester);
     Future<void> enter(String text) async {
       Focus.of(tester.element(find.text(text).first)).requestFocus();
       await tester.pumpAndSettle();
@@ -73,6 +174,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await enter(_sticker.text);
+    await enter('删除');
+    await enter('保存');
+    expect(h.state.draft, isEmpty);
+    expect(h.state.selected, isNull);
+    expect(find.byType(AppNetworkImage), findsNothing);
+    expect(h.repository.posts, 0);
     await enter('编辑弹幕');
     await enter('a');
     await enter('保存');
@@ -278,11 +386,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(player).controller?.text, '[干杯]');
       expect(tester.widget<TextField>(sidebar).controller?.text, '[干杯]');
+      expect(find.byType(AppNetworkImage), findsNWidgets(2));
+      await tester.showKeyboard(sidebar);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(h.state.selected, isNull);
+      expect(find.byType(AppNetworkImage), findsNothing);
+      expect(tester.widget<TextField>(player).controller?.text, isEmpty);
+      expect(tester.widget<TextField>(sidebar).controller?.text, isEmpty);
+      expect(await h.controller.send(), isFalse);
+      expect(h.repository.posts, 0);
+      // The same characters typed as plain text are still individually editable.
+      await tester.enterText(sidebar, _sticker.text);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(h.state.draft, '[干杯');
+      h.controller.chooseEmoticon(_sticker);
+      await tester.pumpAndSettle();
       h.repository.pending = Completer<void>();
       await tester.tap(find.text('发送').last);
       await tester.pump();
       expect(find.text('发送中'), findsNWidgets(2));
       expect(tester.widget<TextField>(player).enabled, false);
+      expect(
+        tester
+            .widgetList<IconButton>(find.byType(IconButton))
+            .where(
+              (button) => button.tooltip == '移除表情' && button.onPressed != null,
+            ),
+        isEmpty,
+      );
       h.repository.pending!.complete();
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(player).controller?.text, '');
