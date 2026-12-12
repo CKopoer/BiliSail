@@ -39,6 +39,7 @@ class InteractiveDynamicPostCard extends ConsumerWidget {
     this.onLogin,
     this.expansionState,
     this.inDetail = false,
+    this.autofocusPictures = false,
   });
   final DynamicPost post;
   final ValueChanged<UserId>? onOpenUser;
@@ -47,6 +48,7 @@ class InteractiveDynamicPostCard extends ConsumerWidget {
   final VoidCallback? onLogin;
   final DynamicPostExpansionState? expansionState;
   final bool inDetail;
+  final bool autofocusPictures;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -147,6 +149,7 @@ class InteractiveDynamicPostCard extends ConsumerWidget {
                   onLogin: login,
                 ),
           inDetail: inDetail,
+          autofocusPictures: autofocusPictures,
           expansionState: expansionState,
           onOpenUser: onOpenUser,
           onOpenVideo: onOpenVideo,
@@ -351,6 +354,8 @@ class _DynamicDetailContentState extends ConsumerState<DynamicDetailContent> {
       content: InteractiveDynamicPostCard(
         post: post,
         inDetail: true,
+        autofocusPictures:
+            !widget.focusComments && TelevisionScope.active(context),
         expansionState: _expansion,
         onOpenUser: widget.onOpenUser,
         onOpenVideo: widget.onOpenVideo,

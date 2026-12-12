@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/presentation/television_scope.dart';
+
 class PostCardSurface extends StatelessWidget {
   const PostCardSurface({
     super.key,
@@ -49,6 +51,9 @@ class PostCardSurface extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        // A long-press-only surface surrounds every picture in a detail page.
+        // Keep its context menu, but leave D-pad focus to the actual controls.
+        canRequestFocus: onTap != null || !TelevisionScope.active(context),
         // A reading card has no primary tap action, even if it has a menu.
         hoverColor: onTap == null ? Colors.transparent : null,
         onLongPress: onMore,

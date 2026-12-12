@@ -36,6 +36,7 @@ class DynamicPostCard extends StatelessWidget {
     this.busy = false,
     this.expansionState,
     this.inDetail = false,
+    this.autofocusPictures = false,
     this.contentCardBuilder,
   }) : _layoutOnly = false,
        _measureForTv = false;
@@ -51,6 +52,7 @@ class DynamicPostCard extends StatelessWidget {
   }) : _layoutOnly = true,
        _measureForTv = television,
        inDetail = false,
+       autofocusPictures = false,
        onOpenUser = null,
        onOpenVideo = null,
        onOpenDetail = null,
@@ -66,6 +68,7 @@ class DynamicPostCard extends StatelessWidget {
 
   final bool _layoutOnly, _measureForTv;
   final bool inDetail;
+  final bool autofocusPictures;
   final DynamicPostExpansionState? expansionState;
   final DynamicPost post;
   final ValueChanged<UserId>? onOpenUser;
@@ -88,6 +91,7 @@ class DynamicPostCard extends StatelessWidget {
       post: post,
       contentCardBuilder: contentCardBuilder,
       inDetail: inDetail,
+      autofocusPictures: autofocusPictures,
       onOpenDetail: onOpenDetail,
       layoutOnly: _layoutOnly,
       expansionState: expansionState,
@@ -122,6 +126,7 @@ class _PostBody extends StatelessWidget {
     this.actions,
     this.layoutOnly = false,
     this.inDetail = false,
+    this.autofocusPictures = false,
     this.expansionState,
     this.contentCardBuilder,
   });
@@ -134,6 +139,7 @@ class _PostBody extends StatelessWidget {
   final int depth;
   final Widget? actions;
   final bool layoutOnly, inDetail, tv;
+  final bool autofocusPictures;
   final DynamicPostExpansionState? expansionState;
   final Widget? Function(DynamicPost, DynamicContentCard)? contentCardBuilder;
 
@@ -339,6 +345,7 @@ class _PostBody extends StatelessWidget {
                     post.imageUrls.first,
                     images: post.imageUrls,
                     imageIndex: 0,
+                    autofocus: autofocusPictures,
                     decodeWidth: 960,
                     layoutOnly: layoutOnly,
                   ),
@@ -386,6 +393,7 @@ class _PostBody extends StatelessWidget {
                                 image,
                                 images: post.imageUrls,
                                 imageIndex: index,
+                                autofocus: autofocusPictures && index == 0,
                                 fit: BoxFit.cover,
                                 decodeWidth: 520,
                                 layoutOnly: layoutOnly,
@@ -485,6 +493,7 @@ class _PostBody extends StatelessWidget {
             child: _PostBody(
               tv: tv,
               post: original,
+              autofocusPictures: autofocusPictures && post.imageUrls.isEmpty,
               contentCardBuilder: contentCardBuilder,
               inDetail: inDetail,
               layoutOnly: layoutOnly,
@@ -697,6 +706,7 @@ Widget _picture(
   Uri url, {
   required List<Uri> images,
   required int imageIndex,
+  bool autofocus = false,
   BoxFit fit = BoxFit.contain,
   int decodeWidth = 256,
   bool layoutOnly = false,
@@ -704,6 +714,7 @@ Widget _picture(
   label: '查看动态图片',
   button: true,
   child: InkWell(
+    autofocus: autofocus,
     onTap: () => showImageViewer(context, images, imageIndex),
     child: _image(
       url,
