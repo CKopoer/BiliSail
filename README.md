@@ -63,7 +63,7 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供双／
 | Android ARMv7 | APK：暂未提供 |
 | macOS arm64 / Intel x64 | [Apple Silicon DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-macos-arm64.dmg) / [Intel x64 DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-macos-x64.dmg) |
 | iOS arm64 | [未签名 IPA](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-ios-arm64-unsigned.ipa) |
-| Linux x64 | [Flatpak](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.flatpak) / [AppImage](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.AppImage) |
+| Linux x64 | [Flatpak](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.flatpak) / [AppImage](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.AppImage) / DEB：暂未提供 |
 <!-- release-downloads:end -->
 
 Android 手机和电视按系统支持的 ABI 选包。支持 `arm64-v8a` 时优先选 arm64，仅支持 `armeabi-v7a` 时选 ARMv7。电视适配仍在验证中，建议使用 Android 9 或更高版本。旧版系统可能缺少播放器所需的 Vulkan 符号，具体进度见[电视验收表](docs/android-tv/08-checklist.md)。
