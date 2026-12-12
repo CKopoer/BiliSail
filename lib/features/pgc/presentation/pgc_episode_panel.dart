@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
+
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../../../shared/ui/scroll_boundary_handoff.dart';
 import '../../../shared/ui/video_card.dart' show durationLabel;
@@ -86,15 +88,16 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
+    final television = TelevisionScope.active(context);
     final listRowHeight = math.max(
-      _listRowHeight,
+      television ? 48.0 : _listRowHeight,
       scaler.scale(_listRowHeight),
     );
     final gridRowHeight = math.max(
       _gridRowHeight,
       scaler.scale(_gridRowHeight),
     );
-    final groupHeight = math.max(42.0, scaler.scale(42));
+    final groupHeight = math.max(television ? 54.0 : 42.0, scaler.scale(42));
     final groups = widget.season.episodeGroups;
     if (groups.isNotEmpty && !groups.containsKey(_group)) {
       _group = groups.keys.first;

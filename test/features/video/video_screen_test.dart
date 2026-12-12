@@ -1,4 +1,8 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
+import '../../support/television_playback_host.dart';
+
+import 'package:bilisail/core/presentation/page_back_scope.dart';
 
 import '../../support/input_test_app.dart';
 import '../../support/playback_layout_session_fake.dart';
@@ -66,6 +70,64 @@ import 'package:bilisail/features/profile/domain/profile_repository.dart';
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
 
 void main() {
+  testWidgets(
+    'TV keeps the same player and disclosure state across details and Back',
+    (tester) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final details = ValueNotifier(false);
+      final back = PageBackController();
+      addTearDown(details.dispose);
+      addTearDown(back.dispose);
+      int created = 0, disposed = 0;
+      await tester.pumpWidget(
+        televisionPlaybackHost(
+          _relatedCardApp(
+            _RelatedCardOperations(),
+            onOpen: () {},
+            playerBuilder: (_, _, _) => _TrackedPlayer(
+              onCreate: () => created++,
+              onDispose: () => disposed++,
+            ),
+          ),
+          details: details,
+          back: back,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final player = find.byType(_TrackedPlayer);
+      final retained = tester.state(player);
+      final commands = tester.widget<PlaybackPageCommands>(
+        find.byType(PlaybackPageCommands),
+      );
+      expect(commands.hasPrevious, isFalse);
+      expect(tester.getSize(player), const Size(960, 540));
+      expect(find.text('返回画面'), findsNothing);
+      details.value = true;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(player).width, lessThan(960));
+      expect(Focus.of(tester.element(find.text('返回画面'))).hasFocus, isTrue);
+      await pressRemote(tester);
+      expect(details.value, isFalse);
+      details.value = true;
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('展开').first)).requestFocus();
+      await tester.pumpAndSettle();
+      await pressRemote(tester);
+      expect(find.text('测试简介'), findsOneWidget);
+      expect(back.goBack(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('测试简介'), findsNothing);
+      expect(back.goBack(), isFalse);
+      details.value = true;
+      await tester.pumpAndSettle();
+      expect(find.text('测试简介'), findsOneWidget);
+      expect(tester.state(player), same(retained));
+      expect((created, disposed), (1, 0));
+    },
+  );
+
   testWidgets(
     'closing a queue cancels pending EOF paging and ignores its result',
     (tester) async {

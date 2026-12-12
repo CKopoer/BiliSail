@@ -1,3 +1,6 @@
+import 'package:bilisail/core/presentation/television_playback_scope.dart';
+import 'package:flutter/services.dart';
+
 import '../../support/playback_layout_session_fake.dart';
 
 import 'package:bilisail/features/playback/application/playback_session.dart';
@@ -150,6 +153,87 @@ void main() {
         ),
     ]);
   }
+
+  testWidgets(
+    'TV history freezes a keyed window and OK resumes live messages',
+    (tester) async {
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      await tester.binding.setSurfaceSize(const Size(960, 540));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder(
+                valueListenable: shown,
+                builder: (context, value, child) => TelevisionPlaybackScope(
+                  openPanel: () {},
+                  toggleDetails: () => shown.value = !value,
+                  showingDetails: value,
+                  child: child!,
+                ),
+                child: LiveScreen(
+                  roomId: '12',
+                  playerBuilder: (_, _, _) => const _PlayerProbe(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final player = tester.state(find.byType(_PlayerProbe));
+      final actions = tester.widget<TelevisionPlaybackActions>(
+        find.byType(TelevisionPlaybackActions),
+      );
+      expect(actions.blocked, isFalse);
+      actions.openChat!();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TelevisionPlaybackActions>(
+              find.byType(TelevisionPlaybackActions),
+            )
+            .blocked,
+        isTrue,
+      );
+      receiveMessages(0, 50);
+      await tester.pumpAndSettle();
+      final position = chatPosition(tester);
+      expect(position.extentAfter, 0);
+      final history = FocusManager.instance.primaryFocus;
+      expect(history?.debugLabel, 'TV chat history');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final offset = position.pixels;
+      expect(position.extentAfter, greaterThan(0));
+      final rows = tester
+          .widgetList<LiveChatBubble>(find.byType(LiveChatBubble))
+          .map((b) => b.key)
+          .toList();
+      receiveMessages(50, LiveController.maxChatMessages);
+      await tester.pumpAndSettle();
+      expect(position.pixels, offset);
+      expect(
+        tester
+            .widgetList<LiveChatBubble>(find.byType(LiveChatBubble))
+            .map((b) => b.key),
+        rows,
+      );
+      expect(FocusManager.instance.primaryFocus, same(history));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, 0);
+      expect(tester.state(find.byType(_PlayerProbe)), same(player));
+      expect(realtime.opens, 1);
+      shown.value = false;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('live-chat-list')), findsNothing);
+      expect(tester.state(find.byType(_PlayerProbe)), same(player));
+    },
+  );
 
   testWidgets('sidebar toggle follows the live split layout breakpoint', (
     tester,

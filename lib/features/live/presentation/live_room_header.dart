@@ -16,6 +16,7 @@ class LiveRoomHeader extends StatefulWidget {
     required this.requestedId,
     required this.compact,
     this.refresh,
+    this.follow,
     this.belowPlayer = false,
     this.onOpenUser,
   });
@@ -24,6 +25,7 @@ class LiveRoomHeader extends StatefulWidget {
   final RoomId requestedId;
   final bool compact;
   final Widget? refresh;
+  final Widget? follow;
   final bool belowPlayer;
   final ValueChanged<UserId>? onOpenUser;
 
@@ -175,6 +177,7 @@ class _LiveRoomHeaderState extends State<LiveRoomHeader> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                ?widget.follow,
                 if (compact) ...[
                   Expanded(
                     child: Row(

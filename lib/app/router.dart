@@ -1074,6 +1074,10 @@ final class _WorkspacePage extends ConsumerWidget {
                 if (tab.isLive) {
                   return LiveScreen(
                     key: PageStorageKey(('live', tab.id, account)),
+                    onLogin: () => showAppDialog<void>(
+                      context: context,
+                      builder: (_) => const AccountDialog(),
+                    ),
                     roomId: uri.pathSegments.last,
                     onTitleAvailable: WorkspacePageNavigation.maybeOf(context)
                         ?.updateTitle,

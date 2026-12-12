@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/presentation/television_scope.dart';
+
 /// Title rows use the same height in the player and under a playlist card.
 double episodeTitleHeight(BuildContext context) =>
-    40 *
+    (TelevisionScope.active(context) ? 48 : 40) *
     (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
       1.0,
       double.infinity,
@@ -30,6 +32,9 @@ class EpisodeTitle extends StatelessWidget {
       color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
       child: InkWell(
         onTap: onTap,
+        autofocus:
+            context.dependOnInheritedWidgetOfExactType<_InitialEpisode>() !=
+            null,
         child: Semantics(
           selected: selected,
           child: Padding(
@@ -60,6 +65,14 @@ class EpisodeTitle extends StatelessWidget {
 }
 
 typedef EpisodeRow = ({Object id, double height, WidgetBuilder build});
+
+/// In an expanded multipart row both the video and part can be selected.
+/// Only the list's current anchor should claim initial focus in the picker.
+class _InitialEpisode extends InheritedWidget {
+  const _InitialEpisode({required super.child});
+  @override
+  bool updateShouldNotify(_InitialEpisode oldWidget) => false;
+}
 
 /// Keeps the current part visible on entry and preserves the reading position
 /// when a paged queue inserts or drops cards with expanded parts.
@@ -167,7 +180,16 @@ class _EpisodeListState extends State<EpisodeList> {
           itemCount: widget.rows.length,
           itemExtentBuilder: (index, _) =>
               widget.rows.elementAtOrNull(index)?.height,
-          itemBuilder: (context, index) => widget.rows[index].build(context),
+          itemBuilder: (context, index) {
+            final row = widget.rows[index];
+            final child = row.build(context);
+            if (row.id == widget.current &&
+                TelevisionScope.active(context) &&
+                ModalRoute.of(context) is PopupRoute) {
+              return _InitialEpisode(child: child);
+            }
+            return child;
+          },
         ),
       );
 }

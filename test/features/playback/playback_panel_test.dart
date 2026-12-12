@@ -12,6 +12,8 @@ import '../../support/detached_window_fake.dart';
 import 'package:bilisail/app/workspace_playback_window.dart';
 import 'package:bilisail/core/platform/detached_playback_window.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
+import 'package:bilisail/core/presentation/television_playback_scope.dart';
+import 'package:bilisail/core/presentation/television_scope.dart';
 import 'package:bilisail/core/presentation/input_scope.dart';
 import 'package:bilisail/core/presentation/android_system_ui.dart';
 import 'package:bilisail/core/input/input_stroke.dart';
@@ -80,9 +82,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+part 'television_playback_cases.dart';
+
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
+  group('TV player', _televisionPlaybackCases);
   for (final (cloud, mode) in [
     (false, PlaybackMode.continuous),
     (true, PlaybackMode.continuous),

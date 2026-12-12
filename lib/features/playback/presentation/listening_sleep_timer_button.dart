@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/television_text_field.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../application/listening_sleep_timer.dart';
 import '../application/playback_session.dart';
 
@@ -239,6 +241,7 @@ class _SleepTimerDialogState extends State<_SleepTimerDialog> {
             children: [
               for (final minutes in [15, 30, 45, 60, 90])
                 ChoiceChip(
+                  autofocus: TelevisionScope.active(context) && minutes == 15,
                   label: Text('$minutes 分钟'),
                   selected: !_custom && _selected == minutes,
                   onSelected: (_) => setState(() {
@@ -256,23 +259,31 @@ class _SleepTimerDialogState extends State<_SleepTimerDialog> {
           ),
           if (_custom) ...[
             const SizedBox(height: 12),
-            TextField(
-              controller: _minutes,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(4),
-              ],
-              decoration: InputDecoration(
-                labelText: '时长（分钟）',
-                hintText: '1–1440',
-                errorText: _error,
-                border: const OutlineInputBorder(),
+            if (TelevisionScope.active(context)) ...[
+              TelevisionTextField(
+                controller: _minutes,
+                label: '时长（1–1440 分钟）',
+                keyboardType: TextInputType.number,
               ),
-              onSubmitted: (_) => _confirm(),
-            ),
+              if (_error case final message?) Text(message),
+            ] else
+              TextField(
+                controller: _minutes,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                decoration: InputDecoration(
+                  labelText: '时长（分钟）',
+                  hintText: '1–1440',
+                  errorText: _error,
+                  border: const OutlineInputBorder(),
+                ),
+                onSubmitted: (_) => _confirm(),
+              ),
           ],
           const SizedBox(height: 16),
           Text(

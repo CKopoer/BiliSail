@@ -20,6 +20,7 @@ import '../features/search/presentation/search_category_bar.dart';
 import '../features/search/presentation/search_entry_header.dart';
 import '../core/presentation/workspace_activity.dart';
 import '../core/presentation/television_scope.dart';
+import '../core/presentation/television_playback_scope.dart';
 import '../core/presentation/mobile_playback_status_bar.dart';
 import '../core/presentation/page_back_scope.dart';
 import '../core/presentation/predictive_back_region.dart';
@@ -249,6 +250,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   int _windowActivation = 0;
   bool _detachedPlaybackSelected = false;
   bool _exitConfirmationOpen = false;
+  final _miniPlayer = TelevisionMiniPlayerController();
   bool _localSidebarCollapsed = false;
   bool get _television => TelevisionScope.active(context);
   bool get _sidebarCollapsed =>
@@ -551,6 +553,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _featuredSelection.dispose();
+    _miniPlayer.dispose();
     for (final controller in _searchControllers.values) {
       controller.dispose();
     }
@@ -777,6 +780,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       current: active.id,
       multiple: _multipleTabs,
       dual: _dualTabs,
+      hasMiniPlayer: _miniPlayer.active,
     );
     if (!mounted ||
         choice == null ||
@@ -784,6 +788,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
         _displayTab.id != active.id) {
       return;
     }
+    if (choice is MiniPlayerChoice) {
+      switch (choice) {
+        case MiniPlayerChoice.focus:
+          _miniPlayer.focus();
+        case MiniPlayerChoice.restore:
+          _miniPlayer.restore();
+        case MiniPlayerChoice.close:
+          _miniPlayer.close();
+      }
+      return;
+    }
+    if (choice is! WorkspaceChoice) return;
     if (choice.id.isEmpty) {
       _newTab();
       return;
@@ -1061,6 +1077,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     child: TelevisionWorkspace(
       tab: tab,
       openPanel: _openTelevisionPanel,
+      miniPlayer: _miniPlayer,
       child: Builder(
         builder: (context) => Scaffold(
           backgroundColor: _android || _compactChannels
@@ -1089,6 +1106,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   .maxWidth;
               final compact = _usesBottomNavigation(availableWidth);
               final tv = TelevisionWorkspace.of(context);
+              final immersive = tv.immersive;
               final bottomNavigation =
                   compact &&
                   !tab.isPlayback &&
@@ -1162,7 +1180,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 keyboardOpen: View.of(context).viewInsets.bottom > 0,
                 manualToggle: tab.isFeatured,
                 featuredSidebarNavigation:
-                    !compact && (tab.isFeatured || tab.isStory)
+                    !immersive && !compact && (tab.isFeatured || tab.isStory)
                     ? (
                         placement: FeaturedNavigationPlacement.sidebar,
                         visible: !_sidebarCollapsed,
@@ -1175,12 +1193,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       enabled: tab.isPlayback || featuredBottomCollapsed,
                       compactDisplayOnly: !featuredBottomCollapsed,
                       builder: (_) => SafeArea(
-                        minimum: TelevisionScope.safeInsets(context),
+                        minimum: immersive
+                            ? EdgeInsets.zero
+                            : TelevisionScope.safeInsets(context),
+                        left: !immersive,
+                        right: !immersive,
+                        top: !immersive,
+                        bottom: !immersive,
                         child: Column(
                           children: [
                             if (!_television) ...header,
                             Expanded(child: body),
-                            if (_television) tv.prompt(),
+                            if (_television && !immersive) tv.prompt(),
                           ],
                         ),
                       ),
@@ -1190,16 +1214,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   children: [
                     _sidebarRegion(
                       context,
-                      compact: compact,
+                      compact: compact || immersive,
                       extended: extended,
                     ),
                     Expanded(
                       child: AnimatedPadding(
-                        duration: compact || shouldReduceMotion(context)
+                        duration:
+                            compact || immersive || shouldReduceMotion(context)
                             ? Duration.zero
                             : const Duration(milliseconds: 240),
                         curve: Curves.easeInOutCubic,
-                        padding: compact
+                        padding: compact || immersive
                             ? EdgeInsets.zero
                             : EdgeInsets.fromLTRB(
                                 _sidebarCollapsed ? 16 : 0,
@@ -1208,7 +1233,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                 16,
                               ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(compact ? 0 : 18),
+                          borderRadius: BorderRadius.circular(
+                            compact || immersive ? 0 : 18,
+                          ),
                           child: ColoredBox(
                             color: colors.surface,
                             // Switching a retained root restores dense image
@@ -1283,7 +1310,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                         ),
                       ),
                     ),
-                    if (_television) tv.tools(),
+                    if (_television && !immersive) tv.tools(),
                   ],
                 ),
               );

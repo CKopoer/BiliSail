@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/ui/app_dialog.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_step_slider.dart';
 import '../../../shared/ui/playback_rate_options_setting.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
@@ -71,15 +73,28 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: Text('$label  ${suffix ?? value.toStringAsFixed(2)}'),
       ),
-      Slider(
-        key: key,
-        value: value.clamp(min, max),
-        min: min,
-        max: max,
-        divisions: divisions,
-        onChanged: (value) =>
-            unawaited(_update((current) => change(current, value))),
-      ),
+      if (TelevisionScope.active(context))
+        TelevisionStepSlider(
+          key: key,
+          label: label,
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          divisions: divisions ?? 100,
+          fractionDigits: 2,
+          save: (value) =>
+              unawaited(_update((current) => change(current, value))),
+        )
+      else
+        Slider(
+          key: key,
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          divisions: divisions,
+          onChanged: (value) =>
+              unawaited(_update((current) => change(current, value))),
+        ),
     ],
   );
 
@@ -112,6 +127,7 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                       child: Text('播放器设置', style: TextStyle(fontSize: 18)),
                     ),
                     IconButton(
+                      autofocus: TelevisionScope.active(context),
                       tooltip: '关闭',
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close),

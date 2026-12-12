@@ -1,4 +1,8 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
+import '../../support/television_playback_host.dart';
+
+import 'package:bilisail/core/presentation/page_back_scope.dart';
 
 import '../../support/input_test_app.dart';
 import '../../support/playback_layout_session_fake.dart';
@@ -71,6 +75,66 @@ final _season = PgcSeason(
 );
 
 void main() {
+  testWidgets(
+    'TV PGC details retain the player until a different episode is activated',
+    (tester) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final auth = _Auth();
+      final details = ValueNotifier(false);
+      final back = PageBackController();
+      addTearDown(auth.dispose);
+      addTearDown(details.dispose);
+      addTearDown(back.dispose);
+      final selections = <String>[];
+      await tester.pumpWidget(
+        televisionPlaybackHost(
+          ProviderScope(
+            overrides: [
+              pgcRepositoryProvider.overrideWithValue(_Repo()),
+              authRepositoryProvider.overrideWithValue(auth),
+            ],
+            child: InputTestApp(
+              home: Scaffold(
+                body: PgcScreen(
+                  seasonId: 's1',
+                  autoCollapseSidebar: true,
+                  onEpisodeChanged: (episode) =>
+                      selections.add(episode.episodeId),
+                  playerBuilder: (_, _, episode) =>
+                      Text('画面 ${episode.episodeId}'),
+                ),
+              ),
+            ),
+          ),
+          details: details,
+          back: back,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final player = tester.element(find.text('画面 e1'));
+      details.value = true;
+      await tester.pumpAndSettle();
+      expect(tester.element(find.text('画面 e1')), same(player));
+      expect(selections, isEmpty);
+      final episode = find.byKey(const ValueKey('pgc-episode-e2'));
+      await tester.ensureVisible(episode);
+      final title = find
+          .descendant(of: episode, matching: find.byType(Text))
+          .first;
+      Focus.of(tester.element(title)).requestFocus();
+      await tester.pumpAndSettle();
+      expect(selections, isEmpty);
+      await pressRemote(tester);
+      expect(selections, ['e2']);
+      expect(back.goBack(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('画面 e2'), findsOneWidget);
+      expect(find.text('返回画面'), findsNothing);
+    },
+  );
+
   testWidgets(
     'PGC cast advances from the remote episode without changing local selection',
     (tester) async {

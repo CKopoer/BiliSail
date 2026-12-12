@@ -3,6 +3,7 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/shortcut_coordinator.dart';
 import 'package:bilisail/core/platform/android_device.dart';
 import 'package:bilisail/core/presentation/app_input_host.dart';
+import 'package:bilisail/core/presentation/television_playback_scope.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
@@ -236,6 +237,49 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
+  testWidgets(
+    'immersive player keeps its owner and can control a floating player',
+    (tester) async {
+      await _open(tester, WorkspaceNavigationMode.values.first, play: () {});
+      await _keys(tester, [_ok]);
+      final player = tester.element(find.text('播放控件'));
+      TelevisionPlaybackScope state() =>
+          player.getInheritedWidgetOfExactType<TelevisionPlaybackScope>()!;
+      expect(state().enabled, isTrue);
+      expect(state().showingDetails, isFalse);
+      state().toggleDetails();
+      await tester.pumpAndSettle();
+      expect(state().showingDetails, isTrue);
+      expect(tester.element(find.text('播放控件')), same(player));
+      state().toggleDetails();
+      await tester.pumpAndSettle();
+      var focused = 0;
+      final detach = state().miniPlayer!.attach(
+        focus: () => focused++,
+        restore: () {},
+        close: () {},
+      );
+      state().openPanel();
+      await tester.pumpAndSettle();
+      expect(find.text('控制小窗'), findsOneWidget);
+      for (var i = 0; i < 12; i++) {
+        if (FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<TextButton>() !=
+            null) {
+          break;
+        }
+        await _keys(tester, [_up]);
+      }
+      await _keys(tester, [_left, _left, _ok]);
+      expect(focused, 1);
+      detach();
+      expect(state().miniPlayer!.active, isFalse);
+      await _back(tester);
+      expect(_title, '推荐-0');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('TV first data does not steal focus from navigation', (
     tester,
   ) async {

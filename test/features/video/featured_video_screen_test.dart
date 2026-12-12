@@ -1,3 +1,5 @@
+import 'package:bilisail/core/presentation/television_playback_scope.dart';
+import 'package:flutter/services.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/page_result.dart';
 import 'package:bilisail/domain/recommendation_settings.dart';
@@ -176,6 +178,57 @@ Future<void> _pumpTouchLanding(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('TV featured actions page only outside details', (tester) async {
+    final videos = _Videos();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [videoRepositoryProvider.overrideWithValue(videos)],
+        child: InputTestApp(
+          home: Scaffold(
+            body: TelevisionPlaybackScope(
+              openPanel: () {},
+              toggleDetails: () {},
+              showingDetails: false,
+              child: FeaturedVideoScreen(
+                createController: () => FeaturedFeedController(
+                  videos,
+                  FeaturedSource.desktop,
+                  RecommendationFilter(const RecommendationSettings.defaults()),
+                ),
+                playerBuilder: (_, _, part) =>
+                    SizedBox.expand(key: ValueKey('tv-playing-${part.cid}')),
+                onLogin: () {},
+                onOpenUser: (_) {},
+                splitWidth: 1000,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    TelevisionPlaybackActions actions() =>
+        tester.widget<TelevisionPlaybackActions>(
+          find.byType(TelevisionPlaybackActions),
+        );
+    actions().nextFeatured!();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tv-playing-1')), findsOneWidget);
+    actions().openDetails!();
+    await tester.pumpAndSettle();
+    expect(actions().blocked, isTrue);
+    expect(find.text('返回画面'), findsOneWidget);
+    actions().nextFeatured!();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tv-playing-1')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(actions().blocked, isFalse);
+    actions().previousFeatured!();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tv-playing-0')), findsOneWidget);
+  });
+
   testWidgets(
     'featured part selection opens the requested CID without carrying over the story position',
     (tester) async {

@@ -2,6 +2,9 @@ import '../../support/material_tooltip_finder.dart';
 
 import 'dart:async';
 
+import 'package:bilisail/core/presentation/television_scope.dart';
+import 'package:flutter/services.dart';
+
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
@@ -39,6 +42,49 @@ const _locked = LiveEmoticon(
 const _textEmote = LiveEmoticon(unique: 'text', text: '[笑]', allowed: true);
 
 void main() {
+  testWidgets('TV fallback editor saves a draft before explicit sending', (
+    tester,
+  ) async {
+    final h = _Harness();
+    addTearDown(h.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: h.container,
+        child: TelevisionScope(
+          enabled: true,
+          safeInsetPercent: 4,
+          economy: false,
+          chooseMode: null,
+          offerMode: null,
+          child: MaterialApp(
+            builder: AppNoticeHost.builder,
+            home: Scaffold(
+              body: LiveDanmakuComposer(roomId: _requested, onLogin: () {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> enter(String text) async {
+      Focus.of(tester.element(find.text(text).first)).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    await enter('编辑弹幕');
+    await enter('a');
+    await enter('保存');
+    expect(h.state.draft, 'a');
+    expect(h.repository.posts, 0);
+    await enter('发送');
+    expect(h.repository.posts, 1);
+    expect(h.repository.text, 'a');
+    expect(h.state.draft, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test(
     'one explicit write fixes canonical room and locks both composers',
     () async {

@@ -3,6 +3,12 @@ import '../../../core/presentation/motion_preferences.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/presentation/television_playback_scope.dart';
+import '../../../shared/ui/television_playback_layout.dart';
+import '../../../shared/ui/user_follow_button.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +52,7 @@ class LiveScreen extends ConsumerStatefulWidget {
     this.autoCollapseSidebar = false,
     this.onTitleAvailable,
     this.onOpenUser,
+    this.onLogin,
     this.composerBuilder,
   });
 
@@ -55,6 +62,7 @@ class LiveScreen extends ConsumerStatefulWidget {
   final LiveComposerBuilder? composerBuilder;
   final ValueChanged<String>? onTitleAvailable;
   final ValueChanged<UserId>? onOpenUser;
+  final VoidCallback? onLogin;
 
   @override
   ConsumerState<LiveScreen> createState() => _LiveScreenState();
@@ -64,6 +72,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     with WidgetsBindingObserver {
   // Keep the same player element when the sidebar is resized or hidden.
   final GlobalKey _playerKey = GlobalKey(debugLabel: 'live-player');
+  final _history = FocusNode(debugLabel: 'TV chat history');
+  bool? _televisionInfo;
   final ScrollController _chatScrollController = ScrollController();
   final ScrollController _superChatScrollController = ScrollController();
   LiveController? _controller;
@@ -98,7 +108,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
   Map<String, int> _messageIndices = const {};
 
   bool get _infoVisible =>
-      _infoVisibilityOverride ?? !widget.autoCollapseSidebar;
+      _televisionInfo ?? _infoVisibilityOverride ?? !widget.autoCollapseSidebar;
 
   bool get _foreground => !const {
     AppLifecycleState.hidden,
@@ -139,6 +149,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     Future<void>.microtask(() {
       if (controller?.isMounted ?? false) controller?.setActive(false);
     });
+    _history.dispose();
     _chatScrollController.dispose();
     _superChatScrollController.dispose();
     super.dispose();
@@ -181,6 +192,56 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     });
     // Metrics may arrive after layout. Request a frame for their correction too.
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  KeyEventResult _readHistory(FocusNode node, KeyEvent event) {
+    if (!node.hasPrimaryFocus ||
+        event is KeyUpEvent ||
+        !_infoVisible ||
+        _tab != 0 ||
+        _lastActive != true ||
+        !_chatScrollController.hasClients) {
+      return KeyEventResult.ignored;
+    }
+    final position = _chatScrollController.position;
+    final key = event.logicalKey;
+    final up = key == LogicalKeyboardKey.arrowUp;
+    final down = key == LogicalKeyboardKey.arrowDown;
+    final latest =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.gameButtonA;
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      if (event is KeyDownEvent) {
+        node.focusInDirection(
+          key == LogicalKeyboardKey.arrowLeft
+              ? TraversalDirection.up
+              : TraversalDirection.down,
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    if (!up && !down && !latest) return KeyEventResult.ignored;
+    if ((up && position.extentBefore <= 1) ||
+        (down && _followChat && position.extentAfter <= 1)) {
+      return KeyEventResult.ignored;
+    }
+    final step = math.max(24.0, position.viewportDimension * .75);
+    final target = (position.pixels + (up ? -step : step)).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    // Freeze the same bounded, keyed snapshot used for wheel and touch input.
+    if (latest || (down && target >= position.maxScrollExtent - 1)) {
+      if (!_followChat) setState(() => _followChat = true);
+      _scheduleChatFollow();
+    } else {
+      if (_followChat) setState(() => _followChat = false);
+      _jumpChatTo(target);
+    }
+    return KeyEventResult.handled;
   }
 
   void _onChatPointerSignal(PointerSignalEvent event) {
@@ -300,6 +361,77 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
       _playerWidget = _player(id, _playbackId, room);
     }
     final player = _playerWidget;
+    final tv = TelevisionPlaybackScope.maybeOf(context);
+    _televisionInfo = tv?.showingDetails;
+    if (tv != null) {
+      _wide = true;
+      final anchor = room?.anchorId;
+      final failure = page.message;
+      void openChat() {
+        if (!mounted || !WorkspaceActivity.isActive(context)) return;
+        if (_tab != 0) setState(() => _tab = 0);
+        if (!tv.showingDetails) tv.toggleDetails();
+      }
+
+      return TelevisionPlaybackLayout(
+        scope: tv,
+        detailsFocus: _tab == 0 ? _history : null,
+        player: TelevisionPlaybackActions(
+          blocked: tv.showingDetails,
+          openChat: openChat,
+          openAuthor:
+              anchor != null && anchor.isValid && widget.onOpenUser != null
+              ? () => widget.onOpenUser?.call(anchor)
+              : null,
+          // The player has its own URL resolver. A room metadata failure must
+          // leave its surface mounted while the viewer retries from details.
+          child: room?.isLive == false
+              ? ColoredBox(
+                  color: Colors.black,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            page.message ?? '主播尚未开播',
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 12,
+                            children: [
+                              FilledButton(
+                                autofocus: true,
+                                onPressed: controller.load,
+                                child: const Text('刷新直播间'),
+                              ),
+                              FilledButton(
+                                onPressed: openChat,
+                                child: const Text('房间资料与聊天'),
+                              ),
+                              FilledButton(
+                                onPressed: tv.openPanel,
+                                child: const Text('工作区'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : player,
+        ),
+        info: Builder(
+          builder: (context) => room != null
+              ? _sidebar(context, room, controller)
+              : failure != null
+              ? StateView.error(message: failure, onAction: controller.load)
+              : const StateView.loading(message: '正在加载直播间…'),
+        ),
+      );
+    }
     return PlaybackLayoutBuilder(
       builder: (context, constraints, listening) {
         final layout = ResponsiveLayoutScope.of(context);
@@ -460,6 +592,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     final roomId = RoomId(widget.roomId);
     final provider = liveControllerProvider(roomId);
     final compact = !_wide;
+    final tv = _televisionInfo != null;
+    final anchor = room.anchorId;
     final below = PlaybackSplitLayout.infoBelowOf(context);
     final refresh = Consumer(
       builder: (context, ref, _) {
@@ -522,7 +656,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           compact: true,
           preloadPages: true,
           showNavigation: !compact,
-          swipeEnabled: true,
+          swipeEnabled: !tv,
           trailing: refresh,
           pageBuilder: (context, tab, active) => TickerMode(
             enabled: _lastActive == true && _infoVisible && active,
@@ -561,6 +695,14 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
       requestedId: roomId,
       compact: compact,
       refresh: refresh,
+      follow: tv && widget.onLogin != null && anchor != null && anchor.isValid
+          ? UserFollowButton(
+              id: anchor,
+              onLogin: widget.onLogin,
+              iconOnly: true,
+              showMessage: false,
+            )
+          : null,
       onOpenUser: widget.onOpenUser,
     );
     return Material(
@@ -903,7 +1045,47 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
             child: scDetails,
           ),
           const Divider(height: 1),
-          chatList,
+          if (_televisionInfo != null)
+            Expanded(
+              child: Focus(
+                key: const ValueKey('live-television-history'),
+                focusNode: _history,
+                descendantsAreFocusable: messages.isEmpty,
+                onKeyEvent: _readHistory,
+                child: Builder(
+                  builder: (context) {
+                    final focused = Focus.of(context).hasPrimaryFocus;
+                    return DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          width: 3,
+                          color: focused
+                              ? Theme.of(context).colorScheme.primary
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          chatList,
+                          if (focused && constraints.maxHeight > 128)
+                            const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Text(
+                                '上下翻阅 · 确认回底部 · 左右离开',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            )
+          else
+            chatList,
         ],
       ),
     );

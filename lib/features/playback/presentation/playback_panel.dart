@@ -8,10 +8,15 @@ import 'package:bili_danmaku/bili_danmaku.dart';
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/window_service.dart';
+import '../../../core/platform/window_brightness_service.dart';
+import '../../../core/presentation/page_back_scope.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/platform/picture_in_picture_service.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/workspace_activity.dart';
@@ -39,6 +44,7 @@ import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/input/input_stroke.dart';
 import '../../../core/presentation/input_scope.dart';
 import '../application/playback_shortcut_controller.dart';
+import '../application/media_command_pump.dart';
 import '../application/playback_session.dart';
 import '../application/playback_viewers_controller.dart';
 import '../domain/playback_repository.dart';
@@ -57,6 +63,7 @@ import 'player_swipe_controls.dart';
 import 'player_seek_controls.dart';
 import 'player_picture_controls.dart';
 import 'audio_playback_view.dart';
+import 'audio_subtitle_lyrics.dart';
 import 'listening_sleep_timer_button.dart';
 import 'playback_timeline_bar.dart';
 import 'playback_snapshot_builder.dart';
@@ -67,6 +74,9 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/shortcut_hint.dart';
 import '../../settings/domain/shortcut_settings.dart';
+
+part 'television_player.dart';
+part 'television_player_menu.dart';
 
 class PlaybackPanel extends ConsumerStatefulWidget {
   const PlaybackPanel({
@@ -114,6 +124,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     widget.settings.playerControlsMode != PlayerControlsMode.click,
   );
   bool _isFeatured = false;
+  bool _television = false;
   final _fullScreenExitCover = ValueNotifier(false);
   final _panelPicture = PlayerPictureController();
   FeaturedInlinePicture? _featuredInline;
@@ -194,6 +205,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _television = TelevisionScope.active(context);
     final featured = FeaturedPagingScope.maybeOf(context);
     final isFeatured = featured != null;
     final featuredChanged = isFeatured != _isFeatured;
@@ -294,7 +306,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   );
 
   bool _mustPauseInBackground(AppLifecycleState? state) =>
-      (!widget.settings.backgroundPlayback ||
+      ((_television && !_session.audioOnly) ||
+          !widget.settings.backgroundPlayback ||
           !widget.window.supportsBackgroundAudio) &&
       !widget.window.hasDesktopWindow &&
       (state == AppLifecycleState.paused || state == AppLifecycleState.hidden);
@@ -632,7 +645,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   }
 
   bool get _usesCompactRotation {
-    if (widget.window.hasDesktopWindow ||
+    if (_television ||
+        widget.window.hasDesktopWindow ||
         (!_fullScreen && !widget.window.allowsAutomaticRotation)) {
       return false;
     }
@@ -1236,10 +1250,13 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
     final request = Object();
     _miniRequest = request;
+    final tvScope = context
+        .getInheritedWidgetOfExactType<TelevisionPlaybackScope>();
     _shortcuts.cancel();
     _stopDeviceOrientation();
     try {
       final systemPip =
+          !_television &&
           !widget.window.hasDesktopWindow &&
           await PictureInPictureService.instance.isSupported();
       if (!mounted || !_active || !identical(_miniRequest, request)) return;
@@ -1253,6 +1270,21 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       final overlay = OverlayEntry(
         maintainState: true,
         builder: (context) {
+          if (_television) {
+            return Positioned.fill(
+              child: TelevisionMiniPlayer(
+                session: _session,
+                controller: tvScope?.miniPlayer,
+                openPanel: tvScope?.openPanel,
+                onRestore: () => unawaited(_exitMiniPlayer()),
+                onClose: () {
+                  if (!mounted || !identical(_miniRequest, request)) return;
+                  unawaited(_session.pause());
+                  unawaited(_exitMiniPlayer());
+                },
+              ),
+            );
+          }
           final player = ListenableBuilder(
             listenable: _session,
             builder: (context, _) => MiniPlayer(
@@ -1516,6 +1548,7 @@ class _PlayerView extends StatefulWidget {
 }
 
 class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
+  bool _television = false;
   _ControlsLayout? _cachedControlsLayout;
   final _swipeSeekPreview = ValueNotifier<Duration?>(null);
   final FocusNode _focusNode = FocusNode(debugLabel: 'video player');
@@ -1573,6 +1606,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _television = TelevisionScope.active(context);
+    if (_television) _controlsHideTimer?.cancel();
     final events = widget.fullScreen
         ? null
         : FeaturedPlayerMouseRegion.eventsOf(context);
@@ -1597,7 +1632,11 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   void _syncHighEnergyVisibility() =>
       widget.session.setHighEnergySurfaceVisible(
         this,
-        mounted && widget.active && _appVisible && widget.controlsVisible.value,
+        mounted &&
+            widget.active &&
+            !_television &&
+            _appVisible &&
+            widget.controlsVisible.value,
       );
 
   void _onSessionChanged() {
@@ -1707,6 +1746,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     _controlsHideTimer?.cancel();
     _controlsHideTimer = null;
     if (!mounted ||
+        _television ||
         !widget.active ||
         !_canAutoHideControls ||
         !widget.controlsVisible.value ||
@@ -2106,41 +2146,43 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
           ? const SizedBox.expand()
           : const ColoredBox(color: Colors.black);
     }
-    final view = ListenableBuilder(
-      listenable: Listenable.merge([
-        widget.controlsVisible,
-        _cursorHidden,
-        widget.session,
-      ]),
-      builder: (context, child) => MouseRegion(
-        cursor:
-            widget.fullScreen &&
-                _appActive &&
-                !widget.session.audioOnly &&
-                !widget.controlsVisible.value &&
-                _cursorHidden.value
-            ? SystemMouseCursors.none
-            : MouseCursor.defer,
-        onEnter: _featuredMouseEvents == null ? _onMouseEnter : null,
-        onHover: _featuredMouseEvents == null
-            ? (_) => _onMouseActivity()
-            : null,
-        onExit: _featuredMouseEvents == null ? _onMouseExit : null,
-        child: child,
-      ),
-      child: Listener(
-        onPointerSignal: _onSurfacePointerSignal,
-        onPointerDown: _onPointerDown,
-        onPointerMove: (event) {
-          if (event.kind == PointerDeviceKind.mouse && _mouseInside) {
-            _onMouseActivity();
-          }
-        },
-        onPointerUp: _onPointerEnd,
-        onPointerCancel: _onPointerEnd,
-        child: _buildPlayer(context),
-      ),
-    );
+    final view = _television
+        ? _TelevisionPlayer(owner: this)
+        : ListenableBuilder(
+            listenable: Listenable.merge([
+              widget.controlsVisible,
+              _cursorHidden,
+              widget.session,
+            ]),
+            builder: (context, child) => MouseRegion(
+              cursor:
+                  widget.fullScreen &&
+                      _appActive &&
+                      !widget.session.audioOnly &&
+                      !widget.controlsVisible.value &&
+                      _cursorHidden.value
+                  ? SystemMouseCursors.none
+                  : MouseCursor.defer,
+              onEnter: _featuredMouseEvents == null ? _onMouseEnter : null,
+              onHover: _featuredMouseEvents == null
+                  ? (_) => _onMouseActivity()
+                  : null,
+              onExit: _featuredMouseEvents == null ? _onMouseExit : null,
+              child: child,
+            ),
+            child: Listener(
+              onPointerSignal: _onSurfacePointerSignal,
+              onPointerDown: _onPointerDown,
+              onPointerMove: (event) {
+                if (event.kind == PointerDeviceKind.mouse && _mouseInside) {
+                  _onMouseActivity();
+                }
+              },
+              onPointerUp: _onPointerEnd,
+              onPointerCancel: _onPointerEnd,
+              child: _buildPlayer(context),
+            ),
+          );
     final inlineView =
         widget.fullScreen ||
             context.getInheritedWidgetOfExactType<CollapsedPlaybackHeader>() ==

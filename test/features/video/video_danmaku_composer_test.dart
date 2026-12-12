@@ -1,4 +1,7 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
+
+import 'package:flutter/services.dart';
 
 import 'dart:async';
 
@@ -23,6 +26,30 @@ import 'video_actions_bar_test.dart'
     show FakeActions, FakeAuth, testDetail, testPart;
 
 void main() {
+  testWidgets('TV keeps a local draft until send is explicitly activated', (
+    tester,
+  ) async {
+    final repo = FakeActions();
+    final session = FakeComposerSession();
+    addTearDown(session.dispose);
+    await pumpComposer(tester, repo, session: session, television: true);
+    await pressRemote(tester);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+    await pressRemote(tester);
+    expect(session.sent, isEmpty);
+    expect(find.text('a'), findsOneWidget);
+    await pressRemote(tester, LogicalKeyboardKey.arrowLeft);
+    await pressRemote(tester);
+    expect(find.text('弹幕位置'), findsOneWidget);
+    await remoteBack(tester);
+    expect(session.sent, isEmpty);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(session.sent.single.text, 'a');
+  });
+
   testWidgets(
     'a slower style save keeps a newer global choice from another page',
     (tester) async {
@@ -224,6 +251,7 @@ Future<void> pumpComposer(
   WidgetTester tester,
   VideoActionsRepository repo, {
   bool signedIn = true,
+  bool television = false,
   VoidCallback? onLogin,
   double textScale = 1,
   FakeComposerSession? session,
@@ -243,17 +271,20 @@ Future<void> pumpComposer(
           settings ?? MemorySettingsRepository(),
         ),
       ],
-      child: MaterialApp(
-        builder: AppNoticeHost.builder,
-        home: MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
-          child: Scaffold(
-            backgroundColor: Colors.black,
-            body: VideoDanmakuComposer(
-              key: composerKey,
-              detail: testDetail,
-              part: testPart,
-              onLogin: onLogin ?? () {},
+      child: withTelevisionScope(
+        enabled: television,
+        MaterialApp(
+          builder: AppNoticeHost.builder,
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              body: VideoDanmakuComposer(
+                key: composerKey,
+                detail: testDetail,
+                part: testPart,
+                onLogin: onLogin ?? () {},
+              ),
             ),
           ),
         ),

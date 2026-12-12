@@ -4,8 +4,169 @@ import 'package:bili_player/bili_player.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/window_service.dart';
+import '../../../core/presentation/television_playback_scope.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../application/playback_session.dart';
 import 'playback_snapshot_builder.dart';
+
+/// The surrounding overlay is non-modal, so leaving the controls can return
+/// focus to the browser. Its output replaces the inline surface after a frame.
+class TelevisionMiniPlayer extends StatefulWidget {
+  const TelevisionMiniPlayer({
+    super.key,
+    required this.session,
+    required this.controller,
+    required this.openPanel,
+    required this.onRestore,
+    required this.onClose,
+  });
+
+  final PlaybackSession session;
+  final TelevisionMiniPlayerController? controller;
+  final VoidCallback? openPanel;
+  final VoidCallback onRestore, onClose;
+
+  @override
+  State<TelevisionMiniPlayer> createState() => _TelevisionMiniPlayerState();
+}
+
+class _TelevisionMiniPlayerState extends State<TelevisionMiniPlayer> {
+  static const _corners = [
+    Alignment.topRight,
+    Alignment.bottomRight,
+    Alignment.bottomLeft,
+    Alignment.topLeft,
+  ];
+  final _play = FocusNode(debugLabel: 'TV mini playback');
+  VoidCallback? _detach;
+  int _corner = 0;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus());
+  }
+
+  void _focus() {
+    if (mounted && _play.context != null) _play.requestFocus();
+  }
+
+  void _attach() {
+    _detach = widget.controller?.attach(
+      focus: _focus,
+      restore: () => widget.onRestore(),
+      close: () => widget.onClose(),
+    );
+  }
+
+  @override
+  void didUpdateWidget(TelevisionMiniPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _detach?.call();
+      _attach();
+    }
+  }
+
+  @override
+  void dispose() {
+    _detach?.call();
+    _play.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: TelevisionScope.safeInsets(context),
+    child: Align(
+      alignment: _corners[_corner],
+      child: SizedBox(
+        width: 320,
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Material(
+            key: const ValueKey('tv-mini-player'),
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                VideoSurface(engine: widget.session.engine, keepScreenOn: true),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Focus(
+                    canRequestFocus: false,
+                    onFocusChange: (value) => setState(() => _focused = value),
+                    child: Opacity(
+                      opacity: _focused ? 1 : 0,
+                      child: ColoredBox(
+                        color: Colors.black87,
+                        child: IconTheme(
+                          data: const IconThemeData(color: Colors.white),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PlaybackSnapshotBuilder(
+                                  snapshots: widget.session.snapshots,
+                                  select: (s) => s.desiredPlaying,
+                                  builder: (context, snapshot) => IconButton(
+                                    focusNode: _play,
+                                    tooltip: snapshot.desiredPlaying
+                                        ? '暂停小窗'
+                                        : '播放小窗',
+                                    icon: Icon(
+                                      snapshot.desiredPlaying
+                                          ? Icons.pause
+                                          : Icons.play_arrow,
+                                    ),
+                                    onPressed: () => unawaited(
+                                      widget.session.togglePlaying(),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '移动小窗',
+                                  icon: const Icon(Icons.open_with),
+                                  onPressed: () => setState(
+                                    () => _corner =
+                                        (_corner + 1) % _corners.length,
+                                  ),
+                                ),
+                                if (widget.openPanel case final open?)
+                                  IconButton(
+                                    tooltip: '工作区',
+                                    icon: const Icon(Icons.dashboard_outlined),
+                                    onPressed: open,
+                                  ),
+                                IconButton(
+                                  tooltip: '恢复小窗',
+                                  icon: const Icon(Icons.fullscreen),
+                                  onPressed: widget.onRestore,
+                                ),
+                                IconButton(
+                                  tooltip: '关闭小窗',
+                                  icon: const Icon(Icons.close),
+                                  onPressed: widget.onClose,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class MiniPlayerActions extends InheritedWidget {
   const MiniPlayerActions({

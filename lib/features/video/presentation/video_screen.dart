@@ -12,6 +12,9 @@ import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../core/network/api_requests.dart';
+import '../../../core/presentation/television_playback_scope.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_playback_layout.dart';
 
 import '../../../shared/ui/playback_page_commands.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
@@ -392,10 +395,27 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         WidthLayoutBuilder(
           builder: (context, width) {
             final layout = ResponsiveLayoutScope.of(context);
-            final wide = width >= layout.playbackSideBySideWidth;
+            final tv = TelevisionPlaybackScope.maybeOf(context);
+            final wide = tv != null || width >= layout.playbackSideBySideWidth;
             final defaultShowInfo = !widget.autoCollapseSidebar;
-            bool showInfo() => _infoVisibilityOverride.value ?? defaultShowInfo;
-            void toggleInfo() => _infoVisibilityOverride.value = !showInfo();
+            bool showInfo() =>
+                tv?.showingDetails ??
+                _infoVisibilityOverride.value ??
+                defaultShowInfo;
+            void toggleInfo() {
+              if (tv != null) return tv.toggleDetails();
+              _infoVisibilityOverride.value = !showInfo();
+            }
+
+            void selectTab(int index) {
+              if (tv == null) return _toggleVideoDetails(index, showInfo());
+              if (!tv.showingDetails) tv.toggleDetails();
+              setState(() {
+                _queueExpanded = false;
+                _tab = index;
+              });
+            }
+
             return PlaybackPageCommands(
               castingEpisodes: castingEpisodes,
               episodePicker: transitioning || !hasEpisodes
@@ -405,6 +425,10 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                         : queuePanel(queue, close: close),
               previousPart: () => _changePart(video, selected, -1),
               nextPart: () => _changePart(video, selected, 1),
+              hasPrevious:
+                  !transitioning &&
+                  (_adjacentSource(video, selected, -1) != null ||
+                      _canPageQueue(-1)),
               hasNext:
                   !transitioning &&
                   (_adjacentSource(video, selected, 1) != null ||
@@ -427,6 +451,13 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                         return VideoBranchChoices(
                           key: ValueKey(interactiveNode),
                           choices: choices,
+                          onReplay: () {
+                            final session = _interactiveSession(
+                              interactiveNode,
+                              activePart,
+                            );
+                            if (session != null) unawaited(session.play());
+                          },
                           onChoose: (choice) => _chooseBranch(
                             interactiveNode,
                             activePart,
@@ -445,12 +476,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                       },
                     ),
               toggleInfo: toggleInfo,
-              toggleDescription: transitioning
-                  ? null
-                  : () => _toggleVideoDetails(0, showInfo()),
-              toggleComments: transitioning
-                  ? null
-                  : () => _toggleVideoDetails(1, showInfo()),
+              toggleDescription: transitioning ? null : () => selectTab(0),
+              toggleComments: transitioning ? null : () => selectTab(1),
               child: Focus(
                 child: Builder(
                   builder: (context) {
@@ -643,6 +670,16 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                           ? infoTabs
                           : queuePanel(queue, details: infoTabs),
                     );
+                    if (tv != null) {
+                      return TelevisionPlaybackLayout(
+                        scope: tv,
+                        player: KeyedSubtree(
+                          key: _playerKey,
+                          child: playerContent,
+                        ),
+                        info: info,
+                      );
+                    }
                     return PlaybackLayoutBuilder(
                       builder: (context, constraints, listening) =>
                           PlaybackLayoutSnapshot(
@@ -1170,6 +1207,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         content: const Text('关闭后，当前视频将按普通视频播放。'),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
@@ -1316,6 +1354,36 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         queue.indexOf(item.video.id) < 0 ||
         ref.read(homeRepositoryProvider).accountScope != queue.scope) {
       return;
+    }
+    if (TelevisionScope.active(context)) {
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('从稍后再看删除？'),
+          content: Text('将从当前账号的稍后再看中移除“${item.video.title}”。'),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认删除'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          confirmed != true ||
+          !WorkspaceActivity.isActive(context) ||
+          item.video.id == widget.id ||
+          _effectiveQueue?.id != queue.id ||
+          _effectiveQueue?.items.contains(item) != true ||
+          ref.read(homeRepositoryProvider).accountScope != queue.scope) {
+        return;
+      }
     }
     final operations = VideoCardInteractionScope.maybeOf(context)?.interactions;
     final synchronization = operations is VideoCardWatchLaterRemovalSync

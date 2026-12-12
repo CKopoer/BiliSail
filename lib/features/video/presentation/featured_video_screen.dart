@@ -10,6 +10,7 @@ import '../../../core/input/input_stroke.dart';
 import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/input_scope.dart';
+import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/motion_preferences.dart';
@@ -97,6 +98,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   int _direction = 1;
   bool _appVisible = true;
   bool _routeCurrent = true;
+  bool _television = false;
 
   @override
   void initState() {
@@ -216,6 +218,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _television = TelevisionPlaybackScope.maybeOf(context) != null;
     active =
         WorkspaceActivity.isActive(context) &&
         WorkspaceMediaPermission.isAllowed(context);
@@ -310,7 +313,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       _appVisible &&
       _routeCurrent &&
       !resettingPage &&
-      (widget.wide || panel == null);
+      ((widget.wide && !_television) || panel == null);
 
   bool get _canStep =>
       _canPage && !moving && (!pages.hasClients || pages.page == feed.selected);
@@ -359,7 +362,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
 
   void _toggle(_Info kind) {
     setState(() => panel = panel == kind ? null : kind);
-    if (panel != null && !widget.wide) _cancelPaging();
+    if (panel != null && (!widget.wide || _television)) _cancelPaging();
   }
 
   CommandOutcome _pageWithKey(InputStroke stroke, int direction) {
@@ -481,7 +484,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         (WindowSizePolicy.isMobile(Theme.of(context).platform)
             ? restoreBottomNavigation
             : null);
-    final wide = widget.wide;
+    final wide = _television ? widget.bounds.maxWidth >= 850 : widget.wide;
     final openPanel = panel;
     final needsNavigationFallback =
         current == null ||
@@ -550,10 +553,12 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                         key: const ValueKey('featured-info-panel'),
                         right: 0,
                         left: wide ? null : 0,
-                        top: wide ? 0 : null,
+                        top: wide || _television ? 0 : null,
                         bottom: 0,
                         width: wide ? PlaybackSplitLayout.sidebarWidth : null,
-                        height: wide ? null : widget.bounds.maxHeight * .62,
+                        height: wide || _television
+                            ? null
+                            : widget.bounds.maxHeight * .62,
                         child: _infoPanel(openPanel, current, detail),
                       ),
                   ],
@@ -651,7 +656,11 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                   inline,
                   seed: seed,
                   failed: result?.hasError == true,
-                  overlay: active && _showVideoOverlays && detail != null
+                  overlay:
+                      active &&
+                          !_television &&
+                          _showVideoOverlays &&
+                          detail != null
                       ? (opacity) => FeaturedVideoOverlay(
                           detail: detail,
                           controlsOpacity: opacity,
@@ -730,6 +739,26 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
               children: [error, overlay(const AlwaysStoppedAnimation(0.0))],
             );
     }
+    final builder = Builder(
+      builder: (context) => screen.playerBuilder(context, detail, part),
+    );
+    final author =
+        UserId.tryParse(detail.authorMid) ??
+        detail.summary.authorId ??
+        item.authorId;
+    final player = _television
+        ? TelevisionPlaybackActions(
+            blocked: panel != null,
+            previousFeatured: () => _step(-1),
+            nextFeatured: () => _step(1),
+            openAuthor: author != null && author.isValid
+                ? () => screen.onOpenUser(author)
+                : null,
+            openComments: () => _toggle(_Info.comments),
+            openDetails: () => _toggle(_Info.description),
+            child: builder,
+          )
+        : builder;
     return RecommendationPlaybackScope(
       value: seed ? screen.seedAttribution : item.recommendationPlayback,
       child: ContentLinkScope(
@@ -774,9 +803,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             toggleInfo: () => _toggle(_Info.description),
             toggleComments: () => _toggle(_Info.comments),
             hasNext: feed.hasMore || feed.selected + 1 < feed.end,
-            child: Builder(
-              builder: (context) => screen.playerBuilder(context, detail, part),
-            ),
+            child: player,
           ),
         ),
       ),
@@ -810,8 +837,29 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       children: [
         ListTile(
           title: Text(kind == _Info.comments ? '评论' : '视频信息'),
-          trailing: CloseButton(onPressed: () => setState(() => panel = null)),
+          trailing: _television
+              ? TextButton.icon(
+                  autofocus: true,
+                  onPressed: () => setState(() => panel = null),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('返回画面'),
+                )
+              : CloseButton(onPressed: () => setState(() => panel = null)),
         ),
+        if (_television &&
+            screen.onOpenDetails != null &&
+            kind == _Info.description)
+          TextButton(
+            onPressed: () {
+              final seed =
+                  refreshRevision == 0 &&
+                  feed.selected == 0 &&
+                  feed.seed != null;
+              final part = _partFor(current, result?.value, seed: seed);
+              if (part != null) _openDetails(current.id, part.cid, seed: seed);
+            },
+            child: const Text('打开完整视频'),
+          ),
         if (widget.wide) const Divider(height: 1),
         Expanded(child: _infoContent(kind, current, result)),
       ],

@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
 
 const _firstId = VideoId('BV1abc123456');
 const _secondId = VideoId('BV2abc123456');
@@ -41,6 +42,80 @@ WatchLaterQueueItem _item(int number, {int? partCount}) => WatchLaterQueueItem(
 );
 
 void main() {
+  testWidgets(
+    'TV queue picker scrolls to and focuses the current part before moving',
+    (tester) async {
+      final queue = WatchLaterQueue(
+        id: 'tv',
+        scope: 'user:7',
+        sessionEpoch: 0,
+        items: List.generate(35, _item),
+      );
+      final current = queue.items[29].video.id;
+      final selected = <(VideoId, String)>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          child: withTelevisionScope(
+            enabled: true,
+            MaterialApp(
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => FilledButton(
+                    autofocus: true,
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => Dialog(
+                        child: SizedBox(
+                          height: 280,
+                          width: 400,
+                          child: WatchLaterQueuePanel(
+                            queue: queue,
+                            current: current,
+                            currentCid: '2',
+                            expanded: true,
+                            titlesOnly: true,
+                            currentParts: const [
+                              VideoPart(
+                                cid: '1',
+                                page: 1,
+                                title: '片段一',
+                                duration: Duration(seconds: 1),
+                              ),
+                              VideoPart(
+                                cid: '2',
+                                page: 2,
+                                title: '片段二',
+                                duration: Duration(seconds: 2),
+                              ),
+                            ],
+                            onSelectPart: (id, part) =>
+                                selected.add((id, part.cid)),
+                            onToggle: () {},
+                            onSelect: (_) =>
+                                fail('Only the selected part may open'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: const Text('选集'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pressRemote(tester);
+      expect(find.text('片段二').hitTestable(), findsOneWidget);
+      expect(Focus.of(tester.element(find.text('片段二'))).hasFocus, isTrue);
+      await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+      expect(selected, isEmpty);
+      await pressRemote(tester);
+      expect(selected, [(current, '1')]);
+    },
+  );
+
   test(
     'confirmed removals change navigation while retaining the current source',
     () {

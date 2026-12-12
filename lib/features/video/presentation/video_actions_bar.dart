@@ -7,6 +7,7 @@ import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/network/api_requests.dart';
 import '../../../core/platform/passport_captcha.dart';
 import '../../../core/presentation/input_scope.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/shortcut_command.dart';
 import '../../../shared/ui/app_dialog.dart';
@@ -169,9 +170,13 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('为视频投币'),
-        content: const Text('选择本次投入的硬币数量'),
+        content: TelevisionScope.active(context)
+            ? Text('选择本次为“${widget.detail.summary.title}”投入的硬币数量。确认后将直接投币。')
+            : const Text('选择本次投入的硬币数量'),
+        scrollable: TelevisionScope.active(context),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.pop(context),
             child: const Text('取消'),
           ),
@@ -776,6 +781,7 @@ class _FavoriteDialogState extends State<_FavoriteDialog> {
     ),
     actions: [
       TextButton(
+        autofocus: TelevisionScope.active(context),
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
       ),

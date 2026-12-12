@@ -46,6 +46,7 @@ class PlaybackPageCommands extends StatelessWidget {
     required this.nextPart,
     required this.toggleInfo,
     required this.child,
+    this.hasPrevious = false,
     this.hasNext = false,
     this.onCompleted,
     this.onRelatedCompleted,
@@ -59,7 +60,7 @@ class PlaybackPageCommands extends StatelessWidget {
   final VoidCallback previousPart, nextPart, toggleInfo;
   final VoidCallback? toggleDescription, toggleComments;
   final Widget child;
-  final bool hasNext;
+  final bool hasPrevious, hasNext;
   final FutureOr<void> Function()? onCompleted,
       onRelatedCompleted,
       onLoopCompleted;

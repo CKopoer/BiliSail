@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:bili_danmaku/bili_danmaku.dart';
 
+import '../../core/presentation/television_scope.dart';
+import 'television_step_slider.dart';
+import 'television_text_field.dart';
+
 // Ordinary RGB presets from the reference palette; retain the original three
 // non-white choices so existing session selections remain directly available.
 const _colors = [
@@ -50,6 +54,29 @@ final class _DanmakuSendStylePanelState extends State<DanmakuSendStylePanel> {
   bool _valid = true;
   String get _hexValue =>
       _color.toRadixString(16).padLeft(6, '0').toUpperCase();
+
+  @override
+  void initState() {
+    super.initState();
+    _hex.addListener(_parseHex);
+  }
+
+  void _parseHex() {
+    final value = _hex.text;
+    final parsed = RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(value)
+        ? int.tryParse(value, radix: 16)
+        : null;
+    if (_valid == (parsed != null) && (parsed == null || parsed == _color)) {
+      return;
+    }
+    setState(() {
+      _valid = parsed != null;
+      if (parsed != null) {
+        _color = parsed;
+        _colorful = false;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -128,6 +155,18 @@ final class _DanmakuSendStylePanelState extends State<DanmakuSendStylePanel> {
 
   Widget _channel(String label, String name, int shift) {
     final value = (_color >> shift) & 0xff;
+    if (TelevisionScope.active(context)) {
+      return TelevisionStepSlider(
+        key: ValueKey('danmaku-send-$label'),
+        label: '$name通道',
+        value: value.toDouble(),
+        min: 0,
+        max: 255,
+        divisions: 255,
+        save: (value) =>
+            _setColor((_color & ~(0xff << shift)) | (value.round() << shift)),
+      );
+    }
     return Row(
       children: [
         Text(label),
@@ -156,6 +195,7 @@ final class _DanmakuSendStylePanelState extends State<DanmakuSendStylePanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tv = TelevisionScope.active(context);
     final modeLabel = _modes.firstWhere((entry) => entry.$1 == _mode).$2;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -184,6 +224,7 @@ final class _DanmakuSendStylePanelState extends State<DanmakuSendStylePanel> {
             children: [
               for (final (mode, label) in _modes)
                 ChoiceChip(
+                  autofocus: tv && _mode == mode,
                   label: Text(label),
                   selected: _mode == mode,
                   onSelected: (_) => setState(() => _mode = mode),
@@ -259,35 +300,33 @@ final class _DanmakuSendStylePanelState extends State<DanmakuSendStylePanel> {
             label: const Text('自定义颜色'),
           ),
           if (_custom) ...[
-            TextField(
-              key: const ValueKey('danmaku-send-hex'),
-              controller: _hex,
-              autocorrect: false,
-              enableSuggestions: false,
-              textCapitalization: TextCapitalization.characters,
-              textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp('[0-9a-fA-F]')),
-                LengthLimitingTextInputFormatter(6),
-              ],
-              decoration: InputDecoration(
-                labelText: '颜色代码',
-                prefixText: '#',
-                hintText: 'RRGGBB',
-                errorText: _valid ? null : '请输入完整的 6 位颜色代码',
+            if (tv) ...[
+              TelevisionTextField(
+                key: const ValueKey('danmaku-send-hex'),
+                controller: _hex,
+                label: '颜色代码 RRGGBB',
               ),
-              onChanged: (value) => setState(() {
-                final parsed = value.length == 6
-                    ? int.tryParse(value, radix: 16)
-                    : null;
-                _valid = parsed != null;
-                if (parsed != null) {
-                  _color = parsed;
-                  _colorful = false;
-                }
-              }),
-              onSubmitted: (_) => _apply(),
-            ),
+              if (!_valid) const Text('请输入完整的 6 位颜色代码'),
+            ] else
+              TextField(
+                key: const ValueKey('danmaku-send-hex'),
+                controller: _hex,
+                autocorrect: false,
+                enableSuggestions: false,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.done,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp('[0-9a-fA-F]')),
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                decoration: InputDecoration(
+                  labelText: '颜色代码',
+                  prefixText: '#',
+                  hintText: 'RRGGBB',
+                  errorText: _valid ? null : '请输入完整的 6 位颜色代码',
+                ),
+                onSubmitted: (_) => _apply(),
+              ),
             _channel('R', '红色', 16),
             _channel('G', '绿色', 8),
             _channel('B', '蓝色', 0),

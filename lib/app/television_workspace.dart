@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/presentation/television_grid_focus.dart';
+import '../core/presentation/television_playback_scope.dart';
 import '../core/presentation/television_scope.dart';
 import '../core/presentation/workspace_activity.dart';
 import '../shared/ui/app_dialog.dart';
@@ -14,11 +15,13 @@ class TelevisionWorkspace extends StatefulWidget {
     super.key,
     required this.tab,
     required this.openPanel,
+    required this.miniPlayer,
     required this.child,
   });
 
   final WorkspaceTab tab;
   final VoidCallback openPanel;
+  final TelevisionMiniPlayerController miniPlayer;
   final Widget child;
 
   static TelevisionWorkspaceState of(BuildContext context) =>
@@ -49,6 +52,16 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
   bool _untouched = true;
   bool _visited = false;
   bool _enabled = false;
+  bool _details = false;
+
+  bool get immersive =>
+      _enabled && (widget.tab.isPlayback || widget.tab.isFeatured);
+
+  void _toggleDetails() {
+    if (!mounted || !_active || !immersive) return;
+    setState(() => _details = !_details);
+  }
+
   int _generation = 0;
 
   WorkspaceSection get _section =>
@@ -238,7 +251,14 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
       focusNode: _root,
       canRequestFocus: false,
       onKeyEvent: _enabled ? _key : null,
-      child: widget.child,
+      child: TelevisionPlaybackScope(
+        enabled: immersive,
+        openPanel: widget.openPanel,
+        toggleDetails: _toggleDetails,
+        showingDetails: _details,
+        miniPlayer: widget.miniPlayer,
+        child: widget.child,
+      ),
     ),
   );
 
@@ -261,13 +281,16 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
 
 typedef WorkspaceChoice = ({String id, bool close});
 
-Future<WorkspaceChoice?> chooseTelevisionTab(
+enum MiniPlayerChoice { focus, restore, close }
+
+Future<Object?> chooseTelevisionTab(
   BuildContext context, {
   required List<WorkspaceTab> tabs,
   required String current,
   required bool multiple,
   required bool dual,
-}) => showAppDialog<WorkspaceChoice>(
+  required bool hasMiniPlayer,
+}) => showAppDialog<Object>(
   context: context,
   requestFocus: true,
   builder: (context) => AlertDialog(
@@ -278,6 +301,20 @@ Future<WorkspaceChoice?> chooseTelevisionTab(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (hasMiniPlayer)
+              Wrap(
+                children: [
+                  for (final choice in MiniPlayerChoice.values)
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, choice),
+                      child: Text(switch (choice) {
+                        MiniPlayerChoice.focus => '控制小窗',
+                        MiniPlayerChoice.restore => '返回主画面',
+                        MiniPlayerChoice.close => '关闭小窗',
+                      }),
+                    ),
+                ],
+              ),
             for (final tab in tabs)
               Row(
                 children: [
