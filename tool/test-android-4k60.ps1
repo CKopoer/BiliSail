@@ -28,7 +28,8 @@ try {
     if ($DebugProbe) { throw 'Debug validation requires an explicitly prepared APK' }
     & (Join-Path $PSScriptRoot 'build-android-development.ps1') -Mode Release -SkipMuxBuild:$SkipMuxBuild
     Copy-Item -LiteralPath 'build/development/android-arm64/BiliSail-test-arm64-release.apk' -Destination $normal
-    & flutter build apk --profile --target-platform android-arm64 --split-per-abi --target tool/validation/android_4k60_probe.dart $AndroidDevelopmentBuildArgument
+    & flutter build apk --profile --target-platform android-arm64 --split-per-abi --target tool/validation/android_4k60_probe.dart `
+      $AndroidDevelopmentBuildArgument "--dart-define=BILISAIL_RELEASE_VERSION=$(Get-AndroidDevelopmentVersion)"
     if ($LASTEXITCODE -ne 0) { throw 'Profile build failed' }
     Copy-Item -LiteralPath 'build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk' -Destination $profile
   }

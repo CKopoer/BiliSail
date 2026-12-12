@@ -107,6 +107,12 @@ test('native mux rotates only its own target and does not evict a useful SDK', (
   assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [2]);
 });
 
+test('Android mux keeps distinct generations for ARMv7 and ARM64, ignoring non-repository targets', () => {
+  const caches = ['armv7', 'arm64', 'arm', 'armv7', 'arm64', 'arm'].map((arch, i) =>
+    cache(i + 1, `bilisail-mux-v1-android-${arch}-${String(i).repeat(64)}`));
+  assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [1, 2]);
+});
+
 test('space reservations skip low-priority writes rather than deleting another useful family', async () => {
   const supplied = fixture([cache(1, `flutter-linux-stable-${flutterRevision}-x64-sdk`, { size_in_bytes: 8_500_000_000 })]);
   assert.equal(await prepareCacheSave({ ...supplied, key: pubPrefix + 'new', reserveBytes: 600_000_000 }), false);

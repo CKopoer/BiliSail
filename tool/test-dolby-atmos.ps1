@@ -57,7 +57,9 @@ try {
       & adb -s $DeviceId push "$dir/$name" "$deviceDir/$name"
       Assert-Exit 'Device fixture'
     }
-    & flutter build apk --profile --target-platform android-arm64 --split-per-abi --target $target "--dart-define=ATMOS_FIXTURES=$deviceDir" $AndroidDevelopmentBuildArgument
+    & flutter build apk --profile --target-platform android-arm64 --split-per-abi --target $target `
+      "--dart-define=ATMOS_FIXTURES=$deviceDir" $AndroidDevelopmentBuildArgument `
+      "--dart-define=BILISAIL_RELEASE_VERSION=$(Get-AndroidDevelopmentVersion)"
     Assert-Exit 'Fixture build'
     $apk = 'build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk'
     $fixture = Confirm-AndroidDevelopmentApk $apk 'Profile'

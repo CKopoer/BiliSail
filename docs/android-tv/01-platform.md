@@ -39,7 +39,7 @@
 
 ## B03 · 双架构构建契约
 
-建议仓库内部使用 `android-armv7` 表示新增产物，只有传给 Flutter 时转换为 `android-arm`。沿用现有 ARM64 目标名。将下列映射集中为构建脚本读取的配置或共享函数，避免通过文件名猜测架构。
+仓库内部使用 `android-armv7`，传给 Flutter 时转换为 `android-arm`。沿用现有 ARM64 目标名。[目标配置](../../tool/android-targets.json)由开发脚本、mpv、mux、SQLite 和[整包检查](../../tool/verify-android-apk.py)读取。
 
 | 项目 | ARM32 | ARM64 |
 | --- | --- | --- |
@@ -67,7 +67,16 @@
 
 ## B05 · 开发安装与升级
 
-扩展 [开发入口](../../tool/build-android-development.ps1)和[身份检查](../../tool/android-development.ps1)，保留不传参数时原有 ARM64 行为，新增显式架构参数。设备连接时读取 `ro.build.version.sdk` 与 `ro.product.cpu.abilist`，安装前拒绝不匹配的包。ARM32 新产物建议放在 `build/development/android-armv7/`，不得覆盖既有 ARM64 文件。
+[开发入口](../../tool/build-android-development.ps1)和[身份检查](../../tool/android-development.ps1)默认 ARM64 Release。`-Target android-armv7` 选择 ARM32，`-Target android-x64` 仅用于本地模拟器，三者分别保存到 `build/development/<目标>/`。安装前读取 `ro.build.version.sdk`、`ro.product.cpu.abilist`、可用时的页大小，拒绝低于 minSdk 或 ABI 不符的包，API 24–27 提示已知启动风险。跨架构沿用同一开发证书。
+
+本地电视验证可用 Android SDK 的 `system-images;android-36;android-tv;x86_64` 与 `tv_1080p` 设备配置。使用 `adb devices -l` 确认本次虚拟机编号。以下示例只针对指定测试虚拟机。
+
+```powershell
+./tool/build-android-development.ps1 -Target android-x64 -Install -DeviceId emulator-5572
+./tool/test-android-video-startup.ps1 -Target android-x64 -DeviceId emulator-5572
+```
+
+[启动测试](../../tool/test-android-video-startup.ps1)先保存普通 Release，再运行同架构 Profile 入口。它使用回环地址的合成分轨、独立临时 SQLite 文件和临时封装目录，断言指针宽度、可见视频帧、音频解码、取消与释放、数据库重开、MP4 和 MKV 输出，最后覆盖恢复普通测试版。结果保存在 `build/validation/android-video-startup[-armv7|-x64]/results.json`。虚拟设备音频解码和画面输出无法验证扬声器、HDMI 路由或实体电视解码器。
 
 开发包所有模式沿用 `dev.bilisail.bilisail.test`、BiliSail 测试版及同一开发签名。默认 Release，普通入口 `lib/main.dart`，构建不传 `--no-pub`。核对名称、包名、版本、证书、ABI 及 Release 不可调试后才执行 `adb install -r`。安装失败保留原应用。集成测试按项目约定使用 `--keep-app-running` 和普通入口恢复流程。升级验收覆盖 SQLite、凭据、下载断点、离线文件和设置。正式包名 `dev.bilisail.bilisail` 不用于开发测试。
 

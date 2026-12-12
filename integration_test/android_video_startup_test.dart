@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:bili_mux/bili_mux.dart';
 import 'package:bili_player/bili_player.dart';
+import 'package:bilisail/core/storage/app_database.dart';
+import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +26,11 @@ void main() {
     final results = <Map<String, Object?>>[];
     binding.reportData = {'startup': results};
     try {
+      const expectedBytes = int.fromEnvironment('EXPECTED_POINTER_SIZE');
+      if (expectedBytes != 0) {
+        expect(sizeOf<IntPtr>(), expectedBytes);
+        binding.reportData!['pointerBytes'] = sizeOf<IntPtr>();
+      }
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -192,5 +203,79 @@ void main() {
       await engine.dispose();
       await tester.pumpWidget(const SizedBox.shrink());
     }
+    binding.reportData!['playerDisposed'] = true;
+    await _checkStorageAndMux(base, binding.reportData!);
   });
+}
+
+// Run after startup timing. Never open or mutate the installed user's database.
+Future<void> _checkStorageAndMux(
+  String base,
+  Map<String, Object?> report,
+) async {
+  final temp = await Directory.systemTemp.createTemp('bilisail-native-');
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  try {
+    final file = File('${temp.path}/test.sqlite');
+    final writer = AppDatabase(NativeDatabase.createInBackground(file));
+    try {
+      await writer.writeSetting('native-probe', '4294967297');
+    } finally {
+      await writer.close();
+    }
+    final reader = AppDatabase(NativeDatabase.createInBackground(file));
+    try {
+      expect(await reader.readSetting('native-probe'), '4294967297');
+      report['sqliteReopened'] = true;
+    } finally {
+      await reader.close();
+    }
+    Future<File> fixture(String name) async {
+      final uri = Uri.parse('$base/$name');
+      expect(uri.host, '127.0.0.1');
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      final response = await request.close().timeout(
+        const Duration(seconds: 5),
+      );
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.contentLength, inInclusiveRange(1, 1024 * 1024));
+      final path = File('${temp.path}/$name');
+      await response
+          .timeout(const Duration(seconds: 10))
+          .pipe(path.openWrite());
+      return path;
+    }
+
+    final video = await fixture('sdr.mp4');
+    final audio = await fixture('audio.m4a');
+    final mux = NativeMuxer();
+    expect(mux.available, isTrue);
+    for (final format in MuxContainer.values) {
+      final output = File('${temp.path}/封装.${format.name}');
+      final cancellation = MuxCancellation();
+      var progress = 0.0;
+      // Wait for the worker to close its files before removing the fixture.
+      final deadline = Timer(const Duration(seconds: 20), cancellation.cancel);
+      try {
+        await mux.merge(
+          videoPath: video.path,
+          audioPath: audio.path,
+          outputPath: output.path,
+          container: format,
+          cancellation: cancellation,
+          onProgress: (value) => progress = value,
+        );
+      } finally {
+        deadline.cancel();
+      }
+      expect(progress, 1);
+      final length = await output.length();
+      expect(length, greaterThan(await video.length()));
+      report['${format.name}Bytes'] = length;
+    }
+  } finally {
+    client.close(force: true);
+    await temp.delete(recursive: true);
+  }
 }

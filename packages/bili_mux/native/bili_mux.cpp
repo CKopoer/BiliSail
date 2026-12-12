@@ -11,6 +11,12 @@
 #include <new>
 #include <string>
 
+#ifdef __ANDROID__
+#include <sys/types.h>
+static_assert(sizeof(void*) == BILI_MUX_POINTER_BYTES);
+static_assert(sizeof(off_t) == 8, "Android mux requires 64-bit file offsets");
+#endif
+
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/log.h>
@@ -33,6 +39,20 @@ enum class result : int32_t {
   success, cancelled, input, output, verification, internal, deadline
 };
 constexpr int max_packet_bytes = 64 * 1024 * 1024;
+
+// File positions are 64-bit even on ARMv7. Convert before addition so the
+// progress ratio never passes through size_t or overflows a signed byte sum.
+constexpr double combined_bytes(int64_t video, int64_t audio) {
+  return static_cast<double>(video) + static_cast<double>(audio);
+}
+
+constexpr int32_t packet_progress(int64_t video, int64_t audio, double total) {
+  return static_cast<int32_t>(
+      std::clamp(combined_bytes(video, audio) / total, 0.0, 1.0) * 9500);
+}
+
+static_assert(packet_progress(1LL << 32, 1LL << 31,
+                              combined_bytes(1LL << 33, 1LL << 32)) == 4750);
 
 class mux_error final {
  public:
@@ -210,8 +230,7 @@ void merge(bili_mux_job& job) {
       read_packet(*audio, ai, *packets[1], job)};
   const auto video_size = avio_size(video->pb);
   const auto audio_size = avio_size(audio->pb);
-  const double total_size = static_cast<double>(video_size) +
-                            static_cast<double>(audio_size);
+  const double total_size = combined_bytes(video_size, audio_size);
   while (pending[0] || pending[1]) {
     check_cancel(job);
     int track = pending[0] ? 0 : 1;
@@ -232,10 +251,8 @@ void merge(bili_mux_job& job) {
     }
     pending[track] = read_packet(*inputs[track], indices[track], packet, job);
     if (total_size > 0) {
-      const double consumed = static_cast<double>(avio_tell(video->pb)) +
-                              static_cast<double>(avio_tell(audio->pb));
-      job.progress.store(static_cast<int32_t>(
-          std::clamp(consumed / total_size, 0.0, 1.0) * 9500));
+      job.progress.store(packet_progress(avio_tell(video->pb),
+                                         avio_tell(audio->pb), total_size));
     }
   }
   if (packet_counts[0] == 0 || packet_counts[1] == 0) {

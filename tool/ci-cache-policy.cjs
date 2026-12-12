@@ -9,7 +9,7 @@ function canWriteCaches(context) {
 }
 
 function cacheFamily(key, flutterRevision) {
-  const mux = /^bilisail-mux-v1-(windows-(?:x64|arm64)|macos-(?:x64|arm64)|android-arm64|ios-arm64|linux-x64)-[a-f0-9]{64}$/.exec(key);
+  const mux = /^bilisail-mux-v1-(windows-(?:x64|arm64)|macos-(?:x64|arm64)|android-(?:armv7|arm64)|ios-arm64|linux-x64)-[a-f0-9]{64}$/.exec(key);
   if (mux) return { name: `mux-${mux[1]}` };
   const sdk = /^flutter-(linux|macos|windows)-(?:stable|main)-([a-f0-9]{40}|[\d.]+)-(x64|arm64)(?:-|$)/i.exec(key);
   if (sdk) {

@@ -15,6 +15,7 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, url2pathname, urlopen
 
 
+ANDROID_TARGETS = json.loads(Path(__file__).with_name("android-targets.json").read_text(encoding="utf-8"))
 TARGETS = {
     "windows-x64": ("sqlite3.x64.windows.dll", "sqlite3.dll"),
     "windows-arm64": ("sqlite3.arm64.windows.dll", "sqlite3.dll"),
@@ -22,7 +23,7 @@ TARGETS = {
     "macos-x64": ("libsqlite3.x64.macos.dylib", "libsqlite3.dylib"),
     "macos-arm64": ("libsqlite3.arm64.macos.dylib", "libsqlite3.dylib"),
     "ios-arm64": ("libsqlite3.arm64.ios.dylib", "libsqlite3.dylib"),
-    "android-arm64": ("libsqlite3.arm64.android.so", "libsqlite3.so"),
+    **{name: (spec["sqliteAsset"], "libsqlite3.so") for name, spec in ANDROID_TARGETS.items()},
 }
 API_ROOT = "https://api.github.com/repos/simolus3/sqlite3.dart/releases"
 MAX_BYTES = 16 * 1024 * 1024

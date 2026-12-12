@@ -62,6 +62,7 @@ try {
     & (Join-Path $PSScriptRoot 'test-android-version.ps1')
     & (Join-Path $PSScriptRoot 'test-android-signing.ps1')
     & (Join-Path $PSScriptRoot 'test-android-development.ps1')
+    Invoke-Check python @('-m', 'unittest', 'discover', '-s', 'tool', '-p', 'test_android_*.py')
     & (Join-Path $PSScriptRoot 'test-android-media-notification.ps1')
     & (Join-Path $PSScriptRoot 'test-windows-installers.ps1')
     & (Join-Path $PSScriptRoot 'test-windows-architecture.ps1')

@@ -1,3 +1,7 @@
+import groovy.json.JsonSlurperClassic
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
 group = 'dev.bilisail.mux'
 version = '0.1.0'
 
@@ -7,29 +11,87 @@ android {
     namespace = 'dev.bilisail.mux'
     compileSdk = 36
     defaultConfig { minSdk = 24 }
-    sourceSets {
-        main.jniLibs.srcDirs = ['src/main/jniLibs']
-        main.assets.srcDirs = ['src/main/assets']
-    }
 }
 
-tasks.register('prepareMuxAssets', Copy) {
-    def nativeRoot = file('../native/prebuilt/android-arm64')
-    from(nativeRoot) {
-        include 'libbili_mux.so'
-        into 'jniLibs/arm64-v8a'
-    }
-    from(nativeRoot) {
-        include 'COPYING.LGPLv2.1', 'source.txt', 'configure.log'
-        into 'assets/bili_mux'
-    }
-    into layout.buildDirectory.dir('mux-assets')
-    doFirst {
-        if (!new File(nativeRoot, 'libbili_mux.so').isFile()) {
-            throw new GradleException('Build the MP4 component first: pwsh -File tool/build-download-mux.ps1 -Target android-arm64 -AndroidNdk <NDK 28.2.13676358>')
+// Resolve relative to the plugin, independent of the consuming app's root.
+def targets = new JsonSlurperClassic().parse(file('../../../tool/android-targets.json'))
+def platforms = providers.gradleProperty('target-platform').getOrElse('android-arm64').split(',')
+def isDevelopmentBuild = providers.gradleProperty('bilisailDevelopmentBuild').getOrElse('false') == 'true'
+def legacyX86 = platforms.contains('android-x86')
+def selected = platforms.findAll { it != 'android-x86' }.collect { platform ->
+    def entry = targets.find { it.value.flutterTarget == platform }
+    if (!entry) throw new GradleException("Unsupported mux Android platform: ${platform}")
+    [target: entry.key, spec: entry.value, root: file("../native/prebuilt/${entry.key}")]
+}.unique { it.target }
+
+def notices = ['COPYING.LGPLv2.1', 'source.txt', 'configure.log']
+def buildScript = file('../tool/build.sh')
+def license = file('../LICENSE-FFmpeg.txt')
+// Sync skips its actions for NO-SOURCE. Validate separately, even when the
+// entire prebuilt directory is missing or a previous variant is up to date.
+def checkMux = tasks.register('verifyMuxInputs') {
+    doLast {
+        def script = buildScript.getText('UTF-8')
+        def version = (script =~ /(?m)^version=(n[0-9.]+)\r?$/)[0][1]
+        def hash = (script =~ /(?m)^archive_sha=([a-f0-9]{64})\r?$/)[0][1]
+        selected.each { item ->
+            def spec = item.spec
+            (notices + 'libbili_mux.so').each { name ->
+                def input = new File(item.root, name)
+                if (!input.isFile() || !input.length()) {
+                    throw new GradleException("Missing ${name}. Run pwsh -File tool/build-download-mux.ps1 -Target ${item.target}")
+                }
+            }
+            def header = new File(item.root, 'libbili_mux.so').withInputStream { it.readNBytes(20) }
+            def elf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (header.length < 20 || elf.getInt(0) != 0x464c457f ||
+                    header[4] != spec.elfClass || header[5] != 1 ||
+                    elf.getShort(16) != 3 || elf.getShort(18) != spec.elfMachine) {
+                throw new GradleException("Wrong mux ELF for ${item.target}")
+            }
+            def arch = spec.ffmpegArch == 'x86_64' ? 'x86' : spec.ffmpegArch
+            if (!(new File(item.root, 'configure.log').text =~ /(?m)^ARCH\s+${arch}\s/) ||
+                    new File(item.root, 'source.txt').text.trim() != "${version} ${hash}" ||
+                    new File(item.root, 'COPYING.LGPLv2.1').text.normalize() != license.text.normalize()) {
+                throw new GradleException("Wrong mux configuration, source or license for ${item.target}")
+            }
         }
     }
 }
-android.sourceSets.main.jniLibs.srcDirs = [layout.buildDirectory.dir('mux-assets/jniLibs')]
-android.sourceSets.main.assets.srcDirs = [layout.buildDirectory.dir('mux-assets/assets')]
-tasks.named('preBuild').configure { dependsOn 'prepareMuxAssets' }
+
+android.buildTypes.configureEach { type ->
+    def variant = type.name
+    // Existing x86 emulator diagnostics can run without a native mux.
+    // Never ship an APK with a requested architecture silently omitted.
+    if (legacyX86 || (!isDevelopmentBuild && selected.any { it.spec.developmentOnly })) {
+        tasks.matching { it.name == "pre${variant.capitalize()}Build" }.configureEach {
+            doFirst {
+                if (variant == 'release') throw new GradleException("Unsupported release mux target: ${platforms.join(',')}")
+                if (legacyX86) logger.warn("No native mux for android-x86")
+            }
+        }
+        if (!selected) return
+    }
+    def output = layout.buildDirectory.dir("mux-assets/${variant}")
+    def prepare = tasks.register("prepare${variant.capitalize()}MuxAssets", Sync) {
+        dependsOn checkMux
+        into output
+        selected.each { item ->
+            from(item.root) {
+                include 'libbili_mux.so'
+                into "jniLibs/${item.spec.abi}"
+            }
+            from(item.root) {
+                include notices
+                into "assets/bili_mux/${item.spec.abi}"
+            }
+        }
+    }
+    android.sourceSets.named(variant).configure {
+        jniLibs.srcDir(output.get().dir('jniLibs').asFile)
+        assets.srcDir(output.get().dir('assets').asFile)
+    }
+    tasks.matching { it.name == "pre${variant.capitalize()}Build" }.configureEach {
+        dependsOn prepare
+    }
+}

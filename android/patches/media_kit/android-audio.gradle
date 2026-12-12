@@ -1,18 +1,36 @@
 // Compile once per ABI and recipe. Flutter supplies the remaining Native Assets
 // (including the event loop and JNI helper) in the same staging task.
 def recipe = rootProject.file('native/mpv')
-def abis = ['android-arm64': 'arm64-v8a', 'android-arm': 'armeabi-v7a',
-            'android-x64': 'x86_64', 'android-x86': 'x86']
-def builds = abis.collectEntries { platform, abi ->
+def targetFile = rootProject.file('../tool/android-targets.json')
+def targets = new groovy.json.JsonSlurper().parse(targetFile).values().collectEntries {
+    [(it.flutterTarget): it]
+}
+// Keep the legacy Flutter x86 mapping outside the packaging matrix.
+targets['android-x86'] = [abi: 'x86', mpvArch: 'x86', elfClass: 1, elfMachine: 3]
+def builds = targets.collectEntries { platform, target ->
+    def abi = target.abi
     def output = layout.buildDirectory.dir("bilisail-mpv/${abi}")
     def build = tasks.register("buildBilisailMpv${abi.replace('-', '').capitalize()}", Exec) {
         inputs.dir(recipe).withPropertyName('sourceRecipe')
         inputs.property('abi', abi)
+        inputs.property('mpvArch', target.mpvArch)
         outputs.file(output.map { it.file('libmpv.so') })
         commandLine 'docker', 'buildx', 'build', '--platform', 'linux/amd64',
-            '--build-arg', "ABI=${abi}", '--output', "type=local,dest=${output.get().asFile}", recipe
+            '--build-arg', "ABI=${abi}", '--build-arg', "MPV_ARCH=${target.mpvArch}",
+            '--output', "type=local,dest=${output.get().asFile}", recipe
     }
     [(platform): build]
+}
+
+def checkMpv = { File file, target ->
+    def header = file.withInputStream { it.readNBytes(20) }
+    def elf = java.nio.ByteBuffer.wrap(header)
+    if (header.length != 20 || elf.getInt(0) != 0x7f454c46 ||
+        header[4] != target.elfClass || header[5] != 1 ||
+        elf.order(java.nio.ByteOrder.LITTLE_ENDIAN).getShort(16) != 3 ||
+        elf.getShort(18) != target.elfMachine) {
+        throw new GradleException("Expected ${target.abi} libmpv ELF shared library: ${file}")
+    }
 }
 
 tasks.matching { it.name.startsWith('copyJniLibsflutterBuild') }.configureEach { stage ->
@@ -24,13 +42,17 @@ tasks.matching { it.name.startsWith('copyJniLibsflutterBuild') }.configureEach {
         }
     }
     stage.inputs.files(selected).withPropertyName('bilisailMpvLibraries')
+    stage.inputs.file(targetFile).withPropertyName('bilisailAndroidTargets')
     stage.dependsOn(selected)
     stage.doLast {
         stage.targetPlatforms.get().each { platform ->
-            def abi = abis[platform]
+            def target = targets[platform]
+            def abi = target.abi
             def bundled = stage.destinationDir.file("${abi}/libmpv.so").get().asFile
             if (!bundled.isFile()) throw new GradleException("Flutter did not stage libmpv for ${abi}")
             def patched = builds[platform].get().outputs.files.singleFile
+            checkMpv(bundled, target)
+            checkMpv(patched, target)
             java.nio.file.Files.copy(patched.toPath(), bundled.toPath(),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }

@@ -25,9 +25,9 @@ RUN bash -e include/download-deps.sh && bash -e patch.sh && cp flavors/default.s
 COPY opensles-performance.patch audio-route-recovery.patch audiotrack-performance.patch /tmp/
 RUN git -C deps/mpv apply /tmp/opensles-performance.patch /tmp/audio-route-recovery.patch /tmp/audiotrack-performance.patch
 ARG ABI
-RUN case "$ABI" in arm64-v8a) arch=arm64 ;; armeabi-v7a) arch=armv7l ;; \
-      x86|x86_64) arch="$ABI" ;; *) exit 1 ;; esac && \
-    bash -e build.sh --arch "$arch" && mkdir /result && cp -L "prefix/$ABI/lib/libmpv.so" /result/
+ARG MPV_ARCH
+RUN test -n "$ABI" && test -n "$MPV_ARCH" && \
+    bash -e build.sh --arch "$MPV_ARCH" && mkdir /result && cp -L "prefix/$ABI/lib/libmpv.so" /result/
 
 FROM scratch
 COPY --from=builder /result/ /

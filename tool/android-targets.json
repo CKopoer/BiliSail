@@ -1,0 +1,36 @@
+{
+  "android-armv7": {
+    "flutterTarget": "android-arm",
+    "abi": "armeabi-v7a",
+    "mpvArch": "armv7l",
+    "ffmpegArch": "arm",
+    "clangTarget": "armv7a-linux-androideabi24",
+    "elfClass": 1,
+    "elfMachine": 40,
+    "sqliteAsset": "libsqlite3.arm.android.so",
+    "buildName": "armv7"
+  },
+  "android-arm64": {
+    "flutterTarget": "android-arm64",
+    "abi": "arm64-v8a",
+    "mpvArch": "arm64",
+    "ffmpegArch": "aarch64",
+    "clangTarget": "aarch64-linux-android24",
+    "elfClass": 2,
+    "elfMachine": 183,
+    "sqliteAsset": "libsqlite3.arm64.android.so",
+    "buildName": "arm64"
+  },
+  "android-x64": {
+    "flutterTarget": "android-x64",
+    "abi": "x86_64",
+    "mpvArch": "x86_64",
+    "ffmpegArch": "x86_64",
+    "clangTarget": "x86_64-linux-android24",
+    "elfClass": 2,
+    "elfMachine": 62,
+    "sqliteAsset": "libsqlite3.x64.android.so",
+    "buildName": "x64",
+    "developmentOnly": true
+  }
+}

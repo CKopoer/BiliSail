@@ -3,35 +3,30 @@ param(
   [string]$Mode = 'Release',
   [switch]$Install,
   [string]$DeviceId,
-  [switch]$SkipMuxBuild
+  [switch]$SkipMuxBuild,
+  [ValidateSet('android-arm64', 'android-armv7', 'android-x64')]
+  [string]$Target = 'android-arm64'
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'android-development.ps1')
-. (Join-Path $PSScriptRoot 'android-signing.ps1')
-. (Join-Path $PSScriptRoot 'android-version.ps1')
 . (Join-Path $PSScriptRoot 'android-media-notification.ps1')
 if ($Install -and [string]::IsNullOrWhiteSpace($DeviceId)) { throw '-Install requires an explicit -DeviceId.' }
+$platform = Get-AndroidTarget $Target
 
 Push-Location $repoRoot
 $previousSdk = $env:ANDROID_HOME
 $powerState = $null
 try {
-  if (!$env:ANDROID_HOME -and !$env:ANDROID_SDK_ROOT) {
-    $env:ANDROID_HOME = Split-Path (Split-Path (Get-Command adb -ErrorAction Stop).Source)
-  }
+  $env:ANDROID_HOME = Get-AndroidDevelopmentSdk
   if ($Install) {
     & adb -s $DeviceId get-state
     if ($LASTEXITCODE -ne 0) { throw 'The selected Android device is not available.' }
-    $powerState = (& adb -s $DeviceId shell settings get global stay_on_while_plugged_in).Trim()
-    & adb -s $DeviceId shell svc power stayon usb
-    & adb -s $DeviceId shell input keyevent KEYCODE_WAKEUP
   }
-  if (!$SkipMuxBuild) { & (Join-Path $PSScriptRoot 'build-download-mux.ps1') -Target android-arm64 }
-  $version = (Select-String -LiteralPath 'pubspec.yaml' -Pattern '^version:\s*(\S+)\s*$').Matches.Groups[1].Value
-  $expectedCode = Get-AndroidVersionCode $version
+  if (!$SkipMuxBuild) { & (Join-Path $PSScriptRoot 'build-download-mux.ps1') -Target $Target }
+  $version = Get-AndroidDevelopmentVersion
   $buildMode = $Mode.ToLowerInvariant()
-  $buildArgs = @('build', 'apk', "--$buildMode", '--target-platform', 'android-arm64', '--split-per-abi',
+  $buildArgs = @('build', 'apk', "--$buildMode", '--target-platform', $platform.flutterTarget, '--split-per-abi',
     '--target', 'lib/main.dart', $AndroidDevelopmentBuildArgument,
     "--dart-define=BILISAIL_RELEASE_VERSION=$version")
   # Flutter also skips plugin-registrant regeneration with --no-pub.
@@ -39,40 +34,33 @@ try {
   & flutter @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'Development APK build failed.' }
 
-  $output = Join-Path $repoRoot 'build/development/android-arm64'
+  $apk = Join-Path $repoRoot "build/app/outputs/flutter-apk/app-$($platform.abi)-$buildMode.apk"
+  $identity = Confirm-AndroidDevelopmentApk $apk $Mode $Target
+  Confirm-AndroidMediaNotificationResources $apk (Get-AndroidDevelopmentAapt)
+  $certificate = Confirm-AndroidDevelopmentSigning $apk -AllowFirstBuild
+  & python (Join-Path $PSScriptRoot 'verify-android-apk.py') --apk $apk --target $Target --sdk $env:ANDROID_HOME --mode $buildMode --check-staging
+  if ($LASTEXITCODE -ne 0) { throw 'Development APK native verification failed.' }
+
+  # Keep the previous verified APK available to restore after fixture runs.
+  $output = Join-Path $repoRoot "build/development/$Target"
   New-Item -ItemType Directory -Force -Path $output | Out-Null
-  $package = Join-Path $output "BiliSail-test-arm64-$buildMode.apk"
-  Copy-Item -LiteralPath "build/app/outputs/flutter-apk/app-arm64-v8a-$buildMode.apk" -Destination $package
-  $identity = Confirm-AndroidDevelopmentApk $package $Mode
-  Confirm-AndroidMediaNotificationResources $package (Get-AndroidDevelopmentAapt)
-  if ($identity.VersionCode -ne $expectedCode -or $identity.VersionName -cne $version.Split('+')[0]) {
-    throw 'Development APK version does not match pubspec.yaml.'
-  }
-  $archive = [System.IO.Compression.ZipFile]::OpenRead($package)
-  try {
-    $abis = @($archive.Entries.FullName | Where-Object { $_ -match '^lib/' } |
-      ForEach-Object { $_.Split('/')[1] } | Sort-Object -Unique)
-    if ($abis.Count -ne 1 -or $abis[0] -cne 'arm64-v8a') { throw 'Development APK has unexpected ABIs.' }
-    if ($Mode -eq 'Release' -and
-        (!$archive.GetEntry('lib/arm64-v8a/libapp.so') -or $archive.GetEntry('assets/flutter_assets/kernel_blob.bin'))) {
-      throw 'Development Release must contain an AOT application, not a debug kernel.'
-    }
-  } finally { $archive.Dispose() }
-  $certificate = Confirm-AndroidApkSigning $package ([pscustomobject]@{ Signing = 'temporary-debug-key' })
+  $package = Join-Path $output "BiliSail-test-$($platform.buildName)-$buildMode.apk"
+  Copy-Item -LiteralPath $apk -Destination $package
   $pin = Join-Path $output 'signing-certificate.sha256'
-  if ((Test-Path -LiteralPath $pin) -and (Get-Content -LiteralPath $pin -Raw).Trim() -cne $certificate) {
-    throw 'Development signing identity changed. Preserve the old key and installed data.'
-  }
   Set-Content -LiteralPath $pin -Value $certificate -Encoding utf8
   $sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
   Set-Content -LiteralPath "$package.sha256" -Value $sha256 -Encoding utf8
   [pscustomobject]@{
     PackageId = $identity.PackageId; DisplayName = $identity.DisplayName
     Version = $version; VersionCode = $identity.VersionCode; Mode = $Mode
+    Target = $Target; Abi = $identity.Abi; MinSdk = $identity.MinSdk
     Signing = 'local-development-debug-key'; CertificateSha256 = $certificate; Sha256 = $sha256
   } | ConvertTo-Json | Set-Content -LiteralPath "$package.json" -Encoding utf8
   if ($Install) {
-    Install-AndroidDevelopmentApk $DeviceId $package $Mode
+    Install-AndroidDevelopmentApk $DeviceId $package $Mode $Target
+    $powerState = (& adb -s $DeviceId shell settings get global stay_on_while_plugged_in).Trim()
+    & adb -s $DeviceId shell svc power stayon usb
+    & adb -s $DeviceId shell input keyevent KEYCODE_WAKEUP
     & adb -s $DeviceId shell am start -n "$AndroidDevelopmentPackageId/dev.bilisail.bilisail.MainActivity"
     if ($LASTEXITCODE -ne 0) { throw 'Development APK installed but launch failed.' }
   }

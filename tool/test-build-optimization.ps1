@@ -14,6 +14,7 @@ try {
   $native = Join-Path $source 'packages/bili_mux/native'
   New-Item -ItemType Directory -Path $native -Force | Out-Null
   foreach ($path in @('packages/bili_mux/tool/build.sh', 'packages/bili_mux/tool/package-apple-framework.sh',
+      'tool/android-targets.json', 'tool/android-targets.ps1', 'packages/bili_mux/LICENSE-FFmpeg.txt',
       'tool/build-download-mux.ps1', 'tool/mux-cache.ps1', 'packages/bili_mux/native/bili_mux.cpp')) {
     $file = Join-Path $source $path
     New-Item -ItemType Directory -Path (Split-Path $file -Parent) -Force | Out-Null
@@ -29,13 +30,17 @@ try {
   }
   [IO.File]::WriteAllText((Join-Path $native 'bili_mux.cpp'), 'source-v2')
   if ((Get-MuxCacheIdentity $source 'linux-x64' 'compiler-v1/sdk-v1') -ceq $identity) { throw 'Native source changes did not invalidate mux.' }
+  $armIdentity = Get-MuxCacheIdentity $source 'android-armv7' 'compiler-v1/sdk-v1'
+  if ((Get-MuxCacheIdentity $source 'android-arm64' 'compiler-v1/sdk-v1') -ceq $armIdentity) { throw 'Android mux targets share a cache key.' }
+  [IO.File]::WriteAllText((Join-Path $source 'tool/android-targets.json'), 'mapping-v2')
+  if ((Get-MuxCacheIdentity $source 'android-armv7' 'compiler-v1/sdk-v1') -ceq $armIdentity) { throw 'Changed Android ABI mapping reused an old mux key.' }
 
   $snapshot = Join-Path $native 'prebuilt/linux-x64'
   New-Item -ItemType Directory -Path $snapshot -Force | Out-Null
   foreach ($name in @('configure.log', 'COPYING.LGPLv2.1', 'source.txt')) { [IO.File]::WriteAllText((Join-Path $snapshot $name), $name) }
   $elf = [byte[]]::new(24)
   [BitConverter]::GetBytes([uint32]0x464c457f).CopyTo($elf, 0)
-  $elf[4] = 2; $elf[5] = 1
+  $elf[4] = 2; $elf[5] = 1; $elf[16] = 3
   [BitConverter]::GetBytes([uint16]62).CopyTo($elf, 18)
   $binary = Join-Path $snapshot 'libbili_mux.so'
   [IO.File]::WriteAllBytes($binary, $elf)
@@ -62,7 +67,7 @@ try {
   Clear-MuxSnapshot $source 'linux-x64'
   if (Test-Path -LiteralPath $snapshot) { throw 'Invalid snapshot was not removed.' }
 
-  foreach ($target in @('windows-x64', 'windows-arm64', 'linux-x64', 'android-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64')) {
+  foreach ($target in @('windows-x64', 'windows-arm64', 'linux-x64', 'android-armv7', 'android-arm64', 'android-x64', 'macos-arm64', 'macos-x64', 'ios-arm64')) {
     $directory = Join-Path $testRoot "formats/$target"
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
     foreach ($name in @('configure.log', 'COPYING.LGPLv2.1', 'source.txt')) { [IO.File]::WriteAllText((Join-Path $directory $name), $name) }
@@ -87,14 +92,46 @@ try {
     } else {
       $bytes = [byte[]]::new(24)
       [BitConverter]::GetBytes([uint32]0x464c457f).CopyTo($bytes, 0)
-      $bytes[4] = 2; $bytes[5] = 1
-      $machine = if ($isX64) { 62 } else { 183 }
+      $bytes[4] = if ($target -eq 'android-armv7') { 1 } else { 2 }
+      $bytes[5] = 1; $bytes[16] = 3
+      $machine = if ($isX64) { 62 } elseif ($target -eq 'android-armv7') { 40 } else { 183 }
       [BitConverter]::GetBytes([uint16]$machine).CopyTo($bytes, 18)
       $binaryName = 'libbili_mux.so'
+      if ($target.StartsWith('android-')) {
+        $arch = if ($isX64) { 'x86' } elseif ($target -eq 'android-armv7') { 'arm' } else { 'aarch64' }
+        [IO.File]::WriteAllText((Join-Path $directory 'configure.log'), "ARCH   $arch (generic)")
+        [IO.File]::WriteAllText((Join-Path $directory 'source.txt'), 'n9.0.2 6e374ed621e48faa40639307dff48ba6fe574a509977956d2cce9669b7cc27e9')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../packages/bili_mux/LICENSE-FFmpeg.txt') -Destination (Join-Path $directory 'COPYING.LGPLv2.1')
+      }
     }
     [IO.File]::WriteAllBytes((Join-Path $directory $binaryName), $bytes)
     if (!(Write-MuxSnapshot $directory $target $identity)) { throw "Could not seal $target fixture." }
     Confirm-MuxSnapshot $directory $target $identity
+    if ($target -eq 'android-x64') {
+      Assert-BuildRejected { Confirm-MuxBinary (Join-Path $directory $binaryName) 'android-arm64' } 'ELF architecture mismatch'
+    }
+    if ($target -eq 'android-armv7') {
+      Assert-BuildRejected { Confirm-MuxSnapshot $directory 'android-arm64' $identity } 'identity mismatch'
+      Assert-BuildRejected { Confirm-MuxSnapshot $directory $target ('f' * 64) } 'identity mismatch'
+      Assert-BuildRejected { Confirm-MuxBinary (Join-Path $directory $binaryName) 'android-arm' } 'Unsupported Android target'
+      foreach ($bad in @(@(2, 40), @(1, 183), @(2, 183))) {
+        $bytes[4] = $bad[0]; $bytes[18] = $bad[1]
+        [IO.File]::WriteAllBytes((Join-Path $directory $binaryName), $bytes)
+        Assert-BuildRejected { Write-MuxSnapshot $directory $target $identity } 'ELF architecture mismatch'
+      }
+      $bytes[4] = 1; $bytes[18] = 40
+      [IO.File]::WriteAllBytes((Join-Path $directory $binaryName), $bytes)
+      foreach ($invalid in @(@('source.txt', 'source pin mismatch'), @('COPYING.LGPLv2.1', 'license mismatch'),
+          @('configure.log', 'FFmpeg architecture mismatch'))) {
+        $file = Join-Path $directory $invalid[0]
+        $saved = [IO.File]::ReadAllBytes($file)
+        [IO.File]::WriteAllText($file, 'invalid')
+        Assert-BuildRejected { Write-MuxSnapshot $directory $target $identity } $invalid[1]
+        Remove-Item -LiteralPath $file
+        Assert-BuildRejected { Write-MuxSnapshot $directory $target $identity } "missing $($invalid[0])"
+        [IO.File]::WriteAllBytes($file, $saved)
+      }
+    }
   }
 
   $script:BuildTimingFile = Join-Path $testRoot 'timings.json'
@@ -128,7 +165,7 @@ try {
   }
   $mergedArchives = Join-Path $testRoot 'release-assets'
   New-Item -ItemType Directory -Path $mergedArchives | Out-Null
-  $archiveTargets = @('android-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')
+  $archiveTargets = @('android-armv7', 'android-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')
   Push-Location $source
   try {
     foreach ($archiveTarget in $archiveTargets) {
@@ -150,6 +187,9 @@ try {
         }
         $archive = [IO.Compression.ZipFile]::OpenRead($files[0].FullName)
         try {
+          foreach ($dependency in @('android-targets.json', 'android-targets.ps1', 'windows-architecture.ps1')) {
+            if (!$archive.GetEntry("tool/$dependency")) { throw "Mux source archive missing $dependency." }
+          }
           $reader = [IO.StreamReader]::new($archive.GetEntry('configure.log').Open())
           try {
             if ($reader.ReadToEnd() -cne $Target) { throw 'Mux archive contains another target configuration.' }

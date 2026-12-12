@@ -260,6 +260,8 @@ try {
     Copy-Item -LiteralPath 'build/download_mux/n9.0.2.tar.gz' -Destination $ffmpegSources
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-download-mux.ps1') -Destination $buildToolSources
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mux-cache.ps1'), (Join-Path $PSScriptRoot 'mux-source.ps1'),
+      (Join-Path $PSScriptRoot 'android-targets.ps1'), (Join-Path $PSScriptRoot 'android-targets.json'),
+      (Join-Path $PSScriptRoot 'windows-architecture.ps1'),
       (Join-Path $PSScriptRoot 'windows-mux-toolchain.ps1'), (Join-Path $PSScriptRoot 'windows-mux-toolchains.json') -Destination $buildToolSources
     Copy-Item -LiteralPath "packages/bili_mux/native/prebuilt/$Target/configure.log" -Destination $muxSources
     if ($isWindowsTarget -and (Test-Path -LiteralPath "packages/bili_mux/native/prebuilt/$Target/toolchain.txt")) {

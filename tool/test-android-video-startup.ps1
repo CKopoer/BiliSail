@@ -3,16 +3,18 @@ param(
   [switch]$AllowStartupFlash,
   [switch]$SkipMuxBuild,
   [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')]
-  [string]$OutputName = 'android-video-startup'
+  [string]$OutputName = 'android-video-startup',
+  [ValidateSet('android-arm64', 'android-armv7', 'android-x64')]
+  [string]$Target = 'android-arm64'
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'android-development.ps1')
-. (Join-Path $PSScriptRoot 'android-signing.ps1')
-
+$platform = Get-AndroidTarget $Target
+if ($Target -ne 'android-arm64') { $OutputName += "-$($platform.buildName)" }
 $output = Join-Path $repoRoot ('build/validation/' + $OutputName)
 
-$normalApk = Join-Path $repoRoot 'build/development/android-arm64/BiliSail-test-arm64-release.apk'
+$normalApk = Join-Path $repoRoot "build/development/$Target/BiliSail-test-$($platform.buildName)-release.apk"
 $previousSdk = $env:ANDROID_HOME
 $previousOutput = $env:STARTUP_OUTPUT
 $power = $null
@@ -22,18 +24,17 @@ $reversed = $false
 $fixtureInstalled = $false
 Push-Location $repoRoot
 try {
-  if (!$env:ANDROID_HOME -and !$env:ANDROID_SDK_ROOT) {
-    $env:ANDROID_HOME = Split-Path (Split-Path (Get-Command adb -ErrorAction Stop).Source)
-  }
+  $env:ANDROID_HOME = Get-AndroidDevelopmentSdk
   & adb -s $DeviceId get-state
   if ($LASTEXITCODE -ne 0) { throw 'The selected Android device is unavailable.' }
   New-Item -ItemType Directory -Force -Path $output | Out-Null
   # Always preserve a fresh ordinary Release before installing a fixture entry.
-  & (Join-Path $PSScriptRoot 'build-android-development.ps1') -Mode Release -SkipMuxBuild:$SkipMuxBuild
+  & (Join-Path $PSScriptRoot 'build-android-development.ps1') -Target $Target -Mode Release -SkipMuxBuild:$SkipMuxBuild
   $restoreApk = Join-Path $output 'ordinary-release.apk'
   Copy-Item -LiteralPath $normalApk -Destination $restoreApk
-  $normalIdentity = Confirm-AndroidDevelopmentApk $restoreApk 'Release'
-  $expectedCert = (Get-Content -LiteralPath 'build/development/android-arm64/signing-certificate.sha256' -Raw).Trim()
+  $normalIdentity = Confirm-AndroidDevelopmentApk $restoreApk 'Release' $Target
+  Confirm-AndroidDevelopmentDevice $DeviceId $normalIdentity
+  $expectedCert = Confirm-AndroidDevelopmentSigning $restoreApk
   $installedPath = (& adb -s $DeviceId shell pm path $AndroidDevelopmentPackageId) |
     Where-Object { $_ -match '^package:.*base\.apk$' } | Select-Object -First 1
   if ($installedPath) {
@@ -54,13 +55,21 @@ try {
     Start-Sleep -Milliseconds 100
   }
   $port = (Get-Content -LiteralPath $serverState -Raw | ConvertFrom-Json).port
-  & flutter build apk --profile --target-platform android-arm64 --split-per-abi --target integration_test/android_video_startup_test.dart "--dart-define=STARTUP_FIXTURE_BASE=http://127.0.0.1:$port" "--dart-define=ALLOW_STARTUP_FLASH=$($AllowStartupFlash.IsPresent.ToString().ToLowerInvariant())" $AndroidDevelopmentBuildArgument
+  $buildArgs = @('build', 'apk', '--profile', '--target-platform', $platform.flutterTarget, '--split-per-abi',
+    '--target', 'integration_test/android_video_startup_test.dart', $AndroidDevelopmentBuildArgument,
+    "--dart-define=BILISAIL_RELEASE_VERSION=$(Get-AndroidDevelopmentVersion)",
+    "--dart-define=EXPECTED_POINTER_SIZE=$([int]$platform.elfClass * 4)",
+    "--dart-define=STARTUP_FIXTURE_BASE=http://127.0.0.1:$port",
+    "--dart-define=ALLOW_STARTUP_FLASH=$($AllowStartupFlash.IsPresent.ToString().ToLowerInvariant())")
+  & flutter @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'Video startup test APK build failed.' }
   $apk = Join-Path $output 'video-startup-profile.apk'
-  Copy-Item -LiteralPath 'build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk' -Destination $apk
+  Copy-Item -LiteralPath "build/app/outputs/flutter-apk/app-$($platform.abi)-profile.apk" -Destination $apk
+  & python (Join-Path $PSScriptRoot 'verify-android-apk.py') --apk $apk --sdk $env:ANDROID_HOME --target $Target --mode profile --check-staging
+  if ($LASTEXITCODE -ne 0) { throw 'Invalid native libraries in startup test APK.' }
   $cert = Confirm-AndroidApkSigning $apk ([pscustomobject]@{ Signing = 'temporary-debug-key' })
   if ($cert -cne $expectedCert) { throw 'Test and ordinary APK signatures differ.' }
-  $testIdentity = Confirm-AndroidDevelopmentApk $apk 'Profile'
+  $testIdentity = Confirm-AndroidDevelopmentApk $apk 'Profile' $Target
   if ($testIdentity.VersionCode -ne $normalIdentity.VersionCode -or $testIdentity.VersionName -cne $normalIdentity.VersionName) {
     throw 'Test and preserved ordinary APK versions differ. Installation was cancelled.'
   }
@@ -73,7 +82,7 @@ try {
   & adb -s $DeviceId reverse --no-rebind "tcp:$port" "tcp:$port"
   if ($LASTEXITCODE -ne 0) { throw 'Could not establish the local fixture tunnel.' }
   $reversed = $true
-  Install-AndroidDevelopmentApk $DeviceId $apk 'Profile'
+  Install-AndroidDevelopmentApk $DeviceId $apk 'Profile' $Target
   $fixtureInstalled = $true
   $env:STARTUP_OUTPUT = $output
   & flutter drive --profile --no-pub --keep-app-running -d $DeviceId --driver tool/validation/video_startup_driver.dart --use-application-binary $apk
@@ -86,7 +95,7 @@ try {
 } finally {
   try {
     if ($fixtureInstalled) {
-      Install-AndroidDevelopmentApk $DeviceId $restoreApk 'Release'
+      Install-AndroidDevelopmentApk $DeviceId $restoreApk 'Release' $Target
       & adb -s $DeviceId shell am force-stop $AndroidDevelopmentPackageId
       & adb -s $DeviceId shell am start -n "$AndroidDevelopmentPackageId/dev.bilisail.bilisail.MainActivity"
       if ($LASTEXITCODE -ne 0) { throw 'Ordinary Release restoration launch failed.' }

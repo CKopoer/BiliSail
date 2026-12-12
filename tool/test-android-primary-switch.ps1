@@ -44,6 +44,7 @@ try {
     'build', 'apk', '--profile', '--target-platform', 'android-arm64', '--split-per-abi',
     '--target', $target,
     "--dart-define=SWITCH_LABEL=$Label",
+    "--dart-define=BILISAIL_RELEASE_VERSION=$(Get-AndroidDevelopmentVersion)",
     $AndroidDevelopmentBuildArgument
   )
   $apk = Join-Path $repoRoot "build/validation/$Scenario-$Label.apk"

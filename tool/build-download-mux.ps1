@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('windows-x64', 'windows-arm64', 'android-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')][string]$Target,
+  [Parameter(Mandatory)][ValidateSet('windows-x64', 'windows-arm64', 'android-armv7', 'android-arm64', 'android-x64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')][string]$Target,
   [string]$MsysRoot = $(if ($env:BILI_MUX_MSYS_ROOT) { $env:BILI_MUX_MSYS_ROOT } else { 'C:\msys64' }),
   [string]$AndroidNdk,
   [ValidateSet('Build', 'Identity', 'Archive')][string]$Mode = 'Build'
@@ -10,8 +10,10 @@ $buildScript = Join-Path $repoRoot 'packages/bili_mux/tool/build.sh'
 $cacheEnabled = $Mode -eq 'Build' -and $env:BILISAIL_MUX_CACHE -eq 'true'
 $publishCache = $cacheEnabled
 $reuse = $false
-if ($cacheEnabled) {
+if ($cacheEnabled -or $Target.StartsWith('android-')) {
   . (Join-Path $PSScriptRoot 'mux-cache.ps1')
+}
+if ($cacheEnabled) {
   $identity = [IO.File]::ReadAllText((Join-Path $repoRoot "build/ci-mux/$Target/identity.txt"))
   $component = Join-Path $repoRoot "packages/bili_mux/native/prebuilt/$Target"
   if (Test-Path -LiteralPath (Join-Path $component 'cache-manifest.json')) {
@@ -29,7 +31,10 @@ if ($IsWindows -and $Target.StartsWith('windows-') -and $reuse) {
   return
 }
 $scriptMode = if ($reuse) { 'archive' } else { $Mode.ToLowerInvariant() }
-if ($Target -eq 'android-arm64') {
+$targetArgs = @($Target, $scriptMode)
+if ($Target.StartsWith('android-')) {
+  $spec = Get-AndroidTarget $Target
+  $targetArgs += @($spec.clangTarget, $spec.ffmpegArch)
   if (!$AndroidNdk) { $AndroidNdk = $env:ANDROID_NDK_HOME }
   if (!$AndroidNdk) {
     $sdkRoot = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
@@ -68,9 +73,9 @@ if ($IsWindows) {
   $cygpath = Join-Path $MsysRoot 'usr/bin/cygpath.exe'
   $scriptPath = & $cygpath -u $buildScript
   if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the build script path.' }
-  & $bash $scriptPath $Target $scriptMode
+  & $bash $scriptPath @targetArgs
 } else {
-  & bash $buildScript $Target $scriptMode
+  & bash $buildScript @targetArgs
 }
 if ($LASTEXITCODE -ne 0) {
   $buildDirectory = Join-Path $repoRoot "build/download_mux/$Target"
@@ -82,6 +87,9 @@ if ($LASTEXITCODE -ne 0) {
     }
   }
   throw "Download mux component build failed. Inspect build/download_mux/$Target/*.log."
+}
+if ($Mode -eq 'Build' -and !$cacheEnabled -and $Target.StartsWith('android-')) {
+  Confirm-AndroidMuxInputs (Join-Path $repoRoot "packages/bili_mux/native/prebuilt/$Target") $Target
 }
 if ($cacheEnabled) {
   if ($IsWindows -and $Target.StartsWith('windows-')) { [IO.File]::WriteAllText((Join-Path $component 'toolchain.txt'), $toolchainProvenance + "`n") }

@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('windows-x64', 'windows-arm64', 'android-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')][string]$Target,
+  [Parameter(Mandatory)][ValidateSet('windows-x64', 'windows-arm64', 'android-armv7', 'android-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')][string]$Target,
   [ValidateSet('Prepare', 'Validate')][string]$Mode = 'Prepare'
 )
 $ErrorActionPreference = 'Stop'

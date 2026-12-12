@@ -296,7 +296,33 @@ class SQLiteAssetsTests(unittest.TestCase):
                 staging.prepare(repo, "linux-x64")
             self.assertEqual(destination.read_bytes(), PAYLOAD)
 
-    def test_manifest_drives_all_seven_targets_and_shared_hook_cache_names(self):
+    def test_android_targets_fetch_distinct_locked_binaries_and_reuse_their_own_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+            fixture(repo)
+            manifest = repo / "cache with spaces/sqlite3/lib/src/hook/asset_hashes.dart"
+            files = {
+                "android-arm64": "libsqlite3.arm64.android.so",
+                "android-armv7": "libsqlite3.arm.android.so",
+                "android-x64": "libsqlite3.x64.android.so",
+            }
+            prefix = f"/simolus3/sqlite3.dart/releases/download/{TAG}/"
+            routes = {}
+            hashes = []
+            for target, filename in files.items():
+                payload = target.encode()
+                hashes.append(f"  '{filename}': '{hashlib.sha256(payload).hexdigest()}',")
+                routes[prefix + filename] = (200, payload)
+            manifest.write_text(f"const String? releaseTag = '{TAG}';\n" + "\n".join(hashes))
+            with http_fixture(routes) as calls:
+                for _ in range(2):
+                    for target in files:
+                        path = staging.prepare(repo, target)
+                        self.assertEqual(path.name, "libsqlite3.so")
+                        self.assertEqual(path.read_bytes(), target.encode())
+            self.assertEqual([path for path, _ in calls], list(routes))
+
+    def test_manifest_drives_all_targets_and_shared_hook_cache_names(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory).resolve()
             fixture(repo)

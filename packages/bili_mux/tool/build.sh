@@ -8,7 +8,7 @@ if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == mingw* ]]; then
   [[ -x "$make_tool" ]] || { echo 'Install the MSYS2 make package in this MSYS root' >&2; exit 1; }
 fi
 
-target="${1:?usage: build.sh windows-x64|windows-arm64|android-arm64|macos-arm64|macos-x64|ios-arm64|ios-simulator-arm64|linux-x64}"
+target="${1:?usage: build.sh windows-x64|windows-arm64|android-armv7|android-arm64|android-x64|macos-arm64|macos-x64|ios-arm64|ios-simulator-arm64|linux-x64}"
 mode="${2:-build}"
 case "$mode" in build|identity|archive) ;; *) echo 'Unknown mux build mode' >&2; exit 1 ;; esac
 package_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,7 +44,7 @@ case "$target" in
     link_flags+=(-static -Wl,--exclude-all-symbols)
     output_name=bili_mux.dll
     ;;
-  android-arm64)
+  android-armv7|android-arm64|android-x64)
     ndk="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to NDK 28.2.13676358}"
     # Convert paths only at the shell boundary on a Windows host.
     if command -v cygpath >/dev/null; then ndk="$(cygpath -u "$ndk")"; fi
@@ -59,12 +59,29 @@ case "$target" in
     cc="$toolchain/clang"
     cxx="$toolchain/clang++"
     strip_tool="$toolchain/llvm-strip"
-    android_flags="--target=aarch64-linux-android24 --sysroot=$ndk/toolchains/llvm/prebuilt/$host/sysroot"
-    configure_flags+=(--target-os=android --arch=aarch64 --enable-cross-compile
+    # Keep the standalone source bundle rebuildable without the app's tools.
+    if [[ "$target" == android-armv7 ]]; then
+      ffmpeg_arch=arm
+      triple=armv7a-linux-androideabi24
+      pointer_bytes=4
+    elif [[ "$target" == android-x64 ]]; then
+      ffmpeg_arch=x86_64
+      triple=x86_64-linux-android24
+      pointer_bytes=8
+    else
+      ffmpeg_arch=aarch64
+      triple=aarch64-linux-android24
+      pointer_bytes=8
+    fi
+    [[ "${3:-$triple}" == "$triple" && "${4:-$ffmpeg_arch}" == "$ffmpeg_arch" ]] ||
+      { echo "Unexpected Clang or FFmpeg target for $target" >&2; exit 1; }
+    android_flags="--target=$triple --sysroot=$ndk/toolchains/llvm/prebuilt/$host/sysroot"
+    configure_flags+=(--target-os=android "--arch=$ffmpeg_arch" --enable-cross-compile
       --disable-mediacodec --disable-jni
       "--cc=$cc" "--cxx=$cxx" "--ar=$toolchain/llvm-ar" "--ranlib=$toolchain/llvm-ranlib"
-      "--extra-cflags=$android_flags" "--extra-ldflags=$android_flags")
-    cxx_flags+=(--target=aarch64-linux-android24 "--sysroot=$ndk/toolchains/llvm/prebuilt/$host/sysroot")
+      "--extra-cflags=$android_flags -D_FILE_OFFSET_BITS=64" "--extra-ldflags=$android_flags")
+    cxx_flags+=("--target=$triple" "--sysroot=$ndk/toolchains/llvm/prebuilt/$host/sysroot"
+      -D_FILE_OFFSET_BITS=64 "-DBILI_MUX_POINTER_BYTES=$pointer_bytes")
     # 16 KiB page alignment is required on recent Android devices.
     link_flags+=(-static-libstdc++ -Wl,-z,max-page-size=16384
       "-Wl,--version-script=$package_dir/native/exports.map" -Wl,-Bsymbolic)
@@ -128,7 +145,7 @@ if [[ "$mode" == identity ]]; then
   done
   case "$target" in
     windows-*) pacman -Q ;;
-    android-*) cat "$ndk/source.properties" ;;
+    android-*) printf 'clangTarget=%s\n' "$triple"; cat "$ndk/source.properties" ;;
     macos-*)
       xcrun --sdk macosx --show-sdk-version
       xcrun --sdk macosx --show-sdk-build-version
