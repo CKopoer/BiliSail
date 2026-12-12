@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 75;
+  static const _snapshotVersion = 76;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -102,6 +102,20 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['navigationMode'])
               .firstOrNull ??
           defaultNavigationMode,
+      androidInterfaceMode:
+          AndroidInterfaceMode.values
+              .where((item) => item.name == decoded['androidInterfaceMode'])
+              .firstOrNull ??
+          AndroidInterfaceMode.automatic,
+      tvResourceMode:
+          TvResourceMode.values
+              .where((item) => item.name == decoded['tvResourceMode'])
+              .firstOrNull ??
+          TvResourceMode.automatic,
+      tvSafeInsetPercent: integer(
+        'tvSafeInsetPercent',
+        AppSettings.defaultTvSafeInsetPercent,
+      ),
       shortcuts: ShortcutSettings.fromJson(
         decoded['shortcuts'],
         useAppleDefaults: defaultShortcuts.useAppleDefaults,
@@ -429,6 +443,9 @@ class SqliteSettingsRepository implements SettingsRepository {
         'playerFullscreenGesture': value.playerFullscreenGesture,
         'playerShrinkVideo': value.playerShrinkVideo,
         'navigationMode': value.navigationMode.name,
+        'androidInterfaceMode': value.androidInterfaceMode.name,
+        'tvResourceMode': value.tvResourceMode.name,
+        'tvSafeInsetPercent': value.tvSafeInsetPercent,
         'predictiveBackEnabled': value.predictiveBackEnabled,
         'closeTabOnMiddleClick': value.closeTabOnMiddleClick,
         'closeTabOnRightClick': value.closeTabOnRightClick,

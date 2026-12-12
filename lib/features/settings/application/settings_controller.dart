@@ -31,12 +31,14 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<void> _writeQueue = Future<void>.value();
   AppSettings? _persisted;
   int _revision = 0;
+  int _interfaceRevision = 0;
   int _shortcutCommitRevision = 0;
   bool iconRestoreFailed = false;
 
   @override
   Future<AppSettings> build() async {
     ++_revision;
+    _interfaceRevision = 0;
     await _writeQueue;
     var loaded = await ref.read(settingsRepositoryProvider).load();
     iconRestoreFailed = false;
@@ -65,7 +67,10 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     final write = _writeQueue.then((_) async {
       if (!ref.mounted) return;
       final current = state.requireValue;
-      final next = current.copyWith(shortcuts: value);
+      final next = current.copyWith(
+        shortcuts: value,
+        androidInterfaceMode: _persisted?.androidInterfaceMode,
+      );
       await ref.read(settingsRepositoryProvider).save(next);
       _persisted = next;
       ++_shortcutCommitRevision;
@@ -90,6 +95,15 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(recommendations: value));
   Future<void> setNavigationMode(WorkspaceNavigationMode value) =>
       update((current) => current.copyWith(navigationMode: value));
+  Future<void> setAndroidInterfaceMode(AndroidInterfaceMode value) =>
+      _updateSettings(
+        (current) => current.copyWith(androidInterfaceMode: value),
+        commitsInterface: true,
+      );
+  Future<void> setTvResourceMode(TvResourceMode value) =>
+      update((current) => current.copyWith(tvResourceMode: value));
+  Future<void> setTvSafeInsetPercent(int value) =>
+      update((current) => current.copyWith(tvSafeInsetPercent: value));
   Future<void> setPredictiveBackEnabled(bool value) =>
       update((current) => current.copyWith(predictiveBackEnabled: value));
   Future<void> setCloseTabOnMiddleClick(bool value) =>
@@ -353,6 +367,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
         appIcon: current.appIcon,
       ),
       shortcuts: defaults.shortcuts,
+      commitsInterface: true,
       appIcon:
           ref.read(appIconServiceProvider).surface == AppIconSurface.unsupported
           ? null
@@ -370,6 +385,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     FutureOr<AppSettings> Function(AppSettings) cb, {
     ShortcutSettings? shortcuts,
     AppIconPreference? appIcon,
+    bool commitsInterface = false,
   }) async {
     final previous = state.asData?.value ?? await future;
     final shortcutRevision = _shortcutCommitRevision;
@@ -378,7 +394,19 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
         (candidate is Future<AppSettings> ? await candidate : candidate)
             .normalized();
     final revision = ++_revision;
-    state = AsyncData(next.copyWith(appIcon: state.requireValue.appIcon));
+    final writesInterface =
+        commitsInterface ||
+        next.androidInterfaceMode != previous.androidInterfaceMode;
+    if (writesInterface) _interfaceRevision = revision;
+    final visible = state.requireValue;
+    state = AsyncData(
+      next.copyWith(
+        appIcon: visible.appIcon,
+        androidInterfaceMode: writesInterface
+            ? next.androidInterfaceMode
+            : visible.androidInterfaceMode,
+      ),
+    );
     final repository = ref.read(settingsRepositoryProvider);
     final write = _writeQueue.then((_) async {
       // A queued appearance/player setting must preserve a shortcut snapshot
@@ -391,7 +419,13 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       // Icon changes are committed only after the OS and storage both succeed.
       // Concurrent theme/player edits keep the most recently committed icon.
       final previousIcon = _persisted?.appIcon ?? previous.appIcon;
-      final persisted = candidate.copyWith(appIcon: appIcon ?? previousIcon);
+      // A queued unrelated edit must not reapply a failed layout switch.
+      final persisted = candidate.copyWith(
+        appIcon: appIcon ?? previousIcon,
+        androidInterfaceMode: writesInterface
+            ? next.androidInterfaceMode
+            : _persisted?.androidInterfaceMode,
+      );
       final icons = ref.read(appIconServiceProvider);
       try {
         if (appIcon != null) await icons.apply(appIcon);
@@ -432,6 +466,12 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     } catch (_) {
       if (ref.mounted && revision == _revision) {
         state = AsyncData(_persisted ?? previous);
+      } else if (ref.mounted && revision == _interfaceRevision) {
+        state = AsyncData(
+          state.requireValue.copyWith(
+            androidInterfaceMode: (_persisted ?? previous).androidInterfaceMode,
+          ),
+        );
       }
       rethrow;
     }

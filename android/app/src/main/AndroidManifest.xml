@@ -10,16 +10,25 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- The multicast permission must not exclude TVs using Ethernet. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <application
         android:label="${bilisailAppLabel}"
         android:name="${applicationName}"
         android:requestLegacyExternalStorage="true"
         android:enableOnBackInvokedCallback="true"
+        android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher" android:allowBackup="false">
         <!-- The SurfaceTexture output uses the Flutter Skia backend. -->
         <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
         <activity
             android:name=".MainActivity"
+            android:label="${bilisailAppLabel}"
+            android:icon="@mipmap/ic_tv_launcher"
+            android:banner="@drawable/tv_banner"
             android:supportsPictureInPicture="true"
             android:exported="true"
             android:launchMode="singleTop"
@@ -36,6 +45,11 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Keep the TV entry independent of the switchable phone aliases. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
         </activity>
         <activity-alias
             android:name="dev.bilisail.bilisail.LauncherDefault"

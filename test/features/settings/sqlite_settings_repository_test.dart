@@ -12,6 +12,95 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late AppDatabase database;
   late SqliteSettingsRepository repository;
+
+  test('TV defaults preserve existing Android choices on upgrade', () async {
+    final old = jsonEncode({
+      'schemaVersion': 75,
+      'navigationMode': 'multipleTabs',
+      'playbackTabLimit': 0,
+      'defaultPlaybackRate': 1.5,
+      'font': 'harmonyOsSans',
+      'shortcuts': {'enabled': false},
+      'danmakuEnabled': false,
+      'preferredQuality': 120,
+    });
+    final fresh = await repository.load();
+    await database.writeSetting('preferences.v1', old);
+    final upgraded = await repository.load();
+    for (final settings in [AppSettings(), fresh, upgraded]) {
+      expect(settings.androidInterfaceMode, AndroidInterfaceMode.automatic);
+      expect(settings.tvResourceMode, TvResourceMode.automatic);
+      expect(settings.tvSafeInsetPercent, 4);
+    }
+    expect(await database.readSetting('preferences.v1'), old);
+    await repository.save(upgraded);
+    final restored = await SqliteSettingsRepository(database).load();
+    expect(restored.navigationMode, WorkspaceNavigationMode.multipleTabs);
+    expect(restored.playbackTabLimit, 0);
+    expect(restored.defaultPlaybackRate, 1.5);
+    expect(restored.font, AppFontPreference.harmonyOsSans);
+    expect(restored.shortcuts.enabled, isFalse);
+    expect(restored.danmakuEnabled, isFalse);
+    expect(restored.preferredQuality, 120);
+    expect(database.schemaVersion, 4);
+  });
+
+  test('TV preferences persist independently of the current device', () async {
+    for (final mode in AndroidInterfaceMode.values) {
+      for (final resources in TvResourceMode.values) {
+        for (final inset in [0, 7, 10]) {
+          final settings = AppSettings.defaults(
+            androidInterfaceMode: mode,
+            tvResourceMode: resources,
+            tvSafeInsetPercent: inset,
+          );
+          await repository.save(settings.copyWith(cacheImages: false));
+          final saved = jsonDecode(
+            (await database.readSetting('preferences.v1'))!,
+          ) as Map<String, Object?>;
+          expect(saved['schemaVersion'], 76);
+          expect(saved['androidInterfaceMode'], mode.name);
+          expect(saved['tvResourceMode'], resources.name);
+          expect(saved['tvSafeInsetPercent'], inset);
+          final restored = await SqliteSettingsRepository(database).load();
+          expect(restored.androidInterfaceMode, mode);
+          expect(restored.tvResourceMode, resources);
+          expect(restored.tvSafeInsetPercent, inset);
+        }
+      }
+    }
+  });
+
+  test('invalid TV preferences only reset the affected field', () async {
+    Future<AppSettings> read(String key, Object? value) async {
+      final snapshot = <String, Object?>{
+        'androidInterfaceMode': 'television',
+        'tvResourceMode': 'economy',
+        'tvSafeInsetPercent': 8,
+      };
+      snapshot[key] = value;
+      await database.writeSetting('preferences.v1', jsonEncode(snapshot));
+      return repository.load();
+    }
+
+    for (final invalid in [null, true, 'unknown', 1, <String>[]]) {
+      final layout = await read('androidInterfaceMode', invalid);
+      expect(layout.androidInterfaceMode, AndroidInterfaceMode.automatic);
+      expect(layout.tvResourceMode, TvResourceMode.economy);
+      expect(layout.tvSafeInsetPercent, 8);
+      final resources = await read('tvResourceMode', invalid);
+      expect(resources.androidInterfaceMode, AndroidInterfaceMode.television);
+      expect(resources.tvResourceMode, TvResourceMode.automatic);
+      expect(resources.tvSafeInsetPercent, 8);
+    }
+    for (final invalid in [null, true, '5', 1.0, 2.5, -1, 11]) {
+      final settings = await read('tvSafeInsetPercent', invalid);
+      expect(settings.androidInterfaceMode, AndroidInterfaceMode.television);
+      expect(settings.tvResourceMode, TvResourceMode.economy);
+      expect(settings.tvSafeInsetPercent, 4);
+    }
+  });
+
   test(
     'playback progress reporting defaults and persists each interface',
     () async {
@@ -264,7 +353,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 75);
+        expect(snapshot['schemaVersion'], 76);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1471,7 +1560,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 75);
+      expect(snapshot['schemaVersion'], 76);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1529,7 +1618,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 75,
+        'schemaVersion': 76,
         'font': 'douyinSans',
       });
 

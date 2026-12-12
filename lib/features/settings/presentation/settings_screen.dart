@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/system_media_volume.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/page_tab_style.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
@@ -345,6 +346,20 @@ final class _SettingsCategoryPageState
                       if (widget.category == SettingsCategory.appearance)
                         _section('外观', [
                           AppIconSettings(value: s.appIcon),
+                          if (TelevisionScope.maybeOf(context)
+                              case final scope?)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('界面模式'),
+                              subtitle: Text(switch (s.androidInterfaceMode) {
+                                AndroidInterfaceMode.automatic =>
+                                  scope.enabled ? '自动识别 · 电视模式' : '自动识别 · 普通模式',
+                                AndroidInterfaceMode.standard => '普通模式',
+                                AndroidInterfaceMode.television => '电视模式',
+                              }),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: scope.chooseMode,
+                            ),
                           _choices('应用方向', s.orientation, const {
                             AppOrientationPreference.automatic: '自动',
                             AppOrientationPreference.portrait: '竖屏',

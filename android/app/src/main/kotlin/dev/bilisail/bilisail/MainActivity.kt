@@ -44,6 +44,9 @@ class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(CastMulticastPlugin::class.java)) {
             flutterEngine.plugins.add(CastMulticastPlugin())
         }
+        if (!flutterEngine.plugins.has(DeviceCapabilitiesPlugin::class.java)) {
+            flutterEngine.plugins.add(DeviceCapabilitiesPlugin())
+        }
         updateDisplayMetrics(flutterEngine)
         appIcon = AppIconHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         appRequestDevice = AppRequestDeviceHandler(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -85,6 +88,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        (flutterEngine?.plugins?.get(DeviceCapabilitiesPlugin::class.java) as? DeviceCapabilitiesPlugin)
+            ?.configurationChanged()
         updateDisplayMetrics(flutterEngine)
         mobileWindow?.reapplyFullScreen()
     }

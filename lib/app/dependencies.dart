@@ -144,6 +144,7 @@ import '../features/settings/data/installed_app_version.dart';
 import '../features/settings/data/sqlite_update_check_store.dart';
 import '../features/settings/application/system_fonts_controller.dart';
 import '../features/settings/data/sqlite_settings_repository.dart';
+import '../core/platform/android_device.dart';
 import 'platform_defaults.dart';
 import '../features/playback/application/playback_viewers_controller.dart';
 import '../features/playback/application/casting_controller.dart';
@@ -175,8 +176,10 @@ class AppDependencies {
     this._downloadAccountSubscription,
     this._downloadDiagnosticSubscription,
     this._appRecommendationCredentials,
+    this.androidDevice,
   );
 
+  final AndroidDevice? androidDevice;
   final AppDatabase database;
   final ApiRequests requests;
   final BiliApiClient api;
@@ -511,6 +514,8 @@ class AppDependencies {
         unawaited(downloads.sessionChanged().catchError((Object _) {}));
       }
     });
+    final device = Platform.isAndroid ? AndroidDevice() : null;
+    await device?.initialize();
     dependencies = AppDependencies._(
       database,
       requests,
@@ -536,6 +541,7 @@ class AppDependencies {
       downloadDiagnosticSubscription,
       appRecommendationCredentials ??
           SystemCredentialStore(keyPrefix: 'bilisail.app_recommendation.v1'),
+      device,
     );
     if (coreLog != null) {
       androidDownloadStorage?.startMediaScanLogging(coreLog);
@@ -874,6 +880,7 @@ class AppDependencies {
 
   Future<void> _close() async {
     coreLog?.record(CoreDiagnosticEvent.shutdown);
+    androidDevice?.dispose();
     updates.close();
     try {
       await _downloadAccountSubscription.cancel();

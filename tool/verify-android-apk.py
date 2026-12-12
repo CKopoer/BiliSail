@@ -13,6 +13,8 @@ import sys
 import tempfile
 import zipfile
 
+from verify_android_tv_manifest import verify_badging
+
 
 TARGETS = json.loads(Path(__file__).with_name("android-targets.json").read_text("utf-8"))
 NDK_VERSION = "28.2.13676358"
@@ -157,6 +159,7 @@ def verify(apk, sdk, target, mode, staging=None):
                 key=lambda d: tuple(map(int, d.name.split("."))))
     aapt = tools / ("aapt" + suffix)
     badging = run(aapt, "dump", "badging", apk)
+    verify_badging(badging)
     if (f"native-code: '{abi}'" not in badging.splitlines() or "sdkVersion:'24'" not in badging.splitlines()
             or "targetSdkVersion:'36'" not in badging.splitlines()):
         raise ValueError("APK must target SDK 36 with minSdk 24 and only " + abi)

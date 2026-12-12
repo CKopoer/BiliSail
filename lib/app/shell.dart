@@ -19,6 +19,7 @@ import '../features/playback/presentation/playback_snapshot_builder.dart';
 import '../features/search/presentation/search_category_bar.dart';
 import '../features/search/presentation/search_entry_header.dart';
 import '../core/presentation/workspace_activity.dart';
+import '../core/presentation/television_scope.dart';
 import '../core/presentation/mobile_playback_status_bar.dart';
 import '../core/presentation/page_back_scope.dart';
 import '../core/presentation/predictive_back_region.dart';
@@ -248,8 +249,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool _detachedPlaybackSelected = false;
   bool _exitConfirmationOpen = false;
   bool _localSidebarCollapsed = false;
+  bool get _television => TelevisionScope.active(context);
   bool get _sidebarCollapsed =>
-      widget.sidebarCollapsed ?? _localSidebarCollapsed;
+      !_television && (widget.sidebarCollapsed ?? _localSidebarCollapsed);
   WorkspaceTab? _gestureSource, _gestureDestination;
 
   WorkspaceTab _frameTab(BuildContext context) =>
@@ -269,11 +271,13 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool get _android => Theme.of(context).platform == TargetPlatform.android;
   bool get _ios => Theme.of(context).platform == TargetPlatform.iOS;
   bool get _mobile => WindowSizePolicy.isMobile(Theme.of(context).platform);
-  bool _compactLayout(double width) => WindowSizePolicy.compactLayout(
-    mobile: _mobile,
-    displaySize: WindowSizePolicy.displaySize(View.of(context)),
-    availableWidth: width,
-  );
+  bool _compactLayout(double width) =>
+      !_television &&
+      WindowSizePolicy.compactLayout(
+        mobile: _mobile,
+        displaySize: WindowSizePolicy.displaySize(View.of(context)),
+        availableWidth: width,
+      );
   bool get _compactChannels => _compactLayout(_navigationWidth);
   double get _navigationWidth =>
       MediaQuery.sizeOf(context).width -
@@ -291,6 +295,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   ];
 
   bool _usesBottomNavigation(double width) {
+    if (_television) return false;
     final compact = _compactLayout(width);
     if (_mobile && compact) return true;
     return switch (widget.navigationBarMode) {
@@ -922,7 +927,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
           if (!didPop && !_goBack() && _android) _confirmAndroidExit();
         },
         child: Focus(
-          autofocus: true,
+          // On Android an empty focus scope lets the first direction key
+          // offer TV recovery when device detection was inconclusive.
+          autofocus: TelevisionScope.maybeOf(context) == null,
           child: (_mobile
               ? pages
               : _workspaceFrame(context, _displayTab, pages)),
@@ -1041,12 +1048,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 !tab.isProfile &&
                 !tab.hasOwnNavigation &&
                 !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
-            final extended = switch (widget.sidebarStyle) {
-              SidebarStyle.automatic =>
-                availableWidth >= widget.sidebarExpandedWidth,
-              SidebarStyle.expanded => true,
-              SidebarStyle.compact => false,
-            };
+            final extended = _television
+                ? availableWidth >= 900
+                : switch (widget.sidebarStyle) {
+                    SidebarStyle.automatic =>
+                      availableWidth >= widget.sidebarExpandedWidth,
+                    SidebarStyle.expanded => true,
+                    SidebarStyle.compact => false,
+                  };
             final playback = _workspace.latestPlayback;
             final captionTools = workspaceHeaderVisibleForPlatform(
               Theme.of(context).platform,
@@ -1055,7 +1064,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 _mobile &&
                 MediaQuery.orientationOf(context) == Orientation.landscape;
             final showSidebarToggle =
-                !compact && (!mobileLandscape || _sidebarCollapsed);
+                !_television &&
+                !compact &&
+                (!mobileLandscape || _sidebarCollapsed);
             final showPlaybackReturn =
                 !compact &&
                 !tab.isPlayback &&
@@ -1112,6 +1123,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     enabled: tab.isPlayback || featuredBottomCollapsed,
                     compactDisplayOnly: !featuredBottomCollapsed,
                     builder: (_) => SafeArea(
+                      minimum: TelevisionScope.safeInsets(context),
                       child: Column(
                         children: [
                           ...header,
@@ -1604,6 +1616,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       };
 
   void _toggleSidebar() {
+    if (_television) return;
     final collapsed = !_sidebarCollapsed;
     if (widget.sidebarCollapsed == null) {
       setState(() => _localSidebarCollapsed = collapsed);
@@ -2482,6 +2495,15 @@ final class _BiliAppShellState extends State<BiliAppShell>
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(width: 5),
+          if (TelevisionScope.maybeOf(context) case final scope?
+              when scope.showModeShortcut)
+            IconButton(
+              key: const ValueKey('interface-mode-shortcut'),
+              tooltip: '界面模式',
+              autofocus: ModalRoute.isCurrentOf(context) != false,
+              onPressed: scope.chooseMode,
+              icon: const Icon(Icons.devices),
+            ),
           if (_frameTab(context).location.path != '/' &&
               _frameTab(context).location.path != '/search' &&
               !_compactChannels) ...[

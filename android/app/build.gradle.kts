@@ -75,6 +75,11 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    // Test and production launchers coexist, including local Release builds.
+    sourceSets.getByName("main").res.srcDir(
+        if (isDevelopmentBuild) "src/tvDevelopment/res" else "src/tvProduction/res",
+    )
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

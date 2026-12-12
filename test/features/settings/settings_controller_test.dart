@@ -9,6 +9,125 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('Android interface settings', () {
+    late _DeferredSettingsRepository repository;
+    late ProviderContainer container;
+    late SettingsController controller;
+    AppSettings visible() =>
+        container.read(settingsControllerProvider).requireValue;
+
+    setUp(() async {
+      repository = _DeferredSettingsRepository();
+      container = ProviderContainer(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      controller = container.read(settingsControllerProvider.notifier);
+    });
+
+    Future<void> complete(Future<void> write) async {
+      await Future<void>.delayed(Duration.zero);
+      repository.completeNext();
+      await write;
+    }
+
+    Future<void> reject(Future<void> write) async {
+      final assertion = expectLater(write, throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      repository.failNext();
+      await assertion;
+    }
+
+    test('changes apply immediately, normalize and reset', () async {
+      final layout = controller.setAndroidInterfaceMode(
+        AndroidInterfaceMode.television,
+      );
+      final resources = controller.setTvResourceMode(TvResourceMode.economy);
+      final inset = controller.setTvSafeInsetPercent(10);
+      expect(visible().androidInterfaceMode, AndroidInterfaceMode.television);
+      expect(visible().tvResourceMode, TvResourceMode.economy);
+      expect(visible().tvSafeInsetPercent, 10);
+      await complete(layout);
+      await complete(resources);
+      await complete(inset);
+      expect(
+        repository.stored.androidInterfaceMode,
+        AndroidInterfaceMode.television,
+      );
+      expect(repository.stored.tvResourceMode, TvResourceMode.economy);
+      expect(repository.stored.tvSafeInsetPercent, 10);
+      await complete(controller.setTvSafeInsetPercent(11));
+      expect(repository.stored.tvSafeInsetPercent, 4);
+      await complete(controller.setTvSafeInsetPercent(0));
+      await reject(controller.resetToDefaults());
+      expect(visible().androidInterfaceMode, AndroidInterfaceMode.television);
+      expect(visible().tvSafeInsetPercent, 0);
+      await complete(controller.resetToDefaults());
+      expect(
+        repository.stored.androidInterfaceMode,
+        AndroidInterfaceMode.automatic,
+      );
+      expect(repository.stored.tvResourceMode, TvResourceMode.automatic);
+      expect(repository.stored.tvSafeInsetPercent, 4);
+    });
+
+    test('only the latest failed switch restores the saved layout', () async {
+      final first = controller.setAndroidInterfaceMode(
+        AndroidInterfaceMode.television,
+      );
+      final second = controller.setAndroidInterfaceMode(
+        AndroidInterfaceMode.standard,
+      );
+      await reject(first);
+      expect(visible().androidInterfaceMode, AndroidInterfaceMode.standard);
+      await complete(second);
+      await reject(
+        controller.setAndroidInterfaceMode(AndroidInterfaceMode.automatic),
+      );
+      expect(visible().androidInterfaceMode, AndroidInterfaceMode.standard);
+      expect(
+        repository.stored.androidInterfaceMode,
+        AndroidInterfaceMode.standard,
+      );
+    });
+
+    test('an unrelated queued save cannot revive a failed switch', () async {
+      final first = controller.setAndroidInterfaceMode(
+        AndroidInterfaceMode.television,
+      );
+      final theme = controller.setTheme(AppThemePreference.dark);
+      await reject(first);
+      expect(visible().androidInterfaceMode, AndroidInterfaceMode.automatic);
+      expect(visible().theme, AppThemePreference.dark);
+      await complete(theme);
+      expect(
+        repository.stored.androidInterfaceMode,
+        AndroidInterfaceMode.automatic,
+      );
+      expect(repository.stored.theme, AppThemePreference.dark);
+    });
+
+    test('an older async edit preserves a newly selected interface', () async {
+      final release = Completer<void>();
+      final pending = controller.update((current) async {
+        await release.future;
+        return current.copyWith(theme: AppThemePreference.dark);
+      });
+      await complete(
+        controller.setAndroidInterfaceMode(AndroidInterfaceMode.television),
+      );
+      release.complete();
+      await complete(pending);
+      expect(visible().androidInterfaceMode, AndroidInterfaceMode.television);
+      expect(
+        repository.stored.androidInterfaceMode,
+        AndroidInterfaceMode.television,
+      );
+      expect(repository.stored.theme, AppThemePreference.dark);
+    });
+  });
+
   test(
     'official PGC auto skip saves, rolls back failed changes and resets',
     () async {

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../input/input_stroke.dart';
 import '../input/shortcut_dispatcher.dart';
 import 'input_scope.dart';
+import 'television_scope.dart';
 import 'window_input_focus.dart';
 
 final class InputNormalizer {
@@ -268,6 +269,7 @@ class AppInputHost<C> extends StatefulWidget {
 class _AppInputHostState<C> extends State<AppInputHost<C>>
     with WidgetsBindingObserver {
   final _normalizer = InputNormalizer();
+  TelevisionScope? _television;
   final _mousePointers = <int, int>{};
   final _nativeMousePointers = <int>{};
   bool _lifecycleActive = true;
@@ -398,6 +400,11 @@ class _AppInputHostState<C> extends State<AppInputHost<C>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final previous = _television;
+    _television = TelevisionScope.maybeOf(context);
+    if (previous != null && previous.enabled != _television?.enabled) {
+      _resetInput();
+    }
     final viewId = View.maybeOf(context)?.viewId;
     if (_viewId == viewId) return;
     _viewId = viewId;
@@ -510,6 +517,22 @@ class _AppInputHostState<C> extends State<AppInputHost<C>>
         View.maybeOf(focusedContext)?.viewId != View.maybeOf(context)?.viewId) {
       _traceFocusDecision('primary-view');
       return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent &&
+        !event.synthesized &&
+        _normalizer.modifiers == 0 &&
+        !widget.routes.modal &&
+        !widget.routes.presenting &&
+        (focusedContext == null ||
+            FocusManager.instance.primaryFocus is FocusScopeNode) &&
+        const [
+          LogicalKeyboardKey.arrowLeft,
+          LogicalKeyboardKey.arrowRight,
+          LogicalKeyboardKey.arrowUp,
+          LogicalKeyboardKey.arrowDown,
+        ].contains(event.logicalKey) &&
+        _television?.offerMode?.call() == true) {
+      return KeyEventResult.handled;
     }
     final result = widget.dispatcher.dispatch(
       _normalizer.key(event, viewId: View.maybeOf(context)?.viewId),

@@ -33,6 +33,10 @@ export '../../../domain/playback_progress_reporting.dart';
 
 enum AppThemePreference { system, light, dark }
 
+enum AndroidInterfaceMode { automatic, standard, television }
+
+enum TvResourceMode { automatic, standard, economy }
+
 enum WorkspaceNavigationMode { singlePage, multipleTabs, dualTabs }
 
 enum NavigationBarMode { automatic, bottom, sidebar }
@@ -117,6 +121,8 @@ typedef PlaybackCacheSettings = ({
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
   static const defaultSidebarStyle = SidebarStyle.compact;
+  static const defaultTvSafeInsetPercent = 4;
+  static const maxTvSafeInsetPercent = 10;
   static const defaultPlaybackTabLimit = 16;
   static const maxPlaybackTabLimit = 64;
   static const defaultFeaturedOverlayBackgroundOpacity = 54.0;
@@ -134,6 +140,9 @@ final class AppSettings {
     this.orientation = AppOrientationPreference.automatic,
     this.appIcon = AppIconPreference.bilisail,
     this.navigationMode = WorkspaceNavigationMode.dualTabs,
+    this.androidInterfaceMode = AndroidInterfaceMode.automatic,
+    this.tvResourceMode = TvResourceMode.automatic,
+    this.tvSafeInsetPercent = defaultTvSafeInsetPercent,
     this.predictiveBackEnabled = true,
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
@@ -246,6 +255,9 @@ final class AppSettings {
     this.recommendations = const RecommendationSettings.defaults(),
     this.shortcuts = const ShortcutSettings.defaults(),
     this.navigationMode = WorkspaceNavigationMode.dualTabs,
+    this.androidInterfaceMode = AndroidInterfaceMode.automatic,
+    this.tvResourceMode = TvResourceMode.automatic,
+    this.tvSafeInsetPercent = defaultTvSafeInsetPercent,
     this.predictiveBackEnabled = true,
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
@@ -350,6 +362,9 @@ final class AppSettings {
   final AppOrientationPreference orientation;
   final AppIconPreference appIcon;
   final WorkspaceNavigationMode navigationMode;
+  final AndroidInterfaceMode androidInterfaceMode;
+  final TvResourceMode tvResourceMode;
+  final int tvSafeInsetPercent;
   final bool predictiveBackEnabled;
   final bool closeTabOnMiddleClick;
   final bool closeTabOnRightClick;
@@ -487,6 +502,9 @@ final class AppSettings {
     AppOrientationPreference? orientation,
     AppIconPreference? appIcon,
     WorkspaceNavigationMode? navigationMode,
+    AndroidInterfaceMode? androidInterfaceMode,
+    TvResourceMode? tvResourceMode,
+    int? tvSafeInsetPercent,
     bool? predictiveBackEnabled,
     bool? closeTabOnMiddleClick,
     bool? closeTabOnRightClick,
@@ -588,6 +606,9 @@ final class AppSettings {
     orientation: orientation ?? this.orientation,
     appIcon: appIcon ?? this.appIcon,
     navigationMode: navigationMode ?? this.navigationMode,
+    androidInterfaceMode: androidInterfaceMode ?? this.androidInterfaceMode,
+    tvResourceMode: tvResourceMode ?? this.tvResourceMode,
+    tvSafeInsetPercent: tvSafeInsetPercent ?? this.tvSafeInsetPercent,
     predictiveBackEnabled: predictiveBackEnabled ?? this.predictiveBackEnabled,
     closeTabOnMiddleClick: closeTabOnMiddleClick ?? this.closeTabOnMiddleClick,
     closeTabOnRightClick: closeTabOnRightClick ?? this.closeTabOnRightClick,
@@ -762,6 +783,10 @@ final class AppSettings {
         value >= min && value <= maximumPlaybackCacheMiB ? value : fallback;
     final subtitleFamily = family(subtitleSystemFontFamily);
     return copyWith(
+      tvSafeInsetPercent:
+          tvSafeInsetPercent >= 0 && tvSafeInsetPercent <= maxTvSafeInsetPercent
+          ? tvSafeInsetPercent
+          : defaultTvSafeInsetPercent,
       playbackTabLimit:
           playbackTabLimit >= 0 && playbackTabLimit <= maxPlaybackTabLimit
           ? playbackTabLimit
