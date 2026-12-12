@@ -1,6 +1,7 @@
 import '../../support/material_tooltip_finder.dart';
 
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
@@ -23,6 +24,7 @@ VideoDetail _video({
   int count = 80,
   int partCount = 12,
   bool unknownParts = false,
+  String? firstTitle,
 }) => VideoDetail(
   summary: VideoSummary(
     id: VideoId('BV${current.toString().padLeft(10, '0')}'),
@@ -40,7 +42,7 @@ VideoDetail _video({
       count,
       (index) => VideoCollectionEntry(
         id: VideoId('BV${index.toString().padLeft(10, '0')}'),
-        title: '合集视频 $index',
+        title: index == 0 && firstTitle != null ? firstTitle : '合集视频 $index',
         parts: unknownParts && index == 0 ? const [] : [_part(1), _part(2)],
       ),
     ),
@@ -116,6 +118,34 @@ void _expectVisible(WidgetTester tester, String title) {
 }
 
 void main() {
+  testWidgets('hover reveals only truncated collection video titles', (
+    tester,
+  ) async {
+    const title = 'A collection video with a title too long to fit in one row';
+    await _pump(
+      tester,
+      _video(current: 0, count: 2, partCount: 1, firstTitle: title),
+      width: 240,
+      selectedPart: 0,
+    );
+    final longTitle = find.text(title, findRichText: true);
+    final shortTitle = find.text('合集视频 1', findRichText: true);
+    expect(longTitle, findsOneWidget);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(shortTitle));
+    await tester.pumpAndSettle();
+    expect(shortTitle, findsOneWidget);
+
+    await mouse.moveTo(tester.getCenter(longTitle));
+    await tester.pumpAndSettle();
+    expect(longTitle, findsNWidgets(2));
+
+    await mouse.removePointer();
+    await tester.pumpAndSettle();
+    expect(longTitle, findsOneWidget);
+  });
+
   for (final reversed in [false, true]) {
     testWidgets('978 videos remain reachable with reversed=$reversed', (
       tester,
