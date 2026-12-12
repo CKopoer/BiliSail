@@ -276,7 +276,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool _frameShowsBack(BuildContext context) {
     final tab = _frameTab(context);
-    // Settings renders its own return-to-origin button in every navigation mode.
+    // The settings origin is handled separately, including in multi-tab mode.
     if (tab.hasOwnNavigation || tab.isSettings) return false;
     return (_dualTabs || _singlePage) &&
         _canGoBack &&
@@ -329,9 +329,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool _usesIntegratedHeader(WorkspaceTab tab, double width) =>
       _wideSidebar(width) &&
-      (tab.isBrowse ||
-          tab.isFeatured ||
-          tab.isAccount ||
+      (tab.isRoot ||
           tab.location.path == '/search' ||
           (tab.isPlayback && !_multipleTabs));
 
@@ -1170,9 +1168,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final playback = _workspace.latestPlayback;
               final nativeCaption = MacOSMainCaption.of(context);
               final integrated = _usesIntegratedHeader(tab, availableWidth);
-              final captionTools = workspaceHeaderVisibleForPlatform(
-                Theme.of(context).platform,
-              );
+              final headerBack =
+                  integrated &&
+                  (tab.isSettings
+                      ? (_pageBack[tab.id]?.canGoBack ?? false)
+                      : _frameShowsBack(context));
               final mobileLandscape =
                   _mobile &&
                   MediaQuery.orientationOf(context) == Orientation.landscape;
@@ -1190,14 +1190,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (showSidebarToggle)
-                          _sidebarToggle(context, caption: captionTools),
+                        if (showSidebarToggle) _sidebarToggle(),
                         if (showPlaybackReturn)
-                          _returnToPlaybackButton(
-                            context,
-                            enabled: playback != null,
-                            caption: captionTools,
-                          ),
+                          _returnToPlaybackButton(enabled: playback != null),
                       ],
                     )
                   : null;
@@ -1212,6 +1207,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     width: availableWidth,
                     nativeCaption: nativeCaption,
                     hasPlayback: playback != null,
+                    headerBack: headerBack,
                   ),
                 ] else if (_dualTabs || _singlePage) ...[
                   if (!_android && widget.windowControlsBuilder != null)
@@ -1230,7 +1226,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   else if (navigationTools != null)
                     SizedBox(
                       key: const ValueKey('workspace-sidebar-toolbar'),
-                      height: captionTools ? desktopCaptionHeight : 40,
+                      height: desktopCaptionHeight,
                       child: Row(
                         children: [
                           if (nativeCaption != null)
@@ -1381,8 +1377,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                           )
                                         : const SizedBox.shrink(),
                                     PageToolbarLeading(
+                                      integrated: _wideSidebar(availableWidth),
+                                      hasHeaderBack: headerBack,
                                       leading:
-                                          tab.isMessages &&
+                                          !integrated &&
+                                              tab.isMessages &&
                                               _frameShowsBack(context) &&
                                               widget.windowControlsBuilder ==
                                                   null
@@ -1436,30 +1435,52 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required double width,
     required Size? nativeCaption,
     required bool hasPlayback,
+    required bool headerBack,
   }) {
     final search = tab.location.path == '/search';
     final playback = tab.isPlayback;
+    final utility = tab.isMessages || tab.isDownloads || tab.isSettings;
     final playerNavigation = playback && _playerShowsNavigation;
     final showTools =
         !playback &&
-        (search || _navigationToolsVisible(context, compact: false));
+        (search || utility || _navigationToolsVisible(context, compact: false));
     final navigation = switch (tab) {
       _ when search => _searchCategories(tab),
       _ when tab.isAccount => _accountTabs(context),
-      _ when tab.isFeatured || playback => _mediaHeading(context, tab),
+      _ when utility || tab.isFeatured || playback => _pageHeading(
+        context,
+        tab,
+      ),
       _ => _channelBar(context, compact: false, integrated: true),
     };
     final controls = _multipleTabs ? null : widget.windowControlsBuilder;
     final embeddedDual =
         playback && _dualTabs && !playerNavigation && controls == null;
-    final showBack =
-        !playerNavigation && (_frameShowsBack(context) || playback);
     final leading = _multipleTabs ? 0.0 : nativeCaption?.width ?? 0;
     final inset = leading > 0
         ? leading
         : (_sidebarRailWidth - desktopCaptionButtonWidth) / 2;
     final draggable =
         !_multipleTabs && (widget.dragRegionBuilder != null || leading > 0);
+    // Reserve the same width for every leading action, including a signed-out
+    // account, so the search animation keeps the toolbar's true center.
+    final actions = [
+      _sidebarToggle(),
+      if (embeddedDual && !_ios)
+        IconButton(
+          tooltip: '返回上一视频',
+          onPressed: _playbackWindowBack,
+          style: _navigationButtonStyle,
+          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+        )
+      else if (!playerNavigation && (headerBack || playback))
+        _backButton(caption: true),
+      if (playback && !playerNavigation) _homeButton(caption: true),
+      if (!playback && (!_mobile || hasPlayback))
+        _returnToPlaybackButton(enabled: hasPlayback),
+      if (widget.accountBuilder case final builder? when showTools)
+        Center(child: builder(context)),
+    ];
     return Material(
       key: const ValueKey('workspace-integrated-header'),
       type: MaterialType.transparency,
@@ -1472,17 +1493,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
             Row(
               children: [
                 SizedBox(width: inset),
-                _sidebarToggle(context, caption: true),
-                if (embeddedDual && !_ios)
-                  IconButton(
-                    tooltip: '返回上一视频',
-                    onPressed: _playbackWindowBack,
-                    style: _navigationButtonStyle,
-                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                  )
-                else if (showBack)
-                  _backButton(caption: true),
-                if (playback && !playerNavigation) _homeButton(caption: true),
+                for (final action in actions)
+                  SizedBox(width: desktopCaptionButtonWidth, child: action),
                 Expanded(
                   child: showTools
                       ? SizedBox(
@@ -1493,12 +1505,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
                             onSearch: _search,
                             navigation: navigation,
                             integrated: true,
-                            // The toggle and optional back button precede the
-                            // search slot. Its midpoint is not the window's.
                             expandedCenterX:
                                 width / 2 -
                                 inset -
-                                desktopCaptionButtonWidth * (showBack ? 2 : 1),
+                                desktopCaptionButtonWidth * actions.length,
                           ),
                         )
                       : Center(child: navigation),
@@ -1512,14 +1522,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     onPressed: _closePlaybackWindow,
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),
-                if (!playback && (!_mobile || hasPlayback))
-                  _returnToPlaybackButton(
-                    context,
-                    enabled: hasPlayback,
-                    caption: true,
-                  ),
-                if (widget.accountBuilder case final builder? when showTools)
-                  builder(context),
                 const SizedBox(width: 10),
                 if (controls != null) controls(context),
               ],
@@ -1544,23 +1546,25 @@ final class _BiliAppShellState extends State<BiliAppShell>
         filledSelection: true,
         spacing: 1,
         unselectedColor: Theme.of(context).colorScheme.onSurfaceVariant,
-        buttonStyle: _integratedTabStyle(context),
+        buttonStyle: PageTabStyle.integratedButtonStyle(context),
       ),
     ),
   );
 
-  Widget _mediaHeading(BuildContext context, WorkspaceTab tab) {
+  Widget _pageHeading(BuildContext context, WorkspaceTab tab) {
     final theme = Theme.of(context);
-    final featured = tab.isFeatured || tab.isStory;
     // The label is part of the draggable caption, including over long titles.
     return IgnorePointer(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            featured
-                ? Icons.video_collection_rounded
-                : Icons.play_circle_rounded,
+            switch (tab) {
+              _ when tab.isFeatured || tab.isStory =>
+                Icons.video_collection_rounded,
+              _ when tab.isPlayback => Icons.play_circle_rounded,
+              _ => _tabIcon(tab),
+            },
             color: theme.colorScheme.primary,
             size: 18,
           ),
@@ -1568,7 +1572,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
           Flexible(
             child: Text(
               tab.title,
-              key: const ValueKey('workspace-media-title'),
+              key: ValueKey(
+                tab.isFeatured || tab.isPlayback
+                    ? 'workspace-media-title'
+                    : 'workspace-page-title',
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall,
@@ -1977,77 +1985,32 @@ final class _BiliAppShellState extends State<BiliAppShell>
     widget.onSidebarCollapsedChanged?.call(collapsed);
   }
 
-  Widget _sidebarToggle(BuildContext context, {bool caption = false}) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: caption
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: IconButton(
-        key: const ValueKey('workspace-sidebar-toggle'),
-        tooltip: shortcutHint(
-          widget.shortcuts,
-          ShortcutAction.toggleSidebar,
-          _sidebarCollapsed ? '展开侧栏' : '收起侧栏',
-        ),
-        style: caption
-            ? _navigationButtonStyle
-            : IconButton.styleFrom(
-                minimumSize: const Size(36, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                foregroundColor: colors.onSurfaceVariant,
-                backgroundColor: colors.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
-              ),
-        onPressed: _toggleSidebar,
-        icon: AnimatedRotation(
-          turns: _sidebarCollapsed ? .5 : 0,
-          duration: shouldReduceMotion(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 240),
-          curve: Curves.easeInOutCubic,
-          child: Icon(Icons.menu_open_rounded, size: caption ? 18 : 20),
-        ),
-      ),
-    );
-  }
+  Widget _sidebarToggle() => IconButton(
+    key: const ValueKey('workspace-sidebar-toggle'),
+    tooltip: shortcutHint(
+      widget.shortcuts,
+      ShortcutAction.toggleSidebar,
+      _sidebarCollapsed ? '展开侧栏' : '收起侧栏',
+    ),
+    style: _navigationButtonStyle,
+    onPressed: _toggleSidebar,
+    icon: AnimatedRotation(
+      turns: _sidebarCollapsed ? .5 : 0,
+      duration: shouldReduceMotion(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
+      curve: Curves.easeInOutCubic,
+      child: const Icon(Icons.menu_open_rounded, size: 18),
+    ),
+  );
 
-  Widget _returnToPlaybackButton(
-    BuildContext context, {
-    required bool enabled,
-    bool caption = false,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: caption
-          ? EdgeInsets.zero
-          : const EdgeInsets.only(right: 8, top: 2, bottom: 2),
-      child: IconButton(
-        key: const ValueKey('workspace-return-to-playback'),
-        tooltip: '回到播放页',
-        style: caption
-            ? _navigationButtonStyle
-            : IconButton.styleFrom(
-                minimumSize: const Size(36, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                foregroundColor: colors.onSurfaceVariant,
-                disabledForegroundColor: colors.onSurface.withValues(
-                  alpha: .38,
-                ),
-                backgroundColor: colors.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
-              ),
-        onPressed: enabled ? _returnToPlayback : null,
-        icon: Icon(Icons.play_circle_outline_rounded, size: caption ? 18 : 20),
-      ),
-    );
-  }
+  Widget _returnToPlaybackButton({required bool enabled}) => IconButton(
+    key: const ValueKey('workspace-return-to-playback'),
+    tooltip: '回到播放页',
+    style: _navigationButtonStyle,
+    onPressed: enabled ? _returnToPlayback : null,
+    icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+  );
 
   Widget _sidebarRegion(
     BuildContext context, {
@@ -2531,7 +2494,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
       color: colors.surfaceContainerLow,
       child: SizedBox(
         key: const ValueKey('workspace-tabs-toolbar'),
-        height: workspaceHeaderVisibleForPlatform(Theme.of(context).platform)
+        height:
+            navigationTools != null ||
+                workspaceHeaderVisibleForPlatform(Theme.of(context).platform)
             ? desktopCaptionHeight
             : 42,
         child: Row(
@@ -2758,7 +2723,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final buttonStyle = integrated
-              ? _integratedTabStyle(context)
+              ? PageTabStyle.integratedButtonStyle(context)
               : PageTabStyle.buttonStyle(context, fontSize: 14);
           return _horizontalTabs(
             key: const ValueKey('home-channel-strip'),
@@ -2798,15 +2763,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  ButtonStyle _integratedTabStyle(BuildContext context) =>
-      PageTabStyle.buttonStyle(context, fontSize: 14).copyWith(
-        minimumSize: WidgetStatePropertyAll(Size(48, _mobile ? 44 : 34)),
-        padding: WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: _navigationWidth < 900 ? 9 : 15),
-        ),
-        shape: const WidgetStatePropertyAll(StadiumBorder()),
-      );
-
   Widget _liveSectionBar(BuildContext context, {required bool integrated}) {
     final sections = HomeChannel.live.sections;
     final requested = _frameTab(context).location.queryParameters['section'];
@@ -2822,7 +2778,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           onSelected: _selectLiveSection,
           itemKey: (section) => ValueKey('workspace-live-section-$section'),
           buttonStyle: integrated
-              ? _integratedTabStyle(context)
+              ? PageTabStyle.integratedButtonStyle(context)
               : PageTabStyle.buttonStyle(context, fontSize: 14),
           filledSelection: integrated,
           unselectedColor: integrated

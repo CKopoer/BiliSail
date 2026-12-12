@@ -921,6 +921,7 @@ void main() {
             final integrated =
                 width >= 600 &&
                 (location == '/' ||
+                    location == '/settings' ||
                     location.startsWith('/search') ||
                     (playback && (single || dual)));
             expect(
@@ -986,6 +987,26 @@ void main() {
               returnToPlayback,
               !playback && width >= 600 ? findsOneWidget : findsNothing,
             );
+            if (!playback && width >= 600) {
+              final button = tester.widget<IconButton>(returnToPlayback);
+              expect(tester.getSize(returnToPlayback), const Size(46, 44));
+              expect(button.onPressed, isNotNull);
+              if (integrated) {
+                final toggle = find.byKey(
+                  const ValueKey('workspace-sidebar-toggle'),
+                );
+                expect(tester.getSize(toggle), const Size(46, 44));
+                expect(tester.widget<IconButton>(toggle).style, button.style);
+                expect(
+                  tester.getRect(returnToPlayback).right,
+                  lessThan(
+                    tester
+                        .getRect(find.byKey(const ValueKey('workspace-search')))
+                        .left,
+                  ),
+                );
+              }
+            }
             expect(
               find.byKey(const ValueKey('caption-controls')),
               mobile ? findsNothing : findsOneWidget,
@@ -999,7 +1020,8 @@ void main() {
                   ? 0
                   : tester.getSize(sidebarToolbar).height;
               final captionHeight = switch (mode) {
-                WorkspaceNavigationMode.multipleTabs => mobile ? 42 : 44,
+                WorkspaceNavigationMode.multipleTabs =>
+                  mobile && (width < 600 || playback) ? 42 : 44,
                 _
                     when !mobile ||
                         (playback && platform == TargetPlatform.iOS) =>
@@ -2168,7 +2190,7 @@ void main() {
 
   for (final mode in WorkspaceNavigationMode.values) {
     _workspaceTestWidgets(
-      'settings keep their category without tools or an extra tab in $mode',
+      'settings keep their category under the wide toolbar without an extra tab in $mode',
       (tester) async {
         final router = _router(
           (context, tab) => Text(
@@ -2185,9 +2207,9 @@ void main() {
         expect(find.byKey(const ValueKey('channel-recommended')), findsNothing);
         expect(
           find.byKey(const ValueKey('workspace-common-tools')),
-          findsNothing,
+          findsOneWidget,
         );
-        expect(find.byIcon(Icons.account_circle), findsNothing);
+        expect(find.byIcon(Icons.account_circle), findsOneWidget);
         expect(
           find.byKey(const ValueKey('settings-category-strip')),
           findsNothing,
@@ -2207,7 +2229,7 @@ void main() {
         expect(find.text('page home shortcuts'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('workspace-common-tools')),
-          findsNothing,
+          findsOneWidget,
         );
         expect(find.byKey(const ValueKey('workspace-tab-tab-1')), findsNothing);
         router.go('/search?q=category-memory');
@@ -2217,7 +2239,7 @@ void main() {
         expect(find.text('page home shortcuts'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('workspace-common-tools')),
-          findsNothing,
+          findsOneWidget,
         );
         expect(find.byKey(const ValueKey('workspace-tab-tab-2')), findsNothing);
         expect(tester.takeException(), isNull);
@@ -2273,11 +2295,10 @@ void main() {
               [entry == selected],
             );
           }
-          expect(
-            find.byKey(const ValueKey('workspace-common-tools')),
-            findsNothing,
-          );
-          expect(find.byIcon(Icons.account_circle), findsNothing);
+          final tools = selected == 'mine' ? findsNothing : findsOneWidget;
+          expect(find.byKey(const ValueKey('workspace-common-tools')), tools);
+          expect(find.byIcon(Icons.account_circle), tools);
+          expect(find.byKey(const ValueKey('workspace-page-title')), tools);
           expect(
             find.byKey(const ValueKey('workspace-tab-tab-1')),
             findsNothing,

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/platform/system_media_volume.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/page_tab_style.dart';
+import '../../../shared/ui/page_toolbar.dart';
 import '../../../shared/ui/television_step_slider.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
@@ -119,9 +120,43 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Widget _categoryStrip(BuildContext context, {required bool integrated}) =>
+      SizedBox(
+        height: integrated
+            ? PageTabStyle.integratedBarHeight
+            : PageTabStyle.barHeight,
+        child: ScrollConfiguration(
+          behavior: const SmoothScrollBehavior(horizontalMouseWheel: true),
+          child: SingleChildScrollView(
+            key: const ValueKey('settings-category-strip'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: PagingTabStrip<SettingsCategory>(
+              tabs: SettingsCategory.values,
+              value: _category,
+              progress: _progress,
+              itemKey: (category) =>
+                  ValueKey('settings-category-${category.name}'),
+              filledSelection: integrated,
+              spacing: integrated ? 1 : 3,
+              unselectedColor: integrated
+                  ? Theme.of(context).colorScheme.onSurfaceVariant
+                  : null,
+              buttonStyle: integrated
+                  ? PageTabStyle.integratedButtonStyle(context)
+                  : PageTabStyle.buttonStyle(context, fontSize: 14),
+              labelBuilder: (context, category) =>
+                  PageTabStyle.label(category.label),
+              onSelected: _selectCategory,
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final tv = TelevisionScope.active(context);
+    final integrated = !tv && PageToolbarLeading.integratedOf(context);
     final content = RetainedTabView<SettingsCategory>(
       tabs: SettingsCategory.values,
       value: _category,
@@ -142,27 +177,33 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         LayoutBuilder(
           builder: (context, constraints) {
             final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final compact = constraints.maxWidth < 600 * textScale;
+            // Leave room for the category strip when it shares this row.
+            final compact =
+                constraints.maxWidth < (integrated ? 900 : 600) * textScale;
             final resetEnabled =
                 !_resetting && ref.watch(settingsControllerProvider).hasValue;
             return Padding(
               padding: tv
                   ? const EdgeInsets.symmetric(horizontal: 12)
+                  : integrated
+                  ? const EdgeInsets.only(right: 12)
                   : const EdgeInsets.fromLTRB(20, 16, 20, 4),
               // Keep the button elements mounted when resizing during export.
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      '设置',
-                      key: const ValueKey('settings-page-title'),
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(height: 20 / 16),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    child: integrated
+                        ? _categoryStrip(context, integrated: true)
+                        : Text(
+                            '设置',
+                            key: const ValueKey('settings-page-title'),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(height: 20 / 16),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                   ),
-                  const SizedBox(width: 24),
+                  SizedBox(width: integrated ? 8 : 24),
                   if (compact)
                     IconButton(
                       key: const ValueKey('reset-settings'),
@@ -188,29 +229,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             );
           },
         ),
-        if (!tv)
-          SizedBox(
-            height: PageTabStyle.barHeight,
-            child: ScrollConfiguration(
-              behavior: const SmoothScrollBehavior(horizontalMouseWheel: true),
-              child: SingleChildScrollView(
-                key: const ValueKey('settings-category-strip'),
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: PagingTabStrip<SettingsCategory>(
-                  tabs: SettingsCategory.values,
-                  value: _category,
-                  progress: _progress,
-                  itemKey: (category) =>
-                      ValueKey('settings-category-${category.name}'),
-                  buttonStyle: PageTabStyle.buttonStyle(context, fontSize: 14),
-                  labelBuilder: (context, category) =>
-                      PageTabStyle.label(category.label),
-                  onSelected: _selectCategory,
-                ),
-              ),
-            ),
-          ),
+        if (!tv && !integrated) _categoryStrip(context, integrated: false),
         const Divider(height: 1),
         Expanded(
           child: tv

@@ -46,6 +46,96 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final connected in [true, false]) {
+    testWidgets(
+      'filled tabs crossfade only the endpoints and retarget without a flash: connected=$connected',
+      (tester) async {
+        await _mount(
+          tester,
+          width: 800,
+          tabCount: 4,
+          filledSelection: true,
+          connectProgress: connected,
+        );
+        final inactive = Theme.of(tester.element(find.byKey(_surface)))
+            .colorScheme
+            .onSurface;
+        void expectSkippedTabsInactive() {
+          for (final index in [1, 2]) {
+            expect(_fill(tester, index), 0);
+            expect(
+              _buttonStyle(tester, index).foregroundColor?.resolve({}),
+              inactive,
+            );
+          }
+          expect(_fill(tester, 0) + _fill(tester, 3), closeTo(1, .001));
+        }
+
+        await tester.tap(find.byKey(const ValueKey('tab-3')));
+        await tester.pump();
+        await tester.pump();
+        for (var frame = 0; frame < 5; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expectSkippedTabsInactive();
+        }
+        final before = _fill(tester, 3);
+        expect(before, inExclusiveRange(0, 1));
+        await tester.tap(find.byKey(const ValueKey('tab-0')));
+        await tester.pump();
+        expect(_fill(tester, 3), closeTo(before, .001));
+        await tester.pump(const Duration(milliseconds: 80));
+        expectSkippedTabsInactive();
+        expect(_fill(tester, 3), lessThan(before));
+        await tester.pumpAndSettle();
+        expect(_fill(tester, 0), 1);
+        expect(_fill(tester, 3), 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'filled tabs resume following finger progress after a long jump',
+    (tester) async {
+      final selected = await _mount(tester, tabCount: 8, filledSelection: true);
+      selected.value = 7;
+      await tester.pumpAndSettle();
+      final scroll = _horizontalPosition(tester);
+      expect(scroll.pixels, closeTo(scroll.maxScrollExtent, .1));
+      expect(_fill(tester, 7), 1);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(_surface)),
+      );
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      await tester.pump();
+      final page = _pagePosition(tester);
+      final drag = 7 - page.pixels / page.viewportDimension;
+      expect(drag, inExclusiveRange(0, 1));
+      expect(_fill(tester, 6), closeTo(drag, .001));
+      expect(_fill(tester, 7), closeTo(1 - drag, .001));
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(_fill(tester, 7), 1);
+    },
+  );
+
+  testWidgets('filled tabs jump directly when motion is reduced', (
+    tester,
+  ) async {
+    final selected = await _mount(
+      tester,
+      filledSelection: true,
+      reduceMotion: true,
+    );
+    selected.value = 2;
+    await tester.pump();
+    await tester.pump();
+    expect(_fill(tester, 0), 0);
+    expect(_fill(tester, 1), 0);
+    expect(_fill(tester, 2), 1);
+  });
+
   for (final rtl in [false, true]) {
     testWidgets('the tab strip follows a snap takeover: rtl=$rtl', (
       tester,
@@ -509,6 +599,12 @@ void main() {
   });
 }
 
+ButtonStyle _buttonStyle(WidgetTester tester, int index) =>
+    tester.widget<TextButton>(find.byKey(ValueKey('tab-$index'))).style!;
+
+double _fill(WidgetTester tester, int index) =>
+    _buttonStyle(tester, index).backgroundColor!.resolve({})!.a;
+
 ScrollPosition _pagePosition(WidgetTester tester) => tester
     .state<ScrollableState>(
       find.descendant(
@@ -548,6 +644,7 @@ ScrollPosition _horizontalPosition(WidgetTester tester) => tester
 Future<ValueNotifier<int>> _mount(
   WidgetTester tester, {
   bool fullWidth = false,
+  bool filledSelection = false,
   bool rtl = false,
   double width = 375,
   double scale = 1,
@@ -599,6 +696,7 @@ Future<ValueNotifier<int>> _mount(
                     onSelected: (value) => selected.value = value,
                     progress: connectProgress ? progress : null,
                     fullWidthIndicator: fullWidth,
+                    filledSelection: filledSelection,
                     indicatorHeight: fullWidth ? 3 : 2,
                     buttonStyle: TextButton.styleFrom(
                       minimumSize: const Size(48, 44),

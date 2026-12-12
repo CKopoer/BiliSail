@@ -8,6 +8,7 @@ import '../../../domain/app_failure.dart';
 import '../../../shared/ui/app_cover_image.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/page_tab_style.dart';
+import '../../../shared/ui/page_toolbar.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
@@ -274,7 +275,10 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
           builder: (context, constraints) {
             // The TV rail already identifies Downloads. Keep search left of
             // refresh/settings and the destructive actions on the far right.
-            final showHeading = screen.showHeading && !tv;
+            final standalone = screen.showHeading && !tv;
+            final integrated =
+                standalone && PageToolbarLeading.integratedOf(context);
+            final showHeading = standalone && !integrated;
             final actionsInHeading = showHeading && constraints.maxWidth >= 600;
             final actions = [
               IconButton(
@@ -312,7 +316,9 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                     ),
                   ),
                 SizedBox(
-                  height: PageTabStyle.barHeight,
+                  height: integrated
+                      ? PageTabStyle.integratedBarHeight
+                      : PageTabStyle.barHeight,
                   child: Row(
                     children: [
                       Expanded(
@@ -328,7 +334,14 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                               value: _completed,
                               onSelected: (value) =>
                                   setState(() => _completed = value),
-                              buttonStyle: PageTabStyle.buttonStyle(context),
+                              filledSelection: integrated,
+                              spacing: integrated ? 1 : 3,
+                              unselectedColor: integrated
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : null,
+                              buttonStyle: integrated
+                                  ? PageTabStyle.integratedButtonStyle(context)
+                                  : PageTabStyle.buttonStyle(context),
                               labelBuilder: (context, completedTab) => Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

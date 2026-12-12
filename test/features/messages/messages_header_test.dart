@@ -16,12 +16,14 @@ import 'message_fakes.dart';
 void main() {
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets(
-      'message title shares the back row and retains actions in $mode',
+      'message actions follow the workspace layout and preserve back in $mode',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 850);
+        tester.view.display.size = const Size(1280, 850);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.display.resetSize);
         final auth = AuthFake();
         addTearDown(auth.stream.close);
         final repo = MessageRepositoryFake();
@@ -79,10 +81,26 @@ void main() {
           matching: find.text('我的消息'),
         );
         final back = find.byKey(const ValueKey('workspace-back'));
+        final header = find.byKey(
+          const ValueKey('workspace-integrated-header'),
+        );
+        final heading = find.byKey(const ValueKey('workspace-page-title'));
+        final sidebar = find.byKey(const ValueKey('message-sidebar'));
+        final strip = find.byKey(const ValueKey('message-section-strip'));
         final screen = tester.element(find.byType(MessagesScreen));
         final android = Theme.of(screen).platform == TargetPlatform.android;
-        for (final width in [390.0, 320.0, 280.0, 240.0, 1280.0, 320.0]) {
+        for (final width in [
+          390.0,
+          320.0,
+          280.0,
+          240.0,
+          600.0,
+          900.0,
+          1280.0,
+          320.0,
+        ]) {
           tester.view.physicalSize = Size(width, 850);
+          final integrated = width >= 600;
           for (final textScale in [1.0, 2.0]) {
             scale.value = textScale;
             await tester.pumpAndSettle();
@@ -91,15 +109,48 @@ void main() {
               find.byKey(const ValueKey('workspace-page-back-header')),
               findsNothing,
             );
-            final titleRect = tester.getRect(title);
+            if (integrated) {
+              expect(title, findsNothing);
+              expect(tester.widget<Text>(heading).data, '我的消息');
+              final sections = width == 1280 ? sidebar : strip;
+              expect(
+                tester.getTopLeft(sections).dy,
+                tester.getBottomLeft(header).dy,
+              );
+              if (width == 1280) {
+                expect(
+                  tester.getRect(sidebar).contains(tester.getCenter(more)),
+                  isTrue,
+                );
+                final first = find.byKey(
+                  const ValueKey('message-section-private'),
+                );
+                expect(
+                  tester.getBottomLeft(fans).dy,
+                  lessThan(tester.getTopLeft(first).dy),
+                );
+              } else {
+                expect(tester.getCenter(strip).dy, tester.getCenter(fans).dy);
+                expect(
+                  tester.getTopRight(strip).dx,
+                  lessThanOrEqualTo(tester.getTopLeft(fans).dx),
+                );
+              }
+            } else {
+              expect(header, findsNothing);
+            }
+            final actionY = tester.getCenter(integrated ? fans : title).dy;
             for (final action in [
               fans,
               readAll,
               more,
-              if (android && mode != WorkspaceNavigationMode.multipleTabs) back,
+              if (!integrated &&
+                  android &&
+                  mode != WorkspaceNavigationMode.multipleTabs)
+                back,
             ]) {
               final rect = tester.getRect(action);
-              expect(rect.center.dy, closeTo(titleRect.center.dy, .01));
+              expect(rect.center.dy, closeTo(actionY, .01));
               expect(rect.width, greaterThanOrEqualTo(48));
               expect(rect.height, greaterThanOrEqualTo(48));
               expect(action.hitTestable(), findsOneWidget);
@@ -107,11 +158,29 @@ void main() {
               expect(rect.right, lessThanOrEqualTo(width));
             }
             final paragraph = tester.renderObject<RenderParagraph>(
-              find.descendant(of: title, matching: find.byType(RichText)),
+              find.descendant(
+                of: integrated ? heading : title,
+                matching: find.byType(RichText),
+              ),
             );
             expect(paragraph.maxLines, 1);
             expect(paragraph.overflow, TextOverflow.ellipsis);
             expect(tester.takeException(), isNull);
+          }
+          if (width == 600) {
+            scale.value = 1;
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('测试会话'));
+            await tester.pumpAndSettle();
+            final localBack = findMaterialTooltip('返回会话列表');
+            final multiple = mode == WorkspaceNavigationMode.multipleTabs;
+            expect(multiple ? back : localBack, findsNothing);
+            expect(findMaterialTooltip('聊天设置'), findsOneWidget);
+            await tester.tap(multiple ? localBack : back);
+            await tester.pumpAndSettle();
+            expect(router.routeInformationProvider.value.uri.path, '/messages');
+            expect(findMaterialTooltip('聊天设置'), findsNothing);
+            expect(find.text('测试会话'), findsOneWidget);
           }
         }
         final reads = repo.reads;
@@ -142,6 +211,14 @@ void main() {
             await auth.signOut();
             await tester.pumpAndSettle();
             expect(find.text('登录后查看我的消息'), findsOneWidget);
+            tester.view.physicalSize = const Size(1280, 850);
+            await tester.pumpAndSettle();
+            expect(heading, findsOneWidget);
+            expect(title, findsNothing);
+            expect(more, findsNothing);
+            expect(find.text('登录后查看我的消息'), findsOneWidget);
+            tester.view.physicalSize = const Size(320, 850);
+            await tester.pumpAndSettle();
             expect(
               tester.getCenter(back).dy,
               closeTo(tester.getCenter(title).dy, .01),

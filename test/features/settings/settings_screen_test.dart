@@ -11,6 +11,8 @@ import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:bilisail/features/settings/presentation/settings_screen.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/android_audio_output_settings.dart';
+import 'package:bilisail/shared/ui/page_toolbar.dart';
+import 'package:bilisail/shared/ui/paging_tab_strip.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -975,6 +977,80 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('integrated settings keep actions beside scrollable categories', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.reset);
+    final integrated = ValueNotifier(true);
+    addTearDown(integrated.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(_SettingsRepository()),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: integrated,
+              builder: (_, enabled, _) => PageToolbarLeading(
+                leading: null,
+                integrated: enabled,
+                child: const SettingsScreen(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final strip = find.byKey(const ValueKey('settings-category-strip'));
+    final title = find.byKey(const ValueKey('settings-page-title'));
+    final reset = find.byKey(const ValueKey('reset-settings'));
+    final export = find.byKey(const ValueKey('export-logs'));
+    final pager = find.byKey(const ValueKey('settings-category-swipe'));
+    final page = tester.element(pager);
+    for (final width in [1200.0, 420.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+      final tabs = tester.widget<PagingTabStrip<SettingsCategory>>(
+        find.byType(PagingTabStrip<SettingsCategory>),
+      );
+      expect(tabs.filledSelection, isTrue);
+      expect(
+        tester.getRect(strip).right,
+        lessThanOrEqualTo(tester.getRect(reset).left),
+      );
+      for (final action in [reset, export]) {
+        expect(action.hitTestable(), findsOneWidget);
+        expect(tester.getCenter(action).dy, tester.getCenter(strip).dy);
+      }
+    }
+    final category = find.byKey(const ValueKey('settings-category-shortcuts'));
+    await tester.ensureVisible(category);
+    await tester.pumpAndSettle();
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    for (final enabled in [false, true]) {
+      integrated.value = enabled;
+      await tester.pumpAndSettle();
+      expect(title, enabled ? findsNothing : findsOneWidget);
+      expect(tester.element(pager), same(page));
+      expect(
+        find.byKey(const PageStorageKey('settings-shortcuts')),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('title and category strip stay above the scrolling settings', (
     tester,

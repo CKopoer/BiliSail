@@ -1,6 +1,7 @@
 import '../../core/presentation/motion_preferences.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -53,6 +54,7 @@ final class _PagingTabStripState<T extends Object>
   final _rowKey = GlobalKey();
   final _itemKeys = <T, GlobalKey>{};
   bool _scrollPending = false;
+  ({double start, int target, List<double> weights})? _selectionFade;
   int _indexOf(T? value) => value == null
       ? 0
       : widget.tabs.indexOf(value).clamp(0, widget.tabs.length - 1);
@@ -75,6 +77,31 @@ final class _PagingTabStripState<T extends Object>
     return from + (to - from) * (value - start);
   }
 
+  double _weight(int index, double position) {
+    final fade = _selectionFade;
+    if (fade == null) return (1 - (position - index).abs()).clamp(0, 1);
+    final t = ((position - fade.start) / (fade.target - fade.start)).clamp(
+      0.0,
+      1.0,
+    );
+    return fade.weights[index] * (1 - t) + (index == fade.target ? t : 0);
+  }
+
+  void _fadeTo(int target) {
+    final start = _position;
+    if (start == target || shouldReduceMotion(context)) {
+      _selectionFade = null;
+      return;
+    }
+    // Keep scrolling with the pager, but crossfade directly between pills.
+    // Retarget from the current blend if another tap interrupts the transition.
+    _selectionFade = (
+      start: start,
+      target: target,
+      weights: List.generate(widget.tabs.length, (i) => _weight(i, start)),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +119,9 @@ final class _PagingTabStripState<T extends Object>
   }
 
   void _onProgressChanged() {
+    if (_selectionFade case final fade? when _position == fade.target) {
+      _selectionFade = null;
+    }
     if (WidgetsBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       _followProgress();
@@ -152,6 +182,15 @@ final class _PagingTabStripState<T extends Object>
       oldWidget.progress?.removeListener(_onProgressChanged);
       widget.progress?.addListener(_onProgressChanged);
     }
+    if (!widget.filledSelection ||
+        widget.value == null ||
+        !identical(oldWidget.progress, widget.progress) ||
+        !listEquals(oldWidget.tabs, widget.tabs) ||
+        !listEquals(oldWidget.progressTabs, widget.progressTabs)) {
+      _selectionFade = null;
+    } else if (oldWidget.value != widget.value && oldWidget.value != null) {
+      _fadeTo(_indexOf(widget.value));
+    }
     if (oldWidget.value != widget.value && widget.value != null) {
       final target = _indexOf(widget.value).toDouble();
       if (widget.progress?.isAttached == true) {
@@ -177,7 +216,7 @@ final class _PagingTabStripState<T extends Object>
       final position = _position;
       final inactive = widget.unselectedColor ?? colors.onSurface;
       double weight(int index) =>
-          widget.value == null ? 0 : (1 - (position - index).abs()).clamp(0, 1);
+          widget.value == null ? 0 : _weight(index, position);
       return CustomPaint(
         foregroundPainter: _PagingIndicatorPainter(
           rowKey: _rowKey,

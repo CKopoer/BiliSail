@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import '../shared/ui/app_dialog.dart';
 import '../shared/ui/app_notice.dart';
+import '../shared/ui/page_toolbar.dart';
 import '../domain/article_address.dart';
 import '../domain/video.dart';
 import '../features/downloads/domain/download_models.dart';
@@ -679,7 +680,8 @@ final class _WorkspacePage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (canReturn) BackButton(onPressed: back),
+          if (canReturn && !PageToolbarLeading.integratedOf(context))
+            BackButton(onPressed: back),
           Expanded(
             child: SettingsScreen(
               key: PageStorageKey('settings-${tab.id}'),

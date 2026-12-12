@@ -63,15 +63,15 @@ void main() {
         }
         expect(
           tester.getRect(toggle).right,
+          lessThanOrEqualTo(tester.getRect(account).left),
+        );
+        expect(
+          tester.getRect(account).right,
           lessThan(tester.getRect(search).left),
         );
         expect(
           tester.getRect(search).right,
           lessThan(tester.getRect(channel).left),
-        );
-        expect(
-          tester.getRect(channel).right,
-          lessThan(tester.getRect(account).left),
         );
         expect(channel.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -135,14 +135,21 @@ void main() {
         ]) {
           expect(tester.getCenter(target).dy, 27);
         }
+        final returnButton = tester.getRect(playback);
+        final avatar = tester.getRect(account);
+        final collapsed = tester.getRect(search);
+        expect(
+          tester.getRect(toggle).right,
+          lessThanOrEqualTo(returnButton.left),
+        );
+        expect(returnButton.right, lessThanOrEqualTo(avatar.left));
+        expect(avatar.right, lessThan(collapsed.left));
         final before = drags;
         await tester.dragFrom(
-          tester.getRect(playback).centerLeft - const Offset(18, 0),
+          tester.getRect(windows).centerLeft - const Offset(24, 0),
           const Offset(-60, 10),
         );
         expect(drags, before + 1);
-        final collapsed = tester.getRect(search);
-        final avatar = tester.getRect(account);
         await tester.tap(search);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 130));
@@ -157,9 +164,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<TextField>(search).focusNode?.hasFocus, isTrue);
         final expanded = tester.getRect(search);
-        if (width >= 760) {
-          expect(expanded.center.dx, closeTo(tester.getCenter(bar).dx, .1));
-        }
+        expect(expanded.center.dx, closeTo(tester.getCenter(bar).dx, .1));
         expect(expanded.width, greaterThan(collapsed.width));
         expect(
           tester.getRect(panel).center.dx,
@@ -167,10 +172,9 @@ void main() {
         );
         expect(tester.getRect(panel).width, closeTo(expanded.width, .1));
         expect(tester.getRect(account), avatar);
-        expect(
-          tester.getRect(search).right,
-          lessThan(tester.getRect(playback).left),
-        );
+        expect(tester.getRect(playback), returnButton);
+        expect(expanded.left, greaterThan(avatar.right));
+        expect(expanded.right, lessThan(tester.getRect(windows).left));
         await tester.tap(account);
         await tester.pumpAndSettle();
         expect(tester.getRect(search), collapsed);
@@ -341,7 +345,14 @@ void main() {
       addTearDown(tester.view.reset);
       final footprint = ValueNotifier(const Size(90, 30));
       addTearDown(footprint.dispose);
-      for (final location in ['/featured', '/me', '/video/BV1234567890']) {
+      for (final location in [
+        '/featured',
+        '/me',
+        '/messages',
+        '/downloads',
+        '/settings',
+        '/video/BV1234567890',
+      ]) {
         await tester.pumpWidget(
           MacOSMainCaption(
             notifier: footprint,

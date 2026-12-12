@@ -669,6 +669,51 @@ void main() {
 
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets(
+      'settings keeps a single return action across resizing in ${mode.name}',
+      (tester) async {
+        final router = await mount(
+          tester,
+          width: 1200,
+          mode: mode,
+          initialLocation: '/settings?returnTo=%2Fme%3Fsection%3DwatchLater',
+        );
+        final header = find.byKey(
+          const ValueKey('workspace-integrated-header'),
+        );
+        final back = find.byKey(const ValueKey('workspace-back'));
+        await tester.tap(find.byKey(const ValueKey('settings-category-cache')));
+        await tester.pumpAndSettle();
+        for (final width in [1200.0, 390.0, 1200.0]) {
+          tester.view.physicalSize = Size(width, 820);
+          await tester.pumpAndSettle();
+          expect(
+            find.byType(BackButton),
+            width < 600 ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.descendant(of: header, matching: back),
+            width >= 600 ? findsOneWidget : findsNothing,
+          );
+          expect(
+            router
+                .routeInformationProvider
+                .value
+                .uri
+                .queryParameters['section'],
+            'cache',
+          );
+        }
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+        final location = router.routeInformationProvider.value.uri;
+        expect(location.path, '/me');
+        expect(location.queryParameters['section'], 'watchLater');
+        await tester.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
       'narrow settings has one back button and returns to the My section in ${mode.name}',
       (tester) async {
         final router = await mount(

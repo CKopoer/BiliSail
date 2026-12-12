@@ -54,7 +54,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+  for (final platform in [
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+    TargetPlatform.linux,
+  ]) {
     for (final dark in [false, true]) {
       testWidgets(
         'desktop navigation buttons match in all modes: $platform dark=$dark',

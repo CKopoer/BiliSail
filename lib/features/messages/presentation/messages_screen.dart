@@ -137,6 +137,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
   Widget build(BuildContext context) {
     // The page owns dialog work even when its narrow toolbar is not mounted.
     ref.watch(messageCenterControllerProvider.notifier);
+    final integrated = PageToolbarLeading.integratedOf(context);
     final auth = ref.watch(
       authControllerProvider.select((state) => (state.isSignedIn, state.mid)),
     );
@@ -152,7 +153,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     if (!auth.$1) {
       return Column(
         children: [
-          const PageToolbar(title: '我的消息'),
+          if (!integrated) const PageToolbar(title: '我的消息'),
           Expanded(
             child: StateView.empty(
               message: '登录后查看我的消息',
@@ -174,6 +175,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
       ),
     );
     final controller = ref.read(messagesControllerProvider.notifier);
+    final actions = [
+      MessageFansButton(onOpenUser: widget.onOpenUser),
+      const MessageReadAllButton(),
+      MessageCenterMoreButton(onOpenUser: widget.onOpenUser),
+    ];
+    final headerBack =
+        integrated && PageToolbarLeading.hasHeaderBackOf(context);
     return PageBackHandler(
       enabled: section != InboxSection.private,
       onBack: () {
@@ -184,27 +192,35 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
         progress: _pagingProgress,
         child: Column(
           children: [
-            WidthLayoutBuilder(
-              builder: (context, width) {
-                if (width < 600 &&
-                    (section != InboxSection.private || selectedId != null)) {
-                  return const SizedBox.shrink();
-                }
-                return PageToolbar(
-                  title: '我的消息',
-                  actions: [
-                    MessageFansButton(onOpenUser: widget.onOpenUser),
-                    const MessageReadAllButton(),
-                    MessageCenterMoreButton(onOpenUser: widget.onOpenUser),
-                  ],
-                );
-              },
-            ),
+            if (!integrated)
+              WidthLayoutBuilder(
+                builder: (context, width) {
+                  if (width < 600 &&
+                      (section != InboxSection.private || selectedId != null)) {
+                    return const SizedBox.shrink();
+                  }
+                  return PageToolbar(title: '我的消息', actions: actions);
+                },
+              ),
             Expanded(
               child: WidthLayoutBuilder(
                 builder: (context, width) {
                   final sidebar = width >= 1000;
-                  final narrow = width < 600;
+                  // The workspace rail can leave less than 600 px for the inbox.
+                  // Keep the categories scrollable next to the actions there.
+                  final narrow = !integrated && width < 600;
+                  final sections = _MessageSections(
+                    sidebar: sidebar,
+                    actions: integrated
+                        ? IconButtonTheme(
+                            data: PageToolbar.actionTheme,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: actions,
+                            ),
+                          )
+                        : null,
+                  );
                   final pages = RetainedTabView<InboxSection>(
                     key: ValueKey(auth.$2),
                     viewKey: const ValueKey('message-section-pager'),
@@ -250,7 +266,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                                     : _ConversationView(
                                         key: ValueKey('${auth.$2}:$selectedId'),
                                         ownMid: auth.$2,
-                                        narrow: !wide,
+                                        showBack: !wide && !headerBack,
                                         initialDraft: _drafts[selectedId] ?? '',
                                         initialImage: _imageDrafts[selectedId],
                                         onSendImage: (image) async {
@@ -349,10 +365,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const SizedBox(
-                          width: 180,
-                          child: _MessageSections(sidebar: true),
-                        ),
+                        SizedBox(width: 180, child: sections),
                         const VerticalDivider(width: 1),
                         Expanded(child: pages),
                       ],
@@ -361,7 +374,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                   return Column(
                     children: [
                       if (!narrow)
-                        const _MessageSections()
+                        sections
                       else if (section != InboxSection.private)
                         _MessageSectionBack(section: section)
                       else if (selectedId == null)
@@ -381,8 +394,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
 }
 
 class _MessageSections extends ConsumerWidget {
-  const _MessageSections({this.sidebar = false, this.shortcuts = false});
+  const _MessageSections({
+    this.sidebar = false,
+    this.shortcuts = false,
+    this.actions,
+  });
   final bool sidebar, shortcuts;
+  final Widget? actions;
 
   IconData _icon(InboxSection section) => switch (section) {
     InboxSection.private => Icons.chat_bubble_outline_rounded,
@@ -414,6 +432,10 @@ class _MessageSections extends ConsumerWidget {
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
+            if (actions case final controls?) ...[
+              controls,
+              const SizedBox(height: 8),
+            ],
             for (final tab in InboxSection.values)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
@@ -512,8 +534,11 @@ class _MessageSections extends ConsumerWidget {
         ),
       );
     }
-    return SizedBox(
-      height: PageTabStyle.barHeight,
+    final integrated = actions != null;
+    final strip = SizedBox(
+      height: integrated
+          ? PageTabStyle.integratedBarHeight
+          : PageTabStyle.barHeight,
       child: ScrollConfiguration(
         behavior: const SmoothScrollBehavior(horizontalMouseWheel: true)
             .copyWith(
@@ -530,18 +555,35 @@ class _MessageSections extends ConsumerWidget {
             tabs: InboxSection.values,
             value: section,
             progress: TabPagingScope.maybeOf(context),
-            onSelected: ref
-                .read(messagesControllerProvider.notifier)
-                .selectSection,
+            onSelected: controller.selectSection,
             itemKey: (section) => ValueKey('message-section-${section.name}'),
-            buttonStyle: PageTabStyle.buttonStyle(context),
-            labelBuilder: (context, section) => PageTabStyle.label(
-              '${_label(section)}${(unread[section] ?? 0) > 0 ? ' · ${unread[section]}' : ''}',
-              icon: _icon(section),
-            ),
+            buttonStyle: integrated
+                ? PageTabStyle.integratedButtonStyle(context)
+                : PageTabStyle.buttonStyle(context),
+            filledSelection: integrated,
+            spacing: integrated ? 1 : 3,
+            unselectedColor: integrated
+                ? Theme.of(context).colorScheme.onSurfaceVariant
+                : null,
+            labelBuilder: (context, tab) {
+              final label = integrated ? tab.label : _label(tab);
+              final count = unread[tab] ?? 0;
+              return PageTabStyle.label(
+                count > 0 ? '$label · $count' : label,
+                icon: integrated ? null : _icon(tab),
+              );
+            },
           ),
         ),
       ),
+    );
+    if (!integrated) return strip;
+    return Row(
+      children: [
+        Expanded(child: strip),
+        ?actions,
+        const SizedBox(width: 12),
+      ],
     );
   }
 }
@@ -1258,7 +1300,7 @@ class _ConversationView extends ConsumerStatefulWidget {
   const _ConversationView({
     super.key,
     required this.ownMid,
-    required this.narrow,
+    required this.showBack,
     required this.initialDraft,
     required this.onDraftChanged,
     required this.onImageChanged,
@@ -1273,7 +1315,7 @@ class _ConversationView extends ConsumerStatefulWidget {
     this.onOpenTarget,
   });
   final String? ownMid;
-  final bool narrow;
+  final bool showBack;
   final String initialDraft;
   final MessageLocalImage? initialImage;
   final ValueChanged<MessageLocalImage?> onImageChanged;
@@ -1346,7 +1388,7 @@ class _ConversationViewState extends ConsumerState<_ConversationView> {
           padding: const EdgeInsets.all(8),
           child: Row(
             children: [
-              if (widget.narrow)
+              if (widget.showBack)
                 IconButton(
                   tooltip: '返回会话列表',
                   onPressed: widget.onBack,

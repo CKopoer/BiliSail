@@ -20,6 +20,8 @@ import 'package:bilisail/features/downloads/presentation/offline_screen.dart';
 import 'package:bilisail/features/pgc/domain/pgc_repository.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
+import 'package:bilisail/shared/ui/page_toolbar.dart';
+import 'package:bilisail/shared/ui/paging_tab_strip.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:bilisail/features/downloads/domain/public_download_storage.dart';
@@ -964,6 +966,56 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await repository.close();
+  });
+
+  testWidgets('integrated downloads keep tabs and actions on one row', (
+    tester,
+  ) async {
+    final repository = _DownloadRepository();
+    addTearDown(repository.close);
+    final integrated = ValueNotifier(true);
+    addTearDown(integrated.dispose);
+    await _pump(
+      tester,
+      ValueListenableBuilder(
+        valueListenable: integrated,
+        builder: (_, enabled, _) => PageToolbarLeading(
+          leading: null,
+          integrated: enabled,
+          child: const DownloadsScreen(),
+        ),
+      ),
+      repository,
+      _SourceRepository(),
+      size: const Size(1100, 800),
+    );
+    final title = find.text('下载');
+    final tabs = find.byType(PagingTabStrip<bool>);
+    final refresh = find.byTooltip('刷新下载');
+    final settings = find.byTooltip('下载设置');
+    expect(title, findsNothing);
+    expect(tester.widget<PagingTabStrip<bool>>(tabs).filledSelection, isTrue);
+    for (final action in [refresh, settings]) {
+      expect(action.hitTestable(), findsOneWidget);
+      expect(tester.getCenter(action).dy, tester.getCenter(tabs).dy);
+    }
+    expect(
+      tester.getRect(tabs).right,
+      lessThanOrEqualTo(tester.getRect(refresh).left),
+    );
+    await tester.tap(find.text('已完成'));
+    await tester.pumpAndSettle();
+    for (final enabled in [false, true]) {
+      integrated.value = enabled;
+      await tester.pumpAndSettle();
+      expect(title, enabled ? findsNothing : findsOneWidget);
+      expect(tester.widget<PagingTabStrip<bool>>(tabs).value, isTrue);
+      expect(find.text('还没有已完成的下载'), findsOneWidget);
+    }
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final width in [390.0, 1000.0]) {

@@ -1497,7 +1497,11 @@ void main() {
           final inbox = ProviderScope.containerOf(
             tester.element(find.byType(MessagesScreen)),
           );
-          await tester.enterText(find.byType(TextField), '返回保留草稿');
+          final composer = find.descendant(
+            of: find.byType(MessagesScreen),
+            matching: find.byType(TextField),
+          );
+          await tester.enterText(composer, '返回保留草稿');
           final dialog = showAppDialog<void>(
             context: tester.element(find.byType(MessagesScreen)),
             builder: (_) => const AlertDialog(content: Text('消息弹窗')),
@@ -1520,7 +1524,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(router.routeInformationProvider.value.uri.path, '/messages');
           expect(inbox.read(messagesControllerProvider).selected, isNull);
-          expect(find.byType(TextField), findsNothing);
+          expect(composer, findsNothing);
           expect(find.text('另一会话'), findsOneWidget);
           if (platform == TargetPlatform.android) {
             await tester.binding.handlePopRoute();
@@ -1603,7 +1607,13 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(MessagesScreen), findsOneWidget);
-        expect(find.byType(TextField), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(MessagesScreen),
+            matching: find.byType(TextField),
+          ),
+          findsNothing,
+        );
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(router.routeInformationProvider.value.uri.path, '/user/2');
@@ -2984,6 +2994,20 @@ void main() {
           final feed = tester.state(find.byType(FeedScreen));
           final colors = Theme.of(tester.element(find.byType(FeedScreen)))
               .colorScheme;
+          Future<void> checkSkippedTab(String key) async {
+            final skipped = find.byKey(ValueKey(key));
+            await tester.pump();
+            for (var frame = 0; frame < 12; frame++) {
+              await tester.pump(const Duration(milliseconds: 16));
+              final style = tester.widget<TextButton>(skipped).style!;
+              expect(style.backgroundColor?.resolve({}), Colors.transparent);
+              expect(
+                style.foregroundColor?.resolve({}),
+                colors.onSurfaceVariant,
+              );
+            }
+          }
+
           void expectHighlight(HomeChannel selected) {
             expect(
               tester.widget<FeedScreen>(find.byType(FeedScreen)).channel,
@@ -3064,6 +3088,9 @@ void main() {
             final button = find.byKey(ValueKey('channel-${channel.name}'));
             await tester.ensureVisible(button);
             await tester.tap(button);
+            if (width >= 600 && channel == HomeChannel.recommended) {
+              await checkSkippedTab('channel-popular');
+            }
             await tester.pumpAndSettle();
             expectHighlight(channel);
             expect(tester.state(find.byType(FeedScreen)), same(feed));
@@ -3086,6 +3113,25 @@ void main() {
                   ?.foregroundColor
                   ?.resolve({}),
               colors.primary,
+            );
+          }
+          if (width >= 600) {
+            await tester.tap(find.byKey(const ValueKey('workspace-nav-live')));
+            await tester.pumpAndSettle();
+            final sections = HomeChannel.live.sections;
+            final last = find.byKey(
+              ValueKey('workspace-live-section-${sections.last}'),
+            );
+            await tester.tap(last);
+            await checkSkippedTab('workspace-live-section-${sections[1]}');
+            await tester.pumpAndSettle();
+            expect(
+              tester
+                  .widget<TextButton>(last)
+                  .style
+                  ?.backgroundColor
+                  ?.resolve({}),
+              colors.primaryContainer,
             );
           }
           expect(tester.takeException(), isNull);

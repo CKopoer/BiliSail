@@ -406,7 +406,7 @@ void main() {
   );
 
   testWidgets(
-    'mine keeps channels without common tools',
+    'utility pages share wide search while My keeps its own channels',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -418,6 +418,7 @@ void main() {
         '/history',
         '/downloads',
         '/messages',
+        '/settings',
       ]) {
         await tester.pumpWidget(
           MaterialApp(
@@ -433,13 +434,20 @@ void main() {
         for (final width in [320.0, 390.0, 600.0, 1280.0]) {
           tester.view.physicalSize = Size(width, 800);
           await tester.pumpAndSettle();
+          final utility = const [
+            '/messages',
+            '/downloads',
+            '/settings',
+          ].contains(location);
+          final tools = utility && width >= 600 ? findsOneWidget : findsNothing;
           expect(
             find.byKey(const ValueKey('workspace-common-tools')),
-            findsNothing,
+            tools,
             reason: '$location width=$width',
           );
-          expect(find.byIcon(Icons.account_circle), findsNothing);
-          expect(find.byKey(const ValueKey('workspace-search')), findsNothing);
+          expect(find.byIcon(Icons.account_circle), tools);
+          expect(find.byKey(const ValueKey('workspace-search')), tools);
+          expect(find.byKey(const ValueKey('workspace-page-title')), tools);
           if (Uri.parse(location).queryParameters['channel']
               case final channel?) {
             expect(find.byKey(ValueKey('channel-$channel')), findsOneWidget);
@@ -1155,7 +1163,7 @@ void main() {
   }
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets(
-      'messages hide home navigation and common tools across resizing in $mode',
+      'messages switch to a single wide header across resizing in $mode',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -1178,21 +1186,31 @@ void main() {
             find.byKey(const ValueKey('home-channel-strip')),
             findsNothing,
           );
-          expect(find.byIcon(Icons.account_circle), findsNothing);
-          expect(find.byKey(const ValueKey('workspace-search')), findsNothing);
+          final tools = width >= 600 ? findsOneWidget : findsNothing;
+          expect(find.byIcon(Icons.account_circle), tools);
+          expect(find.byKey(const ValueKey('workspace-search')), tools);
+          final header = find.byKey(
+            const ValueKey('workspace-integrated-header'),
+          );
+          expect(header, tools);
+          expect(
+            find.descendant(of: header, matching: find.text('我的消息')),
+            tools,
+          );
           expect(findMaterialTooltip('观看历史'), findsNothing);
           expect(
             find.byKey(const ValueKey('workspace-bottom-navigation')),
             width < 600 ? findsOneWidget : findsNothing,
           );
           final tabs = find.byKey(const ValueKey('workspace-tabs-toolbar'));
-          final sidebarToolbar = find.byKey(
-            const ValueKey('workspace-sidebar-toolbar'),
+          expect(
+            find.byKey(const ValueKey('workspace-sidebar-toolbar')),
+            findsNothing,
           );
-          final headerBottom = tabs.evaluate().isNotEmpty
+          final headerBottom = width >= 600
+              ? tester.getBottomLeft(header).dy
+              : tabs.evaluate().isNotEmpty
               ? tester.getBottomLeft(tabs).dy
-              : sidebarToolbar.evaluate().isNotEmpty
-              ? tester.getBottomLeft(sidebarToolbar).dy
               : 0;
           final pageBack = find.byKey(
             const ValueKey('workspace-page-back-header'),
@@ -1202,7 +1220,7 @@ void main() {
               : tester.getSize(pageBack).height;
           expect(
             tester.getTopLeft(find.byKey(const ValueKey('message-content'))).dy,
-            headerBottom + pageBackHeight + (width >= 600 ? 12 : 0),
+            headerBottom + pageBackHeight,
           );
           expect(tester.takeException(), isNull, reason: 'window width $width');
         }
