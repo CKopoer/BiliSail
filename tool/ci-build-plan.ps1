@@ -13,7 +13,10 @@ if ($env:ENABLE_ANDROID -eq 'true') {
   Get-AndroidVersionCode $version | Out-Null
 }
 $platforms = @(
-  if ($env:ENABLE_ANDROID -eq 'true') { @{ target = 'android-arm64'; runner = 'ubuntu-24.04'; arch = 'x64' } }
+  if ($env:ENABLE_ANDROID -eq 'true') {
+    @{ target = 'android-arm64'; runner = 'ubuntu-24.04'; arch = 'x64' }
+    @{ target = 'android-armv7'; runner = 'ubuntu-24.04'; arch = 'x64' }
+  }
   if ($env:ENABLE_WINDOWS -eq 'true') {
     @{ target = 'windows-x64'; runner = 'windows-2022'; arch = 'x64' }
     @{ target = 'windows-arm64'; runner = 'windows-11-arm'; arch = 'arm64' }
@@ -43,7 +46,9 @@ if (![string]::IsNullOrWhiteSpace($env:BUILD_TARGETS)) {
   $platforms = @($platforms | Where-Object { $_.target -cin $targets })
 }
 $appleWriter = @('macos-arm64', 'macos-x64', 'ios-arm64') | Where-Object { $_ -in $platforms.target } | Select-Object -First 1
+$gradleWriter = @('android-arm64', 'android-armv7') | Where-Object { $_ -in $platforms.target } | Select-Object -First 1
 foreach ($platform in $platforms) {
+  $platform.gradle_writer = $platform.target -eq $gradleWriter
   # Linux Pub/SDK writes belong to lint. Apple ARM64 has one build writer,
   # including an iOS-only release; Windows ARM64 uses its actual host Pub ABI.
   $platform.cache_sdk = !$platform.target.StartsWith('windows-')

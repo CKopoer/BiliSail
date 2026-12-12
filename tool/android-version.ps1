@@ -11,6 +11,7 @@ function Get-AndroidVersionCode([string]$Version) {
 }
 
 function ConvertFrom-AndroidApkBadging([string]$Report, [string]$Version) {
+  if ($Report -match '(?m)^application-debuggable\s*$') { throw 'Release APK must not be debuggable.' }
   $expectedCode = Get-AndroidVersionCode $Version
   $expectedName = $Version.Split('+')[0]
   $package = [regex]::Match($Report, "(?m)^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'")

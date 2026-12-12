@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('android-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')][string]$Target,
+  [Parameter(Mandatory)][ValidateSet('android-arm64', 'android-armv7', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')][string]$Target,
   [Parameter(Mandatory)][string]$Version,
   [switch]$AndroidPreviewSigning
 )
@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'android-signing.ps1')
+. (Join-Path $PSScriptRoot 'android-targets.ps1')
 . (Join-Path $PSScriptRoot 'android-version.ps1')
 . (Join-Path $PSScriptRoot 'android-media-notification.ps1')
 . (Join-Path $PSScriptRoot 'windows-installers.ps1')
@@ -149,7 +150,8 @@ $isWindowsTarget = $Target -in @('windows-x64', 'windows-arm64')
 $windowsArch = if ($isWindowsTarget) { $Target.Substring(8) } else { $null }
 $isMacOSTarget = $Target -in @('macos-arm64', 'macos-x64')
 $macosArch = if ($Target -eq 'macos-arm64') { 'arm64' } elseif ($Target -eq 'macos-x64') { 'x86_64' } else { $null }
-$androidVersionCode = if ($Target -eq 'android-arm64') { Get-AndroidVersionCode $Version } else { $null }
+$androidTarget = if ($Target.StartsWith('android-')) { Get-AndroidTarget $Target } else { $null }
+$androidVersionCode = if ($androidTarget) { Get-AndroidVersionCode $Version } else { $null }
 if ($isWindowsTarget -and @(($Version -split '[.+]') | Where-Object { [long]$_ -gt 65535 }).Count) {
   throw 'MSIX version components must be at most 65535.'
 }
@@ -185,10 +187,10 @@ $androidCertificateSha256 = $null
 $macosValidation = $null
 Push-Location $repoRoot
 try {
-  if ($AndroidPreviewSigning -and $Target -ne 'android-arm64') {
+  if ($AndroidPreviewSigning -and !$androidTarget) {
     throw 'AndroidPreviewSigning is only valid for Android packages.'
   }
-  if ($Target -eq 'android-arm64') {
+  if ($androidTarget) {
     $androidSigning = Initialize-AndroidSigning -Preview:$AndroidPreviewSigning
   }
   # Finish SDK bootstrap before capturing the machine-readable version.
@@ -322,19 +324,21 @@ try {
       }
       $signing = 'unsigned-sha256'
     }
-    'android-arm64' {
+    { $_ -in @('android-arm64', 'android-armv7') } {
       Invoke-BuildStage 'Flutter Android build' {
         # Give Maven repositories time to recover after Flutter retries Gradle.
-        $buildArgs = @('build', 'apk', '--target-platform', 'android-arm64', '--split-per-abi') + $versionArgs
+        $buildArgs = @('build', 'apk', '--target-platform', $androidTarget.flutterTarget, '--split-per-abi') + $versionArgs
         Invoke-BuildDependencyCommand flutter $buildArgs -RetryDelaySeconds 30
       }
       $package = Join-Path $releaseDir "$name.apk"
-      Invoke-BuildStage 'APK artifact copy' { Copy-Item -LiteralPath 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk' -Destination $package }
+      Invoke-BuildStage 'APK artifact copy' { Copy-Item -LiteralPath "build/app/outputs/flutter-apk/app-$($androidTarget.abi)-release.apk" -Destination $package }
       $apk = [System.IO.Compression.ZipFile]::OpenRead($package)
       try {
         $abis = @($apk.Entries.FullName | Where-Object { $_ -match '^lib/' } | ForEach-Object { $_.Split('/')[1] } | Sort-Object -Unique)
-        if ($abis.Count -ne 1 -or $abis[0] -ne 'arm64-v8a') { throw 'APK contains unexpected native ABIs.' }
+        if ($abis.Count -ne 1 -or $abis[0] -cne $androidTarget.abi) { throw 'APK contains unexpected native ABIs.' }
       } finally { $apk.Dispose() }
+      $sdkRoot = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
+      Invoke-BuildCommand python @((Join-Path $PSScriptRoot 'verify-android-apk.py'), '--apk', $package, '--sdk', $sdkRoot, '--target', $Target, '--check-staging')
       $androidVersionCode = Confirm-AndroidApkVersion $package $Version
       Confirm-AndroidMediaNotificationResources $package
       Write-Output "Verified APK manifest: versionName=$buildName, versionCode=$androidVersionCode"
@@ -426,6 +430,8 @@ try {
     sourceRevision = $revision
     sourceDirty = $sourceDirty
     androidVersionCode = $androidVersionCode
+    androidAbi = if ($androidTarget) { $androidTarget.abi } else { $null }
+    androidApkSha256 = if ($androidTarget) { (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
     androidSigningCertificateSha256 = $androidCertificateSha256
     flutterChannel = $sdk.channel
     flutterVersion = $sdk.frameworkVersion

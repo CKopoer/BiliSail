@@ -82,6 +82,8 @@
 
 ## B06 · 发布流水线
 
+2026-12-12 已接入两个 ARM 构建目标。每次按需补建时只选一个 Android 任务写共享 Gradle 缓存，每个 ABI 单独校验和缓存原生组件。发布任务汇总后执行[最终 APK 校验](../../tool/verify-android-release.ps1)，包括复用的产物。校验包名、签名证书、调试标记、版本、依赖闭包与 ELF 架构。测试包、直接调用 Gradle 的非开发 x64 目标均不可用于发布。见[本地验证与远端待测项](w10-distribution.md)。
+
 同步更新 [构建矩阵](../../tool/ci-build-plan.ps1)、[CI](../../.github/workflows/ci.yml)、[构建脚本](../../tool/build-release.ps1)、[发布](../../.github/workflows/release.yml)、[产物复用](../../tool/release-ci-reuse.cjs)和[下载表生成器](../../tool/update-readme-downloads.cjs)。检查所有只判断 `android-arm64` 的分支，包括 NDK 安装、签名环境、预览包身份、缓存和证书检查。两个目标均沿用[紧凑版本码](../../tool/android-version.ps1)，不叠加 ABI 偏移。发布元数据记录目标、版本、源码提交、签名类型和 SHA-256。禁止将同名错架构、错误提交或开发签名包复用为正式产物。
 
 下载说明用“系统支持的 ABI”指导选包，保留既有 ARM64 链接模式。双架构任一缺失时，不对外标记完整电视支持。沿用[既有发布流程](../validation/ci-cd.md)，方案本身不触发构建或发布。

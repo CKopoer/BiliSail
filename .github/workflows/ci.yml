@@ -11,6 +11,7 @@ on:
         type: string
         default: ''
       enable_android:
+        description: Android arm64 / ARMv7 APK
         type: boolean
         default: true
       enable_windows:
@@ -269,14 +270,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Java for Android
-        if: matrix.target == 'android-arm64'
+        if: (matrix.target == 'android-arm64' || matrix.target == 'android-armv7')
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: '17'
       - name: Restore Gradle dependencies
         id: gradle
-        if: matrix.target == 'android-arm64'
+        if: (matrix.target == 'android-arm64' || matrix.target == 'android-armv7')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches
@@ -284,7 +285,7 @@ jobs:
           key: bilisail-gradle-v1-linux-x64-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', '**/pubspec.lock', '.flutter-version') }}
       - name: Restore Gradle wrapper
         id: gradle-wrapper
-        if: matrix.target == 'android-arm64'
+        if: (matrix.target == 'android-arm64' || matrix.target == 'android-armv7')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/wrapper
@@ -315,7 +316,7 @@ jobs:
           path: ${{ steps.flutter.outputs.sdk-path }}
           reserve-bytes: '2800000000'
       - name: Set up the Android mux compiler
-        if: matrix.target == 'android-arm64'
+        if: (matrix.target == 'android-arm64' || matrix.target == 'android-armv7')
         shell: bash
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
@@ -414,12 +415,12 @@ jobs:
           BILISAIL_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BILISAIL_MUX_CACHE: 'true'
           BILI_MUX_MSYS_ROOT: ${{ steps.windows-mux-retry.outputs.msys2-location || steps.windows-mux.outputs.msys2-location }}
-          ANDROID_PREVIEW_SIGNING: ${{ matrix.target == 'android-arm64' && github.event_name == 'pull_request' }}
-          ANDROID_KEYSTORE_BASE64: ${{ matrix.target == 'android-arm64' && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ matrix.target == 'android-arm64' && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
-          ANDROID_KEY_ALIAS: ${{ matrix.target == 'android-arm64' && github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
-          ANDROID_KEY_PASSWORD: ${{ matrix.target == 'android-arm64' && github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
-          ANDROID_SIGNING_CERTIFICATE_SHA256: ${{ matrix.target == 'android-arm64' && vars.ANDROID_SIGNING_CERTIFICATE_SHA256 || '' }}
+          ANDROID_PREVIEW_SIGNING: ${{ (matrix.target == 'android-arm64' || matrix.target == 'android-armv7') && github.event_name == 'pull_request' }}
+          ANDROID_KEYSTORE_BASE64: ${{ (matrix.target == 'android-arm64' || matrix.target == 'android-armv7') && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ (matrix.target == 'android-arm64' || matrix.target == 'android-armv7') && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ (matrix.target == 'android-arm64' || matrix.target == 'android-armv7') && github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ (matrix.target == 'android-arm64' || matrix.target == 'android-armv7') && github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
+          ANDROID_SIGNING_CERTIFICATE_SHA256: ${{ (matrix.target == 'android-arm64' || matrix.target == 'android-armv7') && vars.ANDROID_SIGNING_CERTIFICATE_SHA256 || '' }}
           MSIX_CERTIFICATE_BASE64: ${{ startsWith(matrix.target, 'windows-') && github.event_name != 'pull_request' && secrets.MSIX_CERTIFICATE_BASE64 || '' }}
           MSIX_CERTIFICATE_PASSWORD: ${{ startsWith(matrix.target, 'windows-') && github.event_name != 'pull_request' && secrets.MSIX_CERTIFICATE_PASSWORD || '' }}
         run: ./tool/build-release.ps1 -Target $env:BUILD_TARGET -Version $env:BUILD_VERSION -AndroidPreviewSigning:($env:ANDROID_PREVIEW_SIGNING -eq 'true')
@@ -478,14 +479,14 @@ jobs:
           key: ${{ steps.flutter.outputs.pub-key }}
           path: ${{ steps.flutter.outputs.pub-path }}
       - name: Save Gradle dependencies
-        if: needs.prepare.outputs.cache-write == 'true' && matrix.target == 'android-arm64' && steps.gradle.outputs.cache-hit != 'true'
+        if: needs.prepare.outputs.cache-write == 'true' && matrix.gradle_writer && steps.gradle.outputs.cache-hit != 'true'
         uses: ./.github/actions/save-ci-cache
         with:
           path: ~/.gradle/caches
           key: ${{ steps.gradle.outputs.cache-primary-key }}
           reserve-bytes: '1700000000'
       - name: Save Gradle wrapper
-        if: needs.prepare.outputs.cache-write == 'true' && matrix.target == 'android-arm64' && steps.gradle-wrapper.outputs.cache-hit != 'true'
+        if: needs.prepare.outputs.cache-write == 'true' && matrix.gradle_writer && steps.gradle-wrapper.outputs.cache-hit != 'true'
         uses: ./.github/actions/save-ci-cache
         with:
           path: ~/.gradle/wrapper

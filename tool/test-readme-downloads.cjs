@@ -2,11 +2,11 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { updateReadmeDownloads, syncReadmeDownloads } = require('./update-readme-downloads.cjs');
 
-const platforms = ['Windows x64', 'Windows ARM64', 'Android arm64', 'macOS arm64 / Intel x64', 'iOS arm64', 'Linux x64'];
+const platforms = ['Windows x64', 'Windows ARM64', 'Android arm64', 'Android ARMv7', 'macOS arm64 / Intel x64', 'iOS arm64', 'Linux x64'];
 const suffixes = [
   'windows-x64.exe', 'windows-x64.msi', 'windows-x64.msix', 'windows-x64.cer',
   'windows-arm64.exe', 'windows-arm64.msi', 'windows-arm64.msix', 'windows-arm64.cer',
-  'android-arm64.apk', 'macos-arm64.dmg', 'macos-x64.dmg', 'ios-arm64-unsigned.ipa',
+  'android-arm64.apk', 'android-armv7.apk', 'macos-arm64.dmg', 'macos-x64.dmg', 'ios-arm64-unsigned.ipa',
   'linux-x64.flatpak', 'linux-x64.AppImage',
 ];
 const readme = [
@@ -38,6 +38,15 @@ test('matches every package format while preserving instructions and surrounding
   assert.ok(updated.endsWith('Content after the table.\n'));
   assert.ok(updated.includes(`[v1.2.3+1](${release.html_url})`));
   assert.equal(updateReadmeDownloads(updated, release), updated);
+});
+
+test('legacy tables gain one ARMv7 row without copying the arm64 link or instructions', () => {
+  const legacy = readme.split('\n').filter((line) => !line.startsWith('| Android ARMv7 |')).join('\n');
+  const updated = updateReadmeDownloads(legacy, makeRelease('1.3.0+2', ['android-arm64.apk']));
+  assert.ok(updated.includes('| Android ARMv7 | APK：暂未提供 |  |'));
+  const complete = updateReadmeDownloads(updated, makeRelease());
+  assert.equal(complete.match(/android-armv7\.apk/g).length, 1);
+  assert.equal(updateReadmeDownloads(complete, makeRelease()), complete);
 });
 
 test('partial releases clear obsolete links and do not infer unavailable platforms', () => {

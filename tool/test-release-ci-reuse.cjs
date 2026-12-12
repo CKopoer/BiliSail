@@ -11,7 +11,7 @@ const { planReleaseBuilds, downloadReusedArtifacts, verifyReleaseAssets } = requ
 const version = '1.2.5+0';
 const context = { repo: { owner: 'CKopoer', repo: 'BiliSail' }, sha: 'a'.repeat(40) };
 const now = Date.parse('2026-10-31T00:00:00Z');
-const allTargets = ['android-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64'];
+const allTargets = ['android-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64', 'android-armv7'];
 
 function makeRun(id, overrides = {}) {
   return { id, status: 'completed', conclusion: 'success', event: 'push',
@@ -152,7 +152,7 @@ test('combines targets from multiple CI runs and builds only missing targets', a
   });
   const selected = await plan({ github });
   assert.deepEqual(selected.reused.map(({ target, runId }) => [target, runId]), [['macos-arm64', 20], ['macos-x64', 10]]);
-  assert.deepEqual(selected.buildTargets, ['android-arm64', 'windows-x64', 'windows-arm64', 'ios-arm64', 'linux-x64']);
+  assert.deepEqual(selected.buildTargets, ['android-arm64', 'windows-x64', 'windows-arm64', 'ios-arm64', 'linux-x64', 'android-armv7']);
   const empty = fakeGitHub([], {});
   assert.deepEqual(await plan({ github: empty.github }), { reused: [], buildTargets: allTargets });
 });
@@ -256,12 +256,14 @@ async function makeAssets(t, targets = allTargets) {
   const expected = { directory, version, targets, sourceRevision: context.sha,
     flutterRevision: 'e'.repeat(40), pubspecLockSha256s: ['c'.repeat(64), 'f'.repeat(64)] };
   const suffixes = [['.apk'], ['.msix', '.msi', '.exe', '.cer'], ['.msix', '.msi', '.exe', '.cer'], ['.dmg'], ['.dmg'],
-    ['-unsigned.ipa'], ['.AppImage', '.flatpak']];
+    ['-unsigned.ipa'], ['.AppImage', '.flatpak'], ['.apk']];
   for (const target of targets) {
     const prefix = `BiliSail-${version}-${target}`;
     const metadata = { version, target, sourceRevision: context.sha, sourceDirty: false,
       flutterChannel: 'stable', flutterRevision: expected.flutterRevision, pubspecLockSha256: expected.pubspecLockSha256s[0],
-      signing: target === 'android-arm64' ? 'configured-keystore' : 'ad-hoc-not-notarized' };
+      androidAbi: target === 'android-arm64' ? 'arm64-v8a' : 'armeabi-v7a',
+      androidApkSha256: createHash('sha256').update(`fixture ${target}.apk`).digest('hex'),
+      signing: target.startsWith('android-') ? 'configured-keystore' : 'ad-hoc-not-notarized' };
     await writeChecksummed(directory, prefix + '.build-info.json', '\uFEFF' + JSON.stringify(metadata));
     for (const suffix of [...suffixes[allTargets.indexOf(target)], '.mux-source.zip']) {
       await writeChecksummed(directory, prefix + suffix, `fixture ${target}${suffix}`);
@@ -270,7 +272,65 @@ async function makeAssets(t, targets = allTargets) {
   return expected;
 }
 
-test('accepts complete packages for all seven targets including BOM metadata and CRLF checksums', async (t) => {
+test('Android reuse rejects the wrong ABI, digest and signing for either target', async (t) => {
+  for (const target of ['android-arm64', 'android-armv7']) {
+    const expected = await makeAssets(t, [target]);
+    const name = `BiliSail-${version}-${target}.build-info.json`;
+    const info = JSON.parse((await readFile(path.join(expected.directory, name), 'utf8')).trim());
+    for (const change of [{ androidAbi: 'x86_64' }, { androidApkSha256: '0'.repeat(64) }, { signing: 'debug' }]) {
+      await writeChecksummed(expected.directory, name, JSON.stringify({ ...info, ...change }));
+      await assert.rejects(verifyReleaseAssets(expected), /APK metadata mismatch|configured release keystore/);
+    }
+  }
+});
+
+test('draft verifies both final APKs against the same release certificate before upload', async (t) => {
+  const workflow = await readFile(path.join(__dirname, '../.github/workflows/release.yml'), 'utf8');
+  const verify = workflow.indexOf('./tool/verify-android-release.ps1');
+  assert.ok(verify > workflow.indexOf('await verifyReleaseAssets('));
+  assert.ok(verify < workflow.indexOf('Upload all selected packages as one archive'));
+  const targets = ['android-arm64', 'android-armv7'];
+  const { directory } = await makeAssets(t, targets);
+  const certificate = 'a'.repeat(64);
+  for (const target of targets) {
+    const name = path.join(directory, `BiliSail-${version}-${target}.build-info.json`);
+    const info = JSON.parse((await readFile(name, 'utf8')).trim());
+    await writeFile(name, JSON.stringify({ ...info, androidSigningCertificateSha256: certificate,
+      androidVersionCode: 12500 }));
+  }
+  for (const file of ['verify-android-release.ps1', 'android-targets.ps1', 'android-targets.json', 'android-version.ps1']) {
+    await cp(path.join(__dirname, file), path.join(directory, file));
+  }
+  // Only replace SDK tools. Run the real metadata, version and target checks.
+  await writeFile(path.join(directory, 'android-signing.ps1'), `
+function Confirm-AndroidApkSigning($Package, $State) {
+  if ($State.Signing -ne 'configured-keystore' -or $State.ExpectedSha256 -ne '${certificate}') { throw 'Bad signing state' }
+  Add-Content signed.txt (Split-Path -Leaf $Package)
+}
+function python {
+  if ($args[1] -ne '--target' -or $args[5] -ne '--apk') { throw 'Bad SDK arguments' }
+  Add-Content inspected.txt "$($args[2]) $(Split-Path -Leaf $args[6])"
+  $global:LASTEXITCODE = 0
+}`);
+  const versionScript = path.join(directory, 'android-version.ps1');
+  await writeFile(versionScript, (await readFile(versionScript, 'utf8')) + `
+function Confirm-AndroidApkVersion($Package, $Version) {
+  if ($Version -ne '${version}') { throw 'Wrong version' }
+  Add-Content versioned.txt (Split-Path -Leaf $Package)
+}`);
+  const run = (pin) => promisify(execFile)('pwsh', ['-NoProfile', '-File', './verify-android-release.ps1',
+    '-Directory', '.', '-Version', version], { cwd: directory, env: { ...process.env,
+    ANDROID_HOME: directory, ANDROID_SIGNING_CERTIFICATE_SHA256: pin } });
+  await assert.rejects(run('b'.repeat(64)), /Unexpected Android release metadata/);
+  await run(certificate);
+  const apk = (target) => `BiliSail-${version}-${target}.apk`;
+  const records = async (file) => (await readFile(path.join(directory, file), 'utf8')).trim().split(/\r?\n/);
+  assert.deepEqual(await records('signed.txt'), targets.map(apk));
+  assert.deepEqual(await records('versioned.txt'), targets.map(apk));
+  assert.deepEqual(await records('inspected.txt'), targets.map((target) => `${target} ${apk(target)}`));
+});
+
+test('accepts complete packages for all eight targets including BOM metadata and CRLF checksums', async (t) => {
   await verifyReleaseAssets(await makeAssets(t));
 });
 
@@ -344,7 +404,7 @@ test('draft uploads packages, the original release bundle and their checksums', 
   const packages = ['android-arm64.apk', 'windows-x64.msix', 'windows-x64.msi', 'windows-x64.exe',
     'windows-x64.cer', 'windows-arm64.msix', 'windows-arm64.msi', 'windows-arm64.exe',
     'windows-arm64.cer', 'macos-arm64.dmg', 'macos-x64.dmg', 'ios-arm64-unsigned.ipa',
-    'linux-x64.AppImage', 'linux-x64.flatpak'].map((suffix) => `BiliSail-${version}-${suffix}`);
+    'linux-x64.AppImage', 'linux-x64.flatpak', 'android-armv7.apk'].map((suffix) => `BiliSail-${version}-${suffix}`);
   const attachments = [...packages.flatMap((name) => [name, name + '.sha256']),
     bundleName, bundleName + '.sha256', 'THIRD_PARTY_NOTICES.md'];
   assert.deepEqual(args.slice(3, args.indexOf('--repo')).map((file) => path.basename(file)).sort(), attachments.sort());

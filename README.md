@@ -60,10 +60,13 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供双／
 | Windows x64 | [EXE](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-x64.exe) / [MSI](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-x64.msi) / [MSIX](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-x64.msix) / [证书 CER](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-x64.cer) |
 | Windows ARM64 | [EXE](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-arm64.exe) / [MSI](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-arm64.msi) / [MSIX](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-arm64.msix) / [证书 CER](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-windows-arm64.cer) |
 | Android arm64 | [APK](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-android-arm64.apk) |
+| Android ARMv7 | APK：暂未提供 |
 | macOS arm64 / Intel x64 | [Apple Silicon DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-macos-arm64.dmg) / [Intel x64 DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-macos-x64.dmg) |
 | iOS arm64 | [未签名 IPA](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-ios-arm64-unsigned.ipa) |
 | Linux x64 | [Flatpak](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.flatpak) / [AppImage](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.AppImage) |
 <!-- release-downloads:end -->
+
+Android 手机和电视按系统支持的 ABI 选包。支持 `arm64-v8a` 时优先选 arm64，仅支持 `armeabi-v7a` 时选 ARMv7。电视适配仍在验证中，建议使用 Android 9 或更高版本。旧版系统可能缺少播放器所需的 Vulkan 符号，具体进度见[电视验收表](docs/android-tv/08-checklist.md)。
 
 使用测试签名的 Windows 安装包前，请先信任随包提供的证书。iOS 的 IPA 需自行签名。[Windows 安装说明](docs/validation/ci-cd.md#windows-msix-签名与安装) · [macOS 安装说明](docs/validation/ci-cd.md#macos-dmg-安装)
 

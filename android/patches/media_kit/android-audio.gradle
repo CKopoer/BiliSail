@@ -1,6 +1,7 @@
 // Compile once per ABI and recipe. Flutter supplies the remaining Native Assets
 // (including the event loop and JNI helper) in the same staging task.
 def recipe = rootProject.file('native/mpv')
+def developmentBuild = providers.gradleProperty('bilisailDevelopmentBuild').getOrElse('false') == 'true'
 def targetFile = rootProject.file('../tool/android-targets.json')
 def targets = new groovy.json.JsonSlurper().parse(targetFile).values().collectEntries {
     [(it.flutterTarget): it]
@@ -37,6 +38,9 @@ tasks.matching { it.name.startsWith('copyJniLibsflutterBuild') }.configureEach {
     // targetPlatforms comes from Flutter's --target-platform, including split APKs.
     def selected = stage.targetPlatforms.map { platforms ->
         platforms.collect { platform ->
+            if (platform == 'android-x64' && !developmentBuild) {
+                throw new GradleException('android-x64 is restricted to local development builds.')
+            }
             if (!builds.containsKey(platform)) throw new GradleException("Unknown Android ABI: ${platform}")
             builds[platform]
         }

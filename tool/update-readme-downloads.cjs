@@ -10,6 +10,7 @@ const downloadGroups = [
     ['MSIX', 'windows-arm64.msix'], ['证书 CER', 'windows-arm64.cer'],
   ]],
   ['Android arm64', [['APK', 'android-arm64.apk']]],
+  ['Android ARMv7', [['APK', 'android-armv7.apk']]],
   ['macOS arm64 / Intel x64', [
     ['Apple Silicon DMG', 'macos-arm64.dmg'], ['Intel x64 DMG', 'macos-x64.dmg'],
   ]],
@@ -41,6 +42,11 @@ function updateReadmeDownloads(readme, release) {
   const lines = section.split(/\r?\n/);
   if (lines.filter((line) => line.startsWith('下载版本：')).length !== 1) {
     throw new Error('Expected one download version line.');
+  }
+  const arm64 = lines.findIndex((line) => line.startsWith('| Android arm64 |'));
+  if (arm64 >= 0 && !lines.some((line) => line.startsWith('| Android ARMv7 |'))) {
+    const columns = lines[arm64].split('|').length - 2;
+    lines.splice(arm64 + 1, 0, '| Android ARMv7 | APK：暂未提供 |' + '  |'.repeat(Math.max(0, columns - 2)));
   }
   const replacements = downloadGroups.map(([platform, downloads]) => {
     if (lines.filter((line) => line.startsWith(`| ${platform} |`)).length !== 1) {

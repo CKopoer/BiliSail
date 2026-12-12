@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const packageSuffixes = {
   'android-arm64': ['.apk'],
+  'android-armv7': ['.apk'],
   'windows-x64': ['.msix', '.msi', '.exe', '.cer'],
   'windows-arm64': ['.msix', '.msi', '.exe', '.cer'],
   'macos-arm64': ['.dmg'],
@@ -119,8 +120,15 @@ async function verifyReleaseAssets({ directory, version, targets, sourceRevision
         !pubspecLockSha256s.includes(metadata.pubspecLockSha256)) {
       throw new Error(`Build provenance does not match this release for ${target}.`);
     }
-    if (target === 'android-arm64' && metadata.signing !== 'configured-keystore') {
-      throw new Error('Android release requires the configured release keystore.');
+    if (target.startsWith('android-')) {
+      if (metadata.signing !== 'configured-keystore') {
+        throw new Error('Android release requires the configured release keystore.');
+      }
+      const abi = target === 'android-arm64' ? 'arm64-v8a' : 'armeabi-v7a';
+      const apk = path.join(directory, `BiliSail-${version}-${target}.apk`);
+      if (metadata.androidAbi !== abi || metadata.androidApkSha256 !== await hashFile(apk)) {
+        throw new Error(`Android APK metadata mismatch for ${target}.`);
+      }
     }
   }
 }

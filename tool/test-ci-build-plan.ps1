@@ -35,7 +35,7 @@ try {
     $plan = Invoke-Plan '1.2.5+0' $mask
     $targets = @(($plan.matrix | ConvertFrom-Json).include.target)
     $expected = @(
-      if ($mask -band 1) { 'android-arm64' }
+      if ($mask -band 1) { 'android-arm64'; 'android-armv7' }
       if ($mask -band 2) { 'windows-x64'; 'windows-arm64' }
       if ($mask -band 4) { 'macos-arm64'; 'macos-x64' }
       if ($mask -band 8) { 'ios-arm64' }
@@ -62,7 +62,7 @@ try {
   $arm64 = $windows | Where-Object target -eq 'windows-arm64'
   if ($arm64.runner -cne 'windows-11-arm' -or $arm64.arch -cne 'arm64') { throw 'Windows ARM64 requires an ARM64 host with a native ARM64 Flutter SDK.' }
   $checks++
-  $allTargets = @('android-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')
+  $allTargets = @('android-arm64', 'android-armv7', 'windows-x64', 'windows-arm64', 'macos-arm64', 'macos-x64', 'ios-arm64', 'linux-x64')
   for ($mask = 1; $mask -lt (1 -shl $allTargets.Count); $mask++) {
     $expected = @(for ($index = 0; $index -lt $allTargets.Count; $index++) {
       if ($mask -band (1 -shl $index)) { $allTargets[$index] }
@@ -71,6 +71,11 @@ try {
     $targets = @(($plan.matrix | ConvertFrom-Json).include.target)
     if (($targets -join ',') -cne ($expected -join ',')) { throw "Wrong missing-target subset for mask $mask." }
     $entries = @(($plan.matrix | ConvertFrom-Json).include)
+    $android = @($entries | Where-Object { $_.target -like 'android-*' })
+    if ($android.Count -and (@($android | Where-Object gradle_writer).Count -ne 1 -or
+        @($android | Where-Object { $_.runner -ne 'ubuntu-24.04' -or !$_.cache_sdk }).Count)) {
+      throw "Shared Gradle caches must have exactly one Android writer for subset $mask."
+    }
     $apple = @($entries | Where-Object { $_.target -like 'macos-*' -or $_.target -eq 'ios-arm64' })
     if ($apple.Count -and (@($apple | Where-Object cache_writer).Count -ne 1 -or
         @($apple | Where-Object { $_.arch -cne 'arm64' -or !$_.cache_sdk }).Count)) {
@@ -86,7 +91,7 @@ try {
     }
     $checks++
   }
-  foreach ($invalid in @('[]', 'null', '"macos-x64"', '{}', '["unknown"]',
+  foreach ($invalid in @('[]', 'null', '"macos-x64"', '{}', '["unknown"]', '["android-x64"]',
     '["macos-x64","macos-x64"]', '["macos-x64",null]', '[42]', 'not-json')) {
     Assert-Rejected '1.2.5+0' 31 $invalid
   }
@@ -95,7 +100,7 @@ try {
   if (@($full | Where-Object cache_writer).target -join ',' -cne 'windows-x64,windows-arm64,macos-arm64') {
     throw 'Each non-Linux host ABI must have exactly one Pub cache writer.'
   }
-  if (@($full | Where-Object cache_sdk).target -join ',' -cne 'android-arm64,macos-arm64,macos-x64,ios-arm64,linux-x64') {
+  if (@($full | Where-Object cache_sdk).target -join ',' -cne 'android-arm64,android-armv7,macos-arm64,macos-x64,ios-arm64,linux-x64') {
     throw 'Only Linux and Apple ARM64 should retain Flutter SDK snapshots.'
   }
   $iosOnly = ((Invoke-Plan '1.2.5+0' 31 '["ios-arm64"]').matrix | ConvertFrom-Json).include[0]

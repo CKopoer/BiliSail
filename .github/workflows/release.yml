@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       enable_android:
-        description: Android arm64 APK
+        description: Android arm64 and ARMv7 APKs
         type: boolean
         default: true
       enable_windows:
@@ -175,6 +175,16 @@ jobs:
               pubspecLockSha256s: [lockfile, lockfile.replace(/\n/g, '\r\n')]
                 .map((content) => createHash('sha256').update(content).digest('hex')),
             });
+      - name: Verify both Android APKs including reused packages
+        if: inputs.enable_android
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          ANDROID_SIGNING_CERTIFICATE_SHA256: ${{ vars.ANDROID_SIGNING_CERTIFICATE_SHA256 }}
+        run: |
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          if ($LASTEXITCODE) { throw 'Failed to install APK inspection tools.' }
+          ./tool/verify-android-release.ps1 -Directory release-assets -Version $env:RELEASE_VERSION
       - name: Upload all selected packages as one archive
         id: release_bundle
         # Artifact downloads are ZIP archives; include fresh and reused packages.
