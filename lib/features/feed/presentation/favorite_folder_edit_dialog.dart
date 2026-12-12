@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_form_field.dart';
 import '../application/favorite_folder_controller.dart';
 import '../domain/favorite_folder_repository.dart';
 
@@ -60,6 +62,9 @@ final class _FavoriteFolderEditDialogState
 
   @override
   Widget build(BuildContext context) {
+    final tv = TelevisionScope.active(context);
+    String? validateTitle(String? value) =>
+        value?.trim().isNotEmpty == true ? null : '请输入收藏夹名称';
     final state = ref.watch(favoriteFolderControllerProvider(widget.target));
     if (!identical(_loaded, state.info)) {
       _loaded = state.info;
@@ -89,21 +94,37 @@ final class _FavoriteFolderEditDialogState
                 if (state.loading) const LinearProgressIndicator(),
                 if (state.info != null) ...[
                   const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _title,
-                    enabled: enabled,
-                    decoration: const InputDecoration(labelText: '收藏夹名称'),
-                    validator: (value) =>
-                        value?.trim().isNotEmpty == true ? null : '请输入收藏夹名称',
-                  ),
+                  if (tv)
+                    TelevisionFormField(
+                      controller: _title,
+                      label: '收藏夹名称',
+                      enabled: enabled,
+                      autofocus: true,
+                      validator: validateTitle,
+                    )
+                  else
+                    TextFormField(
+                      controller: _title,
+                      enabled: enabled,
+                      decoration: const InputDecoration(labelText: '收藏夹名称'),
+                      validator: validateTitle,
+                    ),
                   const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _intro,
-                    enabled: enabled,
-                    minLines: 3,
-                    maxLines: 5,
-                    decoration: const InputDecoration(labelText: '简介（可选）'),
-                  ),
+                  if (tv)
+                    TelevisionFormField(
+                      controller: _intro,
+                      label: '简介（可选）',
+                      enabled: enabled,
+                      multiline: true,
+                    )
+                  else
+                    TextFormField(
+                      controller: _intro,
+                      enabled: enabled,
+                      minLines: 3,
+                      maxLines: 5,
+                      decoration: const InputDecoration(labelText: '简介（可选）'),
+                    ),
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,

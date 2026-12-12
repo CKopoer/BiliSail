@@ -44,6 +44,7 @@ final class FeedVideoGrid extends ConsumerWidget {
   Widget _grid(int start, int end, RecommendationReporter? reporter) =>
       SliverResponsiveCardGrid.withColumns(
         itemCount: end - start,
+        identityAt: (offset) => videoCardIdentity(items[start + offset]),
         positionedBuilder: (context, offset, columns) {
           final index = start + offset;
           return _FeedVideoCard(

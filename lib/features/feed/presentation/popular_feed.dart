@@ -6,6 +6,7 @@ import '../../../domain/app_failure.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/retained_tab_view.dart';
@@ -251,7 +252,21 @@ class _PopularPaneState extends ConsumerState<_PopularPane> {
                   : null,
             ),
           ),
-        if (section == PopularSection.ranking)
+        if (section == PopularSection.ranking &&
+            TelevisionScope.active(context))
+          ContentSectionTabs<String>(
+            entries: [
+              ('0', '全站'),
+              for (final category
+                  in categories?.asData?.value ?? const <VideoCategory>[])
+                (category.id, category.name),
+            ],
+            value: feed.categoryId ?? '0',
+            scrollKey: const ValueKey('popular-ranking-regions'),
+            itemKey: (id) => ValueKey('home-section-$id'),
+            onSelected: pageActive ? controller.selectCategory : null,
+          )
+        else if (section == PopularSection.ranking)
           Align(
             alignment: Alignment.centerLeft,
             child: ScrollConfiguration(

@@ -14,6 +14,7 @@ class TelevisionTextField extends StatefulWidget {
     required this.controller,
     required this.label,
     this.autofocus = false,
+    this.focusNode,
     this.fallbackHint,
     this.stillCurrent,
     this.multiline = false,
@@ -22,6 +23,7 @@ class TelevisionTextField extends StatefulWidget {
   }) : assert(!multiline || !obscureText);
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String label;
   final bool autofocus, multiline, obscureText;
   final TextInputType? keyboardType;
@@ -35,6 +37,28 @@ class TelevisionTextField extends StatefulWidget {
 class _TelevisionTextFieldState extends State<TelevisionTextField> {
   final _focus = FocusNode(debugLabel: 'TV text entry');
   bool _open = false;
+  ModalRoute<Object?>? _editor;
+  bool Function()? _valid;
+
+  // A parent form can disappear beneath the editor, e.g. on account reset.
+  // Remove exactly our own route, never a newer dialog above it.
+  void _checkOwner() {
+    final editor = _editor;
+    if (editor == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (editor == _editor &&
+          editor.isActive &&
+          (!mounted || _valid?.call() != true)) {
+        editor.navigator?.removeRoute(editor);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(TelevisionTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _checkOwner();
+  }
 
   Future<void> _edit() async {
     if (_open) return;
@@ -42,6 +66,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
     final controller = widget.controller;
     final original = controller.value;
     final current = widget.stillCurrent;
+    final source = widget;
     bool valid() =>
         mounted &&
         identical(controller, widget.controller) &&
@@ -49,31 +74,39 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
         (context.getInheritedWidgetOfExactType<WorkspaceActivity>()?.active ??
             true) &&
         (current?.call() ?? true);
+    _valid = valid;
     try {
       final result = await showAppDialog<TextEditingValue>(
         context: context,
-        builder: (_) => _TextEditor(
-          label: widget.label,
-          initial: original,
-          fallbackHint: widget.fallbackHint,
-          multiline: widget.multiline,
-          obscureText: widget.obscureText,
-          keyboardType: widget.keyboardType,
-          valid: valid,
-        ),
+        builder: (context) {
+          _editor = ModalRoute.of(context);
+          _checkOwner();
+          return _TextEditor(
+            label: source.label,
+            initial: original,
+            fallbackHint: source.fallbackHint,
+            multiline: source.multiline,
+            obscureText: source.obscureText,
+            keyboardType: source.keyboardType,
+            valid: valid,
+          );
+        },
       );
       if (!mounted || !valid() || ModalRoute.isCurrentOf(context) == false) {
         return;
       }
       if (result != null) controller.value = result;
-      _focus.requestFocus();
+      (widget.focusNode ?? _focus).requestFocus();
     } finally {
       _open = false;
+      _editor = null;
+      _valid = null;
     }
   }
 
   @override
   void dispose() {
+    _checkOwner();
     _focus.dispose();
     super.dispose();
   }
@@ -81,7 +114,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
     autofocus: widget.autofocus,
-    focusNode: _focus,
+    focusNode: widget.focusNode ?? _focus,
     onPressed: _edit,
     style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
     icon: const Icon(Icons.edit_outlined),

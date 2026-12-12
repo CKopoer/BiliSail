@@ -46,6 +46,7 @@ dependencies:
   bili_mux:
     path: packages/bili_mux
   webview_all: 1.5.0
+  webview_all_android: 1.5.0
   image_picker: 1.2.4
 
 # Resolve the player and texture plugin from the same Native Assets revision.

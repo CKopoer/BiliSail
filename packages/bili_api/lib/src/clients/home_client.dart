@@ -471,6 +471,7 @@ final class HomeClient {
               title: season.title,
               kind: season.kind,
               coverUrl: season.coverUrl,
+              timelineDay: _text(m['date']),
               subtitle:
                   '${m['date'] ?? ''} ${episode['pub_time'] ?? ''} · ${episode['pub_index'] ?? ''}',
               url: season.url,

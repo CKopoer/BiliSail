@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+
+import '../../support/television_test_host.dart';
 import '../../support/material_tooltip_finder.dart';
 
 import 'dart:async';
@@ -21,6 +24,34 @@ import 'package:flutter/gestures.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  testWidgets('TV deletes only the selected part after scoped confirmation', (
+    tester,
+  ) async {
+    final repository = _HistoryRepository(_entries());
+    await _pump(tester, repository, television: true);
+    await focusRemoteCard(tester, index: 1);
+    Future<void> chooseDelete() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 510));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      await pressRemote(tester);
+      expect(find.textContaining('第 2 集'), findsOneWidget);
+      expect(find.textContaining('不会删除下载文件'), findsOneWidget);
+    }
+
+    await chooseDelete();
+    await pressRemote(tester);
+    expect(repository.deleted, isEmpty);
+    await chooseDelete();
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(repository.deleted, ['pgc_102']);
+    expect(repository.clears, 0);
+    expect(find.byType(VideoCard), findsOneWidget);
+  });
+
   for (final width in [320.0, 1280.0]) {
     testWidgets(
       'mixed histories open live rooms and official articles at $width',
@@ -574,20 +605,24 @@ Future<void> _pump(
   TargetPlatform platform = TargetPlatform.android,
   double scale = 1,
   bool showHeading = true,
+  bool television = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [libraryRepositoryProvider.overrideWithValue(repository)],
-      child: MaterialApp(
-        theme: ThemeData(platform: platform),
-        builder: (context, child) => AppNoticeHost(
-          child: MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child ?? const SizedBox(),
+      child: withTelevisionScope(
+        enabled: television,
+        MaterialApp(
+          theme: ThemeData(platform: platform),
+          builder: (context, child) => AppNoticeHost(
+            child: MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child ?? const SizedBox(),
+            ),
           ),
+          home: Scaffold(body: HistoryScreen(showHeading: showHeading)),
         ),
-        home: Scaffold(body: HistoryScreen(showHeading: showHeading)),
       ),
     ),
   );

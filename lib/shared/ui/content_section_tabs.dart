@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../core/presentation/television_scope.dart';
 import 'smooth_scroll_behavior.dart';
 
 /// Compact content filters share a text-only row, independent of page tabs.
@@ -32,6 +33,7 @@ class _ContentSectionTabsState<T extends Object>
   final _scrollController = ScrollController();
   final _itemKeys = <T, GlobalKey>{};
   bool _revealPending = false;
+  T? _focused;
   double? _viewportWidth;
 
   void _revealSelection() {
@@ -40,7 +42,7 @@ class _ContentSectionTabsState<T extends Object>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _revealPending = false;
       if (!mounted || !_scrollController.hasClients) return;
-      final target = _itemKeys[widget.value]?.currentContext
+      final target = _itemKeys[_focused ?? widget.value]?.currentContext
           ?.findRenderObject();
       final position = _scrollController.position;
       if (target is! RenderBox ||
@@ -84,6 +86,8 @@ class _ContentSectionTabsState<T extends Object>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tv = TelevisionScope.active(context);
+    if (!tv || !widget.entries.any((e) => e.$1 == _focused)) _focused = null;
     final colors = theme.colorScheme;
     final ids = widget.entries.map((entry) => entry.$1).toSet();
     _itemKeys.removeWhere((id, _) => !ids.contains(id));
@@ -96,21 +100,41 @@ class _ContentSectionTabsState<T extends Object>
             selected: widget.value == id,
             child: TextButton(
               key: widget.itemKey?.call(id),
+              onFocusChange: tv
+                  ? (hasFocus) {
+                      if (hasFocus) {
+                        _focused = id;
+                        _revealSelection();
+                      } else if (_focused == id) {
+                        _focused = null;
+                      }
+                    }
+                  : null,
               style:
                   TextButton.styleFrom(
                     foregroundColor: widget.value == id
                         ? colors.primary
                         : colors.onSurfaceVariant,
-                    minimumSize: const Size(0, 36),
+                    minimumSize: tv ? const Size(48, 48) : const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     textStyle: theme.textTheme.labelLarge?.copyWith(
-                      fontSize: 13,
+                      fontSize: tv ? 16 : 13,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ).copyWith(
+                    side: tv
+                        ? WidgetStateProperty.resolveWith(
+                            (states) => BorderSide(
+                              width: 3,
+                              color: states.contains(WidgetState.focused)
+                                  ? colors.primary
+                                  : Colors.transparent,
+                            ),
+                          )
+                        : null,
                     backgroundColor: WidgetStateProperty.resolveWith(
                       (states) =>
                           states.contains(WidgetState.hovered) ||
@@ -134,7 +158,11 @@ class _ContentSectionTabsState<T extends Object>
     ];
     return SizedBox(
       width: double.infinity,
-      height: widget.wrap ? null : 44,
+      height: widget.wrap
+          ? null
+          : tv
+          ? 52
+          : 44,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: LayoutBuilder(

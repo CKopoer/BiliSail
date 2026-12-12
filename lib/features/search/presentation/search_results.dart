@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_grid_focus.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/paged_scroll_viewport.dart';
+import '../../../shared/ui/television_browse_card.dart';
 import '../../../shared/ui/catalog_card_cover.dart';
 import '../../../shared/ui/live_room_tile.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
@@ -36,7 +40,29 @@ final class SearchResults extends StatelessWidget {
     );
     return SliverMainAxisGroup(
       slivers: [
-        if (users.isNotEmpty)
+        if (users.isNotEmpty && TelevisionScope.active(context)) ...[
+          _SliverResultGrid(
+            items: users,
+            itemBuilder: (context, user) => TelevisionBrowseCard(
+              identity: user.key,
+              label: user.name,
+              onOpen: () => context.openWorkspaceLink('/user/${user.id.value}'),
+              child: _UserCard(user: user, query: query, featured: false),
+            ),
+          ),
+          if (category == SearchCategory.all)
+            for (final user in users)
+              if (user.videos.isNotEmpty)
+                SliverVideoGrid(
+                  key: ValueKey(user.key),
+                  items: user.videos,
+                  highlightQuery: query,
+                  onOpen: (id) =>
+                      context.openWorkspaceLink('/video/${id.value}'),
+                  onOpenUser: (id) =>
+                      context.openWorkspaceLink('/user/${id.value}'),
+                ),
+        ] else if (users.isNotEmpty)
           SliverList.builder(
             itemCount: users.length,
             itemBuilder: (context, index) => Padding(
@@ -67,6 +93,7 @@ final class SearchResults extends StatelessWidget {
             SliverToBoxAdapter(child: _section(context, SearchCategory.live)),
           SliverResponsiveCardGrid(
             itemCount: lives.length,
+            identityAt: (i) => lives[i].key,
             itemBuilder: (context, index) {
               final item = lives[index];
               final author = item.authorId;
@@ -147,7 +174,7 @@ final class _SliverResultGrid<T extends SearchEntry> extends StatefulWidget {
 
 final class _SliverResultGridState<T extends SearchEntry>
     extends State<_SliverResultGrid<T>> {
-  ({int columns, double width})? _previousLayout;
+  ({int columns, double width, bool tv})? _previousLayout;
   Widget? _rows;
 
   @override
@@ -173,10 +200,23 @@ final class _SliverResultGridState<T extends SearchEntry>
               .clamp(1, 6);
       final width =
           (constraints.crossAxisExtent - (columns - 1) * spacing) / columns;
-      final layout = (columns: columns, width: width);
+      final tv = TelevisionScope.active(context);
+      final layout = (columns: columns, width: width, tv: tv);
       if (_rows != null && _previousLayout == layout) return _rows!;
       _previousLayout = layout;
-      return _rows = SliverList(
+      Widget cell(int index) {
+        final item = widget.items[index];
+        final child = widget.itemBuilder(context, item);
+        return tv
+            ? TelevisionGridCell(
+                key: ValueKey(index),
+                index: index,
+                child: child,
+              )
+            : child;
+      }
+
+      final rows = SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, row) => Padding(
             padding: EdgeInsets.only(
@@ -193,10 +233,7 @@ final class _SliverResultGridState<T extends SearchEntry>
                       child: SizedBox(
                         key: ValueKey(widget.items[row * columns + column].key),
                         width: width,
-                        child: widget.itemBuilder(
-                          context,
-                          widget.items[row * columns + column],
-                        ),
+                        child: cell(row * columns + column),
                       ),
                     ),
               ],
@@ -206,6 +243,15 @@ final class _SliverResultGridState<T extends SearchEntry>
           addSemanticIndexes: false,
         ),
       );
+      return _rows = tv
+          ? TelevisionGridRegion(
+              columns: columns,
+              itemCount: widget.items.length,
+              identityAt: (index) => widget.items[index].key,
+              loadMore: () => PagedScrollViewport.requestMore(context),
+              child: rows,
+            )
+          : rows;
     },
   );
 }
@@ -340,6 +386,8 @@ final class _MediaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return _TapCard(
+      entryKey: item.key,
+      label: item.title,
       onTap: () => context.openWorkspaceLink('/pgc/season/${item.id.value}'),
       opensWorkspaceLink: true,
       child: Row(
@@ -419,6 +467,8 @@ final class _ArticleCard extends StatelessWidget {
   final VoidCallback onOpen;
   @override
   Widget build(BuildContext context) => _TapCard(
+    entryKey: item.key,
+    label: item.title,
     onTap: onOpen,
     child: LayoutBuilder(
       builder: (context, constraints) {
@@ -489,25 +539,38 @@ final class _ArticleCard extends StatelessWidget {
 
 final class _TapCard extends StatelessWidget {
   const _TapCard({
+    required this.entryKey,
+    required this.label,
     required this.onTap,
     required this.child,
     this.opensWorkspaceLink = false,
   });
+  final Object entryKey;
+  final String label;
   final bool opensWorkspaceLink;
   final VoidCallback onTap;
   final Widget child;
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      onTertiaryTapUp: opensWorkspaceLink
-          ? WorkspaceLinkScope.middleClick(context, onTap)
-          : null,
-      borderRadius: BorderRadius.circular(6),
-      child: child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final card = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        onTertiaryTapUp: opensWorkspaceLink
+            ? WorkspaceLinkScope.middleClick(context, onTap)
+            : null,
+        borderRadius: BorderRadius.circular(6),
+        child: child,
+      ),
+    );
+    if (!TelevisionScope.active(context)) return card;
+    return TelevisionBrowseCard(
+      identity: entryKey,
+      label: label,
+      onOpen: onTap,
+      child: card,
+    );
+  }
 }
 
 String _dateLabel(DateTime value) {

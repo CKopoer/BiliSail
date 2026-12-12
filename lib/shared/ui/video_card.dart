@@ -23,6 +23,7 @@ import '../../core/presentation/workspace_activity.dart';
 import '../../core/presentation/motion_preferences.dart';
 import '../../core/presentation/television_scope.dart';
 import 'television_card_focus.dart';
+import 'card_hover_preview.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -61,7 +62,7 @@ Object videoCardIdentity(VideoSummary video) => (
   video.recommendationTarget?.url,
 );
 
-enum _OpenAction { current, background, author }
+enum _OpenAction { current, background, author, preview }
 
 enum VideoCardMenuAction {
   notInterested,
@@ -201,6 +202,7 @@ final class _VideoCardState extends State<VideoCard> {
   bool _authorHovered = false;
   bool _menuFocused = false;
   bool _menuOpen = false;
+  bool _previewing = false;
   bool _addingWatchLater = false;
   int _addGeneration = 0;
   VideoCardInteractions? _interactions;
@@ -252,11 +254,13 @@ final class _VideoCardState extends State<VideoCard> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _card = null;
+    if (!WorkspaceActivity.isActive(context)) _previewing = false;
     final interactions = VideoCardInteractionScope.maybeOf(context)
         ?.interactions;
     if (_interactions != interactions) {
       unawaited(_watchLaterSubscription?.cancel());
       _interactions = interactions;
+      _previewing = false;
       _watchLaterSubscription = interactions is VideoCardWatchLaterToggle
           ? (interactions as VideoCardWatchLaterToggle).watchLaterChanges
                 .listen((id) {
@@ -283,6 +287,7 @@ final class _VideoCardState extends State<VideoCard> {
     }
     if (videoCardIdentity(widget.video) != videoCardIdentity(oldWidget.video)) {
       _card = null;
+      _previewing = false;
       _addGeneration++;
       _addingWatchLater = false;
     }
@@ -314,7 +319,12 @@ final class _VideoCardState extends State<VideoCard> {
           : feedback.onUndo,
       onMenu: feedback == null ? _showMenu : null,
       onFocusChange: (value) {
-        if (mounted && value != _focused) _update(() => _focused = value);
+        if (mounted && value != _focused) {
+          _update(() {
+            _focused = value;
+            if (!value) _previewing = false;
+          });
+        }
       },
       child: card,
     );
@@ -326,6 +336,9 @@ final class _VideoCardState extends State<VideoCard> {
     final video = widget.video;
     final menu = _menu;
     final tv = TelevisionScope.active(context);
+    final operations = tv
+        ? VideoCardInteractionScope.maybeOf(context)?.interactions
+        : null;
     final titleSize = tv ? 18.0 : _titleFontSize;
     final lineHeight = tv ? 24.0 : _titleLineHeight;
     final coverRatio = CardCoverScope.ratioOf(context);
@@ -408,6 +421,20 @@ final class _VideoCardState extends State<VideoCard> {
                         fit: StackFit.expand,
                         children: [
                           coverImage,
+                          if (_previewing && _focused && operations != null)
+                            CardHoverPreview(
+                              sourceKey: (
+                                video.id,
+                                video.previewCid,
+                                operations,
+                              ),
+                              paintScale: 1,
+                              load: (token) => operations.preview(
+                                video.id,
+                                token,
+                                cid: video.previewCid,
+                              ),
+                            ),
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: SizedBox(
@@ -562,6 +589,7 @@ final class _VideoCardState extends State<VideoCard> {
     final interactions = _interactions;
     _update(() => _menuOpen = true);
     Object? selected;
+    var membershipKnown = true;
     try {
       if (interactions is VideoCardWatchLaterToggle &&
           widget.showWatchLaterButton &&
@@ -579,7 +607,8 @@ final class _VideoCardState extends State<VideoCard> {
         if (!loaded) {
           VideoCardInteractionScope.maybeOf(context)
               ?.onNotice(context, '无法读取稍后再看状态，请稍后重试');
-          return;
+          if (!tv) return;
+          membershipKnown = false;
         }
       }
       final menu = _menu;
@@ -589,7 +618,7 @@ final class _VideoCardState extends State<VideoCard> {
             !_focused) {
           return;
         }
-        selected = await _showTelevisionMenu(menu);
+        selected = await _showTelevisionMenu(menu, membershipKnown);
       } else {
         if (menu == null || !_canShowMenu) return;
         selected = await showCardMenu<VideoCardMenuAction>(
@@ -621,6 +650,8 @@ final class _VideoCardState extends State<VideoCard> {
     }
     if (selected is _OpenAction) {
       switch (selected) {
+        case _OpenAction.preview:
+          _update(() => _previewing = true);
         case _OpenAction.current:
           widget.onTap();
         case _OpenAction.background:
@@ -645,9 +676,21 @@ final class _VideoCardState extends State<VideoCard> {
     }
   }
 
-  Future<Object?> _showTelevisionMenu(VideoCardMenu? menu) {
+  Future<Object?> _showTelevisionMenu(
+    VideoCardMenu? menu,
+    bool membershipKnown,
+  ) {
     final actions = <({Object value, IconData icon, String label})>[
       (value: _OpenAction.current, icon: Icons.open_in_new, label: '打开'),
+      if (widget.video.id.isValid &&
+          _interactions != null &&
+          (widget.video.access.canWatch != false ||
+              widget.video.access.canPreview))
+        (
+          value: _OpenAction.preview,
+          icon: Icons.play_circle_outline,
+          label: '预览',
+        ),
       if (WorkspaceLinkScope.backgroundOpen(context, widget.onTap) != null)
         (value: _OpenAction.background, icon: Icons.tab, label: '后台打开'),
       if (widget.onOpenUser != null && widget.video.authorId?.isValid == true)
@@ -658,7 +701,10 @@ final class _VideoCardState extends State<VideoCard> {
         ),
       if (menu != null && _canShowMenu)
         for (final action in menu.actions)
-          (value: action, icon: _menuIcon(action), label: _menuLabel(action)),
+          if (membershipKnown ||
+              (action != VideoCardMenuAction.watchLater &&
+                  action != VideoCardMenuAction.cancelWatchLater))
+            (value: action, icon: _menuIcon(action), label: _menuLabel(action)),
     ];
     return showDialog<Object>(
       context: context,

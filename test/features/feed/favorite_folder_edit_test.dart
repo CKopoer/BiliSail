@@ -1,3 +1,7 @@
+import 'package:flutter/services.dart';
+
+import '../../support/television_test_host.dart';
+
 import 'dart:async';
 
 import 'package:bilisail/domain/app_failure.dart';
@@ -18,6 +22,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('TV saves the folder draft locally and Back never writes', (
+    tester,
+  ) async {
+    final repository = _EditorRepository();
+    await _pump(
+      tester,
+      _HomeRepository(repository),
+      repository,
+      television: true,
+    );
+    await openCardActions(tester);
+    expect(find.text('编辑信息'), findsOneWidget);
+    await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    await pressRemote(tester);
+    await pressRemote(tester);
+    expect(find.textContaining('未检测到可用输入法'), findsOneWidget);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+    await pressRemote(tester);
+    expect(repository.writes, 0);
+    expect(find.text('音乐a'), findsOneWidget);
+    await remoteBack(tester);
+    expect(repository.writes, 0);
+    expect(repository.info.title, '音乐');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   for (final width in [360.0, 1735.0]) {
     testWidgets('created folder metadata and menu fit $width at double text', (
       tester,
@@ -222,6 +253,7 @@ Future<void> _pump(
   _HomeRepository home,
   _EditorRepository repository, {
   double scale = 1,
+  bool television = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -230,17 +262,20 @@ Future<void> _pump(
         favoriteFolderRepositoryProvider.overrideWithValue(repository),
         authRepositoryProvider.overrideWithValue(_Auth()),
       ],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
-          child: AppNoticeHost(child: child!),
-        ),
-        home: const Scaffold(
-          body: HomeContent(
-            channel: HomeChannel.favorites,
-            section: '我创建的收藏夹',
-            isSignedIn: true,
+      child: withTelevisionScope(
+        enabled: television,
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: AppNoticeHost(child: child!),
+          ),
+          home: const Scaffold(
+            body: HomeContent(
+              channel: HomeChannel.favorites,
+              section: '我创建的收藏夹',
+              isSignedIn: true,
+            ),
           ),
         ),
       ),

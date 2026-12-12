@@ -25,6 +25,7 @@ final class ApiHomeEntry {
     this.authorMid,
     this.duration,
     this.publishedAt,
+    this.timelineDay,
     this.publishText = '',
     this.playCountText = '',
     this.danmakuCountText = '',
@@ -58,6 +59,7 @@ final class ApiHomeEntry {
   final String? authorMid;
   final Duration? duration;
   final DateTime? publishedAt;
+  final String? timelineDay;
   final String publishText;
   final String playCountText;
   final String danmakuCountText;

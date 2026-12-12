@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_browse_card.dart';
 import '../../../shared/ui/app_cover_image.dart';
 import '../../../shared/ui/card_cover_badge.dart';
 import '../../../shared/ui/card_menu.dart';
@@ -71,7 +73,24 @@ class _HistoryContentCardState extends State<HistoryContentCard> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) {
+    final card = _card();
+    if (!TelevisionScope.active(context)) return card;
+    return TelevisionBrowseCard(
+      identity: widget.entry.identity,
+      label: widget.entry.title,
+      onOpen: widget.onOpen,
+      onAuthor: widget.onOpenAuthor,
+      allowBackground: !widget.entry.location.hasScheme,
+      actions: {
+        if (!widget.busy && widget.onDelete != null)
+          '删除记录': () => widget.onDelete?.call(),
+      },
+      child: card,
+    );
+  }
+
+  Widget _card() => LayoutBuilder(
     builder: (context, constraints) {
       final entry = widget.entry;
       final theme = Theme.of(context);

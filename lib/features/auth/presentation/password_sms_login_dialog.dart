@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/platform/passport_captcha.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/app_failure.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../application/auth_controller.dart';
+import '../domain/auth_repository.dart';
 import '../domain/password_sms_auth_repository.dart';
 
 typedef LoginCaptchaPresenter = Future<LoginCaptchaProof?> Function(
@@ -45,6 +48,10 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
       _phone = TextEditingController(),
       _code = TextEditingController();
   late final AuthController _auth;
+  final _send = FocusNode(),
+      _submitButton = FocusNode(),
+      _codeField = FocusNode();
+  final _close = FocusNode();
   bool _sms = false, _busy = false, _sent = false, _finished = false;
   String? _maskedPhone, _error;
   Timer? _cooldownTimer;
@@ -74,9 +81,12 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
   @override
   void dispose() {
     _generation++;
-    _auth.cancelSignIn();
+    if (!_finished) _auth.cancelSignIn();
     _cooldownTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    for (final node in [_send, _submitButton, _codeField, _close]) {
+      node.dispose();
+    }
     for (final field in [_username, _password, _country, _phone, _code]) {
       field.clear();
       field.dispose();
@@ -84,11 +94,34 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
     super.dispose();
   }
 
+  void _restoreAfterRequest(int generation, FocusNode target) {
+    if (!TelevisionScope.active(context)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _finished ||
+          generation != _generation ||
+          _busy ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      final node = target == _codeField
+          ? target.traversalDescendants.firstOrNull
+          : target;
+      if (node != null && node.context != null && node.canRequestFocus) {
+        node.requestFocus();
+        unawaited(Scrollable.ensureVisible(node.context!, alignment: .5));
+      }
+    });
+  }
+
   Future<void> _run(
-    Future<PasswordSmsLoginStep> Function(LoginCaptchaProof?) operation,
-  ) async {
-    if (_busy || _finished) return;
+    Future<PasswordSmsLoginStep> Function(LoginCaptchaProof?) operation, {
+    bool sending = false,
+  }) async {
+    if (_busy || _finished || (sending && _cooldown > 0)) return;
     final generation = ++_generation;
+    var restore = sending ? _send : _submitButton;
+    if (TelevisionScope.active(context)) _close.requestFocus();
     setState(() {
       _busy = true;
       _error = null;
@@ -129,6 +162,8 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
             if (proof == null || !mounted || generation != _generation) return;
             continue;
           case PasswordSmsLoginStage.smsSent:
+            restore = _codeField;
+            _code.clear();
             setState(() {
               _sent = true;
               _cooldown = 60;
@@ -146,6 +181,7 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
             });
             return;
           case PasswordSmsLoginStage.verifyPhone:
+            restore = _send;
             _password.clear();
             _code.clear();
             setState(() {
@@ -157,14 +193,18 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
             _password.clear();
             _code.clear();
             _finished = true;
-            TextInput.finishAutofillContext();
+            TextInput.finishAutofillContext(
+              shouldSave: !TelevisionScope.active(context),
+            );
             Navigator.pop(context);
             return;
           case PasswordSmsLoginStage.ready:
             return;
         }
       }
-      if (mounted) setState(() => _error = '验证未完成，请稍后重试');
+      if (mounted && generation == _generation && !_finished) {
+        setState(() => _error = '验证未完成，请稍后重试或使用扫码登录');
+      }
     } on AppFailure catch (error) {
       if (mounted &&
           generation == _generation &&
@@ -172,7 +212,10 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
         setState(() => _error = error.message);
       }
     } finally {
-      if (mounted && generation == _generation) setState(() => _busy = false);
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+        _restoreAfterRequest(generation, restore);
+      }
     }
   }
 
@@ -203,8 +246,45 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
     }
   }
 
+  Widget _tvField(
+    TextEditingController field,
+    String label, {
+    bool autofocus = false,
+    TextInputType? keyboardType,
+    bool secret = false,
+    bool locked = false,
+  }) {
+    final generation = _generation;
+    final disabled = _busy || _finished || locked;
+    return ExcludeFocus(
+      excluding: disabled,
+      child: IgnorePointer(
+        ignoring: disabled,
+        child: Opacity(
+          opacity: disabled ? .6 : 1,
+          child: TelevisionTextField(
+            key: ObjectKey(field),
+            autofocus: autofocus,
+            controller: field,
+            label: label,
+            keyboardType: keyboardType,
+            obscureText: secret,
+            stillCurrent: () =>
+                mounted &&
+                !_finished &&
+                !_busy &&
+                _generation == generation &&
+                ref.read(authControllerProvider).status ==
+                    AuthStatus.waitingPasswordSms,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tv = TelevisionScope.active(context);
     final disabled = _busy || _finished;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -215,9 +295,11 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
         }
       },
       child: Dialog(
-        insetPadding: const EdgeInsets.all(12),
+        insetPadding: tv
+            ? TelevisionScope.safeInsets(context)
+            : const EdgeInsets.all(12),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440, maxHeight: 640),
+          constraints: BoxConstraints(maxWidth: tv ? 560 : 440, maxHeight: 640),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -228,6 +310,7 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                     child: Text(_maskedPhone == null ? '登录哔哩哔哩' : '验证绑定手机号'),
                   ),
                   IconButton(
+                    focusNode: _close,
                     tooltip: '关闭密码短信登录',
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.pop(context),
@@ -238,6 +321,9 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: AutofillGroup(
+                    onDisposeAction: tv
+                        ? AutofillContextAction.cancel
+                        : AutofillContextAction.commit,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
@@ -262,67 +348,102 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                           ),
                           const SizedBox(height: 20),
                           if (!_sms) ...[
-                            TextField(
-                              controller: _username,
-                              enabled: !disabled,
-                              autofillHints: const [AutofillHints.username],
-                              decoration: const InputDecoration(
-                                labelText: '手机号 / 邮箱',
+                            if (tv)
+                              _tvField(_username, '手机号 / 邮箱', autofocus: true)
+                            else
+                              TextField(
+                                controller: _username,
+                                enabled: !disabled,
+                                autofillHints: const [AutofillHints.username],
+                                decoration: const InputDecoration(
+                                  labelText: '手机号 / 邮箱',
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 12),
-                            TextField(
-                              controller: _password,
-                              enabled: !disabled,
-                              obscureText: true,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              autofillHints: const [AutofillHints.password],
-                              decoration: const InputDecoration(
-                                labelText: '密码',
+                            if (tv)
+                              _tvField(_password, '密码', secret: true)
+                            else
+                              TextField(
+                                controller: _password,
+                                enabled: !disabled,
+                                obscureText: true,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                autofillHints: const [AutofillHints.password],
+                                decoration: const InputDecoration(
+                                  labelText: '密码',
+                                ),
+                                onSubmitted: disabled ? null : (_) => _submit(),
                               ),
-                              onSubmitted: disabled ? null : (_) => _submit(),
-                            ),
                           ] else ...[
-                            TextField(
-                              controller: _country,
-                              enabled: !disabled && !_sent,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              decoration: const InputDecoration(
-                                labelText: '国家 / 地区代码',
-                                prefixText: '+',
+                            if (tv)
+                              _tvField(
+                                _country,
+                                '国家 / 地区代码',
+                                keyboardType: TextInputType.number,
+                                locked: _sent,
+                              )
+                            else
+                              TextField(
+                                controller: _country,
+                                enabled: !disabled && !_sent,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                decoration: const InputDecoration(
+                                  labelText: '国家 / 地区代码',
+                                  prefixText: '+',
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 12),
-                            TextField(
-                              controller: _phone,
-                              enabled: !disabled && !_sent,
-                              keyboardType: TextInputType.phone,
-                              decoration: const InputDecoration(
-                                labelText: '手机号',
+                            if (tv)
+                              _tvField(
+                                _phone,
+                                '手机号',
+                                keyboardType: TextInputType.phone,
+                                locked: _sent,
+                              )
+                            else
+                              TextField(
+                                controller: _phone,
+                                enabled: !disabled && !_sent,
+                                keyboardType: TextInputType.phone,
+                                decoration: const InputDecoration(
+                                  labelText: '手机号',
+                                ),
                               ),
-                            ),
                           ],
                         ] else
                           Text(_maskedPhone!, textAlign: TextAlign.center),
                         if (_sms || _maskedPhone != null) ...[
                           const SizedBox(height: 12),
-                          TextField(
-                            controller: _code,
-                            enabled: !disabled,
-                            keyboardType: TextInputType.number,
-                            autofillHints: const [AutofillHints.oneTimeCode],
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText: '短信验证码',
+                          if (tv)
+                            Focus(
+                              focusNode: _codeField,
+                              canRequestFocus: false,
+                              child: _tvField(
+                                _code,
+                                '短信验证码',
+                                secret: true,
+                                keyboardType: TextInputType.number,
+                              ),
+                            )
+                          else
+                            TextField(
+                              controller: _code,
+                              enabled: !disabled,
+                              keyboardType: TextInputType.number,
+                              autofillHints: const [AutofillHints.oneTimeCode],
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: '短信验证码',
+                              ),
                             ),
-                          ),
                           TextButton(
+                            focusNode: _send,
                             onPressed: disabled || _cooldown > 0
                                 ? null
                                 : () {
@@ -339,6 +460,7 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                                                 _phone.text.trim(),
                                                 proof: proof,
                                               ),
+                                        sending: true,
                                       ),
                                     );
                                   },
@@ -359,6 +481,7 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                           ),
                         const SizedBox(height: 20),
                         FilledButton(
+                          focusNode: _submitButton,
                           onPressed:
                               disabled ||
                                   ((_sms || _maskedPhone != null) && !_sent)
@@ -367,6 +490,11 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                           child: Text(_busy ? '正在处理…' : '登录'),
                         ),
                         if (_busy) const LinearProgressIndicator(),
+                        if (tv)
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('切换登录方式'),
+                          ),
                       ],
                     ),
                   ),

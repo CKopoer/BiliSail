@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_browse_card.dart';
 import '../../../domain/dynamic_post.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
@@ -49,6 +51,7 @@ class ProfileSectionContent extends StatefulWidget {
 }
 
 class _ProfileSectionContentState extends State<ProfileSectionContent> {
+  bool _television = false;
   Widget? _content, _videoGrid;
   (double, TextScaler)? _videoLayout;
   _ContentKind? _kind;
@@ -79,7 +82,15 @@ class _ProfileSectionContentState extends State<ProfileSectionContent> {
   }
 
   @override
-  Widget build(BuildContext context) => _content ??= _buildContent();
+  Widget build(BuildContext context) {
+    final television = TelevisionScope.active(context);
+    if (_television != television) {
+      _television = television;
+      _content = null;
+      _videoGrid = null;
+    }
+    return _content ??= _buildContent();
+  }
 
   _ContentKind _classify() {
     final entries = widget.entries;
@@ -109,7 +120,8 @@ class _ProfileSectionContentState extends State<ProfileSectionContent> {
       );
     }
     final kind = _kind ??= _classify();
-    if (kind == _ContentKind.folderVideos) {
+    if (kind == _ContentKind.folderVideos ||
+        (_television && kind == _ContentKind.videos)) {
       return CardCoverScope(
         group: CardCoverGroup.mine,
         child: ProfileFolderVideoGrid(
@@ -142,6 +154,8 @@ class _ProfileSectionContentState extends State<ProfileSectionContent> {
           )) {
         return SliverResponsiveCardGrid(
           itemCount: widget.entries.length,
+          identityAt: (index) =>
+              (widget.entries[index].kind, widget.entries[index].id),
           itemBuilder: (context, index) =>
               _libraryCard(context, widget.entries[index]),
         );
@@ -222,7 +236,7 @@ class _ProfileSectionContentState extends State<ProfileSectionContent> {
         () => widget.onOpenCollection?.call(entry),
       _ => null,
     };
-    return Material(
+    final card = Material(
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
@@ -299,6 +313,14 @@ class _ProfileSectionContentState extends State<ProfileSectionContent> {
           ],
         ),
       ),
+    );
+    if (!_television || open == null) return card;
+    return TelevisionBrowseCard(
+      identity: (entry.kind, entry.id),
+      label: entry.title,
+      onOpen: open,
+      allowBackground: false,
+      child: card,
     );
   }
 

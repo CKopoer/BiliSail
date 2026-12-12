@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/responsive_card_grid.dart';
+import '../../../shared/ui/television_browse_card.dart';
 import '../../../domain/user.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../domain/profile_repository.dart';
@@ -26,7 +29,7 @@ class ProfileUserCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final id = entry.userId;
-    return Material(
+    final card = Material(
       color: theme.colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -83,6 +86,19 @@ class ProfileUserCard extends StatelessWidget {
         ),
       ),
     );
+    if (!TelevisionScope.active(context) ||
+        id == null ||
+        !id.isValid ||
+        onOpen == null) {
+      return card;
+    }
+    return TelevisionBrowseCard(
+      identity: id,
+      label: entry.title,
+      onOpen: () => onOpen?.call(id),
+      actions: {if (onManage != null) '管理关系': () => onManage?.call(entry)},
+      child: card,
+    );
   }
 }
 
@@ -118,7 +134,23 @@ class _ProfileUserGridState extends State<ProfileUserGrid> {
   }
 
   @override
-  Widget build(BuildContext context) => SliverLayoutBuilder(
+  Widget build(BuildContext context) {
+    if (TelevisionScope.active(context)) {
+      return SliverResponsiveCardGrid(
+        itemCount: widget.entries.length,
+        identityAt: (index) => widget.entries[index].id,
+        itemBuilder: (context, index) => ProfileUserCard(
+          key: ValueKey(widget.entries[index].id),
+          entry: widget.entries[index],
+          onOpen: widget.onOpen,
+          onManage: widget.onManage,
+        ),
+      );
+    }
+    return _regularGrid();
+  }
+
+  Widget _regularGrid() => SliverLayoutBuilder(
     builder: (context, constraints) {
       final scaler = MediaQuery.textScalerOf(context);
       final layout = (constraints.crossAxisExtent, scaler);

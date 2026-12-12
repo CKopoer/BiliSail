@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
@@ -43,12 +44,16 @@ final class _ProfileFolderVideoGridState extends State<ProfileFolderVideoGrid> {
     // handles width and text scaling, without an outer per-scroll builder.
     return _grid ??= SliverResponsiveCardGrid(
       itemCount: widget.entries.length,
+      identityAt: (index) => widget.entries[index].id,
       itemBuilder: (context, index) {
         final entry = widget.entries[index];
         if (entry.video case final video?) {
           return VideoCard(
             key: ValueKey(entry.id),
             video: video,
+            progress: TelevisionScope.active(context)
+                ? entry.watchProgress
+                : null,
             onTap: () => widget.onOpenVideo?.call(video),
             onOpenUser: widget.onOpenUser,
           );

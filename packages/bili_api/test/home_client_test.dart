@@ -432,6 +432,8 @@ void main() {
       section: '时间表',
       page: 1,
     );
+    expect(timeline.items.single.timelineDay, '10-5');
+    expect(timeline.items.single.id, '12:22');
     expect(timeline.items.single.subtitle, '10-5 12:00 · 第2话');
     expect(timeline.hasMore, false);
   });

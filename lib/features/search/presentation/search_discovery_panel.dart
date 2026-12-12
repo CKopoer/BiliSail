@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/search_discovery_controller.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../core/presentation/workspace_activity.dart';
 import 'search_history_chip.dart';
 
 final class SearchDiscoveryPanel extends StatelessWidget {
@@ -46,6 +48,36 @@ final class _SearchDiscoveryPanelState
   bool _expanded = false;
   bool _savingRecording = false;
   bool _recordingError = false;
+
+  Future<void> _clearHistory() async {
+    final scope = ref.read(searchHistoryScopeProvider);
+    if (TelevisionScope.active(context)) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('清空当前账号的搜索历史？'),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认清空'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          accepted != true ||
+          scope != ref.read(searchHistoryScopeProvider) ||
+          !WorkspaceActivity.isActive(context)) {
+        return;
+      }
+    }
+    await ref.read(searchDiscoveryControllerProvider.notifier).clearHistory();
+  }
 
   Future<void> _setRecording(bool enabled) async {
     final save = ref.read(searchHistoryRecordingWriterProvider);
@@ -109,7 +141,7 @@ final class _SearchDiscoveryPanelState
               TextButton(
                 onPressed: state.history.isEmpty && !state.historyError
                     ? null
-                    : () => unawaited(controller.clearHistory()),
+                    : _clearHistory,
                 child: const Text('清空'),
               ),
             ],

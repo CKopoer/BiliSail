@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/user.dart';
@@ -106,7 +107,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final theme = Theme.of(context);
     return SafeArea(
       child: ScrollHeaderLayout(
-        enabled: ScrollHeaderRegion.isEnabled(context),
+        enabled:
+            !TelevisionScope.active(context) &&
+            ScrollHeaderRegion.isEnabled(context),
         header: Material(
           key: const ValueKey('account-collapsing-profile'),
           color: theme.colorScheme.surface,
@@ -147,7 +150,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     fullWidthIndicator: true,
                     unselectedColor: theme.colorScheme.onSurfaceVariant,
                     buttonStyle: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
+                      minimumSize: Size(
+                        0,
+                        TelevisionScope.active(context) ? 48 : 44,
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 12,
@@ -168,11 +174,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 onChanged: _select,
                 progress: _progress,
                 viewKey: const ValueKey('account-content-pages'),
-                pageBuilder: (context, tab, active) => _AccountTabContent(
-                  key: ValueKey('account-content-${tab.name}'),
-                  tab: tab,
-                  active: active,
-                  builder: widget.contentBuilder,
+                // Reset private list state and focus together, while keeping
+                // the local download view across login and logout.
+                pageBuilder: (context, tab, active) => KeyedSubtree(
+                  key: tab == AccountContentTab.downloads
+                      ? null
+                      : ValueKey((auth.isSignedIn, auth.mid)),
+                  child: _AccountTabContent(
+                    key: ValueKey('account-content-${tab.name}'),
+                    tab: tab,
+                    active: active,
+                    builder: widget.contentBuilder,
+                  ),
                 ),
               ),
             ),

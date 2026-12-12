@@ -1,3 +1,4 @@
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/user.dart';
 import '../../../domain/dynamic_post.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
@@ -81,6 +82,8 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
   FavoriteQueueRequest? _favoriteRequest;
   UserId? _dynamicAuthor;
   String? _accountScope;
+  String _day = '';
+  bool _bodyTimeline = false;
 
   void _clearBodyCache() {
     _bodyItems = null;
@@ -101,6 +104,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         oldWidget.isSignedIn != widget.isSignedIn) {
       _clearBodyCache();
       _folder = null;
+      _day = '';
       _liveParent = null;
       _visitedQueries.clear();
     }
@@ -128,6 +132,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     final scope = repository.accountScope;
     if (_accountScope != scope) {
       _accountScope = scope;
+      _day = '';
       _dynamicAuthor = null;
       _folder = null;
       _visitedQueries.clear();
@@ -402,8 +407,10 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         ref.read(homeRepositoryProvider) is HomeSubscriptionRepository;
     final canFavorite =
         ref.read(homeRepositoryProvider) is HomeFavoriteRepository;
+    final timeline = query.section == '时间表' && TelevisionScope.active(context);
     final cached = _bodySliver;
     if (cached != null &&
+        _bodyTimeline == timeline &&
         identical(items, _bodyItems) &&
         query == _bodyQuery &&
         setEquals(feed.unsubscribing, _bodyUnsubscribing) &&
@@ -416,7 +423,18 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     }
     // Pagination status only changes the footer. Preserve the child delegate
     // until entries or card actions change, so retained rows are not rebuilt.
+    _bodyTimeline = timeline;
     _bodyItems = items;
+    final days = <String>{
+      if (timeline)
+        for (final item in items) ?item.timelineDay,
+    };
+    if (!days.contains(_day)) _day = '';
+    if (_day.isNotEmpty) {
+      items = items
+          .where((item) => item.timelineDay == _day)
+          .toList(growable: false);
+    }
     _bodyQuery = query;
     _bodyUnsubscribing = feed.unsubscribing;
     _bodyCanFavorite = canFavorite;
@@ -452,6 +470,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     }
     final grid = SliverResponsiveCardGrid(
       itemCount: items.length,
+      identityAt: (i) => (items[i].kind, items[i].id, items[i].previewCid),
       itemBuilder: (context, index) {
         final item = items[index];
         final key = ValueKey((item.kind, item.id));
@@ -556,6 +575,26 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         return _EntryCard(key: key, entry: item, onTap: () => _open(item));
       },
     );
+    if (days.isNotEmpty) {
+      return _bodySliver = SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: ContentSectionTabs<String>(
+              entries: [('', '全部'), for (final day in days) (day, day)],
+              value: _day,
+              onSelected: (day) {
+                if (day == _day) return;
+                setState(() {
+                  _day = day;
+                  _clearBodyCache();
+                });
+              },
+            ),
+          ),
+          grid,
+        ],
+      );
+    }
     return _bodySliver = switch (widget.channel) {
       HomeChannel.videoDynamic => CardCoverScope(
         group: CardCoverGroup.videoDynamic,
@@ -681,6 +720,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         content: Text('确定取消订阅“${entry.title}”吗？'),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
@@ -743,6 +783,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         ),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),

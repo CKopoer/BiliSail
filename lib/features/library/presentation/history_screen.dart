@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/app_failure.dart';
 import '../../../core/platform/external_links.dart';
 import '../../../core/network/api_requests.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/content_section_tabs.dart';
+import '../../../shared/ui/content_search_field.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
@@ -56,6 +58,55 @@ final class HistoryScreen extends ConsumerStatefulWidget {
     }
   }
 
+  static Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    WatchHistoryEntry entry,
+  ) async {
+    if (!WorkspaceActivity.isActive(context)) return;
+    if (TelevisionScope.active(context)) {
+      final scope = ref.read(libraryRepositoryProvider).accountScope;
+      final epoch = ref.read(sessionEpochProvider)();
+      final part = entry.part?.title;
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('删除观看记录？'),
+          content: Text(
+            '将从当前账号的云端历史中删除“${entry.title}${part == null || part.isEmpty ? '' : ' · $part'}”。不会删除下载文件。',
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认删除'),
+            ),
+          ],
+        ),
+      );
+      if (!context.mounted ||
+          confirmed != true ||
+          scope != ref.read(libraryRepositoryProvider).accountScope ||
+          epoch != ref.read(sessionEpochProvider)() ||
+          ref.read(historyProvider).items.asData?.value.contains(entry) !=
+              true) {
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    await _perform(
+      context,
+      ref,
+      (controller) => controller.delete(entry),
+      '已删除观看记录',
+    );
+  }
+
   static Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
     if (!WorkspaceActivity.isActive(context)) return;
     final scope = ref.read(libraryRepositoryProvider).accountScope;
@@ -70,6 +121,7 @@ final class HistoryScreen extends ConsumerStatefulWidget {
         ),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('取消'),
           ),
@@ -381,7 +433,7 @@ final class _HistorySearchField extends ConsumerWidget {
 
   void _submit(BuildContext context, WidgetRef ref, String keyword) {
     if (!enabled || !WorkspaceActivity.isActive(context)) return;
-    FocusScope.of(context).unfocus();
+    if (!TelevisionScope.active(context)) FocusScope.of(context).unfocus();
     final query = keyword.trim();
     textController.text = query;
     ref.read(historyProvider.notifier).search(query);
@@ -390,6 +442,32 @@ final class _HistorySearchField extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    if (TelevisionScope.active(context)) {
+      final scope = ref.read(libraryRepositoryProvider).accountScope;
+      final epoch = ref.read(sessionEpochProvider)();
+      return ExcludeFocus(
+        excluding: !enabled,
+        child: IgnorePointer(
+          ignoring: !enabled,
+          child: ValueListenableBuilder(
+            valueListenable: textController,
+            builder: (context, value, _) => ContentSearchField(
+              key: const ValueKey('history-search'),
+              hintText: '搜索观看历史',
+              controller: textController,
+              focusNode: focusNode,
+              stillCurrent: () =>
+                  scope == ref.read(libraryRepositoryProvider).accountScope &&
+                  epoch == ref.read(sessionEpochProvider)(),
+              onSearch: (text) => _submit(context, ref, text),
+              onClear: value.text.isNotEmpty || keyword.isNotEmpty
+                  ? () => _submit(context, ref, '')
+                  : null,
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       type: MaterialType.transparency,
       child: ValueListenableBuilder<TextEditingValue>(
@@ -500,6 +578,7 @@ final class _HistoryEntriesSliver extends ConsumerWidget {
             )
           : SliverResponsiveCardGrid(
               itemCount: entries.length,
+              identityAt: (index) => entries[index].identity,
               itemBuilder: (context, index) {
                 final entry = entries[index];
                 void open() async {
@@ -526,12 +605,7 @@ final class _HistoryEntriesSliver extends ConsumerWidget {
                   }
                 }
 
-                void remove() => HistoryScreen._perform(
-                  context,
-                  ref,
-                  (controller) => controller.delete(entry),
-                  '已删除观看记录',
-                );
+                void remove() => HistoryScreen._delete(context, ref, entry);
                 final video = entry.video;
                 if (video == null) {
                   return HistoryContentCard(

@@ -7,7 +7,9 @@ import 'package:webview_all/webview_all.dart';
 
 import '../../shared/ui/app_dialog.dart';
 import '../presentation/app_input_host.dart';
+import '../presentation/television_scope.dart';
 import 'passport_web_cookies.dart';
+import 'passport_web_focus.dart';
 import 'passport_webview_environment.dart';
 
 bool passportWebLoginSupportedForPlatform(TargetPlatform platform) =>
@@ -310,6 +312,7 @@ class _PassportDialogState extends State<_PassportDialog>
                 children: [
                   const Expanded(child: Text('哔哩哔哩官网登录')),
                   IconButton(
+                    autofocus: TelevisionScope.active(context),
                     tooltip: '关闭网页登录',
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
@@ -317,6 +320,14 @@ class _PassportDialogState extends State<_PassportDialog>
                 ],
               ),
             ),
+            if (TelevisionScope.active(context) &&
+                _error == null &&
+                _pageError == null &&
+                _controller != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: PassportWebFocus(controller: _controller!),
+              ),
             Expanded(
               child: _error != null
                   ? Center(
@@ -336,9 +347,12 @@ class _PassportDialogState extends State<_PassportDialog>
                         // while keeping the session alive behind retry UI.
                         Offstage(
                           offstage: _pageError != null,
-                          child: NativeInputRegion(
-                            child: _webView ??= WebViewWidget(
-                              controller: _controller!,
+                          child: ExcludeFocus(
+                            excluding: _pageError != null,
+                            child: NativeInputRegion(
+                              child: _webView ??= WebViewWidget(
+                                controller: _controller!,
+                              ),
                             ),
                           ),
                         ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/request_cancellation.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../application/profile_report_controller.dart';
 import '../domain/profile_report.dart';
 import '../domain/profile_repository.dart';
@@ -124,6 +125,7 @@ class _ProfileReportDialogState extends ConsumerState<ProfileReportDialog> {
       ),
       actions: [
         TextButton(
+          autofocus: TelevisionScope.active(context),
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(state.canSubmit ? '取消' : '关闭'),
         ),

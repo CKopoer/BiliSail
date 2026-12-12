@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide SearchController;
 
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../application/search_controller.dart';
@@ -18,6 +20,24 @@ final class SearchCategoryBar extends ConsumerWidget {
         (state) => (state.category, state.counts),
       ),
     );
+    if (TelevisionScope.active(context)) {
+      String label(SearchCategory category) {
+        final count = counts[category];
+        if (count == null) return category.label;
+        return '${category.label}  ${count > 99 ? '99+' : count}';
+      }
+
+      return ContentSectionTabs<SearchCategory>(
+        entries: [
+          for (final category in SearchCategory.values)
+            (category, label(category)),
+        ],
+        value: selected,
+        itemKey: (category) => ValueKey('search-category-${category.name}'),
+        scrollKey: const ValueKey('search-category-strip'),
+        onSelected: ref.read(searchControllerProvider.notifier).selectCategory,
+      );
+    }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return SizedBox(

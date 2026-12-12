@@ -1287,7 +1287,7 @@ packages:
     source: hosted
     version: "1.5.0"
   webview_all_android:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: webview_all_android
       sha256: f40dc75d8b98a08ad2d33305b71e08d281e4d57c5cd23cbd84c9bafbaf161a97

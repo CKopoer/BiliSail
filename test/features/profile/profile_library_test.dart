@@ -1,4 +1,5 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
 
 import 'dart:async';
 
@@ -73,6 +74,7 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     double width = 390,
+    bool television = false,
     double scale = 1,
     ProfileSection section = ProfileSection.collections,
     ValueChanged<String>? onSeason,
@@ -85,20 +87,23 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
-          theme: BiliTheme.light(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: AppNoticeHost(child: child ?? const SizedBox()),
-          ),
-          home: Scaffold(
-            body: ProfileScreen(
-              id: _id,
-              isSelf: true,
-              initialSection: section,
-              onOpenSeason: onSeason,
-              onOpenVideo: onVideo,
+        child: withTelevisionScope(
+          enabled: television,
+          MaterialApp(
+            theme: BiliTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: AppNoticeHost(child: child ?? const SizedBox()),
+            ),
+            home: Scaffold(
+              body: ProfileScreen(
+                id: _id,
+                isSelf: true,
+                initialSection: section,
+                onOpenSeason: onSeason,
+                onOpenVideo: onVideo,
+              ),
             ),
           ),
         ),
@@ -106,6 +111,26 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV opens a collection and activates its video with the remote', (
+    tester,
+  ) async {
+    VideoSummary? opened;
+    await mount(
+      tester,
+      width: 960,
+      television: true,
+      onVideo: (value) => opened = value,
+    );
+    await focusRemoteCard(tester);
+    await pressRemote(tester);
+    expect(repository.reads.last.$2, _collection.collection);
+    expect(opened, isNull);
+    await focusRemoteCard(tester);
+    await pressRemote(tester);
+    expect(opened?.id, _video.id);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final width in [320.0, 600.0, 1440.0]) {
     for (final scale in [1.0, 2.0]) {

@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+
+import '../../support/television_test_host.dart';
 import '../../support/material_tooltip_finder.dart';
 
 import 'dart:async';
@@ -31,6 +34,7 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     double width = 900,
+    bool television = false,
     double scale = 1,
   }) async {
     tester.view.physicalSize = Size(width, 1000);
@@ -57,22 +61,25 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: ValueListenableBuilder<bool>(
-              valueListenable: visible,
-              builder: (_, show, _) => show
-                  ? const ProfileScreen(
-                      id: _id,
-                      isSelf: true,
-                      initialSection: ProfileSection.following,
-                    )
-                  : const SizedBox(),
+        child: withTelevisionScope(
+          enabled: television,
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: visible,
+                builder: (_, show, _) => show
+                    ? const ProfileScreen(
+                        id: _id,
+                        isSelf: true,
+                        initialSection: ProfileSection.following,
+                      )
+                    : const SizedBox(),
+              ),
             ),
           ),
         ),
@@ -93,6 +100,55 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '确认'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV moves a group, rolls back on Back and saves only once', (
+    tester,
+  ) async {
+    await mount(tester, television: true);
+    await action(tester, '分组排序');
+    final first = find.byKey(const ValueKey('sort-group-1'));
+    final second = find.byKey(const ValueKey('sort-group-2'));
+    expect(find.byType(ReorderableListView), findsNothing);
+    expect(find.byKey(const ValueKey('sort-group-0')), findsNothing);
+    expect(find.byKey(const ValueKey('sort-group--10')), findsNothing);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      tester.getCenter(first).dy,
+      greaterThan(tester.getCenter(second).dy),
+    );
+    await remoteBack(tester);
+    expect(tester.getCenter(first).dy, lessThan(tester.getCenter(second).dy));
+    expect(repo.sorted, isNull);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    await pressRemote(tester);
+    expect(repo.sorted, isNull);
+    await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(repo.sorted, ['2', '1']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'TV account switch dismisses the nested group editor without saving',
+    (tester) async {
+      await mount(tester, television: true);
+      await action(tester, '新建分组');
+      await pressRemote(tester);
+      await pressRemote(tester);
+      expect(find.textContaining('未检测到可用输入法'), findsOneWidget);
+      repo.accountScope = 'user:8';
+      repo.sessionEpoch++;
+      auth.emit(const AuthState(status: AuthStatus.signedIn, mid: '8'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.textContaining('未检测到可用输入法'), findsNothing);
+      expect(repo.edits, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('create rename delete and sorting use project dialogs', (
     tester,

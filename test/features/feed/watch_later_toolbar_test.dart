@@ -1,3 +1,7 @@
+import 'package:flutter/services.dart';
+
+import '../../support/television_test_host.dart';
+
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/feed/application/home_controller.dart';
@@ -25,6 +29,7 @@ void main() {
   Future<void> showList(
     WidgetTester tester, {
     double width = 900,
+    bool television = false,
     double scale = 1,
     bool onlyWatched = false,
   }) async {
@@ -65,12 +70,15 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(
-          routerConfig: router,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: AppNoticeHost(child: child!),
+        child: withTelevisionScope(
+          enabled: television,
+          MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: AppNoticeHost(child: child!),
+            ),
           ),
         ),
       ),
@@ -82,6 +90,26 @@ void main() {
     await tester.tap(find.text(text));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV defaults to cancel and cleans only the selected scope', (
+    tester,
+  ) async {
+    await showList(tester, television: true);
+    Focus.of(tester.element(find.text('一键清空'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    expect(find.text('清空稍后再看？'), findsOneWidget);
+    await pressRemote(tester);
+    expect(repository.clears, isEmpty);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(find.text('清理已观看？'), findsOneWidget);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(repository.clears, [WatchLaterClear.watched]);
+    expect(find.text('未完成一'), findsOneWidget);
+    expect(find.text('看完了'), findsNothing);
+  });
 
   for (final width in [320.0, 600.0, 1280.0]) {
     testWidgets('watch later and history align tabs at $width', (tester) async {

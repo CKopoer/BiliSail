@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/presentation/television_scope.dart';
+import 'television_browse_card.dart';
 import 'app_cover_image.dart';
 import 'workspace_link.dart';
 
@@ -23,7 +25,7 @@ final class SeasonCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Material(
+    final card = Material(
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
@@ -101,6 +103,14 @@ final class SeasonCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+    final open = onTap;
+    if (!TelevisionScope.active(context) || open == null) return card;
+    return TelevisionBrowseCard(
+      identity: key ?? (title, subtitle, coverUrl),
+      label: '$title，$subtitle',
+      onOpen: open,
+      child: card,
     );
   }
 }

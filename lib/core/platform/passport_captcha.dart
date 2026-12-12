@@ -6,7 +6,9 @@ import 'package:webview_all/webview_all.dart';
 import '../../domain/request_cancellation.dart';
 import '../../shared/ui/app_dialog.dart';
 import '../presentation/app_input_host.dart';
+import '../presentation/television_scope.dart';
 import 'passport_captcha_page.dart';
+import 'passport_web_focus.dart';
 import 'passport_webview_environment.dart';
 
 export 'passport_captcha_page.dart';
@@ -197,12 +199,20 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 IconButton(
+                  autofocus: TelevisionScope.active(context),
                   tooltip: '关闭安全验证',
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
+            if (TelevisionScope.active(context) &&
+                _error == null &&
+                _controller != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: PassportWebFocus(controller: _controller!),
+              ),
             Expanded(
               child: _error != null
                   ? Center(child: Text(_error!))

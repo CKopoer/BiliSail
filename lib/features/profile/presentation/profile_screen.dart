@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/external_links.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../domain/request_cancellation.dart';
@@ -144,9 +145,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(blocked ? '加入黑名单' : '移出黑名单'),
-        content: Text(blocked ? '确定将该用户加入黑名单？' : '确定将该用户移出黑名单？'),
+        content: Text(
+          TelevisionScope.active(context)
+              ? '确定将 UID ${id.value} ${blocked ? '加入' : '移出'}黑名单？'
+              : blocked
+              ? '确定将该用户加入黑名单？'
+              : '确定将该用户移出黑名单？',
+        ),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),

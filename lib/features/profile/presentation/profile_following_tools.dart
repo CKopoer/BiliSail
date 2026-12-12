@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/user.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/content_search_field.dart';
+import '../../../shared/ui/television_form_field.dart';
 import '../../../shared/ui/user_follow_button.dart';
 import '../application/profile_controller.dart';
 import '../domain/profile_repository.dart';
@@ -172,6 +176,7 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
             content: Text('删除“${selected!.name}”？分组中的关注关系会保留。'),
             actions: [
               TextButton(
+                autofocus: TelevisionScope.active(context),
                 onPressed: () => Navigator.pop(context),
                 child: const Text('取消'),
               ),
@@ -194,7 +199,9 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
             [];
         if (groups.length < 2) return;
         final ids = await _dialog<List<String>>(
-          (_) => _SortDialog(groups: groups),
+          (context) => TelevisionScope.active(context)
+              ? _TelevisionGroupSortDialog(groups: groups)
+              : _SortDialog(groups: groups),
         );
         if (ids != null && current()) await controller.sortFollowGroups(ids);
       case 'addBlocked':
@@ -214,6 +221,10 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
 
   @override
   Widget build(BuildContext context) {
+    final provider = profileControllerProvider(widget.id);
+    final generation = ref.watch(
+      provider.select((state) => state.sessionGeneration),
+    );
     final (
       available,
       keyword,
@@ -245,9 +256,11 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
         groups?.any((group) => group.id == selectedId && group.isEditable) ==
         true;
     ref.listen(
-      profileControllerProvider(widget.id)
-          .select((state) => state.followingKeyword),
-      (_, value) {
+      provider.select(
+        (state) => (state.sessionGeneration, state.followingKeyword),
+      ),
+      (_, next) {
+        final value = next.$2;
         if (_search.text != value) _search.text = value;
       },
     );
@@ -264,7 +277,29 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
                 icon: const Icon(Icons.arrow_back),
               ),
               const Expanded(child: Text('黑名单管理')),
-            ] else
+            ] else if (TelevisionScope.active(context))
+              Expanded(
+                child: ValueListenableBuilder(
+                  valueListenable: _search,
+                  builder: (context, value, _) => ContentSearchField(
+                    key: const ValueKey('profile-following-search'),
+                    controller: _search,
+                    hintText: '搜索全部关注',
+                    searchTooltip: '搜索关注',
+                    stillCurrent: () =>
+                        mounted &&
+                        ref.read(provider).sessionGeneration == generation,
+                    onSearch: controller.searchFollowing,
+                    onClear: keyword.isNotEmpty || value.text.isNotEmpty
+                        ? () {
+                            _search.clear();
+                            controller.searchFollowing('');
+                          }
+                        : null,
+                  ),
+                ),
+              )
+            else
               Expanded(
                 child: TextField(
                   key: const ValueKey('profile-following-search'),
@@ -429,9 +464,14 @@ Future<void> manageProfileUser({
       lifetime: lifetime,
       builder: (context) => AlertDialog(
         title: Text(before.showBlacklist ? '移出黑名单' : '加入黑名单'),
-        content: Text('确认${before.showBlacklist ? '将该用户移出' : '将该用户加入'}黑名单？'),
+        content: Text(
+          TelevisionScope.active(context)
+              ? '确认将“${entry.title}”（UID ${target.value}）${before.showBlacklist ? '移出' : '加入'}黑名单？'
+              : '确认${before.showBlacklist ? '将该用户移出' : '将该用户加入'}黑名单？',
+        ),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.pop(context),
             child: const Text('取消'),
           ),
@@ -468,6 +508,13 @@ class _TextDialog extends StatefulWidget {
 class _TextDialogState extends State<_TextDialog> {
   late final _text = TextEditingController(text: widget.initial);
   final _form = GlobalKey<FormState>();
+  String? _validate(String? value) => value == null || value.trim().isEmpty
+      ? '请输入${widget.label}'
+      : value.trim().runes.length > widget.maxLength
+      ? '最多 ${widget.maxLength} 个字符'
+      : widget.numeric && !RegExp(r'^[1-9]\d*$').hasMatch(value.trim())
+      ? '请输入有效 UID'
+      : null;
   void _submit() {
     if (_form.currentState?.validate() == true) {
       Navigator.pop(context, _text.text.trim());
@@ -485,23 +532,30 @@ class _TextDialogState extends State<_TextDialog> {
     title: Text(widget.title),
     content: Form(
       key: _form,
-      child: TextFormField(
-        controller: _text,
-        autofocus: true,
-        maxLength: widget.maxLength,
-        decoration: InputDecoration(labelText: widget.label),
-        keyboardType: widget.numeric
-            ? TextInputType.number
-            : TextInputType.text,
-        validator: (value) => value == null || value.trim().isEmpty
-            ? '请输入${widget.label}'
-            : value.trim().runes.length > widget.maxLength
-            ? '最多 ${widget.maxLength} 个字符'
-            : widget.numeric && !RegExp(r'^[1-9]\d*$').hasMatch(value.trim())
-            ? '请输入有效 UID'
-            : null,
-        onFieldSubmitted: (_) => _submit(),
-      ),
+      child: TelevisionScope.active(context)
+          ? SizedBox(
+              width: 320,
+              child: TelevisionFormField(
+                controller: _text,
+                autofocus: true,
+                label: widget.label,
+                keyboardType: widget.numeric
+                    ? TextInputType.number
+                    : TextInputType.text,
+                validator: _validate,
+              ),
+            )
+          : TextFormField(
+              controller: _text,
+              autofocus: true,
+              maxLength: widget.maxLength,
+              decoration: InputDecoration(labelText: widget.label),
+              keyboardType: widget.numeric
+                  ? TextInputType.number
+                  : TextInputType.text,
+              validator: _validate,
+              onFieldSubmitted: (_) => _submit(),
+            ),
     ),
     actions: [
       TextButton(
@@ -511,6 +565,134 @@ class _TextDialogState extends State<_TextDialog> {
       FilledButton(onPressed: _submit, child: const Text('确认')),
     ],
   );
+}
+
+class _TelevisionGroupSortDialog extends StatefulWidget {
+  const _TelevisionGroupSortDialog({required this.groups});
+  final List<ProfileFollowGroup> groups;
+
+  @override
+  State<_TelevisionGroupSortDialog> createState() =>
+      _TelevisionGroupSortState();
+}
+
+class _TelevisionGroupSortState extends State<_TelevisionGroupSortDialog> {
+  late final _groups = [...widget.groups];
+  ProfileFollowGroup? _moving;
+  int _origin = 0;
+  bool _framePending = false;
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _framePending = false;
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused != null &&
+          focused.mounted &&
+          focused.findAncestorStateOfType<_TelevisionGroupSortState>() ==
+              this) {
+        Scrollable.ensureVisible(focused, alignment: .5);
+      }
+    });
+  }
+
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    final moving = _moving;
+    if (moving == null) return KeyEventResult.ignored;
+    final step = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => -1,
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowRight => 0,
+      _ => null,
+    };
+    if (step == null) return KeyEventResult.ignored;
+    if (event is KeyUpEvent || step == 0 || _framePending) {
+      return KeyEventResult.handled;
+    }
+    final from = _groups.indexOf(moving);
+    final to = from + step;
+    if (to >= 0 && to < _groups.length) {
+      setState(() => _groups.insert(to, _groups.removeAt(from)));
+      _framePending = true;
+      _reveal();
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _cancelMove() {
+    final moving = _moving;
+    if (moving == null) return;
+    setState(() {
+      _groups.remove(moving);
+      _groups.insert(_origin, moving);
+      _moving = null;
+    });
+    _reveal();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = _moving != null;
+    return PopScope<List<String>>(
+      canPop: !editing,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _cancelMove();
+      },
+      child: AlertDialog(
+        title: const Text('分组排序'),
+        scrollable: true,
+        content: SizedBox(
+          width: 360,
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: _key,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(editing ? '上下移动，确认放下，返回撤销本次移动' : '确认选中一个分组，排好后选择保存'),
+                for (final group in _groups)
+                  OutlinedButton.icon(
+                    key: ValueKey('sort-group-${group.id}'),
+                    autofocus: group == widget.groups.first,
+                    onPressed: editing && _moving != group
+                        ? null
+                        : () {
+                            setState(() {
+                              _origin = _groups.indexOf(group);
+                              _moving = editing ? null : group;
+                            });
+                          },
+                    icon: Icon(
+                      _moving == group ? Icons.swap_vert : Icons.drag_handle,
+                    ),
+                    label: Text(
+                      group.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: editing ? _cancelMove : () => Navigator.pop(context),
+            child: Text(editing ? '撤销移动' : '取消'),
+          ),
+          FilledButton(
+            onPressed: editing
+                ? null
+                : () => Navigator.pop(context, [
+                    for (final group in _groups) group.id,
+                  ]),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SortDialog extends StatefulWidget {

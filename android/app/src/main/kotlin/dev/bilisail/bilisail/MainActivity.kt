@@ -48,6 +48,9 @@ class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(DeviceCapabilitiesPlugin::class.java)) {
             flutterEngine.plugins.add(DeviceCapabilitiesPlugin())
         }
+        if (!flutterEngine.plugins.has(PassportWebFocusPlugin::class.java)) {
+            flutterEngine.plugins.add(PassportWebFocusPlugin())
+        }
         updateDisplayMetrics(flutterEngine)
         appIcon = AppIconHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         textInputSettings = TextInputSettingsHandler(this, flutterEngine.dartExecutor.binaryMessenger)

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,8 +7,14 @@ import '../domain/auth_repository.dart';
 
 typedef WebLoginPresenter = Future<List<LoginCookie>?> Function(BuildContext);
 
-// 暂时隐藏官网登录入口，保留 WebView、会话交接及平台能力实现。
+// Keep the ordinary interface unchanged. TV uses the same private browser
+// profile and checks all required cookie attributes before loading a page.
 final webLoginSupportedProvider = Provider<bool>((ref) => false);
+final televisionWebLoginSupportedProvider = Provider<bool>(
+  (ref) =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      passportWebLoginSupportedForPlatform(defaultTargetPlatform),
+);
 
 final webLoginPresenterProvider = Provider<WebLoginPresenter>(
   (ref) => (context) async {

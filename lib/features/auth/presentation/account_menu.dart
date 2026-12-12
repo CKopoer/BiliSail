@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/user.dart';
 import '../../../shared/ui/network_avatar.dart';
@@ -37,7 +38,8 @@ class AccountMenu extends ConsumerWidget {
     });
     final auth = ref.watch(authControllerProvider);
     final overview = ref.watch(accountOverviewProvider);
-    final data = overview.value;
+    final data = overview.asData?.value;
+    final tv = TelevisionScope.active(context);
     final unread = ref.watch(accountMessageIndicatorProvider);
     final count = unread.count;
     final id = UserId.tryParse(auth.mid);
@@ -58,6 +60,7 @@ class AccountMenu extends ConsumerWidget {
       bool profile = false,
       Widget? trailing,
     }) => ListTile(
+      autofocus: tv && !embedded && profile,
       minTileHeight: 48,
       contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       leading: Icon(icon, size: 20),
@@ -91,6 +94,7 @@ class AccountMenu extends ConsumerWidget {
                 ),
                 if (!embedded)
                   IconButton(
+                    autofocus: tv && id == null,
                     tooltip: '关闭',
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
