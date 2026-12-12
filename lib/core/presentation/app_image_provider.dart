@@ -79,12 +79,18 @@ final class AppImageCache extends ChangeNotifier {
     if (_viewerPreviewBytes > _viewerPreviewBudget) _clearPreviews();
   }
 
+  int _trimRevision = 0;
+  int get trimRevision => _trimRevision;
+
   void trimInactiveImages() {
     _clearPreviews();
     // Evict LRU entries only. Live image streams and current requests remain.
     final limit = decoded.maximumSizeBytes;
     decoded.maximumSizeBytes = 1;
     decoded.maximumSizeBytes = limit;
+    // Suspended image widgets can still own a frame outside the LRU.
+    ++_trimRevision;
+    notifyListeners();
   }
 
   static Uri _https(Uri uri) =>

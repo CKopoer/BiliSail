@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:bilisail/app/android_interface_host.dart';
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/core/input/shortcut_dispatcher.dart';
@@ -33,6 +35,42 @@ AndroidCapabilities _device({
 );
 
 void main() {
+  testWidgets(
+    'standard UI trims idle decoded images without changing budgets',
+    (tester) async {
+      final app = _Fixture(tester);
+      addTearDown(app.dispose);
+      app.device.value = _device();
+      final cache = AppImageCache(
+        ImageByteCache(directory: () => throw StateError('No disk access')),
+      );
+      await tester.pumpWidget(
+        AppImageCacheScope(cache: cache, child: app.build(true, false)),
+      );
+      await tester.pumpAndSettle();
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(Colors.blue, ui.BlendMode.src);
+      final picture = recorder.endRecording();
+      final image = picture.toImageSync(64, 64);
+      picture.dispose();
+      cache.decoded.putIfAbsent(
+        'idle',
+        () =>
+            OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+      );
+      await tester.pumpAndSettle();
+      expect(cache.decoded.currentSize, 1);
+      tester.binding.handleMemoryPressure();
+      await tester.pumpAndSettle();
+      expect(cache.decoded.currentSizeBytes, 0);
+      expect(cache.decoded.maximumSizeBytes, 64 * 1024 * 1024);
+      expect(app.budgets, isEmpty);
+      expect(app.saves, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await cache.close();
+    },
+  );
+
   testWidgets(
     'automatic TV memory pressure trims temporarily, respects manual mode and restores ordinary budgets',
     (tester) async {

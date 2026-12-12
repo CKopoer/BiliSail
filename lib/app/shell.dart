@@ -54,6 +54,7 @@ import '../shared/ui/app_dialog.dart';
 import '../shared/ui/paging_tab_strip.dart';
 import '../shared/ui/page_tab_style.dart';
 import '../shared/ui/page_toolbar.dart';
+import '../shared/ui/retained_page_layout.dart';
 import '../shared/ui/retained_tab_view.dart';
 import '../shared/ui/scroll_collapsing_header.dart';
 
@@ -1928,9 +1929,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                         backwards: backwards,
                                       ),
                                   showInPlayer: _playerShowsNavigation,
-                                  child: _mobile
-                                      ? _workspaceFrame(context, view, page)
-                                      : page,
+                                  child: RetainedPageLayout(
+                                    visible: WorkspaceActivity.isVisible(
+                                      context,
+                                    ),
+                                    child: _mobile
+                                        ? _workspaceFrame(context, view, page)
+                                        : page,
+                                  ),
                                 );
                               },
                             ),

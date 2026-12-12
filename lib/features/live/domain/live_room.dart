@@ -87,12 +87,17 @@ final class LiveChatMessage {
     );
   }
 
+  // Keep the const constructor and let the key expire with its message.
+  static final _keys = Expando<String>();
+
   /// History and WS use different IDs. The shared second-resolution fingerprint
   /// prevents their overlapping snapshots from showing the same chat twice.
-  String get deduplicationKey {
+  String get deduplicationKey => _keys[this] ??= _buildKey();
+
+  String _buildKey() {
     final time = timestamp;
     if (time != null) {
-      return '$userName\u0000$text\u0000${time.toUtc().millisecondsSinceEpoch ~/ 1000}';
+      return '$userName\u0000$text\u0000${time.millisecondsSinceEpoch ~/ 1000}';
     }
     return id ?? '$userName\u0000$text';
   }

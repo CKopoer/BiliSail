@@ -1112,6 +1112,16 @@ class PlaybackSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// Keep the entire presentation window, including a neighboring segment
+  /// when a comment can still be on screen across a segment boundary.
+  void trimInactiveComments() {
+    if (_disposed || _ownerVisible || _resolving) return;
+    final position = snapshots.value.position;
+    final first = _commentSegmentAt(position - danmaku.requiredHistory);
+    final last = _commentSegmentAt(position + _commentLookAhead);
+    _segments.removeWhere((index, _) => index < first || index > last);
+  }
+
   void _suspendCommentPresentation() {
     for (final token in _segmentRequests.values) {
       token.cancel();
@@ -2808,8 +2818,11 @@ class PlaybackSession extends ChangeNotifier {
     try {
       var comments = prepared == null ? null : await prepared.result;
       if (!isCurrent()) return;
-      comments ??= CommentSegment(
-        await repository.comments(cid, segment, cancellation: token),
+      comments ??= await CommentSegment.load(
+        repository,
+        cid,
+        segment,
+        cancellation: token,
       );
       if (!isCurrent()) return;
       _segments[segment] = comments;
@@ -2894,13 +2907,15 @@ class PlaybackSession extends ChangeNotifier {
     _refreshCommentWindow(snapshots.value.position);
   }
 
+  Duration get _commentLookAhead =>
+      const Duration(seconds: 4) * danmaku.playbackRate;
+
   void _refreshCommentWindow(Duration position, {Duration? appendFrom}) {
     if (_disposed || !_ownerVisible || !commentsEnabled) return;
     final displayPosition = position - _settings.danmakuOffset;
     // Track scanned time, not the last accepted event. Even an empty or fully
     // filtered interval is covered until a segment or filter changes.
-    final ahead =
-        displayPosition + const Duration(seconds: 4) * danmaku.playbackRate;
+    final ahead = displayPosition + _commentLookAhead;
     final end = Duration(
       seconds: (ahead.inMicroseconds / Duration.microsecondsPerSecond).ceil(),
     );

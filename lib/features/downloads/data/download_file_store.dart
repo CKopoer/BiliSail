@@ -1,11 +1,101 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/request_cancellation.dart';
+import '../../playback/domain/playback_repository.dart'
+    show SubtitleCue, TimedComment;
 import '../domain/download_models.dart';
+
+// Only send the JSON inputs. The cover, repository and platform directory
+// callback must stay on the caller's isolate.
+Future<void> _writeExtrasFile(
+  String path,
+  List<TimedComment> comments,
+  List<DownloadedSubtitle> subtitles,
+  List<String> warnings,
+) {
+  var remainingCues = 100000;
+  final tracks = subtitles.take(16).map((subtitle) {
+    final cues = _limited(subtitle.cues, remainingCues.clamp(0, 20000));
+    remainingCues -= cues.length;
+    return {'label': subtitle.label, 'cues': cues};
+  }).toList();
+  final payload = {
+    'version': 1,
+    'comments': _limited(comments, 60000),
+    'subtitles': tracks,
+    'warnings': _limited(warnings, 100),
+  };
+  if (comments.isEmpty && subtitles.isEmpty && warnings.isEmpty) {
+    return File(path).writeAsString(jsonEncode(payload), flush: true);
+  }
+  return Isolate.run(() {
+    if (FileSystemEntity.typeSync(path, followLinks: false) ==
+        FileSystemEntityType.link) {
+      throw const AppFailure(AppFailureKind.storage, '下载文件不能是符号链接');
+    }
+    final handle = File(path).openSync(mode: FileMode.write);
+    try {
+      // Convert one comment/cue at a time, with backpressure from the file.
+      JsonUtf8Encoder(
+        null,
+        _extrasEntry,
+        64 * 1024,
+      ).startChunkedConversion(_ExtrasSink(handle)).add(payload);
+    } on JsonUnsupportedObjectError catch (error) {
+      // The encoder wraps sink errors while converting a custom object.
+      if (error.cause case final AppFailure failure) throw failure;
+      rethrow;
+    } finally {
+      handle.closeSync();
+    }
+  }, debugName: 'download-extras');
+}
+
+List<T> _limited<T>(List<T> values, int max) =>
+    values.length <= max ? values : values.sublist(0, max);
+
+Object _extrasEntry(Object? value) => switch (value) {
+  TimedComment comment => {
+    'id': comment.id,
+    'positionMs': comment.position.inMilliseconds,
+    'text': comment.text,
+    'mode': comment.mode,
+    'color': comment.color,
+    'fontSize': comment.fontSize,
+    'weight': comment.weight,
+    'colorful': comment.colorful,
+  },
+  SubtitleCue cue => {
+    'startMs': cue.start.inMilliseconds,
+    'endMs': cue.end.inMilliseconds,
+    'text': cue.text,
+  },
+  _ => throw ArgumentError('Unexpected download extras value'),
+};
+
+final class _ExtrasSink implements Sink<List<int>> {
+  _ExtrasSink(this.handle);
+  final RandomAccessFile handle;
+  var _bytes = 0;
+
+  @override
+  void add(List<int> data) {
+    _bytes += data.length;
+    if (_bytes > 32 * 1024 * 1024) {
+      throw const AppFailure(AppFailureKind.storage, '离线附属内容超过容量限制');
+    }
+    handle.writeFromSync(data);
+  }
+
+  @override
+  void close() => handle.flushSync();
+}
 
 final class DownloadFileStore {
   const DownloadFileStore({this.trustedDocumentsDirectory});
@@ -124,49 +214,47 @@ final class DownloadFileStore {
     return _canOpen(file);
   }
 
-  Future<void> writeExtras(DownloadTask task, DownloadExtras extras) async {
-    final comments = extras.comments
-        .take(60000)
-        .map(
-          (comment) => {
-            'id': comment.id,
-            'positionMs': comment.position.inMilliseconds,
-            'text': comment.text,
-            'mode': comment.mode,
-            'color': comment.color,
-            'fontSize': comment.fontSize,
-            'weight': comment.weight,
-            'colorful': comment.colorful,
-          },
-        )
-        .toList();
-    var remainingCues = 100000;
-    final subtitles = extras.subtitles.take(16).map((subtitle) {
-      final cues = subtitle.cues
-          .take(remainingCues.clamp(0, 20000))
-          .map(
-            (cue) => {
-              'startMs': cue.start.inMilliseconds,
-              'endMs': cue.end.inMilliseconds,
-              'text': cue.text,
-            },
-          )
-          .toList();
-      remainingCues -= cues.length;
-      return {'label': subtitle.label, 'cues': cues};
-    }).toList();
-    final body = utf8.encode(
-      jsonEncode({
-        'version': 1,
-        'comments': comments,
-        'subtitles': subtitles,
-        'warnings': extras.warnings.take(100).toList(),
-      }),
-    );
-    if (body.length > 32 * 1024 * 1024) {
-      throw const AppFailure(AppFailureKind.storage, '离线附属内容超过容量限制');
+  Future<void> writeExtras(
+    DownloadTask task,
+    DownloadExtras extras, {
+    RequestCancellation? cancellation,
+  }) async {
+    void checkCancelled() {
+      if (cancellation?.isCancelled == true) {
+        throw const AppFailure(AppFailureKind.cancelled, '下载已取消');
+      }
     }
-    await _atomicWrite(await taskFile(task, 'extras.json'), body);
+
+    checkCancelled();
+    final file = await taskFile(task, 'extras.json');
+    final temp = await _checkedTemp(file);
+    try {
+      checkCancelled();
+      await _writeExtrasFile(
+        temp.path,
+        extras.comments,
+        extras.subtitles,
+        extras.warnings,
+      );
+      // Recheck the boundary after the worker closed its file. Never expose
+      // partial or cancelled data to the offline reader or a resumed task.
+      final target = await taskFile(task, 'extras.json');
+      if (!p.equals(target.path, file.path)) {
+        throw const AppFailure(AppFailureKind.storage, '下载目录已变更');
+      }
+      await _checkedTemp(target);
+      checkCancelled();
+      await temp.rename(target.path);
+    } catch (_) {
+      // Do not remove anything through a replaced task directory or link.
+      final directory = await ownedDirectory(task);
+      if (p.equals(directory.path, temp.parent.path) &&
+          await FileSystemEntity.type(temp.path, followLinks: false) ==
+              FileSystemEntityType.file) {
+        await temp.delete();
+      }
+      rethrow;
+    }
     if (extras.cover case final bytes?) {
       if (bytes.length <= 4 * 1024 * 1024) {
         await _atomicWrite(await taskFile(task, 'cover.img'), bytes);
@@ -324,7 +412,7 @@ final class DownloadFileStore {
     }
   }
 
-  static Future<void> _atomicWrite(File file, List<int> bytes) async {
+  static Future<File> _checkedTemp(File file) async {
     final temp = File('${file.path}.tmp');
     if (await FileSystemEntity.type(temp.path, followLinks: false) ==
             FileSystemEntityType.link ||
@@ -332,6 +420,11 @@ final class DownloadFileStore {
             FileSystemEntityType.link) {
       throw const AppFailure(AppFailureKind.storage, '下载文件不能是符号链接');
     }
+    return temp;
+  }
+
+  static Future<void> _atomicWrite(File file, List<int> bytes) async {
+    final temp = await _checkedTemp(file);
     final handle = await temp.open(mode: FileMode.write);
     try {
       await handle.writeFrom(bytes);

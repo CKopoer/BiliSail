@@ -31,6 +31,52 @@ const _chapters = [
 ];
 
 void main() {
+  testWidgets(
+    'progress reuses chapter labels and track boundaries until content or duration changes',
+    (tester) async {
+      final harness = _Harness()..keyByGeneration = false;
+      addTearDown(harness.trend.dispose);
+      await tester.pumpWidget(harness.build());
+      List<double> boundaries() {
+        final slider = find.byKey(const ValueKey('playback-timeline-slider'));
+        final shape =
+            SliderTheme.of(tester.element(slider)).trackShape
+                as ChapterSliderTrackShape;
+        return shape.boundaries;
+      }
+
+      final first = tester.widget<Text>(find.text('开场'));
+      final original = boundaries();
+      expect(original, [0, 1 / 3, 1]);
+      harness.position = const Duration(seconds: 23);
+      await tester.pumpWidget(harness.build());
+      expect(tester.widget<Text>(find.text('开场')), same(first));
+      expect(boundaries(), same(original));
+      harness.duration = const Duration(seconds: 40);
+      await tester.pumpWidget(harness.build());
+      expect(boundaries(), [0, .5, 1]);
+      harness.chapters = List.generate(
+        200,
+        (i) => VideoChapter(
+          title: 'section $i',
+          start: Duration(milliseconds: i * 200),
+          end: Duration(milliseconds: (i + 1) * 200),
+        ),
+      );
+      harness.rtl = true;
+      await tester.pumpWidget(harness.build());
+      expect(boundaries(), hasLength(201));
+      expect(find.text('开场'), findsNothing);
+      harness.chapters = const [];
+      await tester.pumpWidget(harness.build());
+      expect(boundaries(), [0, 1]);
+      expect(
+        find.byKey(const ValueKey('playback-chapters-menu')),
+        findsNothing,
+      );
+    },
+  );
+
   for (final width in [560.0, 800.0]) {
     testWidgets('reserved height follows chapters, curve and width $width', (
       tester,

@@ -170,6 +170,7 @@ final class _AppNetworkImageState extends State<AppNetworkImage> {
   ({Object error, StackTrace? stack})? _loadFailure;
   int _loadRetries = 0;
   bool _hasFrame = false;
+  int? _trimRevision;
   ImageProvider<Object>? _provider;
   (AppImageCache?, int?, String, int?, int?, Uri?)? _providerConfiguration;
   Widget? _image;
@@ -541,6 +542,11 @@ final class _AppNetworkImageState extends State<AppNetworkImage> {
   @override
   Widget build(BuildContext context) {
     final cache = AppImageCacheScope.maybeOf(context);
+    if (!_active && _trimRevision != cache?.trimRevision) {
+      _hasFrame = false;
+      _releaseSource();
+    }
+    _trimRevision = cache?.trimRevision;
     final provider = _resolveProvider(cache);
     if (provider == null) {
       return widget.errorBuilder?.call(

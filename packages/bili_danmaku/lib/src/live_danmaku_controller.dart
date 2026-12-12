@@ -190,6 +190,12 @@ final class LiveDanmakuController extends ChangeNotifier
   void setEnabled(bool enabled) {
     if (_enabled == enabled) return;
     _enabled = enabled;
+    if (!enabled) {
+      // The overlay may detach before the next tick. Drop its old positions
+      // now so even a final paint cannot recreate the released bitmaps.
+      paintLayers.clear();
+      _layouts.releaseRasters();
+    }
     clear();
   }
 

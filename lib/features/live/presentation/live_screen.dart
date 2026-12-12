@@ -105,7 +105,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
         })
       >{};
   List<LiveChatMessage>? _indexedMessages;
-  Map<String, int> _messageIndices = const {};
+  final _messageIndices = <String, int>{};
+  int _firstMessageIndex = 0;
 
   bool get _infoVisible =>
       _televisionInfo ?? _infoVisibilityOverride ?? !widget.autoCollapseSidebar;
@@ -881,7 +882,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           ref.watch(
             provider.select(
               (state) => (
-                state.messages,
+                _displayedMessages(state),
                 state.chatMessage,
                 state.chatLoading,
                 state.connectionPhase,
@@ -898,6 +899,58 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     );
   }
 
+  List<LiveChatMessage> _displayedMessages(LiveState state) =>
+      _followChat || state.messages.isEmpty
+      ? state.messages
+      : (_indexedMessages ?? state.messages);
+
+  int? _messageIndex(String? key) {
+    final index = _messageIndices[key];
+    return index == null ? null : index - _firstMessageIndex;
+  }
+
+  // Socket updates normally just advance the head and append a tail. Check the
+  // whole overlap by identity so a history reorder or metadata replacement
+  // cannot leave stale keys, even if several packets arrived before this frame.
+  void _indexMessages(List<LiveChatMessage> messages) {
+    final previous = _indexedMessages;
+    if (identical(previous, messages)) return;
+    _indexedMessages = messages;
+    if (previous != null && messages.isNotEmpty) {
+      final dropped = _messageIndex(messages.first.deduplicationKey);
+      if (dropped != null) {
+        final overlap = previous.length - dropped;
+        var matched = 0;
+        while (matched < overlap &&
+            matched < messages.length &&
+            identical(previous[dropped + matched], messages[matched])) {
+          matched++;
+        }
+        if (matched == overlap) {
+          for (var i = 0; i < dropped; i++) {
+            final key = previous[i].deduplicationKey;
+            _messageIndices.remove(key);
+            _chatRows.remove(key);
+            _chatContent.remove(key);
+          }
+          _firstMessageIndex += dropped;
+          for (var i = overlap; i < messages.length; i++) {
+            _messageIndices[messages[i].deduplicationKey] =
+                _firstMessageIndex + i;
+          }
+          return;
+        }
+      }
+    }
+    _firstMessageIndex = 0;
+    _messageIndices.clear();
+    for (var i = 0; i < messages.length; i++) {
+      _messageIndices[messages[i].deduplicationKey] = i;
+    }
+    _chatRows.removeWhere((key, _) => !_messageIndices.containsKey(key));
+    _chatContent.retain(_messageIndices.keys.toSet());
+  }
+
   Widget _chatMessages(
     BuildContext context,
     LiveState state,
@@ -906,29 +959,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     // Freeze only the displayed window while reading history. The controller
     // keeps receiving up to 500 latest messages independently, so eviction or
     // metadata updates cannot move the text or scrollbar under the user's hand.
-    final messages = _followChat
-        ? state.messages
-        : (_indexedMessages ?? state.messages);
+    final messages = _displayedMessages(state);
     if (_followChat || _indexedMessages == null) {
       _displayedChatStatusAfterMessageKey = _chatStatusAfterMessageKey;
       _displayedChatConnectionPhase = state.connectionPhase;
     }
-    if (!identical(_indexedMessages, messages)) {
-      _indexedMessages = messages;
-      _messageIndices = {
-        for (var index = 0; index < messages.length; index++)
-          messages[index].deduplicationKey: index,
-      };
-      _chatRows.removeWhere((key, _) => !_messageIndices.containsKey(key));
-      _chatContent.retain(_messageIndices.keys.toSet());
-    }
+    _indexMessages(messages);
     final selected = state.superChats
         .where((message) => message.id == _selectedSuperChatId)
         .firstOrNull;
     _scheduleChatFollow();
     final bodyCount = messages.isEmpty ? 1 : messages.length;
     final statusAnchor = _displayedChatStatusAfterMessageKey;
-    final anchorIndex = _messageIndices[statusAnchor] ?? -1;
+    final anchorIndex = _messageIndex(statusAnchor) ?? -1;
     // Drop the notice with its message once the bounded chat window evicts it.
     final statusIndex = statusAnchor == null
         ? (messages.isEmpty ? bodyCount : 0)
@@ -955,7 +998,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                   return statusIndex;
                 }
                 if (key is! ValueKey<(String, String)>) return null;
-                final index = _messageIndices[key.value.$2];
+                final index = _messageIndex(key.value.$2);
                 if (index == null) return null;
                 return index +
                     (statusIndex != null && index >= statusIndex ? 1 : 0);

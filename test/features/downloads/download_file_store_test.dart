@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/downloads/data/download_file_store.dart';
 import 'package:bilisail/features/downloads/domain/download_models.dart';
@@ -47,6 +48,39 @@ void main() {
       await files.deleteOwned(task);
       expect(await Directory(directory).exists(), isFalse);
     });
+
+    test(
+      'cancellation before publishing extras preserves the previous file',
+      () async {
+        final task = _task(await files.createTaskDirectory(root, 'guest', _id));
+        final output = await files.taskFile(task, 'extras.json');
+        await output.writeAsString('previous');
+        final cancellation = RequestCancellation();
+        final temp = File('${output.path}.tmp');
+        final cancellingStore = DownloadFileStore(
+          trustedDocumentsDirectory: () async {
+            if (await temp.exists()) cancellation.cancel();
+            return documents.path;
+          },
+        );
+        await expectLater(
+          cancellingStore.writeExtras(
+            task,
+            DownloadExtras(warnings: ['new']),
+            cancellation: cancellation,
+          ),
+          throwsA(
+            isA<AppFailure>().having(
+              (e) => e.kind,
+              'kind',
+              AppFailureKind.cancelled,
+            ),
+          ),
+        );
+        expect(await output.readAsString(), 'previous');
+        expect(await temp.exists(), isFalse);
+      },
+    );
 
     test(
       'rejects a DB root outside the platform anchor before creating files',
@@ -303,7 +337,16 @@ void main() {
       comments: List.filled(60001, comment),
       subtitles: List.generate(
         17,
-        (index) => DownloadedSubtitle(label: '$index', cues: const []),
+        (index) => DownloadedSubtitle(
+          label: '$index',
+          cues: const [
+            SubtitleCue(
+              Duration(milliseconds: 100),
+              Duration(seconds: 2),
+              '字幕 "测试"\n🎶',
+            ),
+          ],
+        ),
       ),
       cover: Uint8List(4 * 1024 * 1024 + 1),
     );
@@ -314,6 +357,12 @@ void main() {
     expect((decoded['comments'] as List).length, 60000);
     expect(((decoded['comments'] as List).first as Map)['colorful'], isTrue);
     expect((decoded['subtitles'] as List).length, 16);
+    expect((decoded['subtitles'] as List).first, {
+      'label': '0',
+      'cues': [
+        {'startMs': 100, 'endMs': 2000, 'text': '字幕 "测试"\n🎶'},
+      ],
+    });
     expect(await File('$directory/cover.img').exists(), isFalse);
     final previous = await file.length();
     await expectLater(
@@ -326,6 +375,7 @@ void main() {
       ),
     );
     expect(await file.length(), previous);
+    expect(await File('${file.path}.tmp').exists(), isFalse);
   });
 }
 

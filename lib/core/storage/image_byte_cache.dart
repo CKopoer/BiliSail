@@ -1,10 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
+
+const _largeImageBytes = 256 * 1024;
+
+Future<String> _largeImageDigest(Uint8List bytes) {
+  final data = TransferableTypedData.fromList([bytes]);
+  return Isolate.run(
+    () => sha256.convert(data.materialize().asUint8List()).toString(),
+    debugName: 'image-cache-sha256',
+  );
+}
 
 typedef ImageByteLoader = Future<Uint8List> Function(
   Uri uri,
@@ -320,6 +331,7 @@ final class ImageByteCache {
   final Map<String, _DiskEntry> _entries = {};
   final Map<String, _PendingImageWrite> _pendingWriteBuffers = {};
   Future<void> _diskQueue = Future.value();
+  Future<void> _largeReadQueue = Future.value();
   int _diskBytes = 0;
   int _pendingWrites = 0;
   int _pendingWriteBytes = 0;
@@ -562,16 +574,29 @@ final class ImageByteCache {
     Uint8List? cached;
     late final Future<void> operation;
     operation = (() async {
+      Completer<void>? slot;
       try {
         if (!_canStore(task) || task.request.cancelled) return;
         final file = await _file(task.scope, key);
+        if (!_canStore(task) || task.request.cancelled) return;
         final observedEntry = _entries[file.path];
         final stat = await file.stat();
         if (stat.type != FileSystemEntityType.file ||
             stat.size > maxImageBytes + 256) {
           return;
         }
+        if (!_canStore(task) || task.request.cancelled) return;
+        // Reserve the slot before allocating the file buffer. Large readers
+        // and the serialized writer can each run at most one hash worker.
+        if (stat.size >= _largeImageBytes) {
+          final previous = _largeReadQueue;
+          slot = Completer<void>();
+          _largeReadQueue = slot.future;
+          await previous;
+          if (!_canStore(task) || task.request.cancelled) return;
+        }
         final content = await file.readAsBytes();
+        if (!_canStore(task) || task.request.cancelled) return;
         final separator = content.indexOf(10);
         if (separator < 0 || separator > 255) return;
         final Object? decoded = jsonDecode(
@@ -583,10 +608,15 @@ final class ImageByteCache {
         if (created is! int ||
             bytes.isEmpty ||
             bytes.length > maxImageBytes ||
-            _now().millisecondsSinceEpoch - created > ttl.inMilliseconds ||
-            sha256.convert(bytes).toString() != decoded['digest'] ||
-            !_canStore(task) ||
-            task.request.cancelled) {
+            _now().millisecondsSinceEpoch - created > ttl.inMilliseconds) {
+          return;
+        }
+        final digest = slot != null
+            ? await _largeImageDigest(bytes)
+            : sha256.convert(bytes).toString();
+        if (!_canStore(task) ||
+            task.request.cancelled ||
+            digest != decoded['digest']) {
           return;
         }
         cached = bytes;
@@ -602,6 +632,8 @@ final class ImageByteCache {
       } on Exception {
         // Missing, expired or corrupt data is a cache miss. A later atomic
         // write replaces it; no racing delete can remove another writer's file.
+      } finally {
+        slot?.complete();
       }
     })().whenComplete(() => _diskReads.remove(operation));
     _diskReads.add(operation);
@@ -632,8 +664,13 @@ final class ImageByteCache {
         final file = await _file(task.scope, key);
         await file.parent.create(recursive: true);
         final temporary = File('${file.path}.tmp');
+        if (!_canStore(task)) return;
+        final digest = bytes.length >= _largeImageBytes
+            ? await _largeImageDigest(bytes)
+            : sha256.convert(bytes).toString();
+        if (!_canStore(task)) return;
         final header = utf8.encode(
-          '${jsonEncode({'created': _now().millisecondsSinceEpoch, 'digest': sha256.convert(bytes).toString()})}\n',
+          '${jsonEncode({'created': _now().millisecondsSinceEpoch, 'digest': digest})}\n',
         );
         try {
           final sink = temporary.openWrite();

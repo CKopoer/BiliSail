@@ -55,6 +55,74 @@ void main() {
     },
   );
 
+  test(
+    'large disk hits verify the same digest and reject corruption',
+    () async {
+      final large = Uint8List(512 * 1024)..last = 42;
+      var calls = 0;
+      ImageByteCache open() => ImageByteCache(
+        directory: () async => directory,
+        loader: (_, _) async {
+          calls++;
+          return large;
+        },
+      );
+      final first = open();
+      await first.load(url);
+      await first.close();
+      final second = open();
+      addTearDown(second.close);
+      final hit = await second.load(url);
+      expect(hit.fromDisk, isTrue);
+      expect(hit.bytes.last, 42);
+      final file = (await files()).single;
+      final corrupt = await file.readAsBytes();
+      corrupt.last = 0;
+      await file.writeAsBytes(corrupt);
+      final recovered = await second.load(url);
+      expect(recovered.fromDisk, isFalse);
+      expect(recovered.bytes.last, 42);
+      expect(calls, 2);
+    },
+  );
+
+  test(
+    'a cancellation during stat skips the body read and network fallback',
+    () async {
+      final first = ImageByteCache(
+        directory: () async => directory,
+        loader: (_, _) async => bytes,
+      );
+      await first.load(url);
+      await first.close();
+      final entered = Completer<void>();
+      final gate = Completer<void>();
+      late _ControlledFile file;
+      final second = ImageByteCache(
+        directory: () async => directory,
+        fileForPath: (path) => file = _ControlledFile(
+          File(path),
+          beforeStat: () {
+            entered.complete();
+            return gate.future;
+          },
+        ),
+        loader: (_, _) async => fail('unexpected network request'),
+      );
+      final lease = second.acquire(url);
+      final cancelled = expectLater(
+        lease.result,
+        throwsA(isA<ImageLoadCancelled>()),
+      );
+      await entered.future;
+      lease.release();
+      gate.complete();
+      await cancelled;
+      await second.close();
+      expect(file.read, isFalse);
+    },
+  );
+
   test('same URL is single-flight and reused after cache restart without leaking URLs', () async {
     var calls = 0;
     final response = Completer<Uint8List>();
@@ -693,8 +761,14 @@ final class _CountingDirectory implements Directory {
 }
 
 final class _ControlledFile implements File {
-  _ControlledFile(this.inner, {this.beforeCreate, this.afterReadTouch});
+  _ControlledFile(
+    this.inner, {
+    this.beforeCreate,
+    this.afterReadTouch,
+    this.beforeStat,
+  });
   final File inner;
+  final Future<void> Function()? beforeStat;
   final Future<void> Function()? beforeCreate;
   final Future<void> Function()? afterReadTouch;
   bool read = false;
@@ -703,7 +777,11 @@ final class _ControlledFile implements File {
   @override
   Directory get parent => _ControlledParent(inner.parent, beforeCreate);
   @override
-  Future<FileStat> stat() => inner.stat();
+  Future<FileStat> stat() async {
+    await beforeStat?.call();
+    return inner.stat();
+  }
+
   @override
   Future<bool> exists() => inner.exists();
   @override

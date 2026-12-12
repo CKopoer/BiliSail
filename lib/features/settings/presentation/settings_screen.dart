@@ -166,6 +166,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       progress: _progress,
       onChanged: _selectCategory,
       // Keep forms mounted when moving between categories.
+      pageConfiguration: SettingsCategory.values,
       pageBuilder: (context, category, active) => _categoryPages.putIfAbsent(
         category,
         () => _SettingsCategoryPage(category: category),

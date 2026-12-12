@@ -27,6 +27,55 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  testWidgets('hidden detail keeps its width throughout sidebar motion', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final route = ValueNotifier('/user/1');
+    addTearDown(route.dispose);
+    final widths = <String, Set<double>>{};
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: route,
+            builder: (_, path, _) => BiliAppShell(
+              location: path,
+              navigationMode: WorkspaceNavigationMode.multipleTabs,
+              pageBuilder: (_, tab) => LayoutBuilder(
+                builder: (_, size) {
+                  widths
+                      .putIfAbsent(tab.location.path, () => {})
+                      .add(size.maxWidth);
+                  return const SizedBox.expand();
+                },
+              ),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    route.value = '/user/2';
+    await tester.pumpAndSettle();
+    final original = widths['/user/1']!.last;
+    widths.clear();
+    await tester.tap(find.byKey(const ValueKey('workspace-sidebar-toggle')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
+    expect(widths['/user/1'] ?? <double>{}, everyElement(original));
+    expect(widths['/user/2']!.length, greaterThan(1));
+    final latest = widths['/user/2']!.last;
+    expect(latest, greaterThan(original));
+    route.value = '/user/1';
+    await tester.pumpAndSettle();
+    expect(widths['/user/1']!.last, latest);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   for (final method in ['middle', 'right', 'double']) {
     for (final enabled in [false, true]) {
       _workspaceTestWidgets('tab mouse close $method enabled=$enabled', (

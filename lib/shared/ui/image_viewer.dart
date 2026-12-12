@@ -83,7 +83,7 @@ class ImageViewer extends ConsumerStatefulWidget {
 }
 
 class _ImageViewerState extends ConsumerState<ImageViewer>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _transform = TransformationController();
   final _focus = FocusNode();
   late final AnimationController _slideOffset;
@@ -101,6 +101,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _slideOffset = AnimationController.unbounded(vsync: this);
     final initial = ref.read(imageViewerControllerProvider(widget.request));
     _shown = initial.image;
@@ -173,7 +174,16 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   }
 
   @override
+  void didHaveMemoryPressure() {
+    _prefetchTimer?.cancel();
+    ref
+        .read(imageViewerControllerProvider(widget.request).notifier)
+        .trimInactiveImages();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _prefetchTimer?.cancel();
     _evict(_shown);
     _evict(_neighbor?.preview?.image);

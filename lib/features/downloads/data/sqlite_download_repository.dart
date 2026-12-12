@@ -62,6 +62,7 @@ final class SqliteDownloadRepository implements DownloadRepository {
   final Set<String> _removing = {};
   final Set<String> _backgroundFailed = {};
   Future<void> _writes = Future.value();
+  Future<void> _extrasWrites = Future.value();
   Future<void> _enqueueSerial = Future.value();
   Future<void> _sessionSerial = Future.value();
   Future<void>? _closingFuture;
@@ -91,6 +92,8 @@ final class SqliteDownloadRepository implements DownloadRepository {
   Stream<DownloadQueueState> get changes => _changes.stream;
 
   List<DownloadTask> _visible() {
+    // A different task may publish the queue between this run's UI ticks.
+    _runs.forEach(_flushProgress);
     final ids = _visibleTaskIds ??= _sortVisibleTaskIds();
     return [for (final id in ids) _tasks[id]!];
   }
@@ -215,6 +218,9 @@ final class SqliteDownloadRepository implements DownloadRepository {
           throw const AppFailure(AppFailureKind.storage, '当前平台不能打开此公共下载');
         }
         await _publicStorage.verify(task);
+        if (task.status == DownloadStatus.completed && task.failure == null) {
+          return task;
+        }
         return task.copyWith(
           status: DownloadStatus.completed,
           clearFailure: true,
@@ -224,16 +230,16 @@ final class SqliteDownloadRepository implements DownloadRepository {
           task.selection.output.isMerged &&
           task.mergedMedia != null) {
         if (await _files.verifyMerged(task)) {
-          if (await _files.verifyCompleted(task)) {
-            return task.copyWith(
-              status: DownloadStatus.completed,
-              clearFailure: true,
-              updatedAt: _clock(),
-            );
+          // verifyMerged checks ownership, links and readability. Only a
+          // recovered output needs a new completion timestamp and DB write.
+          if (task.status == DownloadStatus.completed && task.failure == null) {
+            return task;
           }
-          // Output metadata was committed before the manifest/complete stage.
-          // It is reusable without downloading the two original tracks again.
-          if (task.status != DownloadStatus.completed) return task;
+          return task.copyWith(
+            status: DownloadStatus.completed,
+            clearFailure: true,
+            updatedAt: _clock(),
+          );
         } else {
           task = task.copyWith(clearMergedMedia: true);
         }
@@ -327,25 +333,18 @@ final class SqliteDownloadRepository implements DownloadRepository {
       if (!item.isValid) throw ArgumentError.value(item.key, 'item');
       unique.putIfAbsent(item.key, () => item);
     }
-    final pending = unique.values
-        .where(
-          (item) => !_tasks.values.any(
-            (task) =>
-                task.scope == scope &&
-                task.item.key == item.key &&
-                task.selection.quality == selection.quality &&
-                task.selection.codec == selection.codec &&
-                task.selection.audioQuality == selection.audioQuality &&
-                task.selection.output == selection.output,
-          ),
-        )
-        .toList();
-    final occupied = _tasks.values
-        .where(
-          (task) =>
-              task.scope == scope && task.status != DownloadStatus.completed,
-        )
-        .length;
+    var occupied = 0;
+    for (final task in _tasks.values) {
+      if (task.scope != scope) continue;
+      if (task.status != DownloadStatus.completed) occupied++;
+      if (task.selection.quality == selection.quality &&
+          task.selection.codec == selection.codec &&
+          task.selection.audioQuality == selection.audioQuality &&
+          task.selection.output == selection.output) {
+        unique.remove(task.item.key);
+      }
+    }
+    final pending = unique.values;
     if (occupied + pending.length > 500) {
       throw const AppFailure(AppFailureKind.storage, '下载队列最多保留 500 项');
     }
@@ -363,36 +362,42 @@ final class SqliteDownloadRepository implements DownloadRepository {
       throw ArgumentError.value(root, 'defaultDirectory');
     }
     if (!_batchCurrent(scope, epoch)) return;
-    for (final item in pending) {
-      if (!_batchCurrent(scope, epoch)) return;
-      final id = _newId();
-      final directory = await _files.createTaskDirectory(root, scope, id);
-      final now = _clock();
-      final task = DownloadTask(
-        id: id,
-        scope: scope,
-        item: item,
-        selection: selection,
-        status: DownloadStatus.queued,
-        directory: directory,
-        publicDestination: destination,
-        createdAt: now,
-        updatedAt: now,
-      );
-      if (!_batchCurrent(scope, epoch)) {
-        await _files.deleteOwned(task);
-        return;
+    var inserted = false;
+    try {
+      for (final item in pending) {
+        if (!_batchCurrent(scope, epoch)) return;
+        final id = _newId();
+        final directory = await _files.createTaskDirectory(root, scope, id);
+        final now = _clock();
+        final task = DownloadTask(
+          id: id,
+          scope: scope,
+          item: item,
+          selection: selection,
+          status: DownloadStatus.queued,
+          directory: directory,
+          publicDestination: destination,
+          createdAt: now,
+          updatedAt: now,
+        );
+        if (!_batchCurrent(scope, epoch)) {
+          await _files.deleteOwned(task);
+          return;
+        }
+        final work = _workForEnqueue(item);
+        // A simultaneous delete may remove the previous last member. Commit
+        // the work and this new member together even when memory has a snapshot.
+        await _save(task, newWork: work);
+        if (!_batchCurrent(scope, epoch)) return;
+        if (work != null && !identical(_works[item.workKey], work)) {
+          _works = Map.unmodifiable({..._works, item.workKey: work});
+        }
+        _insertTask(task);
+        inserted = true;
       }
-      final work = _workForEnqueue(item);
-      // A simultaneous delete may remove the previous last member. Commit
-      // the work and this new member together even when memory has a snapshot.
-      await _save(task, newWork: work);
-      if (!_batchCurrent(scope, epoch)) return;
-      if (work != null && !identical(_works[item.workKey], work)) {
-        _works = Map.unmodifiable({..._works, item.workKey: work});
-      }
-      _insertTask(task);
-      _emit();
+    } finally {
+      // Keep per-item durability and expose committed siblings on failure.
+      if (inserted && _batchCurrent(scope, epoch)) _emit();
     }
     if (_batchCurrent(scope, epoch)) _pump();
   }
@@ -554,15 +559,18 @@ final class SqliteDownloadRepository implements DownloadRepository {
         if (track.complete) track = _resetTrack(track);
         final part = await _files.taskFile(task, '$name.part');
         try {
-          track = await _transfer.transfer(
-            source: source,
-            previous: track,
-            partFile: part,
-            headers: resolved.headers,
-            cancellation: run.cancel,
-            onProgress: (value) => _progress(id, run, value),
-            deadline: deadline,
-          );
+          track = await _transfer
+              .transfer(
+                source: source,
+                previous: track,
+                partFile: part,
+                headers: resolved.headers,
+                cancellation: run.cancel,
+                onProgress: (value) => _progress(id, run, value, value.bytes),
+                onChunk: (track, bytes) => _progress(id, run, track, bytes),
+                deadline: deadline,
+              )
+              .whenComplete(() => _flushProgress(id, run));
         } on AppFailure catch (error) {
           if (error.kind != AppFailureKind.permission ||
               refreshed ||
@@ -664,7 +672,16 @@ final class SqliteDownloadRepository implements DownloadRepository {
           cancellation: run.cancel,
         );
         if (!_valid(id, run)) return;
-        await _files.writeExtras(task, extras);
+        // Limit large object transfers and encoders to one worker, even
+        // when all concurrent downloads finish gathering extras together.
+        final write = _extrasWrites.then(
+          (_) => _files.writeExtras(task, extras, cancellation: run.cancel),
+        );
+        _extrasWrites = write.then(
+          (_) {},
+          onError: (Object _, StackTrace _) {},
+        );
+        await write;
         warnings = extras.warnings;
       } on AppFailure catch (error) {
         if (error.kind == AppFailureKind.cancelled || !_valid(id, run)) return;
@@ -808,31 +825,53 @@ final class SqliteDownloadRepository implements DownloadRepository {
     return next;
   }
 
-  void _progress(String id, _Run run, DownloadTrackProgress track) {
+  void _progress(String id, _Run run, DownloadTrackProgress track, int bytes) {
     if (!_valid(id, run) || _removing.contains(id)) return;
     final task = _tasks[id];
     if (task == null) return;
     final now = _clock();
-    final tracks = _replaceTrack(task.tracks, track);
-    final totalBytes = tracks.fold<int>(0, (sum, value) => sum + value.bytes);
-    final next = task.copyWith(
-      tracks: tracks,
-      bytesPerSecond: run.speed(totalBytes, now),
-      updatedAt: now,
-    );
-    _tasks[id] = next;
-    if (now.difference(run.lastUi).inMilliseconds >= 250) {
+    var totalBytes = bytes;
+    for (final other in task.tracks) {
+      if (other.kind != track.kind) totalBytes += other.bytes;
+    }
+    run.pendingTrack = track;
+    run.pendingBytes = bytes;
+    run.pendingTime = now;
+    run.pendingSpeed = run.speed(totalBytes, now);
+    final publish = now.difference(run.lastUi).inMilliseconds >= 250;
+    final store = now.difference(run.lastStore).inSeconds >= 1;
+    if (!publish && !store) return;
+    _flushProgress(id, run);
+    if (publish) {
       run.lastUi = now;
       _emit();
     }
-    if (now.difference(run.lastStore).inSeconds >= 1) {
+    if (store) {
       run.lastStore = now;
       unawaited(
-        _save(next).catchError((Object _, StackTrace _) {
+        _save(_tasks[id]!).catchError((Object _, StackTrace _) {
           _backgroundFailure(id, run);
         }),
       );
     }
+  }
+
+  // Also run on exit from transfer, before retry, completion or reconciliation.
+  // A cancelled run still owns its last checkpoint until it is detached.
+  void _flushProgress(String id, _Run run) {
+    final track = run.pendingTrack;
+    if (track == null) return;
+    run.pendingTrack = null;
+    final task = _tasks[id];
+    if (task == null || !identical(_runs[id], run)) return;
+    final latest = track.bytes == run.pendingBytes
+        ? track
+        : track.copyWith(bytes: run.pendingBytes);
+    _tasks[id] = task.copyWith(
+      tracks: _replaceTrack(task.tracks, latest),
+      bytesPerSecond: run.pendingSpeed,
+      updatedAt: run.pendingTime,
+    );
   }
 
   void _backgroundFailure(String id, _Run run) {
@@ -846,6 +885,7 @@ final class SqliteDownloadRepository implements DownloadRepository {
     _failure = const AppFailure(AppFailureKind.storage, '下载索引写入失败');
     _backgroundFailed.add(id);
     _runs[id]?.cancel.cancel();
+    _flushProgress(id, run);
     final task = _tasks[id];
     if (task != null && task.scope == _scope) {
       _tasks[id] = task.copyWith(
@@ -1111,8 +1151,10 @@ final class SqliteDownloadRepository implements DownloadRepository {
           _removing.contains(task.id)) {
         return;
       }
-      _tasks[task.id] = next;
-      await _save(next);
+      if (_storageFault || !identical(next, task)) {
+        _tasks[task.id] = next;
+        await _save(next);
+      }
     }
     _storageFault = false;
     _failure = null;
@@ -1239,6 +1281,9 @@ final class _Run {
   late Future<void> future;
   DateTime lastUi = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime lastStore = DateTime.fromMillisecondsSinceEpoch(0);
+  DownloadTrackProgress? pendingTrack;
+  late int pendingBytes, pendingSpeed;
+  late DateTime pendingTime;
   DateTime? _speedAt;
   int _speedBytes = 0;
   int _lastSpeed = 0;

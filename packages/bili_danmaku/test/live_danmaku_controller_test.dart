@@ -5,6 +5,56 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'disabling drops live pixels before the next frame and keeps layouts',
+    (_) async {
+      final controller = LiveDanmakuController(
+        monotonicNow: () => Duration.zero,
+      );
+      addTearDown(controller.dispose);
+      controller.setViewport(width: 600, height: 400);
+      void paint() {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        for (final scrolling in [true, false]) {
+          controller.paintLayers.paint(
+            canvas,
+            scrolling: scrolling,
+            pixelRatio: 2,
+          );
+        }
+        recorder.endRecording().dispose();
+      }
+
+      void receive(String id) {
+        controller.add([
+          LiveDanmakuEvent(id: id, text: 'moving'),
+          LiveDanmakuEvent(
+            id: 'fixed-$id',
+            text: 'fixed',
+            mode: DanmakuMode.top,
+          ),
+        ]);
+        controller.preparePaintLayers();
+        paint();
+      }
+
+      receive('first');
+      expect(controller.textRasterBytes, greaterThan(0));
+      final layouts = controller.textLayoutBuildCount;
+      controller.setEnabled(false);
+      expect(controller.textRasterBytes, 0);
+      paint();
+      expect(controller.textRasterBytes, 0);
+      expect(controller.needsFrame, isFalse);
+      controller.setEnabled(true);
+      expect(controller.frame(), isEmpty);
+      receive('second');
+      expect(controller.textLayoutBuildCount, layouts);
+      expect(controller.textRasterBytes, greaterThan(0));
+    },
+  );
+
   for (final mode in DanmakuMode.values) {
     testWidgets(
       'live ${mode.name} viewport changes preserve time and rasters',

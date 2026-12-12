@@ -93,4 +93,6 @@ final class LiveChatContentCache {
 
   void retain(Set<String> keys) =>
       _entries.removeWhere((key, _) => !keys.contains(key));
+
+  void remove(String key) => _entries.remove(key);
 }

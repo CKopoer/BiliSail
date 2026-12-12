@@ -543,11 +543,11 @@ void main() {
     () {
       final layouts = DanmakuTextLayouts(8, maxRasterBytes: 20000);
       addTearDown(layouts.clear);
+      layouts.protectRasters([
+        ('one', const Color(0xffffffff), 24.0, false),
+        ('two', const Color(0xffffffff), 24.0, false),
+      ]);
       for (var frame = 0; frame < 10; frame++) {
-        layouts.protectRasters([
-          ('one', const Color(0xffffffff), 24.0, false),
-          ('two', const Color(0xffffffff), 24.0, false),
-        ]);
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
         for (final text in ['one', 'two']) {
@@ -566,6 +566,19 @@ void main() {
       expect(stats.dimensionFallbacks, 0);
       expect(stats.imageBudgetFallbacks, 0);
       expect(stats.peakRasterBytes, lessThanOrEqualTo(20000));
+      expect(layouts.evictionScans, 1);
+      layouts.protectRasters([('two', const Color(0xffffffff), 24.0, false)]);
+      final recorder = ui.PictureRecorder();
+      layouts.paint(
+        'two',
+        const Color(0xffffffff),
+        24,
+        Canvas(recorder),
+        Offset.zero,
+      );
+      recorder.endRecording().dispose();
+      expect(layouts.evictionScans, 2);
+      expect(layouts.rasterBuildCount, 2);
       layouts.clear();
       expect(layouts.rasterBytes, 0);
     },

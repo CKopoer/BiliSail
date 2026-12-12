@@ -111,6 +111,7 @@ class _PopularFeedState extends ConsumerState<PopularFeed> {
               progress: _progress,
               swipeEnabled: widget.swipeEnabled,
               viewKey: const ValueKey('popular-section-pages'),
+              pageConfiguration: widget.active,
               pageBuilder: (context, section, active) => _PopularPane(
                 section: section,
                 active: active && widget.active,

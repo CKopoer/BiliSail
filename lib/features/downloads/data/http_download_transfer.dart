@@ -18,6 +18,9 @@ final class HttpDownloadTransfer {
     required Map<String, String> headers,
     required RequestCancellation cancellation,
     required void Function(DownloadTrackProgress) onProgress,
+    // Optional fast path: reuse the response metadata and report only the
+    // latest byte count. Resets and retry checkpoints still use onProgress.
+    void Function(DownloadTrackProgress metadata, int bytes)? onChunk,
     DateTime? deadline,
   }) async {
     if (source.urls.isEmpty) {
@@ -171,6 +174,7 @@ final class HttpDownloadTransfer {
           mode: progress.bytes > 0 ? FileMode.append : FileMode.write,
         );
         var bytes = progress.bytes;
+        final start = bytes;
         await for (final chunk in response.body.timeout(
           const Duration(seconds: 20),
         )) {
@@ -183,9 +187,15 @@ final class HttpDownloadTransfer {
             throw const AppFailure(AppFailureKind.protocol, '媒体响应超过声明长度');
           }
           await handle.writeFrom(chunk);
-          progress = received(bytes);
-          onProgress(progress);
+          if (onChunk == null) {
+            progress = received(bytes);
+            onProgress(progress);
+          } else {
+            if (progress.bytes == start) progress = received(bytes);
+            onChunk(progress, bytes);
+          }
         }
+        if (bytes != progress.bytes) progress = received(bytes);
         await handle.flush();
         await handle.close();
         handle = null;

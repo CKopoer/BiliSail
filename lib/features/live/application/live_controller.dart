@@ -139,6 +139,9 @@ class LiveController extends Notifier<LiveState> {
   final Map<String, int> _deletedSuperChats = {};
   final Map<String, ({DateTime? start, DateTime end})> _superChatTimes = {};
   final Set<String> _receivedChatKeys = {};
+  // Insertion order is the chat order between history refreshes. Keep this
+  // index private and only expose immutable snapshots to readers.
+  final _chatIndex = <String, LiveChatMessage>{};
   Stream<List<LiveChatMessage>> get receivedDanmaku =>
       _danmakuEmitter?.stream ?? const Stream.empty();
   bool _active = false;
@@ -173,6 +176,7 @@ class LiveController extends Notifier<LiveState> {
     _deletedSuperChats.clear();
     _superChatTimes.clear();
     _receivedChatKeys.clear();
+    _chatIndex.clear();
     _liveSequence = 0;
     _roomRead?.cancel();
     _cancelViewerRead();
@@ -281,6 +285,7 @@ class LiveController extends Notifier<LiveState> {
       if (!_current(generation, scope, epoch) || version != _roomVersion) {
         return;
       }
+      _chatIndex.clear();
       state = LiveState(room: room);
       if (_active) {
         unawaited(_reportEntry());
@@ -452,9 +457,7 @@ class LiveController extends Notifier<LiveState> {
           version != _chatVersion) {
         return;
       }
-      final unique = <String, LiveChatMessage>{
-        for (final message in state.messages) message.deduplicationKey: message,
-      };
+      final unique = Map.of(_chatIndex);
       for (final message in incoming) {
         final key = message.deduplicationKey;
         final previous = unique[key];
@@ -474,6 +477,12 @@ class LiveController extends Notifier<LiveState> {
           ? all
           : all.sublist(all.length - maxChatMessages);
       final changed = !_sameList(state.messages, retained, _sameChat);
+      if (changed) {
+        _chatIndex.clear();
+        for (final message in retained) {
+          _chatIndex[message.deduplicationKey] = message;
+        }
+      }
       if (changed || state.chatLoading || state.chatMessage != null) {
         state = state.copyWith(
           chatLoading: false,
@@ -678,7 +687,6 @@ class LiveController extends Notifier<LiveState> {
 
   void _acceptRealtime(List<LiveRealtimeEvent> batch) {
     var next = state;
-    Map<String, LiveChatMessage>? chats;
     Map<String, LiveSuperChatMessage>? superChats;
     var chatsChanged = false;
     var superChatsChanged = false;
@@ -698,17 +706,14 @@ class LiveController extends Notifier<LiveState> {
             );
           }
         case LiveChatReceived(:final message):
-          final messages = chats ??= {
-            for (final item in state.messages) item.deduplicationKey: item,
-          };
           final key = message.deduplicationKey;
-          final previous = messages[key];
+          final previous = _chatIndex[key];
           final merged = message.withFallbackMetadata(previous);
           if (!_sameChat(previous, merged)) {
-            messages[key] = merged;
+            _chatIndex[key] = merged;
             chatsChanged = true;
           }
-          if (_receivedChatKeys.add(message.id ?? message.deduplicationKey)) {
+          if (_receivedChatKeys.add(message.id ?? key)) {
             danmaku.add(message);
           }
         case LiveSuperChatReceived(:final message):
@@ -784,14 +789,19 @@ class LiveController extends Notifier<LiveState> {
           }
       }
     }
-    if (chatsChanged && chats != null) {
-      next = next.copyWith(
-        messages: List.unmodifiable(
-          chats.values.skip(
-            (chats.length - maxChatMessages).clamp(0, chats.length),
-          ),
-        ),
-      );
+    if (chatsChanged) {
+      // Evict after merging the entire packet. A duplicate later in this
+      // packet must not reinsert an old message at the end of the window.
+      final excess = _chatIndex.length - maxChatMessages;
+      if (excess == 1) {
+        _chatIndex.remove(_chatIndex.keys.first);
+      } else if (excess > 1) {
+        final expired = _chatIndex.keys.take(excess).toList(growable: false);
+        for (final key in expired) {
+          _chatIndex.remove(key);
+        }
+      }
+      next = next.copyWith(messages: List.unmodifiable(_chatIndex.values));
     }
     if (superChatsChanged && superChats != null) {
       final live = superChats.values

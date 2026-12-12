@@ -11,6 +11,7 @@ import '../../../domain/media_cdn.dart';
 import '../../../domain/audio_quality.dart';
 import '../../../domain/app_failure.dart';
 import '../domain/playback_repository.dart';
+import '../domain/comment_window.dart';
 import '../domain/high_energy_trend.dart';
 import 'high_energy_cache.dart';
 import 'featured_play_info_cache.dart';
@@ -19,6 +20,7 @@ import 'dash_media_selection.dart';
 class ApiPlaybackRepository
     implements
         PlaybackRepository,
+        IndexedCommentRepository,
         PlaybackMetadataRepository,
         PlaybackViewerRepository,
         HighEnergyRepository,
@@ -419,28 +421,44 @@ class ApiPlaybackRepository
     String cid,
     int segment, {
     required RequestCancellation cancellation,
-  }) => requests.run((context) async {
-    final comments = await api.getDanmakuSegment(
-      cid,
-      segment,
-      context: context,
-    );
-    return comments
-        .where((item) => const [1, 4, 5].contains(item.mode))
-        .map(
-          (item) => TimedComment(
-            id: item.id,
-            position: item.progress,
-            text: item.content,
-            mode: item.mode,
-            color: item.color,
-            colorful: item.colorful == 60001,
-            fontSize: item.fontSize.toDouble(),
-            weight: item.weight,
-          ),
-        )
-        .toList(growable: false);
-  }, cancellation: cancellation);
+  }) => requests.run(
+    (context) =>
+        api.mapDanmakuSegment(cid, segment, _wireComments, context: context),
+    cancellation: cancellation,
+  );
+
+  @override
+  Future<CommentSegment> commentSegment(
+    String cid,
+    int segment, {
+    required RequestCancellation cancellation,
+  }) => requests.run(
+    (context) =>
+        api.mapDanmakuSegment(cid, segment, _indexComments, context: context),
+    cancellation: cancellation,
+  );
+
+  static CommentSegment _indexComments(List<ApiDanmakuItem> comments) =>
+      CommentSegment.fromEvents(_mapComments(comments));
+
+  static List<TimedComment> _wireComments(List<ApiDanmakuItem> comments) =>
+      _mapComments(comments).toList(growable: false);
+
+  static Iterable<TimedComment> _mapComments(List<ApiDanmakuItem> comments) =>
+      comments
+          .where((item) => item.mode == 1 || item.mode == 4 || item.mode == 5)
+          .map(
+            (item) => TimedComment(
+              id: item.id,
+              position: item.progress,
+              text: item.content,
+              mode: item.mode,
+              color: item.color,
+              colorful: item.colorful == 60001,
+              fontSize: item.fontSize.toDouble(),
+              weight: item.weight,
+            ),
+          );
 
   @override
   Future<List<SubtitleTrack>> subtitles(

@@ -67,7 +67,7 @@ final class BiliApiClient {
        _sessionProvider = sessionProvider,
        cookieJar = cookieJar ?? ApiCookieJar(),
        _clock = clock ?? DateTime.now,
-       _danmakuDecoder = danmakuDecoder ?? _decodeInIsolate,
+       _danmakuDecoder = danmakuDecoder,
        _pgcSeasonDecoder = pgcSeasonDecoder ?? _decodePgcInIsolate {
     _grpc = GrpcClient(
       grpcIdentity,
@@ -166,7 +166,7 @@ final class BiliApiClient {
   }
 
   final DateTime Function() _clock;
-  final Future<List<ApiDanmakuItem>> Function(Uint8List) _danmakuDecoder;
+  final Future<List<ApiDanmakuItem>> Function(Uint8List)? _danmakuDecoder;
   final Future<ApiPgcSeason> Function(Uint8List) _pgcSeasonDecoder;
   _WbiKeyFlight? _wbiInFlight;
   WbiSigner? _wbi;
@@ -3291,6 +3291,16 @@ final class BiliApiClient {
     String cid,
     int segmentIndex, {
     ApiRequestContext? context,
+  }) =>
+      mapDanmakuSegment(cid, segmentIndex, _keepDanmakuItems, context: context);
+
+  /// Maps a decoded segment within the existing bounded decode job. Pass a
+  /// pure top-level or static function and return an isolate-sendable result.
+  Future<T> mapDanmakuSegment<T>(
+    String cid,
+    int segmentIndex,
+    T Function(List<ApiDanmakuItem>) transform, {
+    ApiRequestContext? context,
   }) async {
     if (int.tryParse(cid) == null || segmentIndex < 1) {
       throw ArgumentError('Invalid segment');
@@ -3321,14 +3331,22 @@ final class BiliApiClient {
       throw const ApiFailure(ApiFailureCategory.protocol, 'danmaku_segment');
     }
     if (response.body.length <= 32 * 1024) {
-      final items = decodeDanmakuSegment(response.body);
+      final items = transform(decodeDanmakuSegment(response.body));
       _checkDecodeContext(activeContext, epoch, deadline);
       return items;
     }
     await _decodeGate.enter(activeContext.cancellation, deadline, _clock);
     try {
       _checkDecodeContext(activeContext, epoch, deadline);
-      final items = await _danmakuDecoder(response.body);
+      final decoder = _danmakuDecoder;
+      final T items;
+      if (decoder == null) {
+        items = await _decodeInIsolate(response.body, transform);
+      } else {
+        final decoded = await decoder(response.body);
+        _checkDecodeContext(activeContext, epoch, deadline);
+        items = transform(decoded);
+      }
       _checkDecodeContext(activeContext, epoch, deadline);
       return items;
     } finally {
@@ -3571,19 +3589,25 @@ final class BiliApiClient {
     ApiRequestContext? context, {
     _ReadAttemptBudget? attemptBudget,
   }) async {
+    Map<String, Object?>? envelope;
     final response = await _request(
       uri,
       endpoint,
       context,
       attemptBudget: attemptBudget,
+      onEnvelope: (root) => envelope = root,
     );
-    return _decodeJson(response, endpoint);
+    return _decodeJson(response, endpoint, envelope: envelope);
   }
 
-  Object? _decodeJson(ApiHttpResponse response, String endpoint) {
+  Object? _decodeJson(
+    ApiHttpResponse response,
+    String endpoint, {
+    Map<String, Object?>? envelope,
+  }) {
     Object? decoded;
     try {
-      decoded = jsonDecode(utf8.decode(response.body));
+      decoded = envelope ?? jsonDecode(utf8.decode(response.body));
     } on FormatException {
       throw ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
@@ -3630,6 +3654,7 @@ final class BiliApiClient {
     _ReadAttemptBudget? attemptBudget,
     bool readOnly = true,
     bool includeWebIdentity = true,
+    void Function(Map<String, Object?> root)? onEnvelope,
     String referer = 'https://www.bilibili.com/',
   }) async {
     if (context?.cancellation?.isCancelled ?? false) {
@@ -3686,6 +3711,7 @@ final class BiliApiClient {
       // than replaying a failed videoshot request inside the same interaction.
       maxAttempts: maxAttempts ?? (endpoint == 'video_storyboard' ? 1 : 3),
       maxBytes: maxBytes,
+      onEnvelope: onEnvelope,
       attemptBudget: attemptBudget,
       readOnly: readOnly,
     );
@@ -3856,6 +3882,7 @@ final class BiliApiClient {
     _ReadAttemptBudget? attemptBudget,
     bool readOnly = true,
     int? maxBytes,
+    void Function(Map<String, Object?> root)? onEnvelope,
   }) async {
     final deadline = context?.deadline ?? _clock().add(timeout);
     bool canRetry(int attempt) =>
@@ -3895,7 +3922,18 @@ final class BiliApiClient {
             (epoch != null && _sessionProvider?.sessionEpoch != epoch)) {
           throw ApiFailure(ApiFailureCategory.cancelled, endpoint);
         }
-        _riskControl.inspect(uri, endpoint, response, epoch, _clock());
+        // Share the small successful envelope only with this request's decoder.
+        // A retry must never reuse a body parsed from a failed attempt.
+        _riskControl.inspect(
+          uri,
+          endpoint,
+          response,
+          epoch,
+          _clock(),
+          onEnvelope: response.statusCode >= 200 && response.statusCode < 300
+              ? onEnvelope
+              : null,
+        );
         if (canRetry(attempt) &&
             const [500, 502, 503, 504].contains(response.statusCode)) {
           await _retryDelay(retryIndex, deadline, context?.cancellation);
@@ -4194,10 +4232,15 @@ final class BiliApiClient {
 
 final _decodeGate = _DecodeGate();
 
-Future<List<ApiDanmakuItem>> _decodeInIsolate(Uint8List bytes) {
+List<ApiDanmakuItem> _keepDanmakuItems(List<ApiDanmakuItem> items) => items;
+
+Future<T> _decodeInIsolate<T>(
+  Uint8List bytes,
+  T Function(List<ApiDanmakuItem>) transform,
+) {
   final payload = TransferableTypedData.fromList([bytes]);
   return Isolate.run(
-    () => decodeDanmakuSegment(payload.materialize().asUint8List()),
+    () => transform(decodeDanmakuSegment(payload.materialize().asUint8List())),
   );
 }
 

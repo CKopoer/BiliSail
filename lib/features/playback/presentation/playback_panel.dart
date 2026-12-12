@@ -439,6 +439,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   }
 
   @override
+  void didHaveMemoryPressure() => _session.trimInactiveComments();
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       _shortcuts.cancel();

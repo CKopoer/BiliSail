@@ -1133,9 +1133,11 @@ void main() {
     await tester.pumpAndSettle();
     final before = position.pixels;
     expect(position.extentAfter, greaterThan(48));
+    final frozenList = tester.widget(chatList);
     receiveMessages(0, 8);
     await tester.pumpAndSettle();
     expect(position.pixels, before);
+    expect(tester.widget(chatList), same(frozenList));
 
     await tester.drag(chatList, const Offset(0, -5000));
     await tester.pumpAndSettle();
@@ -2079,6 +2081,44 @@ void main() {
     expect(chatPosition(tester).pixels, before);
     expect(tester.state(find.byType(_PlayerProbe)), same(player));
   });
+
+  testWidgets(
+    'coalesced packets keep row keys and the connection notice indexed after eviction',
+    (tester) async {
+      repository.chatMessages = List.generate(
+        LiveController.maxChatMessages,
+        (index) => LiveChatMessage(userName: '观众', text: '历史消息 $index'),
+      );
+      await showPage(tester);
+      await tester.pumpAndSettle();
+      realtime.events.add(const [
+        LiveConnectionChanged(LiveConnectionPhase.connected),
+      ]);
+      await tester.pumpAndSettle();
+      final lastHistory = find.byKey(
+        ValueKey((
+          'live-message',
+          repository.chatMessages.last.deduplicationKey,
+        )),
+      );
+      final entry = tester.element(lastHistory);
+      final notice = find.byKey(const ValueKey('live-chat-status'));
+      for (var i = 0; i < 3; i++) {
+        receiveMessages(i, 1);
+      }
+      await tester.pumpAndSettle();
+      expect(tester.element(lastHistory), same(entry));
+      expect(
+        tester.getTopLeft(lastHistory).dy,
+        lessThan(tester.getTopLeft(notice).dy),
+      );
+      expect(
+        tester.getTopLeft(notice).dy,
+        lessThan(tester.getTopLeft(find.textContaining('新消息 0 ')).dy),
+      );
+      expect(chatPosition(tester).extentAfter, 0);
+    },
+  );
 
   testWidgets(
     'connection notice expires with bounded messages and reconnects',

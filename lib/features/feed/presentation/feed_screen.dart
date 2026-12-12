@@ -43,14 +43,18 @@ typedef _FeedContent = ({
   Object? pageError,
 });
 
-typedef _ChannelPageConfiguration = ({
-  bool active,
-  String? initialSection,
+typedef _ChannelInputs = ({
   bool signedIn,
   bool hasLogin,
   bool showLiveSectionTabs,
   bool swipeEnabled,
   bool hasSectionCallback,
+});
+
+typedef _ChannelPageConfiguration = ({
+  _ChannelInputs inputs,
+  bool active,
+  String? initialSection,
 });
 
 final class FeedScreen extends ConsumerStatefulWidget {
@@ -81,6 +85,14 @@ final class FeedScreen extends ConsumerStatefulWidget {
 
 final class _FeedScreenState extends ConsumerState<FeedScreen> {
   final _pages = <HomeChannel, (_ChannelPageConfiguration, Widget)>{};
+
+  _ChannelInputs get _inputs => (
+    signedIn: widget.isSignedIn,
+    hasLogin: widget.onLogin != null,
+    showLiveSectionTabs: widget.showLiveSectionTabs,
+    swipeEnabled: widget.onChannelChanged == null,
+    hasSectionCallback: widget.onSectionChanged != null,
+  );
 
   void _login() => widget.onLogin?.call();
 
@@ -122,13 +134,9 @@ final class _FeedScreenState extends ConsumerState<FeedScreen> {
         ? widget.initialSection
         : null;
     final configuration = (
+      inputs: _inputs,
       active: active,
       initialSection: initialSection,
-      signedIn: widget.isSignedIn,
-      hasLogin: widget.onLogin != null,
-      showLiveSectionTabs: widget.showLiveSectionTabs,
-      swipeEnabled: widget.onChannelChanged == null,
-      hasSectionCallback: widget.onSectionChanged != null,
     );
     // Primary destinations keep their selected inner tab. Reuse its widget
     // when only the enclosing WorkspaceActivity changes; inherited account,
@@ -176,6 +184,14 @@ final class _FeedScreenState extends ConsumerState<FeedScreen> {
             animateSelection: widget.animateChannelSelection,
             channelGroups: widget.channelGroups,
             pageBuilder: _page,
+            pageConfiguration: (
+              _inputs,
+              initialSection:
+                  widget.initialSection != null ||
+                      widget.channel == HomeChannel.ranking
+                  ? (widget.channel, widget.initialSection)
+                  : null,
+            ),
           );
     return DynamicFeedLayout(
       visible:

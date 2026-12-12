@@ -453,6 +453,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               value: section,
               onChanged: controller.select,
               viewKey: const ValueKey('profile-section-swipe'),
+              pageConfiguration: (
+                widget.id,
+                widget.onOpenVideo,
+                widget.onOpenUser,
+                widget.onOpenPlaylist,
+                widget.onOpenSeason,
+              ),
               pageBuilder: (context, section, active) => _ProfileSectionPage(
                 id: widget.id,
                 section: section,

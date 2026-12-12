@@ -3896,6 +3896,70 @@ void main() {
     },
   );
 
+  test('pressure trims only inactive neighboring segments and resumes the paused source in place', () async {
+    const duration = Duration(minutes: 30);
+    const position = Duration(seconds: 361);
+    final engine = _FakeEngine(openDuration: duration);
+    final repository = _FakeRepository(
+      autoResolve: true,
+      mediaDuration: duration,
+    );
+    final session = PlaybackSession(
+      engine: engine,
+      repository: repository,
+      progress: _FakeProgress(),
+      accountScope: () => 'guest',
+      danmakuNow: () => Duration.zero,
+    );
+    addTearDown(session.close);
+    final owner = Object();
+    session.attach(owner);
+    await session.activate(
+      owner,
+      _detail('one'),
+      _part('one'),
+      position: position,
+    );
+    await session.pause();
+    session.danmaku.setViewport(width: 800, height: 450);
+    final requests = repository.pendingComments;
+    expect(requests.keys, unorderedEquals(['one:1', 'one:2', 'one:3']));
+    requests['one:1']!.complete([_comment('previous', 359)]);
+    requests['one:2']!.complete([_comment('current', 361)]);
+    requests['one:3']!.complete([_comment('next', 720)]);
+    await _flush();
+    requests.clear();
+    final generation = engine.currentSnapshot.generation;
+    Iterable<String> visible() =>
+        session.danmaku.frame().map((item) => item.event.id);
+    expect(visible(), unorderedEquals(['previous', 'current']));
+
+    // Pressure on an active owner must not evict either neighbor.
+    session.trimInactiveComments();
+    await session.deactivate(owner);
+    await session.activate(owner, _detail('one'), _part('one'));
+    expect(requests, isEmpty);
+    expect(visible(), unorderedEquals(['previous', 'current']));
+
+    await session.deactivate(owner);
+    session.trimInactiveComments();
+    session.trimInactiveComments();
+    expect(requests, isEmpty);
+    await session.activate(owner, _detail('one'), _part('one'));
+    // The tail of the previous segment is still visible. Even a slow or
+    // failed network must not leave a hole when the page comes back.
+    expect(requests.keys, ['one:3']);
+    expect(visible(), unorderedEquals(['previous', 'current']));
+    requests['one:3']!.complete([_comment('next', 720)]);
+    await _flush();
+    expect(visible(), unorderedEquals(['previous', 'current']));
+    expect(engine.openedUris, hasLength(1));
+    expect(engine.currentSnapshot.generation, generation);
+    expect(engine.currentSnapshot.position, position);
+    expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+    expect(engine.currentSnapshot.desiredPlaying, isFalse);
+  });
+
   test('equal snapshots suppress notifications while confirmed positions remain precise', () async {
     var now = Duration.zero;
     final engine = _FakeEngine();

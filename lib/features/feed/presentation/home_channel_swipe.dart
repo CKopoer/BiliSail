@@ -14,6 +14,7 @@ final class HomeChannelSwipe extends StatefulWidget {
     required this.channel,
     required this.onChanged,
     required this.pageBuilder,
+    this.pageConfiguration,
     this.animateSelection,
     this.channelGroups,
   });
@@ -21,6 +22,7 @@ final class HomeChannelSwipe extends StatefulWidget {
   final HomeChannel channel;
   final ValueChanged<HomeChannel> onChanged;
   final HomeChannelPageBuilder pageBuilder;
+  final Object? pageConfiguration;
   final TabSelectionAnimation<HomeChannel>? animateSelection;
   final List<List<HomeChannel>>? channelGroups;
 
@@ -77,6 +79,7 @@ final class _HomeChannelSwipeState extends State<HomeChannelSwipe> {
                   },
                   animateSelection: widget.animateSelection,
                   pageBuilder: widget.pageBuilder,
+                  pageConfiguration: widget.pageConfiguration,
                   viewKey: const ValueKey('home-channel-swipe'),
                 ),
               ),

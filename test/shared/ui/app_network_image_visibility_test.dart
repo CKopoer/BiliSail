@@ -104,6 +104,47 @@ final class _ManualImageCompleter extends ImageStreamCompleter {
 void main() {
   final binding = _CountingImageBinding();
   testWidgets(
+    'standard UI retains hidden frames until pressure, then restores on return',
+    (tester) async {
+      final bytes = await tester.runAsync(_png);
+      if (bytes == null) throw StateError('Missing PNG');
+      final cache = AppImageCache(
+        ImageByteCache(
+          directory: () async => throw const FileSystemException('optional'),
+          loader: (_, _) async => bytes,
+        ),
+      );
+      Widget app(bool active) => _app(
+        cache,
+        Row(
+          children: [
+            _image(0),
+            WorkspaceActivity(active: active, child: _image(1)),
+          ],
+        ),
+      );
+      List<ui.Image> frames() => tester
+          .widgetList<RawImage>(find.byType(RawImage))
+          .map((frame) => frame.image)
+          .whereType<ui.Image>()
+          .toList();
+      await tester.pumpWidget(app(true));
+      await _until(tester, () => frames().length == 2);
+      final visible = frames().first;
+      await tester.pumpWidget(app(false));
+      await tester.pumpAndSettle();
+      expect(frames(), hasLength(2));
+      cache.trimInactiveImages();
+      await tester.pumpAndSettle();
+      expect(frames(), [same(visible)]);
+      await tester.pumpWidget(app(true));
+      await _until(tester, () => frames().length == 2);
+      expect(frames().first, same(visible));
+      await tester.pumpWidget(const SizedBox());
+      await cache.close();
+    },
+  );
+  testWidgets(
     'TV economy releases hidden frames and keeps a visible image through pressure',
     (tester) async {
       final bytes = await tester.runAsync(_png);

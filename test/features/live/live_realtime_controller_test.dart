@@ -55,6 +55,36 @@ void main() {
   LiveState state() => container.read(liveControllerProvider(requested));
 
   test(
+    'small chat packets trim after merging and preserve old snapshots',
+    () async {
+      final first = chat('0', text: 'item 0');
+      expect(first.deduplicationKey, same(first.deduplicationKey));
+      repository.events.add([
+        LiveChatReceived(first),
+        for (var i = 1; i < 500; i++)
+          LiveChatReceived(chat('$i', text: 'item $i')),
+      ]);
+      final old = state().messages;
+      repository.events.add([
+        LiveChatReceived(chat('500', text: 'item 500')),
+        LiveChatReceived(chat('0-edited', text: 'item 0')),
+      ]);
+      expect(state().messages.first.id, '1');
+      expect(state().messages.last.id, '500');
+      for (var i = 501; i <= 520; i++) {
+        repository.events.add([LiveChatReceived(chat('$i', text: 'item $i'))]);
+      }
+      expect(state().messages, hasLength(500));
+      expect(state().messages.first, same(old[21]));
+      expect(old.first, same(first));
+      expect(old.last.id, '499');
+      await controller.load();
+      repository.events.add([LiveChatReceived(first)]);
+      expect(state().messages.single, same(first));
+    },
+  );
+
+  test(
     'ignored and unchanged events publish nothing and retain both windows',
     () {
       repository.events.add([

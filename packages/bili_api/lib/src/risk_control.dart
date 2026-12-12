@@ -38,8 +38,9 @@ final class ApiVideoCoinChallenge implements Exception {
 ApiFailure? riskControlFailure(
   ApiHttpResponse response,
   String endpoint,
-  DateTime now,
-) {
+  DateTime now, {
+  void Function(Map<String, Object?> root)? onEnvelope,
+}) {
   int? code;
   var verification = false;
   // Challenges are small. Do not duplicate large PGC/isolate decoding here.
@@ -47,6 +48,7 @@ ApiFailure? riskControlFailure(
     try {
       final root = jsonDecode(utf8.decode(response.body));
       if (root is Map<String, Object?>) {
+        onEnvelope?.call(root);
         code = switch (root['code']) {
           final int value => value,
           final String value => int.tryParse(value),
@@ -144,9 +146,15 @@ final class ApiRiskControl {
     String endpoint,
     ApiHttpResponse response,
     int? epoch,
-    DateTime now,
-  ) {
-    final failure = riskControlFailure(response, endpoint, now);
+    DateTime now, {
+    void Function(Map<String, Object?> root)? onEnvelope,
+  }) {
+    final failure = riskControlFailure(
+      response,
+      endpoint,
+      now,
+      onEnvelope: onEnvelope,
+    );
     if (failure == null) return;
     record(uri, epoch, now, failure);
     throw failure;

@@ -95,13 +95,25 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
   _ChapterTitleInputs? _chapterTitleInputs;
   final _chapterTitleSizes = <String, Size>{};
 
+  late List<VideoChapter> _chapters;
+  late List<double> _boundaries;
+  late Widget _chapterRow;
+
+  void _updateChapters() {
+    _chapters = normalizeChapters(widget.chapters, widget.duration);
+    _boundaries = _chapterBoundaries(_chapters, widget.duration);
+    _chapterRow = LayoutBuilder(builder: _buildChapterRow);
+  }
+
   @override
   void initState() {
     super.initState();
+    _updateChapters();
     PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
   }
 
   void _fontsChanged() => setState(() {
+    _chapterRow = LayoutBuilder(builder: _buildChapterRow);
     _chapterTitleInputs = null;
     _chapterTitleSizes.clear();
   });
@@ -119,6 +131,9 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
         !listEquals(oldWidget.chapters, widget.chapters)) {
       // normalizeChapters admits at most 200 titles from the current source.
       _chapterTitleSizes.clear();
+      _updateChapters();
+    } else if (oldWidget.duration != widget.duration) {
+      _updateChapters();
     }
     if (oldWidget.sourceGeneration != widget.sourceGeneration ||
         widget.duration <= Duration.zero) {
@@ -195,7 +210,7 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
                 _pendingSeek?.inMilliseconds.toDouble() ??
                 widget.position.inMilliseconds.toDouble())
             .clamp(0.0, enabled ? total : 1.0);
-    final chapters = normalizeChapters(widget.chapters, widget.duration);
+    final chapters = _chapters;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -255,76 +270,15 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
                               ),
                             ),
                     ),
-                  if (chapters.isNotEmpty)
-                    SizedBox(
-                      width: double.infinity,
-                      height: PlaybackTimelineBar._chapterHeight,
-                      child: Stack(
-                        children: [
-                          for (final chapter in chapters)
-                            _chapterLabel(context, chapter, total, trackWidth),
-                          Positioned(
-                            right: 4,
-                            top: 0,
-                            bottom: 0,
-                            child: SizedBox(
-                              width: 24,
-                              child: PopupMenuButton<VideoChapter>(
-                                key: const ValueKey('playback-chapters-menu'),
-                                tooltip: '视频章节',
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(
-                                  Icons.segment,
-                                  color: Colors.white70,
-                                  size: 17,
-                                ),
-                                onOpened: () {
-                                  _hide();
-                                  widget.onMenuChanged?.call(true);
-                                },
-                                onCanceled: () =>
-                                    widget.onMenuChanged?.call(false),
-                                onSelected: (chapter) {
-                                  widget.onMenuChanged?.call(false);
-                                  if (mounted) _seek(chapter.start);
-                                },
-                                itemBuilder: (_) => [
-                                  for (final chapter in chapters)
-                                    PopupMenuItem(
-                                      value: chapter,
-                                      child: SizedBox(
-                                        width: 240,
-                                        child: Row(
-                                          children: [
-                                            Text(
-                                              formatPlaybackTime(chapter.start),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                chapter.title,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  if (chapters.isNotEmpty) _chapterRow,
                   SizedBox(
                     height: PlaybackTimelineBar._trackHeight,
                     child: SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: 3,
-                        trackShape: ChapterSliderTrackShape(
+                        trackShape: ChapterSliderTrackShape._cached(
                           chapters: chapters,
+                          boundaries: _boundaries,
                           total: widget.duration,
                           buffered: widget.buffered,
                           hovered: _preview,
@@ -385,6 +339,76 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
           ),
         );
       },
+    );
+  }
+
+  // Reuse the same LayoutBuilder while position, hover and buffering advance.
+  // Its own constraints and inherited typography still invalidate the row.
+  Widget _buildChapterRow(BuildContext context, BoxConstraints constraints) {
+    final chapters = _chapters;
+    final total = widget.duration.inMilliseconds.toDouble();
+    final trackWidth = math.max(
+      0.0,
+      constraints.maxWidth - 2 * timelineTrackInset,
+    );
+    return SizedBox(
+      width: double.infinity,
+      height: PlaybackTimelineBar._chapterHeight,
+      child: Stack(
+        children: [
+          for (final chapter in chapters)
+            _chapterLabel(context, chapter, total, trackWidth),
+          Positioned(
+            right: 4,
+            top: 0,
+            bottom: 0,
+            child: SizedBox(
+              width: 24,
+              child: PopupMenuButton<VideoChapter>(
+                key: const ValueKey('playback-chapters-menu'),
+                tooltip: '视频章节',
+                padding: EdgeInsets.zero,
+                icon: const Icon(
+                  Icons.segment,
+                  color: Colors.white70,
+                  size: 17,
+                ),
+                onOpened: () {
+                  _hide();
+                  widget.onMenuChanged?.call(true);
+                },
+                onCanceled: () => widget.onMenuChanged?.call(false),
+                onSelected: (chapter) {
+                  widget.onMenuChanged?.call(false);
+                  if (mounted) _seek(chapter.start);
+                },
+                itemBuilder: (_) => [
+                  for (final chapter in chapters)
+                    PopupMenuItem(
+                      value: chapter,
+                      child: SizedBox(
+                        width: 240,
+                        child: Row(
+                          children: [
+                            Text(formatPlaybackTime(chapter.start)),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                chapter.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -482,7 +506,7 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
       8.0,
       bounds.size.width - width - 8,
     );
-    final chapters = normalizeChapters(widget.chapters, widget.duration);
+    final chapters = _chapters;
     final chapter = chapterAt(chapters, position);
     final frame = widget.storyboard?.frameAt(position);
     final storyboard = widget.storyboard;
@@ -588,14 +612,39 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
   }
 }
 
+List<double> _chapterBoundaries(List<VideoChapter> chapters, Duration total) {
+  if (chapters.isEmpty) return const [0, 1];
+  final duration = total.inMilliseconds;
+  final boundaries = <double>{0, 1};
+  if (duration > 0) {
+    for (final chapter in chapters) {
+      boundaries.add((chapter.start.inMilliseconds / duration).clamp(0.0, 1.0));
+      boundaries.add((chapter.end.inMilliseconds / duration).clamp(0.0, 1.0));
+    }
+  }
+  return List.unmodifiable(boundaries.toList()..sort());
+}
+
 class ChapterSliderTrackShape extends SliderTrackShape {
   const ChapterSliderTrackShape({
     required this.chapters,
     required this.total,
     required this.buffered,
     this.hovered,
+  }) : _boundaries = null;
+
+  const ChapterSliderTrackShape._cached({
+    required this.chapters,
+    required List<double> this._boundaries,
+    required this.total,
+    required this.buffered,
+    this.hovered,
   });
+
   final List<VideoChapter> chapters;
+  final List<double>? _boundaries;
+  List<double> get boundaries =>
+      _boundaries ?? _chapterBoundaries(chapters, total);
   final Duration total, buffered;
   final Duration? hovered;
 
@@ -634,16 +683,7 @@ class ChapterSliderTrackShape extends SliderTrackShape {
     if (rect.width <= 0) return;
     final canvas = context.canvas;
     final duration = total.inMilliseconds;
-    final boundaries = <double>{0, 1};
-    if (duration > 0) {
-      for (final chapter in chapters) {
-        boundaries.add(
-          (chapter.start.inMilliseconds / duration).clamp(0.0, 1.0),
-        );
-        boundaries.add((chapter.end.inMilliseconds / duration).clamp(0.0, 1.0));
-      }
-    }
-    final ordered = boundaries.toList()..sort();
+    final ordered = boundaries;
     final rtl = textDirection == TextDirection.rtl;
     final position =
         ((rtl ? rect.right - thumbCenter.dx : thumbCenter.dx - rect.left) /

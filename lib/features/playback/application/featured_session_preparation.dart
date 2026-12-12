@@ -562,12 +562,13 @@ extension FeaturedSessionPreparation on PlaybackSession {
     final token = RequestCancellation();
     Future<CommentSegment?> fetch() async {
       try {
-        final events = await repository.comments(
+        final events = await CommentSegment.load(
+          repository,
           clip.$2,
           segment,
           cancellation: token,
         );
-        return token.isCancelled ? null : CommentSegment(events);
+        return token.isCancelled ? null : events;
       } on Object {
         // A failed preload can be retried by the selected card's request.
         return null;

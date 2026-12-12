@@ -8,6 +8,7 @@ import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../downloads/domain/download_repository.dart';
+import '../domain/comment_window.dart';
 import '../domain/content_playback.dart';
 import '../domain/playback_repository.dart';
 import '../domain/high_energy_trend.dart';
@@ -16,6 +17,7 @@ import '../domain/high_energy_trend.dart';
 final class OfflinePlaybackRepository
     implements
         PlaybackRepository,
+        IndexedCommentRepository,
         PlaybackMetadataRepository,
         HighEnergyRepository,
         VoicePlaybackRepository {
@@ -195,6 +197,25 @@ final class OfflinePlaybackRepository
       throw const AppFailure(AppFailureKind.cancelled, '播放源已切换');
     }
     return extras;
+  }
+
+  @override
+  Future<CommentSegment> commentSegment(
+    String cid,
+    int segment, {
+    required RequestCancellation cancellation,
+  }) async {
+    if (_offline == null) {
+      return CommentSegment.load(
+        network,
+        cid,
+        segment,
+        cancellation: cancellation,
+      );
+    }
+    return CommentSegment(
+      await comments(cid, segment, cancellation: cancellation),
+    );
   }
 
   @override

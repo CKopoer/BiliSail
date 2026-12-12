@@ -7,6 +7,7 @@ import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/downloads/domain/download_repository.dart';
 import 'package:bilisail/features/playback/data/offline_playback_repository.dart';
+import 'package:bilisail/features/playback/domain/comment_window.dart';
 import 'package:bilisail/features/playback/domain/content_playback.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
 import 'package:bilisail/features/playback/domain/high_energy_trend.dart';
@@ -131,6 +132,16 @@ void main() {
     );
     expect(first, hasLength(7000));
     expect(first.last.id, 'dm-6999');
+    final indexed = await CommentSegment.load(
+      repository,
+      '123',
+      1,
+      cancellation: RequestCancellation(),
+    );
+    expect(
+      indexed.between(Duration.zero, const Duration(minutes: 6)),
+      orderedEquals(first),
+    );
     expect(network.calls, isEmpty);
   });
 

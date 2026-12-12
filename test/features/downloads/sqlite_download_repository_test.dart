@@ -30,6 +30,8 @@ void main() {
   var rejectAudioOnce = false;
   var videoRequests = 0;
   Future<void> Function(HttpResponse)? streamVideo;
+  String? videoRange;
+  String? videoEtag;
   final media = List<int>.generate(2048, (index) => index % 256);
 
   Future<void> openRepository({
@@ -64,6 +66,8 @@ void main() {
     rejectAudioOnce = false;
     videoRequests = 0;
     streamVideo = null;
+    videoRange = null;
+    videoEtag = null;
     muxer = null;
     publicStorage = null;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -76,6 +80,12 @@ void main() {
         return;
       }
       final range = request.headers.value(HttpHeaders.rangeHeader);
+      if (request.uri.path.startsWith('/video')) {
+        videoRange = range;
+        if (videoEtag case final etag?) {
+          request.response.headers.set(HttpHeaders.etagHeader, etag);
+        }
+      }
       final start = range == null
           ? 0
           : int.parse(range.substring(6, range.length - 1));
@@ -388,6 +398,13 @@ void main() {
     ];
     Iterable<String> order(DownloadQueueState state) =>
         state.tasks.map((task) => task.item.part.cid);
+    final queuedSizes = <int>[];
+    final subscription = repository.changes.listen((state) {
+      if (state.tasks.every((task) => task.status == DownloadStatus.queued)) {
+        queuedSizes.add(state.tasks.length);
+      }
+    });
+    addTearDown(subscription.cancel);
     final finished = repository.changes
         .firstWhere(
           (state) =>
@@ -401,12 +418,56 @@ void main() {
     final queued = repository.current;
     expect(order(queued), ['3', '2', '1']);
     final completed = await finished;
+    expect(queuedSizes, [3]);
     expect(order(completed), ['3', '2', '1']);
     expect(queued.tasks.first.status, isNot(DownloadStatus.completed));
     expect(completed.tasks.first.downloadedBytes, media.length * 2);
     await repository.remove(completed.tasks[1].id, deleteFiles: false);
     expect(order(repository.current), ['3', '1']);
     expect(order(completed), ['3', '2', '1']);
+  });
+
+  test('a failed batch publishes only its committed prefix', () async {
+    await db.customStatement('''
+      CREATE TRIGGER reject_third BEFORE INSERT ON download_tasks
+      WHEN (SELECT count(*) FROM download_tasks) = 2
+      BEGIN SELECT RAISE(ABORT, 'fixture failure'); END
+    ''');
+    final snapshots = <DownloadQueueState>[];
+    final subscription = repository.changes.listen(snapshots.add);
+    addTearDown(subscription.cancel);
+    final items = [
+      for (var i = 1; i <= 4; i++)
+        DownloadItem(
+          video: item.video,
+          part: VideoPart(
+            cid: '$i',
+            page: i,
+            title: 'P$i',
+            duration: item.part.duration,
+          ),
+        ),
+    ];
+    await expectLater(
+      repository.enqueue(items, const DownloadSelection()),
+      throwsA(
+        isA<Object>().having(
+          (e) => e.toString(),
+          'cause',
+          contains('fixture failure'),
+        ),
+      ),
+    );
+    final rows = await db.customSelect('SELECT id FROM download_tasks').get();
+    expect(
+      snapshots.single.tasks.map((task) => task.item.part.cid),
+      unorderedEquals(['1', '2']),
+    );
+    expect(
+      snapshots.single.tasks.map((task) => task.id),
+      unorderedEquals(rows.map((row) => row.read<String>('id'))),
+    );
+    expect(sources.resolveCalls, 0);
   });
 
   test(
@@ -724,6 +785,71 @@ void main() {
     await repository.sessionChanged();
     expect(repository.current.tasks.single.id, task.id);
   });
+
+  test(
+    'pause checkpoints bytes received between UI ticks and resumes from them',
+    () async {
+      await repository.close();
+      await db.close();
+      final now = DateTime.utc(2026, 10, 11);
+      final sendSecond = Completer<void>();
+      final receivedSecond = Completer<void>();
+      videoEtag = '"video"';
+      final finish = Completer<void>();
+      addTearDown(() {
+        if (!sendSecond.isCompleted) sendSecond.complete();
+        if (!finish.isCompleted) finish.complete();
+      });
+      await openRepository(
+        clock: () {
+          if (sendSecond.isCompleted && !receivedSecond.isCompleted) {
+            receivedSecond.complete();
+          }
+          return now;
+        },
+      );
+      streamVideo = (response) async {
+        response.bufferOutput = false;
+        response.add(media.sublist(0, 512));
+        await response.flush();
+        await sendSecond.future;
+        response.add(media.sublist(512, 1024));
+        await response.flush();
+        await finish.future;
+        response.add(media.sublist(1024));
+      };
+      final first = repository.changes.firstWhere(
+        (state) => state.tasks.single.downloadedBytes == 512,
+      );
+      await repository.enqueue([item], const DownloadSelection());
+      final original = (await first.timeout(const Duration(seconds: 5)))
+          .tasks
+          .single;
+      sendSecond.complete();
+      await receivedSecond.future.timeout(const Duration(seconds: 5));
+      await repository.pause(original.id).timeout(const Duration(seconds: 5));
+      finish.complete();
+      streamVideo = null;
+      expect(original.downloadedBytes, 512);
+      expect(repository.current.tasks.single.downloadedBytes, 1024);
+      final row = await db
+          .customSelect('SELECT record_json FROM download_tasks')
+          .getSingle();
+      final record =
+          jsonDecode(row.read<String>('record_json')) as Map<String, Object?>;
+      expect(
+        (record['tracks'] as List<Object?>).single,
+        containsPair('bytes', 1024),
+      );
+      await repository.resume(original.id);
+      await _waitFor(repository, DownloadStatus.completed);
+      expect(videoRange, 'bytes=1024-');
+      expect(
+        await File('${original.directory}/video.m4s').readAsBytes(),
+        media,
+      );
+    },
+  );
 
   test('streaming progress publishes a nonzero transfer speed', () async {
     var now = DateTime.utc(2026, 10, 11);
@@ -1061,8 +1187,21 @@ void main() {
           );
           expect(await File('${task.directory}/video.m4s').exists(), isFalse);
           expect(await File('${task.directory}/audio.m4s').exists(), isFalse);
+          await db.customStatement('CREATE TABLE writes (id TEXT)');
+          await db.customStatement('''
+            CREATE TRIGGER audit_writes AFTER UPDATE ON download_tasks
+            BEGIN INSERT INTO writes VALUES (new.id); END
+          ''');
           await db.close();
           await openRepository();
+          final reopened = repository.current.tasks.single;
+          expect(
+            reopened.updatedAt.millisecondsSinceEpoch,
+            task.updatedAt.millisecondsSinceEpoch,
+          );
+          await repository.refresh();
+          expect(repository.current.tasks.single, same(reopened));
+          expect(await db.customSelect('SELECT * FROM writes').get(), isEmpty);
           expect(
             (await repository.offlineTask(task.id)).mergedMedia?.sha256,
             task.mergedMedia?.sha256,
@@ -1073,6 +1212,13 @@ void main() {
           expect(
             (await repository.offlineTask(task.id)).status,
             DownloadStatus.completed,
+          );
+          await File('${task.directory}/${output.fileName}').delete();
+          await repository.refresh();
+          expect(repository.current.tasks.single.status, DownloadStatus.failed);
+          expect(
+            await db.customSelect('SELECT * FROM writes').get(),
+            hasLength(1),
           );
         },
       );

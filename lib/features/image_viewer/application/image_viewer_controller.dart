@@ -187,6 +187,17 @@ class ImageViewerController extends Notifier<ImageViewerState> {
     _adjacent = null;
   }
 
+  /// Keep the visible page and any transfer already adopted by it. A pressure
+  /// notification must not cancel an export or change the viewer's selection.
+  void trimInactiveImages() {
+    cancelAdjacent();
+    final key = _key(state.index);
+    final current = _album.lookup(key);
+    _album.close();
+    _album = ViewerImageCache(maxBytes: _albumBudget);
+    if (current != null) _album.put(key, current);
+  }
+
   // There is exactly one speculative slot. A drag can redirect it even while
   // the current page is loading. Selection takes over the same GET and token.
   Future<OriginalImage?> prepareAdjacent(int index) async {

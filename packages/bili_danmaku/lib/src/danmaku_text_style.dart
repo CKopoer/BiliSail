@@ -82,6 +82,11 @@ final class DanmakuTextLayouts {
   final _cache = <(double, int, String, bool), _TextLayout>{};
   final _rasters = <_TextLayout, int>{};
   final _protectedKeys = <(double, int, String, bool)>{};
+  // Once a scan finds no victim, LRU hits and removals cannot change that.
+  bool _allRastersProtected = false;
+  int _evictionScans = 0;
+  @visibleForTesting
+  int get evictionScans => _evictionScans;
   final _renderer = CanvasDanmakuRenderer();
 
   void beginFrame(Canvas canvas, double pixelRatio) =>
@@ -117,6 +122,7 @@ final class DanmakuTextLayouts {
   /// Avoid cyclic bitmap eviction when the visible working set exceeds the
   /// pixel budget: keep resident visible images and draw overflow as text.
   void protectRasters(Iterable<(String, Color, double, bool)> visible) {
+    _allRastersProtected = false;
     _protectedKeys.clear();
     for (final (text, color, size, colorful) in visible) {
       _protectedKeys.add((
@@ -233,7 +239,10 @@ final class DanmakuTextLayouts {
       final bytes = width * height * 4;
       // Extremely long/high-DPI lines keep their original paragraph drawing.
       if (width <= 4096 && height <= 4096 && bytes <= maxRasterBytes) {
-        while (_rasterBytes + bytes > maxRasterBytes && _rasters.isNotEmpty) {
+        while (_rasterBytes + bytes > maxRasterBytes &&
+            _rasters.isNotEmpty &&
+            !_allRastersProtected) {
+          _evictionScans++;
           _TextLayout? victim;
           for (final candidate in _rasters.keys) {
             if (!_protectedKeys.contains(candidate.key)) {
@@ -241,7 +250,10 @@ final class DanmakuTextLayouts {
               break;
             }
           }
-          if (victim == null) break;
+          if (victim == null) {
+            _allRastersProtected = true;
+            break;
+          }
           _releaseRaster(victim);
         }
         if (_rasterBytes + bytes <= maxRasterBytes) {
@@ -255,6 +267,9 @@ final class DanmakuTextLayouts {
           entry.raster = _TextRaster(picture.toImageSync(width, height), ratio);
           picture.dispose();
           _rasters[entry] = bytes;
+          if (_allRastersProtected && !_protectedKeys.contains(entry.key)) {
+            _allRastersProtected = false;
+          }
           _rasterBytes += bytes;
           if (_rasterBytes > _peakRasterBytes) _peakRasterBytes = _rasterBytes;
           rasterBuildCount++;
@@ -306,6 +321,7 @@ final class DanmakuTextLayouts {
   }
 
   void releaseRasters() {
+    _allRastersProtected = false;
     for (final entry in _rasters.keys.toList(growable: false)) {
       _releaseRaster(entry);
     }
@@ -313,6 +329,7 @@ final class DanmakuTextLayouts {
   }
 
   void clear() {
+    _allRastersProtected = false;
     for (final entry in _cache.values) {
       _releaseRaster(entry);
       entry.dispose();

@@ -90,12 +90,38 @@ void main() {
     tearDown(() => scope.dispose());
 
     test(
+      'pressure drops neighbors but preserves the selected original',
+      () async {
+        final current = viewer.load();
+        automatic.calls.single.result.complete(image);
+        await current;
+        final left = viewer.prepareAdjacent(0);
+        automatic.calls.last.result.complete(image);
+        await left;
+        expect(viewer.cachedPreview(0)?.image, same(image));
+        final right = viewer.prepareAdjacent(2);
+        cache.close();
+        viewer.trimInactiveImages();
+        expect(automatic.calls.last.cancel.isCancelled, isTrue);
+        automatic.calls.last.result.complete(image);
+        await right;
+        // The list can still supply its low-resolution preview.
+        expect(viewer.cachedPreview(0)?.isOriginal, isFalse);
+        expect(viewer.cachedPreview(2)?.isOriginal, isFalse);
+        expect(viewer.cachedPreview(1)?.image, same(image));
+        expect(viewer.state.image, same(image));
+        expect(viewer.state.index, 1);
+      },
+    );
+
+    test(
       'selection adopts a pending neighbor and cancels the old page',
       () async {
         final current = viewer.load();
         final neighbor = viewer.prepareAdjacent(2);
         final again = viewer.prepareAdjacent(2);
         final selected = viewer.load(2);
+        viewer.trimInactiveImages();
         expect(automatic.calls.map((read) => read.source), [
           pages[1],
           pages[2],

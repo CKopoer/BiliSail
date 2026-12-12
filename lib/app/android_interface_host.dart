@@ -67,8 +67,13 @@ class _AndroidInterfaceHostState extends State<AndroidInterfaceHost>
 
   @override
   void didHaveMemoryPressure() {
+    // This host also wraps the standard UI on non-Android platforms, where
+    // there is no device profile or TV display budget to maintain.
+    context
+        .getInheritedWidgetOfExactType<AppImageCacheScope>()
+        ?.notifier
+        ?.trimInactiveImages();
     if (widget.device == null || _layout != AndroidLayout.television) return;
-    _images?.trimInactiveImages();
     _pressure?.cancel();
     // Keep the response local to this session and avoid repeated mode changes
     // during a burst of platform memory pressure notifications.
