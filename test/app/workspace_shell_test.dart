@@ -753,7 +753,7 @@ void main() {
   );
 
   _workspaceTestWidgets(
-    'multiple tabs keep the sidebar toggle and page frame fixed during playback',
+    'workspace tabs stay left while page navigation and playback titles stay centered',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 820);
@@ -772,10 +772,20 @@ void main() {
       final toggle = key('workspace-sidebar-toggle');
       final header = key('workspace-integrated-header');
       final tabs = key('workspace-tab-strip');
+      final toolbar = key('workspace-tabs-toolbar');
+      void expectLeftAlignedTabs() {
+        expect(tester.getRect(tabs).left, tester.getRect(toolbar).left);
+        expect(
+          tester.getRect(key('new-workspace-tab')).left,
+          tester.getRect(tabs).right,
+        );
+      }
+
       final toggleRect = tester.getRect(toggle);
       final headerRect = tester.getRect(header);
       final top = tester.getTopLeft(key('body-home')).dy;
-      expect(tester.getCenter(tabs).dx, 640);
+      expectLeftAlignedTabs();
+      expect(tester.getCenter(key('home-channel-strip')).dx, 640);
       router.go('/video/BV1234567890');
       await tester.pumpAndSettle();
       final video = key('body-tab-1');
@@ -783,15 +793,12 @@ void main() {
       expect(tester.getRect(toggle), toggleRect);
       expect(tester.getRect(header), headerRect);
       expect(tester.getTopLeft(video).dy, top);
-      expect(tester.getCenter(tabs).dx, 640);
+      expectLeftAlignedTabs();
       expect(tester.getCenter(key('workspace-page-heading')).dx, 640);
       expect(key('workspace-back'), findsNothing);
       expect(key('workspace-playback-home'), findsNothing);
       expect(key('workspace-sidebar-toolbar'), findsNothing);
-      expect(
-        tester.getBottomLeft(key('workspace-tabs-toolbar')).dy,
-        headerRect.top,
-      );
+      expect(tester.getBottomLeft(toolbar).dy, headerRect.top);
       expect(
         tester.widget<ClipRRect>(key('workspace-content-clip')).borderRadius,
         BorderRadius.circular(18),
@@ -1263,8 +1270,7 @@ void main() {
                 .dx,
             width,
           );
-          // The tabs occupy the center. The gap next to the window controls
-          // remains draggable even when they fill the whole strip.
+          // Keep a drag target beside the window controls even when tabs overflow.
           await tester.dragFrom(
             tester
                     .getRect(find.byKey(const ValueKey('caption-controls')))

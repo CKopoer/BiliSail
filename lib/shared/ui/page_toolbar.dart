@@ -2,16 +2,12 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Aligns a title or a scrollable strip to the whole toolbar, within the slot
-/// left by its siblings. A following action (e.g. new tab) stays beside it.
+/// Centers page titles and categories on the full toolbar's midpoint when
+/// they fit between the neighboring controls.
 class ToolbarCenter extends SingleChildLayoutDelegate {
-  const ToolbarCenter(
-    this.centerX, {
-    this.followingWidth = 0,
-    this.ellipsize = false,
-  });
+  const ToolbarCenter(this.centerX, {this.ellipsize = false});
 
-  final double centerX, followingWidth;
+  final double centerX;
   final bool ellipsize;
 
   @override
@@ -26,18 +22,13 @@ class ToolbarCenter extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) => Offset(
-    (centerX - (childSize.width - followingWidth) / 2).clamp(
-      0.0,
-      size.width - childSize.width,
-    ),
+    (centerX - childSize.width / 2).clamp(0.0, size.width - childSize.width),
     (size.height - childSize.height) / 2,
   );
 
   @override
   bool shouldRelayout(ToolbarCenter oldDelegate) =>
-      centerX != oldDelegate.centerX ||
-      ellipsize != oldDelegate.ellipsize ||
-      followingWidth != oldDelegate.followingWidth;
+      centerX != oldDelegate.centerX || ellipsize != oldDelegate.ellipsize;
 }
 
 /// Coordinates page titles and back actions with the workspace header.

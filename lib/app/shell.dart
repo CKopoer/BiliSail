@@ -1199,9 +1199,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     context,
                     navigationTools: navigationTools,
                     nativeCaption: nativeCaption,
-                    centerX:
-                        availableWidth / 2 -
-                        desktopCaptionButtonWidth * tools.length,
                   ),
                 if (integrated)
                   _integratedHeader(
@@ -2488,13 +2485,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   Widget _tabStrip(
     BuildContext context, {
-    required double centerX,
     Widget? navigationTools,
     Size? nativeCaption,
   }) {
     final colors = Theme.of(context).colorScheme;
-    const addWidth = 42.0;
-    final nativeWidth = nativeCaption?.width ?? 0;
     return ColoredBox(
       color: colors.surfaceContainerLow,
       child: SizedBox(
@@ -2510,44 +2504,37 @@ final class _BiliAppShellState extends State<BiliAppShell>
             _dragArea(context),
             Row(
               children: [
-                SizedBox(width: nativeWidth),
+                if (nativeCaption != null) SizedBox(width: nativeCaption.width),
                 ?navigationTools,
                 Expanded(
-                  child: CustomSingleChildLayout(
-                    delegate: ToolbarCenter(
-                      centerX - nativeWidth,
-                      followingWidth: addWidth,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: _horizontalTabs(
-                            key: const ValueKey('workspace-tab-strip'),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final tab in _workspace.visibleTabs)
-                                  _tab(context, tab),
-                              ],
-                            ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: _horizontalTabs(
+                          key: const ValueKey('workspace-tab-strip'),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final tab in _workspace.visibleTabs)
+                                _tab(context, tab),
+                            ],
                           ),
                         ),
-                        SizedBox(
-                          width: addWidth,
-                          child: IconButton(
-                            key: const ValueKey('new-workspace-tab'),
-                            tooltip: shortcutHint(
-                              widget.shortcuts,
-                              ShortcutAction.newTab,
-                              '新建标签页',
-                            ),
-                            onPressed: _newTab,
-                            icon: const Icon(Icons.add, size: 18),
+                      ),
+                      SizedBox(
+                        width: 42,
+                        child: IconButton(
+                          key: const ValueKey('new-workspace-tab'),
+                          tooltip: shortcutHint(
+                            widget.shortcuts,
+                            ShortcutAction.newTab,
+                            '新建标签页',
                           ),
+                          onPressed: _newTab,
+                          icon: const Icon(Icons.add, size: 18),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 24),

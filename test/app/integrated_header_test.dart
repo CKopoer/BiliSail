@@ -371,7 +371,7 @@ void main() {
         final field = tester.widget<TextField>(search).controller!;
         field.text = '保留草稿';
         final initial = tester.getRect(first);
-        expect(initial.left, greaterThanOrEqualTo(90));
+        expect(initial.left, 90);
         expect(tester.getRect(body).top, multi ? 98 : 54);
         Future<void> notify(Map<String, Object> metrics) async {
           await messenger.handlePlatformMessage(
@@ -395,8 +395,7 @@ void main() {
         expect(tester.getRect(first), initial);
         await notify({'viewId': 41, 'width': 0, 'height': 0});
         if (multi) {
-          expect(tester.getRect(first), initial);
-          expect(tester.getCenter(first).dx, tester.getCenter(bar).dx);
+          expect(tester.getRect(first).left, tester.getRect(bar).left);
         } else {
           expect(
             tester.getCenter(toggle).dx,
