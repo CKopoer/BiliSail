@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
+import 'package:bilisail/features/video/domain/video_queue_order.dart';
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
 import 'package:bilisail/features/video/presentation/watch_later_queue_panel.dart';
 import 'package:bilisail/shared/ui/horizontal_video_card.dart';
@@ -42,6 +44,69 @@ WatchLaterQueueItem _item(int number, {int? partCount}) => WatchLaterQueueItem(
 );
 
 void main() {
+  test('shuffle preserves a round across reads, removals and navigation', () {
+    final queue = WatchLaterQueue(
+      id: 'shuffle',
+      scope: 'user:7',
+      sessionEpoch: 3,
+      items: List.generate(10, _item),
+    );
+    final current = queue.items[6].video.id;
+    final sequence = VideoQueueSequence.shuffled(
+      queue,
+      current,
+      random: Random(7),
+    );
+    final order = sequence.items(queue);
+    expect(order.first.video.id, current);
+    expect(order, unorderedEquals(queue.items));
+    expect(sequence.adjacent(queue, current, -1), isNull);
+    for (var i = 1; i < order.length; i++) {
+      expect(sequence.adjacent(queue, order[i - 1].video.id, 1), order[i]);
+      expect(sequence.adjacent(queue, order[i].video.id, -1), order[i - 1]);
+    }
+    expect(sequence.adjacent(queue, order.last.video.id, 1), isNull);
+    expect(sequence.items(queue), same(order));
+
+    final removed = order[1];
+    final filtered = queue.withoutRemoved({
+      removed.removalId,
+    }, current: current);
+    expect(sequence.items(filtered), order.where((item) => item != removed));
+    expect(sequence.adjacent(filtered, current, 1), order[2]);
+    expect(queue.indexOf(current), 6);
+    expect(sequence.next(queue, current).items(queue), queue.items);
+
+    final last = order.last.video.id;
+    final first = sequence.restart(filtered, last);
+    final nextRound = sequence.items(filtered);
+    expect(first, nextRound.first);
+    expect(first?.video.id, isNot(last));
+    expect(nextRound, unorderedEquals(filtered.items));
+    expect(
+      nextRound,
+      isNot(orderedEquals(order.where((item) => item != removed))),
+    );
+  });
+
+  test(
+    'a shuffled singleton stops unless looping and never invents an entry',
+    () {
+      final queue = WatchLaterQueue(
+        id: 'one',
+        scope: 'user:7',
+        sessionEpoch: 3,
+        items: [_item(0)],
+      );
+      final sequence = VideoQueueSequence.shuffled(queue, _firstId);
+      expect(sequence.adjacent(queue, _firstId, 1), isNull);
+      expect(sequence.restart(queue, _firstId), queue.items.single);
+      final empty = queue.withoutRemoved({'entry-0'});
+      expect(sequence.items(empty), isEmpty);
+      expect(sequence.restart(empty, _firstId), isNull);
+    },
+  );
+
   testWidgets(
     'TV queue picker scrolls to and focuses the current part before moving',
     (tester) async {

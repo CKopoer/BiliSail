@@ -6,6 +6,7 @@ import '../../../domain/video.dart';
 import '../../../domain/user.dart';
 import '../../../shared/ui/horizontal_video_card.dart';
 import '../../../shared/ui/video_card.dart';
+import '../domain/video_queue_order.dart';
 import '../domain/watch_later_queue.dart';
 import 'video_episode_list.dart';
 
@@ -18,7 +19,7 @@ final class WatchLaterQueuePanel extends StatefulWidget {
     required this.expanded,
     required this.onToggle,
     required this.onSelect,
-    this.reversed = false,
+    this.sequence = VideoQueueSequence.sequential,
     this.currentParts = const [],
     this.currentCid,
     this.onSelectPart,
@@ -42,7 +43,8 @@ final class WatchLaterQueuePanel extends StatefulWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final ValueChanged<VideoId> onSelect;
-  final bool reversed, titlesOnly;
+  final VideoQueueSequence sequence;
+  final bool titlesOnly;
   final List<VideoPart> currentParts;
   final String? currentCid;
   final void Function(VideoId, VideoPart)? onSelectPart;
@@ -71,11 +73,6 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
       widget.loadingPrevious ||
       widget.loadPreviousMessage != null;
 
-  int _orderedIndex(WatchLaterQueuePanel panel, int index) =>
-      panel.reversed && index >= 0
-      ? panel.queue.items.length - 1 - index
-      : index;
-
   Size _measureText(
     BuildContext context,
     TextStyle style,
@@ -96,8 +93,9 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final index = _orderedIndex(widget, widget.queue.indexOf(widget.current));
-    if (widget.titlesOnly) return _list(index);
+    final items = widget.sequence.items(widget.queue);
+    final index = items.indexWhere((item) => item.video.id == widget.current);
+    if (widget.titlesOnly) return _list(items, index);
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -155,10 +153,19 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
                     ),
                     if (widget.onToggleOrder != null)
                       IconButton(
-                        tooltip: widget.reversed ? '顺序播放' : '倒序播放',
-                        isSelected: widget.reversed,
+                        tooltip: switch (widget.sequence.order) {
+                          VideoQueueOrder.sequential => '倒序播放',
+                          VideoQueueOrder.reversed => '随机播放',
+                          VideoQueueOrder.shuffled => '顺序播放',
+                        },
+                        isSelected:
+                            widget.sequence.order != VideoQueueOrder.sequential,
                         onPressed: widget.onToggleOrder,
-                        icon: const Icon(Icons.swap_vert, size: 20),
+                        icon: Icon(switch (widget.sequence.order) {
+                          VideoQueueOrder.sequential => Icons.arrow_downward,
+                          VideoQueueOrder.reversed => Icons.arrow_upward,
+                          VideoQueueOrder.shuffled => Icons.shuffle,
+                        }, size: 20),
                       ),
                     if (widget.onClose != null) ...[
                       const SizedBox(width: 4),
@@ -178,17 +185,21 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
           Expanded(
             child: _QueueBodyTransition(
               expanded: widget.expanded,
-              queue: _buildList(context, index),
+              queue: _buildList(context, items, index),
               details: details,
             ),
           )
         else if (widget.expanded)
-          Expanded(child: _buildList(context, index)),
+          Expanded(child: _buildList(context, items, index)),
       ],
     );
   }
 
-  Widget _buildList(BuildContext context, int index) => LayoutBuilder(
+  Widget _buildList(
+    BuildContext context,
+    List<WatchLaterQueueItem> items,
+    int index,
+  ) => LayoutBuilder(
     builder: (context, constraints) {
       final typography = Theme.of(context).textTheme;
       final titleHeight = _measureText(
@@ -257,17 +268,18 @@ final class _WatchLaterQueuePanelState extends State<WatchLaterQueuePanel> {
             double.infinity,
           ) +
           20;
-      return _list(index, rowHeight: rowHeight);
+      return _list(items, index, rowHeight: rowHeight);
     },
   );
 
-  Widget _list(int index, {double? rowHeight}) {
+  Widget _list(
+    List<WatchLaterQueueItem> items,
+    int index, {
+    double? rowHeight,
+  }) {
     final profileSource = widget.queue.profileSource;
-    final items = widget.reversed
-        ? widget.queue.items.reversed.toList(growable: false)
-        : widget.queue.items;
     return VideoEpisodeList(
-      key: ValueKey((widget.queue.id, widget.reversed)),
+      key: ValueKey((widget.queue.id, widget.sequence.order)),
       listKey: ValueKey(
         widget.titlesOnly ? 'player-queue-list' : 'watch-later-queue-list',
       ),

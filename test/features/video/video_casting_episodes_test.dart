@@ -9,6 +9,7 @@ import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:bilisail/features/video/application/playback_queue_controller.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/application/video_extras_controller.dart';
+import 'package:bilisail/features/video/domain/video_queue_order.dart';
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
 import 'package:bilisail/features/video/presentation/video_casting_episodes.dart';
 import 'package:bilisail/shared/application/recommendation_filter_provider.dart';
@@ -195,6 +196,42 @@ void main() {
       final next = await _next(episodes, targets.single.request);
       expect(next?.request.cid, '22');
       expect(await _next(episodes, next!.request, related: true), isNull);
+    },
+  );
+
+  testWidgets(
+    'cast shuffle follows the queue order, finishes parts and reshuffles on loop',
+    (tester) async {
+      final ref = await _mount(tester, [first, second, third]);
+      final queue = WatchLaterQueue(
+        id: 'folder',
+        scope: 'guest',
+        sessionEpoch: 0,
+        favoriteTitle: '收藏',
+        items: [
+          for (final video in [first, second, third])
+            WatchLaterQueueItem(video: video.summary),
+        ],
+      );
+      final sequence = VideoQueueSequence.shuffled(queue, _second);
+      final episodes = VideoCastingEpisodes().bind(
+        ref: ref,
+        seed: second,
+        isOwnerCurrent: () => true,
+        queue: queue,
+        queueSequence: sequence,
+      );
+      final order = sequence.items(queue);
+      final part = await _next(episodes, _request(_second, '21'));
+      expect(part?.request.cid, '22');
+      final next = await _next(episodes, part!.request);
+      expect(next?.request.bvid, order[1].video.id.value);
+      final last = order.last.video.id;
+      final end = _request(last, last == _first ? '12' : '31');
+      expect(await _next(episodes, end), isNull);
+      final wrapped = await _next(episodes, end, mode: PlaybackMode.listLoop);
+      expect(wrapped?.request.bvid, sequence.items(queue).first.video.id.value);
+      expect(wrapped?.request.bvid, isNot(last.value));
     },
   );
 

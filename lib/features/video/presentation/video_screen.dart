@@ -55,6 +55,7 @@ import '../../../shared/ui/content_link_scope.dart';
 import 'watch_later_queue_panel.dart';
 import '../domain/watch_later_queue.dart';
 import '../domain/video_playback_sequence.dart';
+import '../domain/video_queue_order.dart';
 import '../application/watch_later_queue_registry.dart';
 import '../application/watch_later_queue_playback.dart';
 import '../../playback/application/playback_session.dart';
@@ -115,9 +116,9 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   bool? _descriptionExpandedOverride;
   ProviderSubscription<AsyncValue<List<String>>>? _tagSubscription;
   bool _queueExpanded = true;
-  bool _queueReversed = false;
+  VideoQueueSequence _queueSequence = VideoQueueSequence.sequential;
   int _queueOrderRevision = 0;
-  int get _queueDirection => _queueReversed ? -1 : 1;
+  int get _queueDirection => _queueSequence.pageDirection;
   String? _reversedCollectionId;
   String? _reversedDisplayCollectionId;
   VideoDetail? _lastVideo;
@@ -201,7 +202,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     if (oldWidget.queue?.id != widget.queue?.id) {
       _completionWaiting = null;
       _queueExpanded = true;
-      _queueReversed = false;
+      _queueSequence = VideoQueueSequence.sequential;
       _queueOrderRevision++;
       _queuePlayback.reset();
       _lastVideo = null;
@@ -338,7 +339,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         _openQueueVideo(id, part);
       },
       expanded: _queueExpanded,
-      reversed: _queueReversed,
+      sequence: _queueSequence,
       onToggleOrder: _toggleQueueOrder,
       onToggle: () => setState(() => _queueExpanded = !_queueExpanded),
       onSelect: (id) {
@@ -379,7 +380,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
             ref: ref,
             seed: video,
             queue: widget.queue,
-            reverseQueue: _queueReversed,
+            queueSequence: _queueSequence,
             reversedPlaybackCollectionId: reversedPlaybackCollectionId,
             reversedDisplayCollectionId: _reversedDisplayCollectionId,
             isOwnerCurrent: () =>
@@ -1011,10 +1012,10 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       _reversedCollectionId == video.collection?.id;
 
   void _toggleQueueOrder() {
-    final queue = _validQueue;
+    final queue = _effectiveQueue;
     if (queue == null) return;
     setState(() {
-      _queueReversed = !_queueReversed;
+      _queueSequence = _queueSequence.next(queue, widget.id);
       _queueOrderRevision++;
       _completionWaiting = null;
     });
@@ -1037,7 +1038,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       selected.cid,
       direction,
       queue: queue,
-      reverseQueue: _queueReversed,
+      queueSequence: _queueSequence,
       reverseCollection: _collectionReversed(video),
     );
     if (next != null &&
@@ -1088,7 +1089,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       try {
         await ref
             .read(playbackQueueProvider(queue.id).notifier)
-            .prepareAdjacent(widget.id, direction * queueDirection);
+            .prepareAdjacent(widget.id, direction, sequence: _queueSequence);
       } finally {
         _loadingNextQueue = false;
       }
@@ -1146,7 +1147,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       next = firstVideoSource(
         video,
         queue: queue,
-        reverseQueue: _queueReversed,
+        queueSequence: _queueSequence,
         reverseCollection: _collectionReversed(video),
       );
     }

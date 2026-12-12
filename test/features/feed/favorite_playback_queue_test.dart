@@ -9,6 +9,7 @@ import 'package:bilisail/features/feed/application/home_repository_provider.dart
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/domain/home_repository.dart';
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
+import 'package:bilisail/features/video/domain/video_queue_order.dart';
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
 import 'package:bilisail/features/video/application/playback_queue_controller.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
@@ -213,6 +214,40 @@ void main() {
       hasLength(120),
     );
   });
+
+  test(
+    'shuffle advances past a trimmed page without replaying retained videos',
+    () async {
+      repository.pages = {
+        1: HomePage([_entry(1)], hasMore: true),
+        2: HomePage([_entry(2)], hasMore: true),
+        3: HomePage([
+          for (var i = 3; i <= 1000; i++) _entry(i),
+        ], hasMore: false),
+      };
+      final queue = (await capture())!;
+      final paging = playbackQueueProvider(queue.id);
+      final sub = container.listen(paging, (_, _) {});
+      addTearDown(sub.close);
+      final pager = container.read(paging.notifier);
+      final first = queue.items.single.video.id;
+      await pager.loadMore(first);
+      final twoPages = container.read(paging).queue!;
+      final second = twoPages.items.last.video.id;
+      final sequence = VideoQueueSequence.shuffled(twoPages, second);
+      expect(sequence.adjacent(twoPages, second, 1)?.video.id, first);
+
+      await pager.prepareAdjacent(first, 1, sequence: sequence);
+      final window = container.read(paging).queue!;
+      expect(repository.calls, [1, 2, 3]);
+      expect(window.indexOf(first), -1);
+      final visible = sequence.items(window);
+      expect(visible, hasLength(999));
+      expect(visible.first.video.id, second);
+      expect(sequence.adjacent(window, first, 1), visible[1]);
+      expect(sequence.adjacent(window, first, -1), visible.first);
+    },
+  );
 
   test('favorites share the 99 initial and 999 moving window limits', () async {
     repository.pages = {

@@ -15,6 +15,7 @@ import 'package:bilisail/features/profile/domain/profile_repository.dart';
 import 'package:bilisail/features/profile/presentation/profile_screen.dart';
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
+import 'package:bilisail/features/video/domain/video_queue_order.dart';
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -216,6 +217,37 @@ void main() {
       same(updated),
     );
   });
+
+  test(
+    'shuffled paging follows the displayed edge and appends only new entries',
+    () async {
+      final queue = capture();
+      final controller = paging(queue);
+      final current = queue.items.last.video.id;
+      final sequence = VideoQueueSequence.shuffled(queue, current);
+      final order = sequence.items(queue);
+      await controller.prepareAdjacent(current, 1, sequence: sequence);
+      expect(repository.calls, isEmpty);
+      final last = order.last.video.id;
+      expect(queue.adjacent(last, 1), isNotNull);
+      repository.items = [_entry(1), _entry(2), _entry(3)];
+      repository.hasMore = false;
+      await controller.prepareAdjacent(last, 1, sequence: sequence);
+      expect(repository.calls.single.page, 2);
+      final updated = container.read(playbackQueueProvider(queue.id)).queue!;
+      final appended = sequence.items(updated);
+      expect(appended.take(2), order);
+      expect(
+        appended.skip(2).map((item) => item.video.id),
+        unorderedEquals([_entry(2).video!.id, _entry(3).video!.id]),
+      );
+      expect(sequence.adjacent(updated, last, 1), appended[2]);
+      expect(sequence.adjacent(updated, appended[2].video.id, -1), order.last);
+      expect(updated.items.map((item) => item.video.id), [
+        for (var i = 0; i < 4; i++) _entry(i).video!.id,
+      ]);
+    },
+  );
 
   test(
     'initial 99 videos grow to a 999-video window with reversible paging',

@@ -16,6 +16,7 @@ import '../application/playback_queue_controller.dart';
 import '../application/video_controller.dart';
 import '../application/video_extras_controller.dart';
 import '../domain/video_playback_sequence.dart';
+import '../domain/video_queue_order.dart';
 import '../domain/watch_later_queue.dart';
 import 'video_episode_list.dart';
 import 'watch_later_queue_panel.dart';
@@ -29,7 +30,7 @@ final class VideoCastingEpisodes {
     required VideoDetail seed,
     required bool Function() isOwnerCurrent,
     WatchLaterQueue? queue,
-    bool reverseQueue = false,
+    VideoQueueSequence queueSequence = VideoQueueSequence.sequential,
     String? reversedPlaybackCollectionId,
     String? reversedDisplayCollectionId,
   }) {
@@ -44,7 +45,7 @@ final class VideoCastingEpisodes {
       ref: ref,
       seed: seed,
       originalQueue: queue,
-      reverseQueue: reverseQueue,
+      queueSequence: queueSequence,
       reversedPlaybackCollectionId: reversedPlaybackCollectionId,
       reversedDisplayCollectionId: reversedDisplayCollectionId,
       isActive: () => epochOf() == epoch && isOwnerCurrent(),
@@ -65,7 +66,7 @@ final class _VideoCastingSequence {
     required this.ref,
     required this.seed,
     required this.originalQueue,
-    required this.reverseQueue,
+    required this.queueSequence,
     required this.reversedPlaybackCollectionId,
     required this.reversedDisplayCollectionId,
     required this.isActive,
@@ -75,7 +76,7 @@ final class _VideoCastingSequence {
   final WidgetRef ref;
   final VideoDetail seed;
   final WatchLaterQueue? originalQueue;
-  final bool reverseQueue;
+  final VideoQueueSequence queueSequence;
   final String? reversedPlaybackCollectionId, reversedDisplayCollectionId;
   final bool Function() isActive;
 
@@ -304,18 +305,20 @@ final class _VideoCastingSequence {
         1,
         queue: queue,
         collection: collection,
-        reverseQueue: reverseQueue,
+        queueSequence: queueSequence,
         reverseCollection: reverseCollection,
       );
       var target = adjacent();
-      final direction = reverseQueue ? -1 : 1;
+      final direction = queueSequence.pageDirection;
       if (target == null &&
           queue != null &&
           queue.isPaged &&
           (queue.hasPageInDirection(direction) ||
               (queue.indexOf(id) < 0 && queue.pageOf(id) != null))) {
         final provider = playbackQueueProvider(queue.id);
-        await ref.read(provider.notifier).prepareAdjacent(id, direction);
+        await ref
+            .read(provider.notifier)
+            .prepareAdjacent(id, 1, sequence: queueSequence);
         if (!active()) return null;
         _checkPageResult(queue.id, direction);
         queue = _queue(ref, id);
@@ -329,7 +332,7 @@ final class _VideoCastingSequence {
           final provider = playbackQueueProvider(queue.id);
           await ref
               .read(provider.notifier)
-              .prepareFirst(id, reversed: reverseQueue);
+              .prepareFirst(id, reversed: direction < 0);
           if (!active()) return null;
           _checkPageResult(queue.id, direction);
           queue = _queue(ref, id);
@@ -339,7 +342,7 @@ final class _VideoCastingSequence {
           video,
           queue: queue,
           collection: collection,
-          reverseQueue: reverseQueue,
+          queueSequence: queueSequence,
           reverseCollection: reverseCollection,
         );
       }
@@ -465,14 +468,14 @@ final class _CastingVideoPickerState
       }
     }
     if (queue != null) {
-      final pageDirection = sequence.reverseQueue ? -1 : 1;
+      final pageDirection = sequence.queueSequence.pageDirection;
       final provider = playbackQueueProvider(queue.id);
       final state = queue.isPaged ? ref.watch(provider) : null;
       Future<void> load(int direction) async {
         if (!sequence.isActive()) return;
         final controller = ref.read(provider.notifier);
         if (direction == pageDirection && ref.read(provider).restartPending) {
-          await controller.prepareFirst(id, reversed: sequence.reverseQueue);
+          await controller.prepareFirst(id, reversed: pageDirection < 0);
           return;
         }
         await (direction < 0
@@ -487,7 +490,7 @@ final class _CastingVideoPickerState
         currentParts: video?.parts ?? const [],
         expanded: true,
         onToggle: () {},
-        reversed: sequence.reverseQueue,
+        sequence: sequence.queueSequence,
         titlesOnly: true,
         onSelect: (id) => unawaited(_select((id: id, cid: null))),
         onSelectPart: (id, part) => unawaited(_select((id: id, cid: part.cid))),

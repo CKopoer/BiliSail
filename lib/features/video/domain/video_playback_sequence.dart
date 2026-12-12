@@ -1,4 +1,5 @@
 import '../../../domain/video.dart';
+import 'video_queue_order.dart';
 import 'watch_later_queue.dart';
 
 typedef VideoSequenceTarget = ({VideoId id, String? cid});
@@ -10,7 +11,7 @@ VideoSequenceTarget? adjacentVideoSource(
   int direction, {
   WatchLaterQueue? queue,
   VideoCollection? collection,
-  bool reverseQueue = false,
+  VideoQueueSequence queueSequence = VideoQueueSequence.sequential,
   bool reverseCollection = false,
 }) {
   final index = video.parts.indexWhere((part) => part.cid == cid);
@@ -21,10 +22,7 @@ VideoSequenceTarget? adjacentVideoSource(
   }
   // A watch-later entry retains its originating queue as the outer sequence.
   if (queue != null) {
-    final next = queue.adjacent(
-      video.summary.id,
-      reverseQueue ? -direction : direction,
-    );
+    final next = queueSequence.adjacent(queue, video.summary.id, direction);
     return next == null ? null : (id: next.video.id, cid: null);
   }
   final entries = (collection ?? video.collection)?.entries;
@@ -41,14 +39,11 @@ VideoSequenceTarget? firstVideoSource(
   VideoDetail video, {
   WatchLaterQueue? queue,
   VideoCollection? collection,
-  bool reverseQueue = false,
+  VideoQueueSequence queueSequence = VideoQueueSequence.sequential,
   bool reverseCollection = false,
 }) {
   if (queue != null) {
-    if (queue.hasPageInDirection(reverseQueue ? 1 : -1)) return null;
-    final first = reverseQueue
-        ? queue.items.lastOrNull
-        : queue.items.firstOrNull;
+    final first = queueSequence.restart(queue, video.summary.id);
     return first == null ? null : (id: first.video.id, cid: null);
   }
   if ((collection ?? video.collection) case final available?) {

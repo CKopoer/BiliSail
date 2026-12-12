@@ -993,8 +993,11 @@ void main() {
     }
   }
 
-  for (final mode in [PlaybackMode.continuous, PlaybackMode.listLoop]) {
-    testWidgets('queue reversal keeps the source and follows $mode', (
+  for (final (mode, shuffle) in [
+    for (final mode in [PlaybackMode.continuous, PlaybackMode.listLoop])
+      for (final shuffle in [false, true]) (mode, shuffle),
+  ]) {
+    testWidgets('queue order keeps source, $mode shuffle=$shuffle', (
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
@@ -1086,7 +1089,13 @@ void main() {
       final initialGeneration = session.sourceGeneration;
       await tester.tap(reverse);
       await _frames(tester);
-      expect(findMaterialTooltip('顺序播放'), findsOneWidget);
+      expect(findMaterialTooltip('随机播放'), findsOneWidget);
+      if (shuffle) {
+        await tester.tap(findMaterialTooltip('随机播放'));
+        await _frames(tester);
+        expect(find.byIcon(Icons.shuffle), findsOneWidget);
+        expect(findMaterialTooltip('顺序播放'), findsOneWidget);
+      }
       if (paged) {
         final reversed = tester.widget<WatchLaterQueuePanel>(panel);
         expect(reversed.onLoadPrevious, isNull);
@@ -1108,7 +1117,7 @@ void main() {
         await _frames(tester);
         expect(session.detail?.summary.id, id);
         expect(session.part?.cid, cid);
-        expect(findMaterialTooltip('顺序播放'), findsOneWidget);
+        expect(findMaterialTooltip(shuffle ? '顺序播放' : '随机播放'), findsOneWidget);
       }
       engine.end();
       await _frames(tester);
@@ -1118,6 +1127,10 @@ void main() {
       );
       expect(engine.opens, mode == PlaybackMode.listLoop ? 4 : 3);
       expect(repository.calls, paged ? 1 : 0);
+      if (!shuffle) {
+        await tester.tap(findMaterialTooltip('随机播放'));
+        await _frames(tester);
+      }
       await tester.tap(findMaterialTooltip('顺序播放'));
       await _frames(tester);
       expect(findMaterialTooltip('倒序播放'), findsOneWidget);

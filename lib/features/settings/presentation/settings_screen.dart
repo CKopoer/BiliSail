@@ -1061,7 +1061,7 @@ final class _SettingsCategoryPageState
                             contentPadding: EdgeInsets.zero,
                             title: const Text('播放模式'),
                             subtitle: const Text(
-                              '列表循环按分 P、播放队列、合集或当前影视分组的原始顺序播放。精选页始终单集循环。',
+                              '列表循环遵循当前播放顺序，随机播放时每轮重新打乱视频，分 P 顺序不变。精选页始终单集循环。',
                             ),
                             trailing: DropdownButton<PlaybackMode>(
                               value: s.playbackMode,

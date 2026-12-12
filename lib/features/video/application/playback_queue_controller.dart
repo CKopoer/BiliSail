@@ -10,6 +10,7 @@ import '../../profile/application/profile_controller.dart';
 import '../../feed/application/home_repository_provider.dart';
 import '../../feed/application/favorite_playback_queue.dart';
 import '../../feed/domain/home_repository.dart';
+import '../domain/video_queue_order.dart';
 import '../domain/watch_later_queue.dart';
 import 'watch_later_queue_registry.dart';
 
@@ -92,13 +93,19 @@ class PlaybackQueueController extends Notifier<PlaybackQueueState> {
     return _request(queue.pages.first.page - 1, current, -1);
   }
 
-  Future<void> prepareAdjacent(VideoId current, int direction) async {
+  Future<void> prepareAdjacent(
+    VideoId current,
+    int step, {
+    VideoQueueSequence sequence = VideoQueueSequence.sequential,
+  }) async {
+    final direction = step * sequence.pageDirection;
     final pending = _pending;
     if (pending != null) await pending;
     if (!ref.mounted) return;
     var queue = state.queue;
     if (queue == null) return;
     if (queue.indexOf(current) < 0) {
+      if (sequence.adjacent(queue, current, step) != null) return;
       final page = queue.pageOf(current);
       if (page == null) return;
       await _request(page, current, direction, replace: true);
@@ -106,7 +113,9 @@ class PlaybackQueueController extends Notifier<PlaybackQueueState> {
     }
     for (var attempt = 0; attempt < 3 && ref.mounted; attempt++) {
       queue = state.queue;
-      if (queue == null || queue.adjacent(current, direction) != null) return;
+      if (queue == null || sequence.adjacent(queue, current, step) != null) {
+        return;
+      }
       if (!queue.hasPageInDirection(direction)) return;
       await (direction > 0 ? loadMore(current) : loadPrevious(current));
       if (!ref.mounted || state.message != null) return;
