@@ -33,6 +33,7 @@
 | [点播提前截断错误恢复](validation/prefetch-read-error-coverage-2026-11-15.md) | 提前读断分类遗漏、TLS／分片错误审查、统一恢复入口及缓存耗尽前回归 |
 | [桌面滚轮动画与参数](validation/scroll-animation-switch-2026-11-15.md) | 弹簧／Chromium／多平台平滑、曲线与倍率、设置持久化、嵌套与标签状态及未构建边界 |
 | [密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md) | App 双凭据、真实 -105／fullpage 验证、注册刷新与取消、推荐设置提示移除 |
+| [App 登录凭据自动续期](validation/app-session-refresh-2026-12-12.md) | Android Passport 授权检查、凭据轮换、旧授权确认、失败恢复与升级兼容 |
 | [Windows 有声停帧](validation/windows-video-freeze-2026-11-15.md) | 硬解 warning、音频进度掩盖视频故障、整对有界恢复及原生故障注入边界 |
 | [Android 缓冲与重加载排查](validation/android-rebuffer-reload-2026-11-15.md) | 小米 Android 16 日志、真实缓存暂停与充足缓存时重开、静默探测／回退缓存边界及归因限制 |
 | [全平台 WebView 与 Linux 登录](validation/webview-all-linux-2026-11-14.md) | webview_all 迁移、私有 Cookie、Linux 原生与 helper 打包验证 |

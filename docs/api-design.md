@@ -1,5 +1,7 @@
 # API、鉴权与数据边界
 
+2026-12-12 接入 [App 登录凭据自动续期](validation/app-session-refresh-2026-12-12.md)。统一会话按 Passport 授权检查结果轮换 App 凭据与 Web Cookie，保留同账号 epoch。仅 Cookie 的旧会话继续沿用原有路径。
+
 2026-12-05 密码登录、短信登录和安全中心二次验证后的授权码交换统一使用 App 推荐的 Android 手机版身份。扫码继续使用专用扫码签名。升级时照常恢复已保存的 Cookie 和 App 凭据，新身份在下次主动使用密码或短信登录时生效。详见[密码／短信登录端点登记](validation/password-sms-app-login-2026-11-15.md#端点登记)。
 
 2026-11-28 App 首页推荐、统一扫码登录和推荐上报使用 Android 手机版 9.21.0（build 9210300）。GET `app.bilibili.com/x/v2/feed/index` 发送 `mobi_app=android`、`device=phone`。`column` 可选 1、2、3、4，自 2026-12-09 起默认使用 4。切换请求列数时从首屏重新加载。切换显示比例时沿用当前列表与服务端首卡游标。详见[手机版推荐封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
@@ -146,6 +148,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | --- | --- | --- | --- |
 | 扫码登录 M0/M2 | `/x/passport-login/web/qrcode/generate`、`/poll` | U `Models/Requests/Api/AccountApi.cs` | AuthClient；Web 二维码与 Set-Cookie，取消/过期/确认 |
 | 密码/短信登录 | `/x/passport-login/oauth2/login`、`/x/passport-login/login/sms` | PiliPlus 登录协议 | App Passport 返回双凭据，由 SessionRepository 验证账号并安全保存。见[端点登记](validation/password-sms-app-login-2026-11-15.md#端点登记) |
+| App 登录续期 | `passport.bilibili.com/x/passport-login/` 下 GET `oauth2/info`、`timestamp`，POST `oauth2/refresh_token`、`confirm/refresh` | Android 9.22.0 的 BiliAuthService 和 callVerifyToken | Android 手机版签名，JSON，无分页，读最多两次，写单次。见[端点登记](validation/app-session-refresh-2026-12-12.md#端点登记) |
 | 统一 Web/App 扫码登录 | `passport.bilibili.com` POST `/x/passport-tv-login/qrcode/auth_code`、`/poll` | [扫码端点和 Android 密钥配对](https://github.com/Goooler/bilibili-API-collect/blob/c8bb8c9df0992e0db9e2ba2f26b3ec45e96795db/docs/login/login_action/QR.md#appkey-可用列表) | 申请与轮询均用手机版扫码签名和同一 buvid。确认后校验 token 的 MID 与 Web Cookie 的 nav 身份，一起保存。 |
 | 会话与 WBI M0/M2 | `/x/web-interface/nav`、cookie info/refresh/confirm | K `BiliKernel.Abstractions/Bili/BiliApis.cs`、Core Authenticator；U AccountApi | SessionStore；刷新要取得所需 refresh 数据，缺失则重新登录 |
 | 推荐 | Web `/x/web-interface/index/top/feed/rcmd`；桌面端 `/x/web-interface/wbi/index/top/feed/rcmd`；App `app.bilibili.com` GET `/x/v2/feed/index` | K VideoDiscoveryClient；PiliPlus `lib/http/video.dart`、[PR #3463](https://github.com/bggRGjQaUbCoE/PiliPlus/pull/3463) | Web/桌面端为 `api.bilibili.com` GET、可选 Web Cookie、WBI 签名；桌面端 `plat=1`、`feed_version=V1`、`ps=30`、`fresh_type=0/3/4`，从 0 开始的独立采样序号；App 签名、稳定 buvid、可选 access_key，idx 从 0 开始、首请求 pull=true；25 秒总 deadline、读最多三次、2 MiB/100 卡片、双空页预算；失败页显式重试复用采样序号，不重放反馈写入 |
@@ -280,7 +283,7 @@ QR 轮询按服务端状态和间隔执行，只有一个活跃轮询；关闭�
 
 Cookie 由 domain/path/secure/expiry 规则的 CookieStore 维护，持久化整个必要的作用域信息，不能只保存 `name=value` 字符串。接收 Set-Cookie 时检查来源域，限制跳转后的凭据发送；账号 Cookie 不发送到任意 CDN、字幕外链或外部浏览器。
 
-会话刷新使用单飞：同一账号并发请求共享一次刷新，成功后仅按策略重放可安全重试的读请求。禁止每个 401 单独刷新；Bilibili 的业务码也可能表示失效，应经端点映射识别。密码与短信登录按需完成极验及绑定手机号二次验证。登录流程中的 WebView 仅用于验证码，不导入网页 Cookie。应用不保存密码，不自动重放登录或短信发送请求。详见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。
+同一账号的并发检查共享一次刷新。触发检查的业务请求直接返回原结果，不自动重放。Passport 授权检查返回 61000 时停用对应 App 凭据，独立有效的 Web 登录继续保留。密码与短信登录按需完成极验及绑定手机号二次验证。登录流程中的 WebView 仅用于验证码，不导入网页 Cookie。应用不保存密码，不自动重放登录或短信发送请求。详见[密码／短信 App 登录](validation/password-sms-app-login-2026-11-15.md)。
 
 退出流程：递增 epoch → 取消账号请求/QR/WS/上报 → 停止依赖该账号的播放和下载 → 清理内存凭据与安全存储 → 清理私有缓存 → 进入 guest。离线文件单独询问用户是否删除，不能让普通退出自动破坏文件。
 

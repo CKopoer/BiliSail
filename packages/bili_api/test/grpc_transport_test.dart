@@ -255,13 +255,16 @@ void main() {
     late BiliApiClient api;
     late MessageClient messages;
     late ApiGrpcIdentity? identity;
+    final rejected = <String>[];
     setUp(() {
+      rejected.clear();
       epoch = _Epoch();
       transport = _Transport();
       identity = _identity();
       web = Transport();
       api = BiliApiClient(
         grpcIdentity: () => identity,
+        onGrpcAuthenticationFailure: rejected.add,
         grpcTransport: transport,
         transport: web,
         sessionProvider: epoch,
@@ -338,6 +341,7 @@ void main() {
           messages.thread('43', 1),
           _failure(ApiFailureCategory.authentication),
         );
+        expect(rejected, ['app-fixture']);
         expect(transport.calls, 2);
       },
     );

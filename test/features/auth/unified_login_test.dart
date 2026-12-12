@@ -54,6 +54,7 @@ void main() {
       database: database,
       credentials: _Secure(),
       sessionCredentials: session,
+      onAuthorizationRejected: session.appAuthorizationRejected,
       accountScope: () => session.accountScope,
       accountChanges: session.changes,
     );
@@ -411,6 +412,20 @@ void main() {
       isFalse,
     );
   });
+  test(
+    'only a rejection of the current feed grant triggers Passport',
+    () async {
+      await session.signIn();
+      final original = session.appCredentials;
+      await identity.invalidateAuthorization(rejectedToken: 'previous-grant');
+      expect(transport.paths, isNot(contains('/x/passport-login/oauth2/info')));
+      await identity.invalidateAuthorization(rejectedToken: 'fixture-app');
+      await session.checkAppSession();
+      expect(transport.paths.last, '/x/passport-login/oauth2/info');
+      expect(session.appCredentials, same(original));
+      expect(session.current.appSessionAvailable, isTrue);
+    },
+  );
   test('unified secure snapshot restores both identities', () async {
     await session.signIn();
     final saved = secure.value;
@@ -441,9 +456,13 @@ void main() {
       expect((await identity.requestIdentity()).accessToken, 'fixture-old-app');
       expect(session.appCredentials?.refreshToken, 'fixture-old-refresh');
       expect(session.appCredentials?.buvid, _device);
+      await session.checkAppSession();
       expect(secure.value, saved);
       expect(secure.writes, 0);
-      expect(transport.paths, ['/x/web-interface/nav']);
+      expect(transport.paths, [
+        '/x/web-interface/nav',
+        '/x/passport-login/oauth2/info',
+      ]);
     },
   );
   test(
@@ -638,6 +657,9 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     paths.add(uri.path);
+    if (uri.path == '/x/passport-login/oauth2/info') {
+      return response({'mid': 42, 'refresh': false});
+    }
     if (uri.path == '/x/passport-login/web/key') {
       final key = ASN1Sequence(
         elements: [

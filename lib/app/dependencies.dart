@@ -192,6 +192,7 @@ class AppDependencies {
     accountScope: () => session.accountScope,
     accountChanges: session.changes,
     sessionCredentials: session,
+    onAuthorizationRejected: session.appAuthorizationRejected,
   );
   final SqliteLibraryRepository library;
   final ApiPlaybackRepository _playbackRepository;
@@ -288,6 +289,8 @@ class AppDependencies {
     );
     late final SessionRepository session;
     final api = BiliApiClient(
+      onGrpcAuthenticationFailure: (token) =>
+          session.appAuthorizationRejected(token),
       grpcIdentity: () {
         final app = session.appCredentials;
         if (app == null ||

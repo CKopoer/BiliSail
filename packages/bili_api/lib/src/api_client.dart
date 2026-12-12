@@ -50,6 +50,7 @@ final class BiliApiClient {
     ApiTransport? transport,
     ApiGrpcTransport? grpcTransport,
     ApiGrpcIdentity? Function()? grpcIdentity,
+    void Function(String accessToken)? onGrpcAuthenticationFailure,
     ApiSessionProvider? sessionProvider,
     ApiCookieJar? cookieJar,
     this.onCookiesChanged,
@@ -68,7 +69,13 @@ final class BiliApiClient {
        _clock = clock ?? DateTime.now,
        _danmakuDecoder = danmakuDecoder ?? _decodeInIsolate,
        _pgcSeasonDecoder = pgcSeasonDecoder ?? _decodePgcInIsolate {
-    _grpc = GrpcClient(grpcIdentity, grpcTransport, _clock, _riskControl);
+    _grpc = GrpcClient(
+      grpcIdentity,
+      grpcTransport,
+      _clock,
+      _riskControl,
+      onAuthenticationFailure: onGrpcAuthenticationFailure,
+    );
   }
 
   final ApiTransport _transport;
@@ -376,10 +383,18 @@ final class BiliApiClient {
       '/x/passport-tv-login/qrcode/poll',
     };
     final passport = passportPaths.contains(path);
+    final sessionRead =
+        path == '/x/passport-login/oauth2/info' ||
+        path == '/x/passport-login/timestamp';
+    final sessionWrite =
+        path == '/x/passport-login/oauth2/refresh_token' ||
+        path == '/x/passport-login/confirm/refresh';
+    final session = sessionRead || sessionWrite;
     final coin = path == '/x/v2/view/coin/add';
     final heartbeat = path == '/x/report/heartbeat/mobile';
     final history = path == '/x/v2/history/report';
     if (!passport &&
+        !session &&
         !coin &&
         !heartbeat &&
         !history &&
@@ -436,7 +451,7 @@ final class BiliApiClient {
         ),
     };
     final uri = Uri.https(
-      passport
+      passport || session
           ? 'passport.bilibili.com'
           : heartbeat || history
           ? 'api.bilibili.com'
@@ -445,7 +460,7 @@ final class BiliApiClient {
     );
     _riskControl.check(uri, endpoint, epoch, _clock());
     ApiHttpResponse response;
-    if (passport || coin || heartbeat || history) {
+    if (passport || sessionWrite || coin || heartbeat || history) {
       final transport = _transport;
       if (transport is! ApiFormTransport) {
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
@@ -471,7 +486,11 @@ final class BiliApiClient {
         headers,
         active,
         epoch,
-        maxAttempts: feedback ? 1 : 3,
+        maxAttempts: feedback
+            ? 1
+            : sessionRead
+            ? 2
+            : 3,
         readOnly: !feedback,
         maxBytes: 2 * 1024 * 1024,
       );

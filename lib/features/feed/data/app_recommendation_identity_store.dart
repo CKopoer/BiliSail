@@ -18,6 +18,7 @@ final class AppRecommendationIdentityStore
     required this.accountScope,
     required Stream<AuthState> accountChanges,
     this.sessionCredentials,
+    this.onAuthorizationRejected,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
     _subscription = accountChanges.listen((state) {
@@ -49,6 +50,7 @@ final class AppRecommendationIdentityStore
   final CredentialStore credentials;
   final String Function() accountScope;
   final AppSessionCredentialsPort? sessionCredentials;
+  final void Function(String accessToken)? onAuthorizationRejected;
   final DateTime Function() _clock;
   late final StreamSubscription<AuthState> _subscription;
   final _changes = StreamController<int>.broadcast();
@@ -239,9 +241,14 @@ final class AppRecommendationIdentityStore
 
   @override
   Future<void> randomizeBuvid() => setBuvid(_generate());
-  Future<void> invalidateAuthorization() async {
+  Future<void> invalidateAuthorization({String? rejectedToken}) async {
     final current = sessionCredentials?.appCredentials;
     if (current != null) {
+      if (rejectedToken != null && current.accessToken != rejectedToken) return;
+      if (onAuthorizationRejected case final verify?) {
+        verify(current.accessToken);
+        return;
+      }
       await sessionCredentials?.invalidateAppCredentials(current);
       return;
     }

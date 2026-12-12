@@ -356,6 +356,8 @@ class _AccountProfileBar extends StatelessWidget {
                   ],
                 ],
               ),
+              if (auth.message case final message? when signedIn)
+                Text(message, style: theme.textTheme.bodySmall),
               if (signedIn && !wide) ...[
                 const SizedBox(height: 4),
                 Wrap(

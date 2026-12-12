@@ -454,6 +454,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     );
     _router.routeInformationProvider.addListener(_routeChanged);
     _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(widget.dependencies.session.checkAppSession()),
       onExitRequested: () async {
         await widget.dependencies.close();
         return AppExitResponse.exit;

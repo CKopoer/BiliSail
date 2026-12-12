@@ -11,12 +11,18 @@ import 'transport.dart';
 /// A missing credential is resolved before the request. Once a method has
 /// been selected, all outcomes (including transport errors) are terminal.
 final class GrpcClient {
-  GrpcClient(this.identity, ApiGrpcTransport? transport, this.clock, this.risk)
-    : _transport = transport ?? Http2GrpcTransport();
+  GrpcClient(
+    this.identity,
+    ApiGrpcTransport? transport,
+    this.clock,
+    this.risk, {
+    this.onAuthenticationFailure,
+  }) : _transport = transport ?? Http2GrpcTransport();
   final ApiGrpcIdentity? Function()? identity;
   final ApiGrpcTransport _transport;
   final DateTime Function() clock;
   final ApiRiskControl risk;
+  final void Function(String accessToken)? onAuthenticationFailure;
   final _active = <ApiCancellation>{};
   bool _closed = false;
 
@@ -131,8 +137,11 @@ final class GrpcClient {
       ]).timeout(deadline.difference(clock()));
     } on TimeoutException {
       throw ApiFailure(ApiFailureCategory.timeout, endpoint);
-    } on ApiFailure {
+    } on ApiFailure catch (failure) {
       check();
+      if (failure.category == ApiFailureCategory.authentication) {
+        onAuthenticationFailure?.call(account.accessToken);
+      }
       rethrow;
     } on FormatException {
       check();

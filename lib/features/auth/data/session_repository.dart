@@ -11,6 +11,8 @@ import '../domain/auth_repository.dart';
 import '../domain/app_session_credentials.dart';
 import '../domain/password_sms_auth_repository.dart';
 
+part 'app_session_refresh.dart';
+
 class SessionRepository
     implements AppSessionCredentialsPort, PasswordSmsAuthRepository {
   SessionRepository({
@@ -36,6 +38,17 @@ class SessionRepository
   late final String _fallbackDevice =
       'XY${List.generate(35, (_) => Random.secure().nextInt(16).toRadixString(16)).join()}';
   AppSessionCredentials? _appCredentials;
+  late final _renewal = _AppSessionRefresh(this);
+
+  /// Foreground resumes and the scheduled check share the same budget.
+  Future<void> checkAppSession() => _renewal.check();
+
+  void appAuthorizationRejected(String accessToken) {
+    final current = appCredentials;
+    if (current == null || current.accessToken != accessToken) return;
+    unawaited(_renewal.check(rejected: true));
+  }
+
   @override
   AppSessionCredentials? get appCredentials =>
       _current.isSignedIn ? _appCredentials : null;
@@ -142,21 +155,7 @@ class SessionRepository
             maskedPhone: flow.maskedPhone,
           );
         case ApiAppLoginSuccess(:final credentials, :final cookies):
-          flow.client.cookieJar.restoreFromSecureStorage({
-            'version': 1,
-            'cookies': [
-              for (final cookie in cookies)
-                {
-                  'name': cookie.name,
-                  'value': cookie.value,
-                  'domain': cookie.domain,
-                  'path': cookie.path,
-                  'hostOnly': false,
-                  'secure': cookie.secure,
-                  'expiresUtc': cookie.expires?.toUtc().toIso8601String(),
-                },
-            ],
-          });
+          _installCookies(flow.client, cookies);
           await _completeLogin(
             flow.client,
             context,
@@ -376,12 +375,15 @@ class SessionRepository
   @override
   Future<void> restore() async {
     final generation = ++_generation;
+    _renewal.reset();
     requests.advanceSession();
     api.cookieJar.clear();
     _appCredentials = null;
     _scope = 'guest';
     _emit(const AuthState(status: AuthStatus.restoring));
     try {
+      await _credentialQueue;
+      if (generation != _generation) return;
       final saved = await credentials.read();
       if (generation != _generation) return;
       if (saved == null) {
@@ -397,6 +399,7 @@ class SessionRepository
       }
       api.cookieJar.restoreFromSecureStorage(
         decoded['cookies'] as Map<String, Object?>,
+        now: _clock(),
       );
       final app = decoded['app'];
       if (app != null) {
@@ -416,6 +419,7 @@ class SessionRepository
                     (app['refreshToken'] as String).length > 4096))) {
           throw const FormatException('Invalid App session');
         }
+        _renewal.pending = app['refreshPending'] == true;
         _appCredentials = AppSessionCredentials(
           mid: app['mid'] as String,
           accessToken: app['accessToken'] as String,
@@ -449,8 +453,10 @@ class SessionRepository
             mid: nav.mid,
             isVip: nav.isVip,
             appSessionAvailable: _hasApp,
+            message: _renewal.warning,
           ),
         );
+        unawaited(checkAppSession());
       } on AppFailure catch (error) {
         if (generation != _generation) return;
         if (error.kind == AppFailureKind.authentication) {
@@ -474,6 +480,7 @@ class SessionRepository
               appSessionAvailable: _hasApp,
             ),
           );
+          _renewal.schedule(retry: true);
           return;
         }
         api.cookieJar.clear();
@@ -541,21 +548,7 @@ class SessionRepository
                 'unified_login',
               );
             }
-            client.cookieJar.restoreFromSecureStorage({
-              'version': 1,
-              'cookies': [
-                for (final cookie in result.cookies)
-                  {
-                    'name': cookie.name,
-                    'value': cookie.value,
-                    'domain': cookie.domain,
-                    'path': cookie.path,
-                    'hostOnly': false,
-                    'secure': cookie.secure,
-                    'expiresUtc': cookie.expires?.toUtc().toIso8601String(),
-                  },
-              ],
-            });
+            _installCookies(client, result.cookies);
             await _completeLogin(
               client,
               context,
@@ -595,6 +588,24 @@ class SessionRepository
       client.close();
       if (generation == _generation) _loginCancellation = null;
     }
+  }
+
+  void _installCookies(BiliApiClient client, List<ApiLoginCookie> cookies) {
+    client.cookieJar.restoreFromSecureStorage({
+      'version': 1,
+      'cookies': [
+        for (final cookie in cookies)
+          {
+            'name': cookie.name,
+            'value': cookie.value,
+            'domain': cookie.domain,
+            'path': cookie.path,
+            'hostOnly': false,
+            'secure': cookie.secure,
+            'expiresUtc': cookie.expires?.toUtc().toIso8601String(),
+          },
+      ],
+    }, now: _clock());
   }
 
   Future<void> _completeLogin(
@@ -645,15 +656,11 @@ class SessionRepository
 
       if (generation != _generation) return;
       try {
-        await credentials.write(
-          jsonEncode({
-            'version': 2,
-            'mid': nav.mid,
-            'name': nav.name,
-            'avatarUrl': nav.avatarUrl?.toString(),
-            'cookies': snapshot,
-            'app': _appSnapshot(appCredentials),
-          }),
+        await _writeSession(
+          appCredentials,
+          name: nav.name,
+          avatar: nav.avatarUrl,
+          cookies: snapshot,
         );
         if (generation != _generation) {
           await rollback();
@@ -665,8 +672,9 @@ class SessionRepository
           await rollback();
           return;
         }
-        api.cookieJar.restoreFromSecureStorage(snapshot);
+        api.cookieJar.restoreFromSecureStorage(snapshot, now: _clock());
         _scope = 'user:${nav.mid}';
+        _renewal.reset();
         _appCredentials = appCredentials;
         _emit(
           AuthState(
@@ -678,6 +686,7 @@ class SessionRepository
             appSessionAvailable: _hasApp,
           ),
         );
+        _renewal.schedule();
       } catch (_) {
         // A storage implementation may fail after a partial secure write.
         if (generation == _generation) {
@@ -692,18 +701,44 @@ class SessionRepository
     });
   }
 
-  Map<String, Object?> _appSnapshot(AppSessionCredentials value) => {
-    'mid': value.mid,
-    'accessToken': value.accessToken,
-    'refreshToken': value.refreshToken,
-    'expiresAtMillis': value.expiresAt.millisecondsSinceEpoch,
-    'buvid': value.buvid,
-    'invalid': value.invalid,
-  };
+  Future<void> _writeSession(
+    AppSessionCredentials value, {
+    required String? name,
+    required Uri? avatar,
+    required Map<String, Object?> cookies,
+    bool refreshPending = false,
+  }) async {
+    final snapshot = jsonEncode({
+      'version': 2,
+      'mid': value.mid,
+      'name': name,
+      'avatarUrl': avatar?.toString(),
+      'cookies': cookies,
+      'app': {
+        'mid': value.mid,
+        'accessToken': value.accessToken,
+        'refreshToken': value.refreshToken,
+        'expiresAtMillis': value.expiresAt.millisecondsSinceEpoch,
+        'buvid': value.buvid,
+        'invalid': value.invalid,
+        if (refreshPending) 'refreshPending': true,
+      },
+    });
+    try {
+      await credentials.write(snapshot);
+    } catch (_) {
+      // Secure storage exceptions may include platform-specific details.
+      throw const ApiFailure(
+        ApiFailureCategory.unavailable,
+        'app_token_storage',
+      );
+    }
+  }
 
   @override
   Future<void> invalidateAppCredentials(AppSessionCredentials expected) async {
     if (!identical(_appCredentials, expected)) return;
+    _renewal.reset();
     final invalid = AppSessionCredentials(
       mid: expected.mid,
       accessToken: expected.accessToken,
@@ -721,6 +756,7 @@ class SessionRepository
         userName: _current.userName,
         avatarUrl: _current.avatarUrl,
         isVip: _current.isVip,
+        message: _renewal.warning,
       ),
     );
     await _credentialOperation(() async {
@@ -729,15 +765,11 @@ class SessionRepository
           !_current.isSignedIn) {
         return;
       }
-      await credentials.write(
-        jsonEncode({
-          'version': 2,
-          'mid': _current.mid,
-          'name': _current.userName,
-          'avatarUrl': _current.avatarUrl?.toString(),
-          'cookies': api.cookieJar.exportForSecureStorage(),
-          'app': _appSnapshot(invalid),
-        }),
+      await _writeSession(
+        invalid,
+        name: _current.userName,
+        avatar: _current.avatarUrl,
+        cookies: api.cookieJar.exportForSecureStorage(),
       );
     });
   }
@@ -754,6 +786,7 @@ class SessionRepository
 
   @override
   Future<void> signOut() async {
+    _renewal.reset();
     cancelSignIn();
     requests.advanceSession();
     final oldScope = _scope;
@@ -779,6 +812,7 @@ class SessionRepository
 
   Future<void> dispose() async {
     _disposed = true;
+    _renewal.reset();
     cancelSignIn();
     await _credentialQueue;
     await _changes.close();

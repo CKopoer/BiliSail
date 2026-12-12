@@ -2,6 +2,8 @@
 
 全平台（含 Android TV）已移除“官网登录”和从网页登录页导入 Cookie 的流程。保留扫码、密码和短信登录，极验仍使用独立 WebView，绑定手机号二次验证继续可用。已有仅含 Cookie 的安全快照仍可恢复，不自动兑换 App token。下文按日期保留历次方案。
 
+2026-12-12 起，有刷新凭据的统一会话在启动恢复、定时或鉴权失败时检查 Passport 授权。服务端要求刷新时，先在隔离客户端校验新 Cookie 和账号，成对安全保存后再确认旧授权。详见 [App 登录凭据自动续期](validation/app-session-refresh-2026-12-12.md)。
+
 日期：2026-10-28。取代 App 推荐的独立扫码授权，由既有 SessionRepository 统一拥有 Cookie、App token 和登录提交。
 
 2026-11-28 普通扫码的申请和轮询都发送 `platform=android`、`mobi_app=android` 和同一 buvid，使用手机版扫码 appkey。确认后取得的 token 可用于手机版推荐签名。SessionRepository 核对 Cookie 和 token 的账号后继续成对保存。密码和短信仍使用各自的 Passport 流程。[扫码端点与 appkey 配对说明](https://github.com/Goooler/bilibili-API-collect/blob/c8bb8c9df0992e0db9e2ba2f26b3ec45e96795db/docs/login/login_action/QR.md#appkey-可用列表)

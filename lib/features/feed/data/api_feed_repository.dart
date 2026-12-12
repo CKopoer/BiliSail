@@ -245,7 +245,9 @@ class ApiFeedRepository
       if (failure.category == ApiFailureCategory.authentication &&
           identity.accessToken != null &&
           identity.revision == store.revision) {
-        await store.invalidateAuthorization();
+        await store.invalidateAuthorization(
+          rejectedToken: identity.accessToken,
+        );
       }
       rethrow;
     }
@@ -290,7 +292,9 @@ class ApiFeedRepository
       if (failure.category == ApiFailureCategory.authentication &&
           identity.accessToken != null &&
           identity.revision == store.revision) {
-        await store.invalidateAuthorization();
+        await store.invalidateAuthorization(
+          rejectedToken: identity.accessToken,
+        );
       }
       rethrow;
     }

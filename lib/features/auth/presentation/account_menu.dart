@@ -140,6 +140,8 @@ class AccountMenu extends ConsumerWidget {
                                 color: theme.colorScheme.primary,
                               ),
                             ),
+                            if (auth.message case final message?)
+                              Text(message, style: theme.textTheme.bodySmall),
                             if (data?.vipLabel case final label?
                                 when label.isNotEmpty)
                               Padding(
