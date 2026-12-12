@@ -402,11 +402,11 @@ ${script.replace(/^          /gm, '')}`);
       GITHUB_REPOSITORY: 'CKopoer/BiliSail', GITHUB_RUN_ID: '1234', GH_TOKEN: 'fixture-token',
       RELEASE_BUNDLE_ID: '4321', RELEASE_BUNDLE_DIGEST: bundleHash, ...environment },
   });
-  return { directory, assetsDirectory, expected, bundleName, bundle, bundleHash, run };
+  return { directory, assetsDirectory, expected, bundleName, bundle, run };
 }
 
-test('draft uploads packages, the original release bundle and their checksums', async (t) => {
-  const { directory, assetsDirectory, expected, bundleName, bundle, bundleHash, run } = await prepareDraft(t);
+test('draft uploads packages and the original release bundle without separate checksums', async (t) => {
+  const { directory, assetsDirectory, expected, bundleName, bundle, run } = await prepareDraft(t);
   await run();
 
   const args = JSON.parse((await readFile(path.join(directory, 'gh-arguments.json'), 'utf8')).replace(/^\uFEFF/, ''));
@@ -415,18 +415,17 @@ test('draft uploads packages, the original release bundle and their checksums', 
     'windows-x64.cer', 'windows-arm64.msix', 'windows-arm64.msi', 'windows-arm64.exe',
     'windows-arm64.cer', 'macos-arm64.dmg', 'macos-x64.dmg', 'ios-arm64-unsigned.ipa',
     'linux-x64.AppImage', 'linux-x64.flatpak', 'linux-x64.deb', 'android-armv7.apk'].map((suffix) => `BiliSail-${version}-${suffix}`);
-  const attachments = [...packages.flatMap((name) => [name, name + '.sha256']),
-    bundleName, bundleName + '.sha256', 'THIRD_PARTY_NOTICES.md'];
+  const attachments = [...packages, bundleName, 'THIRD_PARTY_NOTICES.md'];
   assert.deepEqual(args.slice(3, args.indexOf('--repo')).map((file) => path.basename(file)).sort(), attachments.sort());
   assert.ok(args.includes('--draft'));
   assert.ok(args.includes('--prerelease'));
   assert.deepEqual(await readFile(path.join(directory, bundleName)), bundle);
-  assert.equal((await readFile(path.join(directory, bundleName + '.sha256'), 'utf8')).replace(/^\uFEFF/, '').trim(),
-    `${bundleHash}  ${bundleName}`);
+  await assert.rejects(readFile(path.join(directory, bundleName + '.sha256')), { code: 'ENOENT' });
   const notes = await readFile(path.join(directory, 'release-notes.md'), 'utf8');
   assert.ok(notes.includes('[Actions 构建记录](https://github.com/CKopoer/BiliSail/actions/runs/1234)'));
   assert.ok(!notes.includes('见 build-info.json'));
   assert.ok(notes.includes('release-bundle.zip'));
+  assert.ok(!notes.includes('包旁附 SHA-256 校验文件'));
   assert.ok(notes.includes(`sudo apt install ./BiliSail-${version}-linux-x64.deb`));
   await verifyReleaseAssets({ ...expected, directory: assetsDirectory });
 });
@@ -436,8 +435,7 @@ test('draft includes the release bundle when only one platform is selected', asy
   await run();
   const args = JSON.parse((await readFile(path.join(directory, 'gh-arguments.json'), 'utf8')).replace(/^\uFEFF/, ''));
   assert.deepEqual(args.slice(3, args.indexOf('--repo')).map((file) => path.basename(file)).sort(),
-    [`BiliSail-${version}-android-arm64.apk`, `BiliSail-${version}-android-arm64.apk.sha256`,
-      bundleName, bundleName + '.sha256', 'THIRD_PARTY_NOTICES.md'].sort());
+    [`BiliSail-${version}-android-arm64.apk`, bundleName, 'THIRD_PARTY_NOTICES.md'].sort());
 });
 
 test('bundle download or checksum failure stops draft creation', async (t) => {
