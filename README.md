@@ -27,15 +27,18 @@
 
 ---
 
-BiliSail（哔帆）支持视频、影视、直播和课程播放，提供双／多标签浏览、原生播放、弹幕、云端观看历史与本地续播，以及下载队列和离线播放。晴湾界面采用桌面分组侧栏与窄屏四项底部导航，结合自适应网格、视频卡片悬停预览、播放详情分栏和可配置快捷键。
+BiliSail（哔帆）支持视频、影视、直播和课程播放，提供原生播放器、弹幕、云端观看历史、本地续播和离线下载。你可以选择单标签、双标签或多标签浏览。晴湾界面支持侧栏和底部导航，视频网格与播放详情布局会随窗口宽度调整。
 
 ## 功能亮点
 
 - **发现内容**　浏览推荐、热门、分区和关注动态，在精选中滑动切换视频，也可以搜索视频、番剧、直播和 UP 主。
-- **播放与投屏**　观看视频、番剧、影视、直播和课程，可调整画质、倍速和弹幕样式。视频、影视和直播支持 DLNA 投屏。
-- **下载与离线**　批量下载分 P 或剧集，支持断点续传，可保存为 MP4、MKV 或音视频分轨，离线播放时可以加载已保存的弹幕和字幕。
-- **续播与互动**　登录后可查看云端观看历史、收藏和稍后再看，接着上次进度播放，也能参与评论、点赞和投币。
-- **桌面与移动端布局**　桌面采用侧栏和自适应网格，手机采用底部导航。支持单／双／多标签导航和自定义桌面快捷键。
+- **播放与连播**　调整画质、倍速、字幕和弹幕样式。稍后再看、收藏夹和 UP 主投稿列表支持顺序或倒序连播。
+- **投屏与遥控**　将视频、影视和直播投到同一局域网内的 DLNA 设备。点播时可在哔帆里拖动进度条、切换画质和选集，具体功能取决于接收设备。iOS 暂不支持投屏。
+- **下载与离线**　批量下载视频、分 P 或剧集，支持断点续传，可保存为 MP4、MKV 或音视频分轨。下载的视频按合集归类，番剧按季归类，离线时也能看已保存的字幕和弹幕。
+- **账号与互动**　可用扫码、密码或短信登录，查看云端历史、收藏、稍后再看和私信，也能发表评论、点赞和投币。
+- **桌面操作**　鼠标悬停预览视频，自定义播放快捷键。在 Windows 和 macOS 上使用双标签模式时，可在独立窗口播放，同时继续浏览。
+
+主分支已加入随机连播、自定义播放标签数量上限和 Android TV 遥控器操作。下载前请查看对应版本的[发布说明](https://github.com/CKopoer/BiliSail/releases)确认支持情况。
 
 ## 界面预览
 
@@ -66,13 +69,15 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供双／
 | Linux x64 | [Flatpak](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.flatpak) / [AppImage](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B0/BiliSail-1.3.3%2B0-linux-x64.AppImage) / DEB：暂未提供 |
 <!-- release-downloads:end -->
 
-Android 手机和电视按系统支持的 ABI 选包。支持 `arm64-v8a` 时优先选 arm64，仅支持 `armeabi-v7a` 时选 ARMv7。电视适配仍在验证中，建议使用 Android 9 或更高版本。旧版系统可能缺少播放器所需的 Vulkan 符号，具体进度见[电视验收表](docs/android-tv/08-checklist.md)。
-
-使用测试签名的 Windows 安装包前，请先信任随包提供的证书。iOS 的 IPA 需自行签名。[Windows 安装说明](docs/validation/ci-cd.md#windows-msix-签名与安装) · [macOS 安装说明](docs/validation/ci-cd.md#macos-dmg-安装)
+- **Android**　手机、平板和电视共用 APK。系统支持 `arm64-v8a` 时优先选 arm64，仅支持 `armeabi-v7a` 时选 ARMv7。
+- **Android TV**　电视适配仍在[验证中](docs/android-tv/08-checklist.md)。建议使用 Android 9 或更高版本，部分旧系统可能缺少播放器所需的 Vulkan 符号。支持电视模式的版本可在「设置 → 外观 → 界面模式」中手动切换。
+- **Windows**　EXE、MSI、MSIX 任选其一。使用测试签名的安装包时，请按[安装说明](docs/validation/ci-cd.md#windows-msix-签名与安装)核对并信任随包提供的证书。
+- **macOS 与 iOS**　Mac 请按芯片选择相应的 DMG，详见 [macOS 安装说明](docs/validation/ci-cd.md#macos-dmg-安装)。iPhone 和 iPad 的 IPA 需自行签名。
+- **Linux**　各格式的安装命令和运行依赖见 [Linux 安装说明](docs/validation/ios-linux.md#linux)。
 
 ## 参与贡献
 
-欢迎通过 [Issues](https://github.com/CKopoer/BiliSail/issues) 反馈问题和建议，也欢迎提交 [Pull Requests](https://github.com/CKopoer/BiliSail/pulls)。
+欢迎通过 [Issues](https://github.com/CKopoer/BiliSail/issues) 反馈问题和建议。提交 [Pull Requests](https://github.com/CKopoer/BiliSail/pulls) 前，可参阅[开发约定](AGENTS.md)了解项目结构和检查方法。
 
 ## 使用声明
 
