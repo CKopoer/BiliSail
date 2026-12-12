@@ -81,14 +81,14 @@ double danmakuAreaForPlatform(TargetPlatform platform) =>
 
 double get defaultDanmakuArea => danmakuAreaForPlatform(defaultTargetPlatform);
 
-double danmakuFontScaleForPlatform(TargetPlatform platform) =>
-    switch (platform) {
-      TargetPlatform.android => .6,
-      TargetPlatform.windows ||
-      TargetPlatform.macOS ||
-      TargetPlatform.linux => .8,
-      _ => 1.0,
-    };
+double danmakuFontScaleForPlatform(
+  TargetPlatform platform, {
+  bool television = false,
+}) => switch (platform) {
+  TargetPlatform.android => television ? .85 : .6,
+  TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => .8,
+  _ => 1.0,
+};
 
 double get defaultDanmakuFontScale =>
     danmakuFontScaleForPlatform(defaultTargetPlatform);

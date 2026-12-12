@@ -14,6 +14,73 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final detected in [true, false]) {
+    test(
+      'Android follows TV mode until a size is saved (TV detected: $detected)',
+      () async {
+        final database = AppDatabase(NativeDatabase.memory());
+        addTearDown(database.close);
+        const android = TargetPlatform.android;
+        final repository = SqliteSettingsRepository(
+          database,
+          defaultDanmakuFontScale: danmakuFontScaleForPlatform(android),
+          androidDanmakuDefaults: (
+            detectedTelevision: detected,
+            televisionScale: danmakuFontScaleForPlatform(
+              android,
+              television: true,
+            ),
+          ),
+        );
+        final automatic = detected ? .85 : .6;
+        expect((await repository.load()).danmakuFontScale, automatic);
+        await database.writeSetting(
+          'preferences.v1',
+          '{"danmakuFontScale":"invalid"}',
+        );
+        final container = ProviderContainer(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(repository),
+            settingsDefaultsProvider.overrideWithValue(repository.defaults),
+          ],
+        );
+        addTearDown(container.dispose);
+        final loaded = await container.read(settingsControllerProvider.future);
+        expect(loaded.danmakuFontScale, automatic);
+        final controller = container.read(settingsControllerProvider.notifier);
+        Future<void> checkScale(double expected) async {
+          expect(
+            container
+                .read(settingsControllerProvider)
+                .requireValue
+                .danmakuFontScale,
+            expected,
+          );
+          expect((await repository.load()).danmakuFontScale, expected);
+        }
+
+        await controller.setDanmakuOpacity(.7);
+        await controller.setAndroidInterfaceMode(AndroidInterfaceMode.standard);
+        await checkScale(.6);
+        await controller.setAndroidInterfaceMode(
+          AndroidInterfaceMode.television,
+        );
+        await checkScale(.85);
+        await controller.setDanmakuFontScale(.6);
+        await checkScale(.6);
+        await controller.setAndroidInterfaceMode(
+          AndroidInterfaceMode.automatic,
+        );
+        await checkScale(.6);
+        await controller.resetToDefaults();
+        await checkScale(automatic);
+        await controller.setAndroidInterfaceMode(
+          AndroidInterfaceMode.television,
+        );
+        await checkScale(.85);
+      },
+    );
+  }
   for (final platform in [
     TargetPlatform.android,
     TargetPlatform.windows,

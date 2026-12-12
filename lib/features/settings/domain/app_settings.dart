@@ -35,6 +35,11 @@ enum AppThemePreference { system, light, dark }
 
 enum AndroidInterfaceMode { automatic, standard, television }
 
+typedef AndroidDanmakuDefaults = ({
+  bool detectedTelevision,
+  double televisionScale,
+});
+
 enum TvResourceMode { automatic, standard, economy }
 
 enum WorkspaceNavigationMode { singlePage, multipleTabs, dualTabs }
@@ -169,7 +174,8 @@ final class AppSettings {
     this.danmakuEnabled = true,
     this.danmakuShowVip = true,
     this.danmakuOpacity = 0.8,
-    this.danmakuFontScale = 1.0,
+    this._danmakuFontScale = 1.0,
+    this.androidDanmakuDefaults,
     this.danmakuSendStyle = (mode: 1, color: 0xffffff, colorful: false),
     this.autoPlay = true,
     this.featuredAutoPlay = true,
@@ -273,7 +279,8 @@ final class AppSettings {
     this.videoCardHoverPlayback = true,
     this.highEnergyProgressEnabled = false,
     this.danmakuArea = 0.75,
-    this.danmakuFontScale = 1.0,
+    this._danmakuFontScale = 1.0,
+    this.androidDanmakuDefaults,
     this.playerControlsMode = PlayerControlsMode.click,
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
@@ -399,7 +406,20 @@ final class AppSettings {
   final bool danmakuEnabled;
   final bool danmakuShowVip;
   final double danmakuOpacity;
-  final double danmakuFontScale;
+  final double _danmakuFontScale;
+  // Keep following interface changes until the user explicitly chooses a size.
+  final AndroidDanmakuDefaults? androidDanmakuDefaults;
+  double get danmakuFontScale {
+    final defaults = androidDanmakuDefaults;
+    if (defaults == null) return _danmakuFontScale;
+    final television = switch (androidInterfaceMode) {
+      AndroidInterfaceMode.automatic => defaults.detectedTelevision,
+      AndroidInterfaceMode.standard => false,
+      AndroidInterfaceMode.television => true,
+    };
+    return television ? defaults.televisionScale : _danmakuFontScale;
+  }
+
   final ({int mode, int color, bool colorful}) danmakuSendStyle;
   final bool autoPlay;
   final bool featuredAutoPlay;
@@ -640,7 +660,10 @@ final class AppSettings {
     danmakuEnabled: danmakuEnabled ?? this.danmakuEnabled,
     danmakuShowVip: danmakuShowVip ?? this.danmakuShowVip,
     danmakuOpacity: danmakuOpacity ?? this.danmakuOpacity,
-    danmakuFontScale: danmakuFontScale ?? this.danmakuFontScale,
+    danmakuFontScale: danmakuFontScale ?? _danmakuFontScale,
+    androidDanmakuDefaults: danmakuFontScale == null
+        ? androidDanmakuDefaults
+        : null,
     danmakuSendStyle: danmakuSendStyle ?? this.danmakuSendStyle,
     autoPlay: autoPlay ?? this.autoPlay,
     featuredAutoPlay: featuredAutoPlay ?? this.featuredAutoPlay,
@@ -844,7 +867,9 @@ final class AppSettings {
         defaultFeaturedOverlayBackgroundOpacity,
       ),
       danmakuOpacity: bounded(danmakuOpacity, .2, 1, .8),
-      danmakuFontScale: bounded(danmakuFontScale, .2, 1.5, 1),
+      danmakuFontScale: androidDanmakuDefaults == null
+          ? bounded(danmakuFontScale, .2, 1.5, 1)
+          : null,
       danmakuSendStyle: (
         colorful: danmakuSendStyle.colorful,
         mode: const [1, 4, 5].contains(danmakuSendStyle.mode)

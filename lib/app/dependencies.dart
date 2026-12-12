@@ -304,11 +304,13 @@ class AppDependencies {
     final device = Platform.isAndroid ? AndroidDevice() : null;
     await device?.initialize();
     final profile = device?.value;
+    final television =
+        profile != null && (profile.leanback || profile.television);
     final settings = SqliteSettingsRepository(
       database,
       defaultOrientation: orientationForPlatform(
         defaultTargetPlatform,
-        television: profile != null && (profile.leanback || profile.television),
+        television: television,
       ),
       defaultNavigationMode: defaultWorkspaceNavigationMode,
       defaultRecommendationSource: defaultRecommendationSource,
@@ -316,6 +318,15 @@ class AppDependencies {
       defaultHighEnergyProgressEnabled: defaultHighEnergyProgressEnabled,
       defaultDanmakuArea: defaultDanmakuArea,
       defaultDanmakuFontScale: defaultDanmakuFontScale,
+      androidDanmakuDefaults: device == null
+          ? null
+          : (
+              detectedTelevision: television,
+              televisionScale: danmakuFontScaleForPlatform(
+                defaultTargetPlatform,
+                television: true,
+              ),
+            ),
       defaultPlayerControlsMode: defaultPlayerControlsMode,
       defaultVideoCardHoverPlayback: defaultVideoCardHoverPlayback,
       defaultHomeCardCoverRatio: defaultHomeCardCoverRatio,

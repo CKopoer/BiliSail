@@ -23,6 +23,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     this.defaultHighEnergyProgressEnabled = false,
     this.defaultDanmakuArea = 0.75,
     this.defaultDanmakuFontScale = 1.0,
+    this.androidDanmakuDefaults,
     this.defaultPlayerControlsMode = PlayerControlsMode.click,
     this.defaultVideoCardHoverPlayback = true,
     this.defaultShortcuts = const ShortcutSettings.defaults(),
@@ -37,6 +38,7 @@ class SqliteSettingsRepository implements SettingsRepository {
   final bool defaultHighEnergyProgressEnabled;
   final double defaultDanmakuArea;
   final double defaultDanmakuFontScale;
+  final AndroidDanmakuDefaults? androidDanmakuDefaults;
   final PlayerControlsMode defaultPlayerControlsMode;
   final bool defaultVideoCardHoverPlayback;
   final ShortcutSettings defaultShortcuts;
@@ -53,6 +55,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     highEnergyProgressEnabled: defaultHighEnergyProgressEnabled,
     danmakuArea: defaultDanmakuArea,
     danmakuFontScale: defaultDanmakuFontScale,
+    androidDanmakuDefaults: androidDanmakuDefaults,
     playerControlsMode: defaultPlayerControlsMode,
     videoCardHoverPlayback: defaultVideoCardHoverPlayback,
   );
@@ -91,10 +94,14 @@ class SqliteSettingsRepository implements SettingsRepository {
     }
 
     final danmakuArea = number('danmakuArea', defaultDanmakuArea);
-    final danmakuFontScale = number(
-      'danmakuFontScale',
-      defaultDanmakuFontScale,
-    );
+    final danmakuFontScale = switch (decoded['danmakuFontScale']) {
+      final num scale
+          when scale.isFinite &&
+              (androidDanmakuDefaults == null ||
+                  (scale >= .2 && scale <= 1.5)) =>
+        scale.toDouble(),
+      _ => null,
+    };
     return AppSettings(
       recommendations: RecommendationSettings.fromJson(
         decoded['recommendations'],
@@ -213,9 +220,10 @@ class SqliteSettingsRepository implements SettingsRepository {
           _ => 0xffffff,
         },
       ),
-      danmakuFontScale: danmakuFontScale.isFinite
-          ? danmakuFontScale
-          : defaultDanmakuFontScale,
+      danmakuFontScale: danmakuFontScale ?? defaultDanmakuFontScale,
+      androidDanmakuDefaults: danmakuFontScale == null
+          ? androidDanmakuDefaults
+          : null,
       autoPlay: boolean('autoPlay', true),
       featuredAutoPlay: boolean('featuredAutoPlay', true),
       backgroundPlayback: boolean('backgroundPlayback', true),
@@ -476,7 +484,8 @@ class SqliteSettingsRepository implements SettingsRepository {
         'danmakuSendColor': value.danmakuSendStyle.color,
         'danmakuSendColorful': value.danmakuSendStyle.colorful,
         'danmakuShowVip': value.danmakuShowVip,
-        'danmakuFontScale': value.danmakuFontScale,
+        if (value.androidDanmakuDefaults == null)
+          'danmakuFontScale': value.danmakuFontScale,
         'autoPlay': value.autoPlay,
         'featuredAutoPlay': value.featuredAutoPlay,
         'backgroundPlayback': value.backgroundPlayback,
