@@ -1436,7 +1436,17 @@ final class _AboutSettingsContent extends ConsumerWidget {
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('GitHub'),
+          title: Row(
+            children: [
+              Icon(
+                Icons.star_border_rounded,
+                size: 20,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              const Flexible(child: Text('在 GitHub 上点亮 Star')),
+            ],
+          ),
           subtitle: Text(AppUpdateLinks.repository.toString()),
           trailing: const Icon(Icons.open_in_new),
           onTap: () async {

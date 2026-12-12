@@ -1046,7 +1046,8 @@ ${'long-code-line-' * 20}
       expect(find.text('https://github.com/CKopoer/BiliSail'), findsOneWidget);
       expect(find.textContaining('Huawei'), findsNothing);
       expect(find.textContaining('阿里巴巴'), findsNothing);
-      await tester.tap(find.text('GitHub'));
+      expect(opened, isEmpty);
+      await tester.tap(find.text('在 GitHub 上点亮 Star'));
       await tester.pumpAndSettle();
       expect(opened, [AppUpdateLinks.repository]);
       await tester.tap(find.text('检查更新'));
@@ -1071,6 +1072,31 @@ ${'long-code-line-' * 20}
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Star link keeps the project address visible on launch failure', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      _app(
+        _UpdateRepository(),
+        _CheckStore()..day = '2026-10-06',
+        opened,
+        openSucceeds: false,
+        brightness: Brightness.dark,
+        home: const Scaffold(
+          body: SettingsScreen(category: SettingsCategory.about),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final star = find.text('在 GitHub 上点亮 Star');
+    await tester.ensureVisible(star);
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    expect(opened, [AppUpdateLinks.repository]);
+    expect(find.text('无法打开浏览器，请复制 GitHub 地址访问'), findsOneWidget);
+    expect(find.text(AppUpdateLinks.repository.toString()), findsOneWidget);
+  });
   testWidgets(
     'automatic failure is quiet and browser failure shows useful notice',
     (tester) async {
