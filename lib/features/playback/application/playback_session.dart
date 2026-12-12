@@ -38,6 +38,8 @@ import '../../settings/domain/app_settings.dart';
 
 part 'featured_session_preparation.dart';
 
+enum SponsorLoadState { idle, disabled, loading, loaded, failed }
+
 final playbackSessionProvider = Provider<PlaybackSession>(
   (ref) => throw UnimplementedError('PlaybackSession'),
   dependencies: const [],
@@ -220,7 +222,22 @@ class PlaybackSession extends ChangeNotifier {
   RequestCancellation? _sponsorCancellation;
   List<SponsorSegment> sponsorSegments = const [];
   final Set<String> _skippedSponsors = {};
-  bool sponsorLoading = false;
+  SponsorLoadState _sponsorState = SponsorLoadState.idle;
+  SponsorLoadState get sponsorState => _sponsorState;
+  bool get sponsorLoading => _sponsorState == SponsorLoadState.loading;
+  bool get supportsSkipSegments =>
+      contentTarget == null || contentTarget is PgcPlaybackTarget;
+
+  /// Keep valid official ranges visible in playback information even when
+  /// neither skip setting enables them.
+  Iterable<SponsorSegment> get officialSkipSegments {
+    final source = media;
+    if (contentTarget is! PgcPlaybackTarget || source == null) return const [];
+    return source.pgcSkipSegments
+        .where((s) => s.isOfficial && s.matches(source.duration))
+        .take(64);
+  }
+
   String? sponsorMessage;
   bool _sponsorSeeking = false;
   SponsorSegment? get currentSponsor => sponsorSegments
@@ -1268,7 +1285,7 @@ class PlaybackSession extends ChangeNotifier {
     };
     _sponsorCancellation?.cancel();
     sponsorSegments = const [];
-    sponsorLoading = false;
+    _sponsorState = SponsorLoadState.idle;
     sponsorMessage = null;
     _skippedSponsors.clear();
     _sponsorSeeking = false;
@@ -2485,13 +2502,15 @@ class PlaybackSession extends ChangeNotifier {
     _sponsorCancellation?.cancel();
     _setSponsorSegments(const []);
     sponsorMessage = null;
-    sponsorLoading = false;
+    _sponsorState = _settings.sponsorBlockMode == SponsorBlockMode.disabled
+        ? SponsorLoadState.disabled
+        : SponsorLoadState.idle;
     _maybeSkipSponsor();
     final repository = sponsorRepository;
     final video = detail;
     final selected = part;
-    if ((contentTarget != null && contentTarget is! PgcPlaybackTarget) ||
-        _settings.sponsorBlockMode == SponsorBlockMode.disabled ||
+    if (!supportsSkipSegments ||
+        _sponsorState == SponsorLoadState.disabled ||
         repository == null ||
         video == null ||
         selected == null ||
@@ -2502,7 +2521,7 @@ class PlaybackSession extends ChangeNotifier {
     final generation = _generation;
     final token = RequestCancellation();
     _sponsorCancellation = token;
-    sponsorLoading = true;
+    _sponsorState = SponsorLoadState.loading;
     _notify();
     try {
       final result = await repository.segments(
@@ -2516,16 +2535,17 @@ class PlaybackSession extends ChangeNotifier {
       );
       if (_disposed || token.isCancelled || generation != _generation) return;
       _setSponsorSegments(result);
+      _sponsorState = SponsorLoadState.loaded;
       _maybeSkipSponsor();
       sponsorMessage = sponsorSegments.isEmpty ? '当前视频没有可跳过片段' : null;
     } catch (_) {
       if (_disposed || token.isCancelled || generation != _generation) return;
+      _sponsorState = SponsorLoadState.failed;
       sponsorMessage = '空降助手暂时不可用，视频播放不受影响';
     } finally {
       if (!_disposed &&
           identical(_sponsorCancellation, token) &&
           generation == _generation) {
-        sponsorLoading = false;
         _notify();
       }
     }
@@ -2533,22 +2553,14 @@ class PlaybackSession extends ChangeNotifier {
 
   void _setSponsorSegments(List<SponsorSegment> community) {
     final duration = media?.duration ?? Duration.zero;
-    final official = contentTarget is PgcPlaybackTarget
-        ? (media?.pgcSkipSegments ?? const <SponsorSegment>[])
-              .where(
-                (segment) =>
-                    segment.isOfficial &&
-                    segment.matches(duration) &&
-                    (_settings.autoSkipPgcIntroOutro ||
-                        _settings.sponsorBlockMode !=
-                                SponsorBlockMode.disabled &&
-                            _settings.sponsorBlockCategories.contains(
-                              segment.category,
-                            )),
-              )
-              .take(64)
-              .toList()
-        : const <SponsorSegment>[];
+    final official = officialSkipSegments
+        .where(
+          (segment) =>
+              _settings.autoSkipPgcIntroOutro ||
+              _settings.sponsorBlockMode != SponsorBlockMode.disabled &&
+                  _settings.sponsorBlockCategories.contains(segment.category),
+        )
+        .toList();
     final officialCategories = official
         .map((segment) => segment.category)
         .toSet();
@@ -3821,7 +3833,7 @@ class PlaybackSession extends ChangeNotifier {
     _clearTimeline();
     _sponsorCancellation?.cancel();
     sponsorSegments = const [];
-    sponsorLoading = false;
+    _sponsorState = SponsorLoadState.idle;
     sponsorMessage = null;
     _skippedSponsors.clear();
     _sponsorSeeking = false;

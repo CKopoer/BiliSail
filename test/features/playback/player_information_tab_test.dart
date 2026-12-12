@@ -5,9 +5,12 @@ import 'dart:async';
 import 'package:bili_player/bili_player.dart';
 import 'package:bilisail/features/playback/application/playback_information_controller.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
+import 'package:bilisail/features/playback/domain/content_playback.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
+import 'package:bilisail/features/playback/domain/sponsor_repository.dart';
 import 'package:bilisail/features/playback/presentation/player_settings_dialog.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -204,6 +207,7 @@ void main() {
       expect(first, startsWith('实时播放信息\n'));
       expect(first, contains('播放状态\n播放后端：media_kit / libmpv'));
       expect(first, contains('播放位置：00:00:10'));
+      expect(first, contains('跳过片段\n空降助手：未查询'));
       expect(first, contains('视频与输出\n视频编码：avc1'));
       expect(first, contains('实际硬解：d3d11va'));
       expect(first, contains('视频码率（实时）：12.00 Mbps'));
@@ -213,7 +217,7 @@ void main() {
       expect(first, contains('解码丢帧（累计）：—'));
       expect(
         first.split('\n').where((line) => line.contains('：')),
-        hasLength(46),
+        hasLength(47),
       );
       expect(first, endsWith('丢帧计数随媒体源重建而重置。'));
       expect(find.text('播放信息已复制'), findsOneWidget);
@@ -238,6 +242,92 @@ void main() {
       expect(copies.last, contains('输出丢帧（累计）：${engine.samples}'));
       expect(first, contains('播放位置：00:00:10'));
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'skip ranges and the current prompt share the displayed sample and clipboard',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          if (call.arguments case {'text': final String text}) copied = text;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final engine = _Engine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      const intro = SponsorSegment(
+        id: 'official-op',
+        category: 'intro',
+        start: Duration.zero,
+        end: Duration(seconds: 15),
+        videoDuration: Duration(minutes: 2),
+        isOfficial: true,
+      );
+      const outro = SponsorSegment(
+        id: 'official-ed',
+        category: 'outro',
+        start: Duration(seconds: 100),
+        end: Duration(seconds: 118),
+        videoDuration: Duration(minutes: 2),
+        isOfficial: true,
+      );
+      session.contentTarget = const PgcPlaybackTarget('7');
+      session.media = PlaybackMedia(
+        video: cardPreviewMedia().video,
+        audio: null,
+        quality: 16,
+        qualities: const [16],
+        duration: const Duration(minutes: 2),
+        headers: const {},
+        pgcSkipSegments: const [intro, outro],
+      );
+      session.sponsorSegments = const [
+        intro,
+        outro,
+        SponsorSegment(
+          id: 'private-id',
+          category: 'sponsor',
+          start: Duration(milliseconds: 30250),
+          end: Duration(seconds: 45),
+          videoDuration: Duration.zero,
+        ),
+      ];
+      await _show(tester, session: session);
+      final list = find.byKey(
+        const PageStorageKey('player-information-scroll'),
+      );
+      await tester.scrollUntilVisible(
+        find.text('空降助手 · 赞助广告'),
+        180,
+        scrollable: find
+            .descendant(of: list, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(find.text('00:00:00 – 00:00:15 · 当前'), findsOneWidget);
+      engine.advance(const Duration(seconds: 42));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('00:00:30.250 – 00:00:45 · 当前'), findsOneWidget);
+      await tester.tap(find.text('复制全部信息'));
+      await tester.pump();
+      expect(copied, contains('官方片头：00:00:00 – 00:00:15\n'));
+      expect(copied, contains('官方片尾：00:01:40 – 00:01:58'));
+      expect(copied, contains('空降助手 · 赞助广告：00:00:30.250 – 00:00:45 · 当前'));
+      expect(copied, isNot(contains('private-id')));
+      session.configureSettings(
+        AppSettings(sponsorBlockMode: SponsorBlockMode.disabled),
+      );
+      await tester.pump();
+      expect(find.text('00:00:00 – 00:00:15 · 未启用'), findsOneWidget);
+      expect(find.text('已关闭'), findsOneWidget);
+      expect(find.text('空降助手 · 赞助广告'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -418,6 +508,7 @@ void main() {
     await tester.pump();
     expect(engine.samples, 0);
     expect(controller.value?.hasSource, false);
+    expect(controller.value?.skipInfo, isNull);
     expect(controller.value?.native, isNull);
     controller.dispose();
   });

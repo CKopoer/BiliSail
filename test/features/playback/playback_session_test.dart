@@ -7105,6 +7105,54 @@ void main() {
     },
   );
 
+  test(
+    'skip shortcut follows the official PGC intro and outro boundaries',
+    () async {
+      final engine = _FakeEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        contentRepository: _FakeContentRepository()
+          ..resolvedMedia = _media(
+            'pgc',
+            80,
+            const Duration(minutes: 2),
+            pgcSkipSegments: const [_officialIntro, _officialOutro],
+          ),
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      final shortcuts = PlaybackShortcutController(
+        session: session,
+        settings: () => const ShortcutSettings.defaults(),
+        active: () => true,
+        fullscreen: () => false,
+        toggleFullscreen: () {},
+        toggleDanmaku: () {},
+        volumeFeedback: (_) {},
+      );
+      addTearDown(shortcuts.dispose);
+      await session.open(null, null, target: const PgcPlaybackTarget('7'));
+      for (final second in [9, 10, 20, 89, 90, 110]) {
+        engine.emit(
+          engine.currentSnapshot.copyWith(position: Duration(seconds: second)),
+        );
+        await shortcuts.execute(
+          ShortcutAction.skipSegment,
+          InputStroke(
+            identity: 'J',
+            device: InputDevice.keyboard,
+            phase: InputPhase.down,
+            sequence: second,
+            chord: const ShortcutChord('J'),
+          ),
+        );
+      }
+      expect(engine.seekTargets, [_officialIntro.end, _officialOutro.end]);
+    },
+  );
+
   for (final officialAuto in [false, true]) {
     test(
       'PGC automatic mode prefers official OP and ED ($officialAuto)',
@@ -7452,6 +7500,7 @@ void main() {
     sponsor.pending['one']!.completeError(StateError('offline'));
     await _flush();
     expect(session.sponsorSegments, [intro]);
+    expect(session.sponsorState, SponsorLoadState.failed);
     expect(session.error, isNull);
     expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
   });

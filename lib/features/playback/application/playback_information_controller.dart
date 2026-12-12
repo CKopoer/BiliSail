@@ -6,7 +6,23 @@ import 'package:flutter/foundation.dart';
 import '../../settings/domain/app_settings.dart';
 import '../domain/content_playback.dart';
 import '../domain/playback_repository.dart';
+import '../domain/sponsor_repository.dart';
 import 'playback_session.dart';
+
+final class PlaybackSkipInformation {
+  PlaybackSkipInformation._(PlaybackSession session)
+    : official = session.contentTarget is PgcPlaybackTarget
+          ? List.unmodifiable(session.officialSkipSegments)
+          : null,
+      enabled = session.sponsorSegments,
+      current = session.currentSponsor,
+      sponsorState = session.sponsorState;
+
+  final List<SponsorSegment>? official;
+  final List<SponsorSegment> enabled;
+  final SponsorSegment? current;
+  final SponsorLoadState sponsorState;
+}
 
 final class PlaybackInformation {
   const PlaybackInformation({
@@ -21,6 +37,7 @@ final class PlaybackInformation {
     this.audioCodec,
     this.videoBandwidth,
     this.audioBandwidth,
+    this.skipInfo,
     this.native,
   });
 
@@ -30,6 +47,7 @@ final class PlaybackInformation {
   final String sourceType, quality;
   final String? videoCodec, audioCodec;
   final int? videoBandwidth, audioBandwidth;
+  final PlaybackSkipInformation? skipInfo;
   final PlayerPlaybackInformation? native;
 }
 
@@ -93,6 +111,9 @@ final class PlaybackInformationController
       audioBandwidth: session.audioOnly
           ? media?.audio?.bandwidth ?? media?.video.bandwidth
           : media?.audio?.bandwidth,
+      skipInfo: media != null && session.supportsSkipSegments
+          ? PlaybackSkipInformation._(session)
+          : null,
       native: native,
     );
   }

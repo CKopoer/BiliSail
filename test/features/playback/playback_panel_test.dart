@@ -4496,6 +4496,61 @@ void main() {
     expect(engine.activeSurfaces, 0);
   });
 
+  for (final fullScreen in [false, true]) {
+    testWidgets(
+      'skip shortcut follows the current button once per press, fullscreen=$fullScreen',
+      (tester) async {
+        final engine = _FakeEngine();
+        final session = _session(
+          engine,
+          sponsorRepository: _SponsorRepository(),
+        );
+        addTearDown(session.close);
+        const defaults = ShortcutSettings.defaults();
+        final settings = AppSettings(
+          shortcuts: fullScreen
+              ? defaults.withKeys(ShortcutAction.skipSegment, ['K'])
+              : defaults,
+        );
+        await tester.pumpWidget(_app(session, _FakeWindowService(), settings));
+        await _pumpFrames(tester);
+        if (fullScreen) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await _pumpFrames(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+        } else {
+          await tester.tap(find.byKey(const Key('search-field')));
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+          FocusManager.instance.primaryFocus?.unfocus();
+          await _pumpFrames(tester);
+        }
+        final key = fullScreen
+            ? LogicalKeyboardKey.keyK
+            : LogicalKeyboardKey.keyJ;
+        expect(
+          findMaterialTooltip(fullScreen ? '跳过赞助广告（K）' : '跳过赞助广告（J）'),
+          findsOneWidget,
+        );
+        expect(engine.seeks, 0);
+        await tester.sendKeyDownEvent(key);
+        await _pumpFrames(tester);
+        expect(engine.currentSnapshot.position, const Duration(seconds: 20));
+        expect(find.byKey(const ValueKey('player-sponsor-skip')), findsNothing);
+        engine._emit(engine.currentSnapshot.copyWith(position: Duration.zero));
+        await tester.sendKeyRepeatEvent(key);
+        await tester.sendKeyUpEvent(key);
+        expect(engine.seeks, 1);
+        await tester.sendKeyEvent(key);
+        await _pumpFrames(tester);
+        expect(engine.seeks, 2);
+        await tester.sendKeyEvent(key);
+        expect(engine.seeks, 2);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+    );
+  }
+
   for (final width in [400.0, 1280.0]) {
     for (final fullScreen in [false, true]) {
       testWidgets(

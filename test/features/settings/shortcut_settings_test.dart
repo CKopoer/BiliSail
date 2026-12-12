@@ -6,6 +6,33 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('skip segment preserves existing J bindings and explicit choices', () {
+    const action = ShortcutAction.skipSegment;
+    const defaults = ShortcutSettings.defaults();
+    expect(defaults.actionFor('J'), action);
+    final legacy = ShortcutSettings.fromJson({
+      'bindings': {
+        'composeDanmaku': ['J'],
+      },
+    });
+    expect(legacy.issues, isEmpty);
+    expect(legacy.actionFor('J'), ShortcutAction.composeDanmaku);
+    expect(legacy.keysFor(action), isEmpty);
+    for (final keys in <List<String>>[
+      [],
+      ['Alt+J'],
+    ]) {
+      final saved = defaults
+          .withKeys(action, keys)
+          .withActionEnabled(action, false);
+      final restored = ShortcutSettings.fromJson(saved.toJson());
+      expect(restored.keysFor(action), keys);
+      expect(restored.isEnabled(action), isFalse);
+      expect(restored.actionFor('J'), isNull);
+      expect(restored.actionFor('Alt+J'), isNull);
+    }
+  });
+
   test('boss key defaults respect platform and occupied user bindings', () {
     for (final platform in TargetPlatform.values) {
       final settings = shortcutSettingsForPlatform(platform);

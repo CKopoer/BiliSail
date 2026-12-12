@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../application/playback_information_controller.dart';
 import '../application/playback_session.dart';
+import '../domain/sponsor_repository.dart';
 
 class PlayerInformationTab extends StatefulWidget {
   const PlayerInformationTab({super.key, this.session});
@@ -136,6 +137,7 @@ class _PlayerInformationTabState extends State<PlayerInformationTab>
               ),
             ],
           ),
+          if (info.skipInfo case final skip?) ('跳过片段', _skipRows(skip)),
           (
             '视频与输出',
             [
@@ -386,6 +388,62 @@ String _time(Duration duration) {
   final seconds = duration.inSeconds.clamp(0, 1 << 53);
   String pad(int value) => value.toString().padLeft(2, '0');
   return '${pad(seconds ~/ 3600)}:${pad(seconds ~/ 60 % 60)}:${pad(seconds % 60)}';
+}
+
+String _segmentTime(Duration time) {
+  final ms = time.inMilliseconds % 1000;
+  return ms == 0
+      ? _time(time)
+      : '${_time(time)}.${ms.toString().padLeft(3, '0')}';
+}
+
+List<(String, String)> _skipRows(PlaybackSkipInformation info) {
+  String range(SponsorSegment segment) {
+    final start = _segmentTime(segment.start);
+    final end = _segmentTime(segment.end);
+    if (segment == info.current) return '$start – $end · 当前';
+    if (segment.isOfficial && !info.enabled.contains(segment)) {
+      return '$start – $end · 未启用';
+    }
+    return '$start – $end';
+  }
+
+  // Group multiple ranges of one category in a single row so a large response
+  // does not create hundreds of layout builders on every sample.
+  final rows = <(String, String)>[];
+  if (info.official case final official?) {
+    for (final category in ['intro', 'outro']) {
+      final ranges = official.where((s) => s.category == category).map(range);
+      rows.add((
+        '官方${sponsorCategoryLabel(category)}',
+        ranges.isEmpty ? '—' : ranges.join('\n'),
+      ));
+    }
+  }
+  final community = <String, List<String>>{};
+  for (final segment in info.enabled) {
+    if (segment.isOfficial) continue;
+    (community[segment.category] ??= []).add(range(segment));
+  }
+  if (community.isEmpty) {
+    rows.add((
+      '空降助手',
+      switch (info.sponsorState) {
+        SponsorLoadState.idle => '未查询',
+        SponsorLoadState.disabled => '已关闭',
+        SponsorLoadState.loading => '加载中…',
+        SponsorLoadState.loaded => '无匹配片段',
+        SponsorLoadState.failed => '暂时不可用',
+      },
+    ));
+  }
+  for (final entry in community.entries) {
+    rows.add((
+      '空降助手 · ${sponsorCategoryLabel(entry.key)}',
+      entry.value.join('\n'),
+    ));
+  }
+  return rows;
 }
 
 String _nominalBitrate(int? bandwidth, double? native) => _bitrate(

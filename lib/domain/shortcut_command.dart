@@ -7,6 +7,7 @@ enum ShortcutAction {
   seekBack('后退', ['ArrowLeft']),
   seekForward('前进（长按临时倍速）', ['ArrowRight']),
   seekLarge('前进 90 秒', ['O', 'P']),
+  skipSegment('跳过当前片段（片头、片尾、空降助手）', [], addedKeys: ['J']),
   volumeUp('提高音量', ['ArrowUp']),
   volumeDown('降低音量', ['ArrowDown']),
   volumeUpTen('提高音量 10%', [], addedKeys: ['Shift+ArrowUp']),

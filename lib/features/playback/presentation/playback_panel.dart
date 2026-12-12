@@ -2974,24 +2974,31 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                         if (segment == null) {
                                           return const SizedBox.shrink();
                                         }
-                                        return FilledButton.icon(
-                                          key: const ValueKey(
-                                            'player-sponsor-skip',
+                                        final label =
+                                            '跳过${sponsorCategoryLabel(segment.category)}';
+                                        return Tooltip(
+                                          message: shortcutHint(
+                                            settings.shortcuts,
+                                            ShortcutAction.skipSegment,
+                                            label,
                                           ),
-                                          style: FilledButton.styleFrom(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            minimumSize: const Size(0, 32),
-                                          ),
-                                          onPressed: () => unawaited(
-                                            session.skipSponsor(segment),
-                                          ),
-                                          icon: const Icon(
-                                            Icons.fast_forward,
-                                            size: 18,
-                                          ),
-                                          label: Text(
-                                            '跳过${sponsorCategoryLabel(segment.category)}',
+                                          child: FilledButton.icon(
+                                            key: const ValueKey(
+                                              'player-sponsor-skip',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              minimumSize: const Size(0, 32),
+                                            ),
+                                            onPressed: () => unawaited(
+                                              session.skipSponsor(segment),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.fast_forward,
+                                              size: 18,
+                                            ),
+                                            label: Text(label),
                                           ),
                                         );
                                       },
