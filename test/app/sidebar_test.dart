@@ -5,7 +5,6 @@ import '../support/input_test_app.dart';
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/theme.dart';
-import 'package:bilisail/core/platform/window_caption.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/settings_repository.dart';
@@ -83,7 +82,12 @@ void main() {
             );
             for (final finder in [_toggle, playback]) {
               final button = tester.widget<IconButton>(finder);
-              expect(button.style, desktopCaptionButtonStyle);
+              final shape = button.style?.shape?.resolve({});
+              expect(shape, isA<RoundedRectangleBorder>());
+              expect(
+                (shape as RoundedRectangleBorder).borderRadius,
+                BorderRadius.circular(14),
+              );
               expect(tester.getSize(finder), const Size(46, 44));
               expect(
                 tester

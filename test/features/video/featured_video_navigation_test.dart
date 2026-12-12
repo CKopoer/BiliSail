@@ -99,7 +99,17 @@ void main() {
       expect(find.byTooltip('换一批'), findsNothing);
       expect(find.byTooltip('上一条'), findsNothing);
       expect(find.byTooltip('下一条'), findsNothing);
-      expect(find.text('精选'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('$prefix-featured')),
+          matching: find.text('精选'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('workspace-media-title')),
+        width > 600 ? findsOneWidget : findsNothing,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('playing-2')), findsOneWidget);

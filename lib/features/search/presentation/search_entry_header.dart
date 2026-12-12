@@ -185,9 +185,11 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
         icon: const Icon(BiliIcons.search, size: 18),
       );
       final pill = widget.integrated
-          ? const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(20)),
-              borderSide: BorderSide.none,
+          ? OutlineInputBorder(
+              borderRadius: BorderRadius.circular(20),
+              borderSide: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
             )
           : null;
       final tools = Row(
@@ -223,9 +225,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                             hintText: hint,
                             prefixIcon: widget.integrated ? searchButton : null,
                             fillColor: widget.integrated
-                                ? Theme.of(context)
-                                      .colorScheme
-                                      .surfaceContainerLow
+                                ? Theme.of(context).colorScheme.surface
                                 : null,
                             filled: widget.integrated ? true : null,
                             enabledBorder: pill,

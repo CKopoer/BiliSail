@@ -484,12 +484,81 @@ void main() {
 
   Future<void> select(WidgetTester tester, String label) async {
     final target = find
-        .descendant(of: find.byType(AccountScreen), matching: find.text(label))
+        .descendant(
+          of: find.byKey(const ValueKey('account-tab-strip')),
+          matching: find.text(label),
+        )
         .first;
     await tester.ensureVisible(target);
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'My tabs move between header and profile without losing the selected page',
+    (tester) async {
+      final router = await mount(
+        tester,
+        initialLocation: '/me?section=watchLater',
+      );
+      final strip = find.byKey(const ValueKey('account-tab-strip'));
+      final header = find.byKey(const ValueKey('workspace-integrated-header'));
+      final profile = find.byKey(const ValueKey('account-collapsing-profile'));
+      final page = tester.state(find.byType(AccountScreen));
+      final pager = tester.element(
+        find.byKey(const ValueKey('account-content-pages')),
+      );
+
+      void check(AccountContentTab selected, {required bool wide}) {
+        expect(tester.state(find.byType(AccountScreen)), same(page));
+        expect(
+          tester.element(find.byKey(const ValueKey('account-content-pages'))),
+          same(pager),
+        );
+        expect(strip, findsOneWidget);
+        expect(
+          find.descendant(of: header, matching: strip),
+          wide ? findsOneWidget : findsNothing,
+        );
+        final tabs = tester.widget<PagingTabStrip<AccountContentTab>>(
+          find.byType(PagingTabStrip<AccountContentTab>),
+        );
+        expect(tabs.value, selected);
+        expect(tabs.filledSelection, wide);
+        expect(tabs.progress?.value, selected.index.toDouble());
+        if (wide) {
+          expect(
+            tester.getTopLeft(profile).dy,
+            tester.getBottomLeft(header).dy,
+          );
+        } else {
+          expect(tester.getTopLeft(strip).dy, tester.getBottomLeft(profile).dy);
+        }
+      }
+
+      check(AccountContentTab.watchLater, wide: true);
+      await select(tester, '我的收藏');
+      expect(
+        router.routeInformationProvider.value.uri.queryParameters['section'],
+        'favorites',
+      );
+      check(AccountContentTab.favorites, wide: true);
+      router.go('/');
+      await tester.pumpAndSettle();
+      router.go('/me');
+      await tester.pumpAndSettle();
+      check(AccountContentTab.favorites, wide: true);
+      tester.view.physicalSize = const Size(390, 820);
+      await tester.pumpAndSettle();
+      check(AccountContentTab.favorites, wide: false);
+      await select(tester, '历史记录');
+      tester.view.physicalSize = const Size(1200, 820);
+      await tester.pumpAndSettle();
+      check(AccountContentTab.history, wide: true);
+      expect(history.loads, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   Future<void> openAccountTab(
     WidgetTester tester,

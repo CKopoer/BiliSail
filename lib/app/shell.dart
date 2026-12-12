@@ -16,6 +16,7 @@ import '../core/platform/macos_application_window.dart';
 import '../core/platform/window_caption.dart';
 import '../core/platform/window_service.dart';
 import '../core/platform/window_size_policy.dart';
+import '../features/auth/presentation/account_screen.dart';
 import '../features/feed/domain/home_channel.dart';
 import '../features/playback/application/playback_manager.dart';
 import '../features/playback/presentation/playback_snapshot_builder.dart';
@@ -230,6 +231,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
     with WidgetsBindingObserver {
   static const _bottomNavigationHeight = 52.0;
   static const _bottomNavigationIconSize = 16.0;
+  static const _sidebarRailWidth = 76.0;
+  static final _navigationButtonStyle = desktopCaptionButtonStyle.copyWith(
+    shape: const WidgetStatePropertyAll(
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+      ),
+    ),
+  );
   static const _bottomNavigationLabelStyle = TextStyle(
     fontSize: 11,
     height: 1.2,
@@ -246,6 +255,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   final _searchDrafts = <String, String>{};
   final _pageBack = <String, PageBackController>{};
   final _pagingProgress = <(String, bool), TabPagingProgress>{};
+  final _accountHeader = AccountHeaderController();
   final _featuredSelection = ValueNotifier(0);
   final _lastChannels = <WorkspaceSection, HomeChannel>{};
   final _lastSections = <HomeChannel, String>{};
@@ -312,11 +322,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
     };
   }
 
-  bool _usesIntegratedHeader(WorkspaceTab tab, double width) =>
+  bool _wideSidebar(double width) =>
       !_television &&
       width >= WindowSizePolicy.expandedWidth &&
-      !_usesBottomNavigation(width) &&
-      (tab.isBrowse || tab.location.path == '/search');
+      !_usesBottomNavigation(width);
+
+  bool _usesIntegratedHeader(WorkspaceTab tab, double width) =>
+      _wideSidebar(width) &&
+      (tab.isBrowse ||
+          tab.isFeatured ||
+          tab.isAccount ||
+          tab.location.path == '/search' ||
+          (tab.isPlayback && !_multipleTabs));
 
   bool get _canReturnFromMessages =>
       _mobile && _workspace.canReturnFromMessages;
@@ -572,6 +589,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _featuredSelection.dispose();
+    _accountHeader.dispose();
     _miniPlayer.dispose();
     for (final scope in _categoryScopes.values) {
       scope.dispose();
@@ -1102,7 +1120,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
       miniPlayer: _miniPlayer,
       child: Builder(
         builder: (context) => Scaffold(
-          backgroundColor: _android || _compactChannels
+          backgroundColor:
+              (_android || _compactChannels) && !_wideSidebar(_navigationWidth)
               ? Theme.of(context).colorScheme.surface
               : null,
           floatingActionButton:
@@ -1299,12 +1318,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                 tvBrowse ? 0 : 16,
                               ),
                         child: ClipRRect(
+                          key: const ValueKey('workspace-content-clip'),
                           borderRadius: compact || immersive
                               ? BorderRadius.zero
-                              : integrated
-                              ? const BorderRadius.vertical(
-                                  bottom: Radius.circular(18),
-                                )
                               : BorderRadius.circular(18),
                           child: ColoredBox(
                             color: colors.surface,
@@ -1371,7 +1387,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                                   null
                                           ? _backButton()
                                           : null,
-                                      child: tv.content(pages),
+                                      child: AccountHeaderScope(
+                                        controller: _wideSidebar(availableWidth)
+                                            ? _accountHeader
+                                            : null,
+                                        child: tv.content(pages),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1414,66 +1435,138 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required Size? nativeCaption,
     required bool hasPlayback,
   }) {
-    final colors = Theme.of(context).colorScheme;
     final search = tab.location.path == '/search';
+    final playback = tab.isPlayback;
+    final playerNavigation = playback && _playerShowsNavigation;
     final showTools =
-        search || _navigationToolsVisible(context, compact: false);
-    final navigation = search
-        ? _searchCategories(tab)
-        : _channelBar(context, compact: false, integrated: true);
+        !playback &&
+        (search || _navigationToolsVisible(context, compact: false));
+    final navigation = switch (tab) {
+      _ when search => _searchCategories(tab),
+      _ when tab.isAccount => _accountTabs(context),
+      _ when tab.isFeatured || playback => _mediaHeading(context, tab),
+      _ => _channelBar(context, compact: false, integrated: true),
+    };
     final controls = _multipleTabs ? null : widget.windowControlsBuilder;
+    final embeddedDual =
+        playback && _dualTabs && !playerNavigation && controls == null;
     final leading = _multipleTabs ? 0.0 : nativeCaption?.width ?? 0;
     final draggable =
         !_multipleTabs && (widget.dragRegionBuilder != null || leading > 0);
     return Material(
       key: const ValueKey('workspace-integrated-header'),
-      color: colors.surface,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-        ),
-        child: SizedBox(
-          height: _mobile ? 52 : 54,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (draggable) _dragArea(context),
-              Row(
-                children: [
-                  SizedBox(width: leading > 0 ? leading : 6),
-                  _sidebarToggle(context, caption: true),
-                  if (_frameShowsBack(context)) _backButton(caption: true),
-                  Expanded(
-                    child: showTools
-                        ? SizedBox(
-                            key: const ValueKey('workspace-common-tools'),
-                            child: SearchEntryHeader(
-                              key: ValueKey(('search-entry', tab.id)),
-                              controller: _searchFor(tab),
-                              onSearch: _search,
-                              navigation: navigation,
-                              integrated: true,
-                            ),
-                          )
-                        : Center(child: navigation),
+      type: MaterialType.transparency,
+      child: SizedBox(
+        height: _mobile ? 52 : 54,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (draggable) _dragArea(context),
+            Row(
+              children: [
+                SizedBox(
+                  width: leading > 0
+                      ? leading
+                      : (_sidebarRailWidth - desktopCaptionButtonWidth) / 2,
+                ),
+                _sidebarToggle(context, caption: true),
+                if (embeddedDual && !_ios)
+                  IconButton(
+                    tooltip: '返回上一视频',
+                    onPressed: _playbackWindowBack,
+                    style: _navigationButtonStyle,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                  )
+                else if (!playerNavigation &&
+                    (_frameShowsBack(context) || playback))
+                  _backButton(caption: true),
+                if (playback && !playerNavigation) _homeButton(caption: true),
+                Expanded(
+                  child: showTools
+                      ? SizedBox(
+                          key: const ValueKey('workspace-common-tools'),
+                          child: SearchEntryHeader(
+                            key: ValueKey(('search-entry', tab.id)),
+                            controller: _searchFor(tab),
+                            onSearch: _search,
+                            navigation: navigation,
+                            integrated: true,
+                          ),
+                        )
+                      : Center(child: navigation),
+                ),
+                // A real drag target even when the channel strip overflows.
+                if (draggable) const SizedBox(width: 36),
+                if (embeddedDual)
+                  IconButton(
+                    tooltip: '关闭播放',
+                    style: _navigationButtonStyle,
+                    onPressed: _closePlaybackWindow,
+                    icon: const Icon(Icons.close_rounded, size: 18),
                   ),
-                  // A real drag target even when the channel strip overflows.
-                  if (draggable) const SizedBox(width: 36),
-                  if (!_mobile || hasPlayback)
-                    _returnToPlaybackButton(
-                      context,
-                      enabled: hasPlayback,
-                      caption: true,
-                    ),
-                  if (widget.accountBuilder case final builder? when showTools)
-                    builder(context),
-                  const SizedBox(width: 10),
-                  if (controls != null) controls(context),
-                ],
-              ),
-            ],
-          ),
+                if (!playback && (!_mobile || hasPlayback))
+                  _returnToPlaybackButton(
+                    context,
+                    enabled: hasPlayback,
+                    caption: true,
+                  ),
+                if (widget.accountBuilder case final builder? when showTools)
+                  builder(context),
+                const SizedBox(width: 10),
+                if (controls != null) controls(context),
+              ],
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _accountTabs(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _accountHeader,
+    builder: (context, selected, _) => _horizontalTabs(
+      key: const ValueKey('account-tab-strip'),
+      child: PagingTabStrip<AccountContentTab>(
+        tabs: AccountContentTab.values,
+        value: selected,
+        progress: _accountHeader.progress,
+        onSelected: (section) => _accountHeader.value = section,
+        itemKey: (section) => ValueKey('account-tab-${section.name}'),
+        labelBuilder: (_, section) => Text(section.label),
+        filledSelection: true,
+        spacing: 1,
+        unselectedColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        buttonStyle: _integratedTabStyle(context),
+      ),
+    ),
+  );
+
+  Widget _mediaHeading(BuildContext context, WorkspaceTab tab) {
+    final theme = Theme.of(context);
+    final featured = tab.isFeatured || tab.isStory;
+    // The label is part of the draggable caption, including over long titles.
+    return IgnorePointer(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            featured
+                ? Icons.video_collection_rounded
+                : Icons.play_circle_rounded,
+            color: theme.colorScheme.primary,
+            size: 18,
+          ),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              tab.title,
+              key: const ValueKey('workspace-media-title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1890,7 +1983,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           _sidebarCollapsed ? '展开侧栏' : '收起侧栏',
         ),
         style: caption
-            ? desktopCaptionButtonStyle
+            ? _navigationButtonStyle
             : IconButton.styleFrom(
                 minimumSize: const Size(36, 28),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1928,7 +2021,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         key: const ValueKey('workspace-return-to-playback'),
         tooltip: '回到播放页',
         style: caption
-            ? desktopCaptionButtonStyle
+            ? _navigationButtonStyle
             : IconButton.styleFrom(
                 minimumSize: const Size(36, 28),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1954,7 +2047,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required bool extended,
   }) {
     final visible = !compact && !_sidebarCollapsed;
-    final width = extended ? 164.0 : 76.0;
+    final width = extended ? 164.0 : _sidebarRailWidth;
     final target = visible ? width : 0.0;
     final reduceMotion = shouldReduceMotion(context);
     final region = TweenAnimationBuilder<double>(
@@ -2487,33 +2580,23 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _backButton({bool caption = false}) => caption
-      ? DesktopCaptionButton(
-          key: const ValueKey('workspace-back'),
-          tooltip: '返回上一页',
-          onPressed: _canGoBack ? _goBack : null,
-          icon: Icons.arrow_back_rounded,
-        )
-      : IconButton(
-          key: const ValueKey('workspace-back'),
-          tooltip: '返回上一页',
-          onPressed: _canGoBack ? _goBack : null,
-          icon: const Icon(Icons.arrow_back, size: 20),
-        );
+  Widget _backButton({bool caption = false}) => IconButton(
+    key: const ValueKey('workspace-back'),
+    tooltip: '返回上一页',
+    onPressed: _canGoBack ? _goBack : null,
+    style: caption ? _navigationButtonStyle : null,
+    icon: caption
+        ? const Icon(Icons.arrow_back_rounded, size: 18)
+        : const Icon(Icons.arrow_back, size: 20),
+  );
 
-  Widget _homeButton({bool caption = false}) => caption
-      ? DesktopCaptionButton(
-          key: const ValueKey('workspace-playback-home'),
-          tooltip: '回到主页',
-          onPressed: _playbackHome,
-          icon: Icons.home_outlined,
-        )
-      : IconButton(
-          key: const ValueKey('workspace-playback-home'),
-          tooltip: '回到主页',
-          onPressed: _playbackHome,
-          icon: const Icon(Icons.home_outlined, size: 20),
-        );
+  Widget _homeButton({bool caption = false}) => IconButton(
+    key: const ValueKey('workspace-playback-home'),
+    tooltip: '回到主页',
+    onPressed: _playbackHome,
+    style: caption ? _navigationButtonStyle : null,
+    icon: Icon(Icons.home_outlined, size: caption ? 18 : 20),
+  );
 
   Widget _horizontalTabs({
     required Key key,
@@ -2713,9 +2796,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         padding: WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: _navigationWidth < 900 ? 9 : 15),
         ),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-        ),
+        shape: const WidgetStatePropertyAll(StadiumBorder()),
       );
 
   Widget _liveSectionBar(BuildContext context, {required bool integrated}) {

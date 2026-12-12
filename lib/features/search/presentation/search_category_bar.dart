@@ -64,11 +64,7 @@ final class SearchCategoryBar extends ConsumerWidget {
                 .selectCategory,
             buttonStyle: TextButton.styleFrom(
               minimumSize: Size(48, integrated ? 36 : 48),
-              shape: integrated
-                  ? RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
-                    )
-                  : null,
+              shape: integrated ? const StadiumBorder() : null,
               padding: const EdgeInsets.symmetric(horizontal: 9),
               textStyle: theme.textTheme.labelLarge,
             ),

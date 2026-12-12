@@ -752,6 +752,108 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  _workspaceTestWidgets(
+    'wide single-page roots and video share one rounded frame and draggable title',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 820);
+      addTearDown(tester.view.reset);
+      var drags = 0;
+      final router = _router(
+        (_, tab) =>
+            SizedBox.expand(key: ValueKey('content-${tab.location.path}')),
+        customCaption: true,
+        onWindowDrag: () => drags++,
+        navigationMode: WorkspaceNavigationMode.singlePage,
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      final mobile =
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS;
+      final header = find.byKey(const ValueKey('workspace-integrated-header'));
+      final title = find.byKey(const ValueKey('workspace-media-title'));
+      final top = mobile ? 52.0 : 54.0;
+      for (final location in ['/', '/me', '/featured', '/video/BV1234567890']) {
+        router.go(location);
+        await tester.pumpAndSettle();
+        expect(header, findsOneWidget);
+        expect(tester.getBottomLeft(header).dy, top);
+        expect(
+          tester.getTopLeft(find.byKey(ValueKey('content-$location'))).dy,
+          top,
+        );
+        expect(find.byKey(const ValueKey('dual-window-caption')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('workspace-playback-header')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('workspace-sidebar-toolbar')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('caption-controls')),
+          mobile ? findsNothing : findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<ClipRRect>(
+                find.byKey(const ValueKey('workspace-content-clip')),
+              )
+              .borderRadius,
+          BorderRadius.circular(18),
+        );
+        if (location == '/featured') {
+          expect(tester.widget<Text>(title).data, '精选');
+          expect(
+            find.byKey(const ValueKey('workspace-search')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('home-channel-strip')),
+            findsNothing,
+          );
+        }
+      }
+      final video = tester.element(
+        find.byKey(const ValueKey('content-/video/BV1234567890')),
+      );
+      final longTitle = '很长的视频标题' * 20;
+      WorkspacePageNavigation.maybeOf(video)?.updateTitle?.call(longTitle);
+      // Metadata normally arrives during the route's build.
+      tester.binding.scheduleFrame();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(title).data, longTitle);
+      expect(tester.widget<Text>(title).overflow, TextOverflow.ellipsis);
+      expect(
+        find.byKey(const ValueKey('workspace-return-to-playback')),
+        findsNothing,
+      );
+      if (!mobile) {
+        await tester.dragFrom(tester.getCenter(title), const Offset(80, 10));
+        expect(drags, 1);
+      }
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
+        PlaybackNavigation.maybeOf(video)?.onHome();
+      } else {
+        await tester.tap(find.byKey(const ValueKey('workspace-playback-home')));
+      }
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/featured');
+      expect(tester.widget<Text>(title).data, '精选');
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   for (final platform in [
     TargetPlatform.android,
     TargetPlatform.iOS,
@@ -818,7 +920,9 @@ void main() {
             );
             final integrated =
                 width >= 600 &&
-                (location == '/' || location.startsWith('/search'));
+                (location == '/' ||
+                    location.startsWith('/search') ||
+                    (playback && (single || dual)));
             expect(
               find.byKey(const ValueKey('workspace-integrated-header')),
               integrated ? findsOneWidget : findsNothing,
@@ -894,21 +998,21 @@ void main() {
               final sidebarToolbarHeight = sidebarToolbar.evaluate().isEmpty
                   ? 0
                   : tester.getSize(sidebarToolbar).height;
+              final captionHeight = switch (mode) {
+                WorkspaceNavigationMode.multipleTabs => mobile ? 42 : 44,
+                _
+                    when !mobile ||
+                        (playback && platform == TargetPlatform.iOS) =>
+                  44,
+                _ => 0,
+              };
               expect(
                 tester.getTopLeft(find.byKey(ValueKey('body-$location'))).dy,
-                ((dual || single)
-                        ? mobile
-                              ? (playback
-                                    ? (platform == TargetPlatform.android
-                                          ? 0
-                                          : 44)
-                                    : 0)
-                              : 44
-                        : !mobile
-                        ? 44
-                        : 42) +
-                    sidebarToolbarHeight +
-                    (width >= 600 ? 12 : 0),
+                integrated
+                    ? (mobile ? 52 : 54)
+                    : captionHeight +
+                          sidebarToolbarHeight +
+                          (width >= 600 ? 12 : 0),
               );
             }
             expect(tester.takeException(), isNull);

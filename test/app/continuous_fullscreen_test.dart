@@ -259,9 +259,16 @@ void main() {
                     .queryParameters['tab'] ??
                 'tab-1';
             final fullscreen = find.byIcon(BiliIcons.fullscreen);
+            final singleDesktop =
+                !mobile && mode == WorkspaceNavigationMode.singlePage;
+            final sidebarToggle = find
+                .byKey(const ValueKey('workspace-sidebar-toggle'))
+                .hitTestable();
+            if (singleDesktop) expect(sidebarToggle, findsOneWidget);
             await tester.tap(fullscreen);
             await _frames(tester);
             expect(window.fullscreen, isTrue);
+            if (singleDesktop) expect(sidebarToggle, findsNothing);
             final route = ModalRoute.of(
               tester.element(find.byKey(const ValueKey('player-next-episode'))),
             );
@@ -337,6 +344,7 @@ void main() {
             await _frames(tester);
             expect(window.commands, [true, false]);
             expect(window.fullscreen, isFalse);
+            if (singleDesktop) expect(sidebarToggle, findsOneWidget);
             expect(tester.state(find.byType(PlaybackPanel)), same(owner));
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox());

@@ -52,6 +52,10 @@ void main() {
         expect(tester.getRect(bar), Rect.fromLTWH(0, 24, size.width, 52));
         expect(tester.getTopLeft(body).dy, 76);
         expect(tester.widget<TextField>(search).readOnly, isTrue);
+        expect(
+          tester.widget<TextButton>(channel).style?.shape?.resolve({}),
+          isA<StadiumBorder>(),
+        );
         expect(_key('workspace-sidebar-toolbar'), findsNothing);
         for (final target in [toggle, search, channel, account]) {
           expect(tester.getCenter(target).dy, 50);
@@ -97,13 +101,10 @@ void main() {
                 child: child,
               ),
               windowControlsBuilder: (_) => GestureDetector(
+                key: const ValueKey('header-test-controls'),
                 behavior: HitTestBehavior.opaque,
                 onTap: () => controls++,
-                child: const SizedBox(
-                  key: ValueKey('header-test-controls'),
-                  width: 138,
-                  height: 44,
-                ),
+                child: const SizedBox(width: 138, height: 44),
               ),
               accountBuilder: (_) => IconButton(
                 key: const ValueKey('header-test-account'),
@@ -230,7 +231,14 @@ void main() {
         await notify({'viewId': 42, 'width': 0, 'height': 0});
         expect(tester.getRect(first), initial);
         await notify({'viewId': 41, 'width': 0, 'height': 0});
-        expect(tester.getRect(first).left, lessThan(10));
+        if (multi) {
+          expect(tester.getRect(first).left, lessThan(10));
+        } else {
+          expect(
+            tester.getCenter(toggle).dx,
+            tester.getCenter(_key('workspace-brand-logo')).dx,
+          );
+        }
         expect(_key('macos-main-drag'), findsNothing);
         await notify(footprint);
         expect(tester.getRect(first), initial);
@@ -239,6 +247,50 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
   }
+
+  testWidgets(
+    'Mac single-page media and account respect native buttons and system fullscreen',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 700);
+      addTearDown(tester.view.reset);
+      final footprint = ValueNotifier(const Size(90, 30));
+      addTearDown(footprint.dispose);
+      for (final location in ['/featured', '/me', '/video/BV1234567890']) {
+        await tester.pumpWidget(
+          MacOSMainCaption(
+            notifier: footprint,
+            child: MaterialApp(
+              theme: BiliTheme.dark(),
+              home: BiliAppShell(
+                location: location,
+                navigationMode: WorkspaceNavigationMode.singlePage,
+                child: const SizedBox.expand(key: ValueKey('header-test-body')),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final page = tester.element(body);
+        final windowed = tester.getRect(toggle);
+        expect(windowed.left, 90);
+        expect(tester.getRect(body).top, 54);
+        footprint.value = Size.zero;
+        await tester.pumpAndSettle();
+        expect(
+          tester.getCenter(toggle).dx,
+          tester.getCenter(_key('workspace-brand-logo')).dx,
+        );
+        expect(tester.getRect(body).top, 54);
+        footprint.value = const Size(90, 30);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(toggle), windowed);
+        expect(tester.element(body), same(page));
+        expect(tester.takeException(), isNull);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
   testWidgets(
     'Mac caption respects interface scale and releases the narrow window inset in fullscreen',
