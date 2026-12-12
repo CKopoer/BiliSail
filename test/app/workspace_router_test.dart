@@ -3532,7 +3532,7 @@ void main() {
         router.routeInformationProvider.value.uri.path,
         '/video/BV1abc123456',
       );
-      await controller.setPlaybackTabLimit(2);
+      await controller.setPlaybackTabLimit(0);
       await tester.pumpAndSettle();
       router.go('/video/BV2abc123456');
       await tester.pumpAndSettle();

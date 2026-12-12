@@ -158,6 +158,28 @@ void main() {
     },
   );
 
+  test(
+    'zero allows unlimited foreground and background playback tabs only',
+    () {
+      final workspace = WorkspaceTabs()..playbackTabLimit = 0;
+      for (var i = 0; i < WorkspaceTabs.maximumTabs - 1; i++) {
+        expect(workspace.acceptRoute(Uri.parse('/user/$i')), isTrue);
+      }
+      expect(workspace.acceptRoute(Uri.parse('/user/extra')), isFalse);
+      for (var i = 0; i < 70; i++) {
+        expect(workspace.acceptRoute(Uri.parse('/video/$i')), isTrue);
+        expect(workspace.addBackgroundTab(Uri.parse('/live/$i')), isTrue);
+      }
+      expect(workspace.tabs.where((tab) => tab.isPlayback), hasLength(140));
+      expect(workspace.addBackgroundTab(Uri.parse('/user/extra')), isFalse);
+      workspace.playbackTabLimit = 16;
+      expect(workspace.acceptRoute(Uri.parse('/video/extra')), isFalse);
+      expect(workspace.addBackgroundTab(Uri.parse('/live/extra')), isFalse);
+      expect(workspace.acceptRoute(Uri.parse('/video/0')), isTrue);
+      expect(workspace.tabs.where((tab) => tab.isPlayback), hasLength(140));
+    },
+  );
+
   test('single page revisiting the current video returns to the newer profile first', () {
     final workspace = WorkspaceTabs()..setSingleMode(true);
     for (final path in [

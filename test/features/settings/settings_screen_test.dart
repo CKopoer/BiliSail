@@ -1995,7 +1995,7 @@ void main() {
         await tester.pumpAndSettle();
         final toggle = find.widgetWithText(SwitchListTile, '允许多个标签页同时播放');
         final limit = find.byWidgetPredicate(
-          (widget) => widget is Slider && widget.min == 1 && widget.max == 64,
+          (widget) => widget is Slider && widget.min == 0 && widget.max == 64,
         );
         expect(find.text('多标签页播放容量 · 16 个'), findsOneWidget);
         expect(
@@ -2029,10 +2029,17 @@ void main() {
         tester.widget<Slider>(limit).onChangeEnd!(8);
         await tester.pumpAndSettle();
         expect(repository.settings.playbackTabLimit, 8);
+        tester.widget<Slider>(limit).onChanged!(0);
+        await tester.pump();
+        expect(find.text('多标签页播放容量 · 无限制'), findsOneWidget);
+        expect(repository.settings.playbackTabLimit, 8);
+        tester.widget<Slider>(limit).onChangeEnd!(0);
+        await tester.pumpAndSettle();
+        expect(repository.settings.playbackTabLimit, 0);
         await controller.setNavigationMode(WorkspaceNavigationMode.dualTabs);
         await tester.pumpAndSettle();
         expect(tester.widget<Slider>(limit).onChanged, isNull);
-        expect(find.text('多标签页播放容量 · 8 个'), findsOneWidget);
+        expect(find.text('多标签页播放容量 · 无限制'), findsOneWidget);
         expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
         expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
         await controller.setNavigationMode(
@@ -2043,6 +2050,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<SwitchListTile>(toggle).onChanged, isNotNull);
         expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+        expect(tester.widget<Slider>(limit).value, 0);
         expect(tester.takeException(), isNull);
       },
     );

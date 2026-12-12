@@ -361,6 +361,8 @@ final class AppSettings {
   final ResponsiveLayoutSettings responsiveLayout;
   final DynamicPageTab defaultDynamicTab;
   final bool allowConcurrentPlayback;
+
+  /// Zero allows unlimited playback tabs in multi-tab mode.
   final int playbackTabLimit;
   bool get concurrentPlaybackEnabled =>
       navigationMode == WorkspaceNavigationMode.multipleTabs &&
@@ -761,7 +763,7 @@ final class AppSettings {
     final subtitleFamily = family(subtitleSystemFontFamily);
     return copyWith(
       playbackTabLimit:
-          playbackTabLimit >= 1 && playbackTabLimit <= maxPlaybackTabLimit
+          playbackTabLimit >= 0 && playbackTabLimit <= maxPlaybackTabLimit
           ? playbackTabLimit
           : defaultPlaybackTabLimit,
       playbackCache: (

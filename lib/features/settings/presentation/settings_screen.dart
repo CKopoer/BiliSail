@@ -890,9 +890,10 @@ final class _SettingsCategoryPageState
                           _SettingSlider(
                             title: '多标签页播放容量',
                             value: s.playbackTabLimit.toDouble(),
-                            min: 1,
+                            min: 0,
                             max: AppSettings.maxPlaybackTabLimit.toDouble(),
                             suffix: ' 个',
+                            zeroLabel: '无限制',
                             fractionDigits: 0,
                             enabled:
                                 s.navigationMode ==
@@ -903,7 +904,7 @@ final class _SettingsCategoryPageState
                             ),
                           ),
                           const Text(
-                            '仅统计播放标签页，包含后台打开的视频、影视和直播。调低上限会保留已打开的标签页。',
+                            '设为 0 时不限制播放标签页数量。后台打开的播放标签也计入容量，调低上限不会关闭已有标签。',
                             style: TextStyle(fontSize: 12),
                           ),
                           _toggle(
@@ -1270,8 +1271,10 @@ final class _SettingSlider extends StatefulWidget {
     this.enabled = true,
     this.divisions,
     this.fractionDigits,
+    this.zeroLabel,
   });
   final String title, suffix;
+  final String? zeroLabel;
   final double value, min, max;
   final Future<void> Function(double) save;
   final bool continuous;
@@ -1287,15 +1290,22 @@ final class _SettingSliderState extends State<_SettingSlider> {
   @override
   Widget build(BuildContext context) {
     final value = (_draft ?? widget.value).clamp(widget.min, widget.max);
-    final fractionDigits = widget.fractionDigits ?? (value < 4 ? 2 : 0);
+    String formatValue(double value) {
+      final zeroLabel = widget.zeroLabel;
+      if (value == 0 && zeroLabel != null) return zeroLabel;
+      final digits = widget.fractionDigits ?? (value < 4 ? 2 : 0);
+      return '${value.toStringAsFixed(digits)}${widget.suffix}';
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '${widget.title} · ${value.toStringAsFixed(fractionDigits)}${widget.suffix}',
-        ),
+        Text('${widget.title} · ${formatValue(value)}'),
         Slider(
           value: value,
+          semanticFormatterCallback: widget.zeroLabel == null
+              ? null
+              : formatValue,
           min: widget.min,
           max: widget.max,
           divisions: widget.continuous

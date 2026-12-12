@@ -173,6 +173,7 @@ final class WorkspaceTabs {
 
   bool atCapacity({required bool playback}) =>
       !_sharedPlayer &&
+      (!playback || playbackTabLimit != 0) &&
       _tabs.where((tab) => tab.isPlayback == playback).length >=
           (playback ? playbackTabLimit : maximumTabs);
 

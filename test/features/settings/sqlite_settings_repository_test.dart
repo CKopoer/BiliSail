@@ -1461,7 +1461,7 @@ void main() {
         }),
       );
       final loaded = await repository.load();
-      final expected = value is int && value >= 1 && value <= 64 ? value : 16;
+      final expected = value is int && value >= 0 && value <= 64 ? value : 16;
       expect(loaded.playbackTabLimit, expected);
       expect(loaded.allowConcurrentPlayback, isTrue);
       await repository.save(
