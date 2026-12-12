@@ -1263,14 +1263,24 @@ void main() {
           scope.read(profileControllerProvider(const UserId('42'))).folderId,
           '12',
         );
-        await tester.tap(find.byKey(const ValueKey('profile-back')));
+        final bar = find.byKey(const ValueKey('workspace-integrated-header'));
+        final back = find.descendant(
+          of: bar,
+          matching: find.byKey(const ValueKey('workspace-back')),
+        );
+        expect(find.byKey(const ValueKey('profile-back')), findsNothing);
+        expect(
+          find.descendant(of: bar, matching: find.text('个人空间')),
+          findsOneWidget,
+        );
+        await tester.tap(back);
         await tester.pumpAndSettle();
         expect(router.routeInformationProvider.value.uri.path, '/user/42');
         expect(
           scope.read(profileControllerProvider(const UserId('42'))).folderId,
           isNull,
         );
-        await tester.tap(find.byKey(const ValueKey('profile-back')));
+        await tester.tap(back);
         await tester.pumpAndSettle();
         expect(
           router.routeInformationProvider.value.uri.path,

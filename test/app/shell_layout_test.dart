@@ -435,6 +435,7 @@ void main() {
           tester.view.physicalSize = Size(width, 800);
           await tester.pumpAndSettle();
           final utility = const [
+            '/history',
             '/messages',
             '/downloads',
             '/settings',
@@ -461,7 +462,7 @@ void main() {
             find.byKey(const ValueKey('workspace-bottom-navigation')),
             width < 600 ? findsOneWidget : findsNothing,
           );
-          final hasBack = location == '/history';
+          final hasBack = location == '/history' && width < 600;
           expect(
             find.byKey(const ValueKey('workspace-page-back-header')),
             hasBack ? findsOneWidget : findsNothing,

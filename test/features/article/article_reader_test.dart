@@ -102,6 +102,9 @@ void main() {
   testWidgets(
     'opens direct links, collections and their articles as retained pages',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 850);
+      addTearDown(tester.view.reset);
       final auth = DynamicAuthFake(signedIn: false);
       addTearDown(auth.stream.close);
       final repository = _Repository((address, _) async {
@@ -113,6 +116,9 @@ void main() {
       });
       final router = createBiliRouter(
         initialLocation: _column.location,
+        windowControlsBuilder: (_) => const SizedBox(width: 138, height: 44),
+        accountBuilder: (_) => const SizedBox.square(dimension: 44),
+        dragRegionBuilder: (_, child) => child,
         playerBuilder: (_, _, _) => const SizedBox.shrink(),
       );
       addTearDown(router.dispose);
@@ -130,6 +136,14 @@ void main() {
       expect(find.byType(ArticleScreen), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, _column.location);
       expect(find.byType(Dialog), findsNothing);
+      final bar = find.byKey(const ValueKey('workspace-integrated-header'));
+      final back = find.byKey(const ValueKey('workspace-back'));
+      final heading = find.byKey(const ValueKey('workspace-page-heading'));
+      expect(
+        find.descendant(of: bar, matching: find.text('专栏')),
+        findsOneWidget,
+      );
+      expect(tester.getCenter(heading).dx, closeTo(640, .1));
       expect(find.text('旧文章正文').hitTestable(), findsOneWidget);
       await tester.tap(find.text('示例文集'));
       await tester.pumpAndSettle();
@@ -138,6 +152,11 @@ void main() {
         '/article-list/12',
       );
       expect(find.text('文集目录'), findsOneWidget);
+      expect(
+        find.descendant(of: bar, matching: find.text('文集')),
+        findsOneWidget,
+      );
+      expect(findMaterialTooltip('更多操作'), findsNothing);
       final first = find.text('第一篇'), second = find.text('第二篇');
       expect(
         tester.getTopLeft(first).dy,
@@ -145,6 +164,23 @@ void main() {
       );
       await tester.tap(findMaterialTooltip('切换为倒序'));
       await tester.pumpAndSettle();
+      for (final width in [599.0, 600.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 850);
+        await tester.pumpAndSettle();
+        final sort = findMaterialTooltip('切换为正序');
+        expect(sort.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: bar, matching: sort),
+          width >= 600 ? findsOneWidget : findsNothing,
+        );
+        if (width >= 600) {
+          expect(
+            tester.getRect(heading).right,
+            lessThanOrEqualTo(tester.getRect(sort).left),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
       expect(
         tester.getTopLeft(second).dy,
         lessThan(tester.getTopLeft(first).dy),
@@ -153,13 +189,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, _opus.location);
       expect(find.text('整篇图文正文').hitTestable(), findsOneWidget);
-      await tester.tap(findMaterialTooltip('返回').hitTestable().last);
+      expect(findMaterialTooltip('切换为正序'), findsNothing);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(second).dy,
         lessThan(tester.getTopLeft(first).dy),
       );
-      await tester.tap(findMaterialTooltip('返回').hitTestable().last);
+      expect(findMaterialTooltip('切换为正序').hitTestable(), findsOneWidget);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.text('旧文章正文').hitTestable(), findsOneWidget);
       await tester.tapAt(
@@ -167,13 +205,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, _opus.location);
-      await tester.tap(findMaterialTooltip('返回').hitTestable().last);
+      await tester.tap(back);
       await tester.pumpAndSettle();
-      await tester.tap(findMaterialTooltip('返回').hitTestable().last);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/');
       expect(repository.reads, [_column, _opus, _opus]);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   for (final fromFeed in [false, true]) {

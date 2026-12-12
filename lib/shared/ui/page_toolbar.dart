@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/presentation/workspace_activity.dart';
+
 /// Centers page titles and categories on the full toolbar's midpoint when
 /// they fit between the neighboring controls.
 class ToolbarCenter extends SingleChildLayoutDelegate {
@@ -38,6 +40,7 @@ class PageToolbarLeading extends InheritedWidget {
     required this.leading,
     this.integrated = false,
     this.hasHeaderBack = false,
+    this.details,
     required super.child,
   });
 
@@ -48,6 +51,8 @@ class PageToolbarLeading extends InheritedWidget {
 
   /// The current page can use the workspace's back action.
   final bool hasHeaderBack;
+
+  final PageToolbarController? details;
 
   static Widget? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PageToolbarLeading>()?.leading;
@@ -68,7 +73,91 @@ class PageToolbarLeading extends InheritedWidget {
   bool updateShouldNotify(PageToolbarLeading oldWidget) =>
       leading != oldWidget.leading ||
       integrated != oldWidget.integrated ||
-      hasHeaderBack != oldWidget.hasHeaderBack;
+      hasHeaderBack != oldWidget.hasHeaderBack ||
+      details != oldWidget.details;
+}
+
+/// Lets a reader update its own actions without rebuilding the workspace.
+final class PageToolbarController extends ChangeNotifier {
+  _PageToolbarContentState? _source;
+  bool _pending = false;
+  bool _disposed = false;
+
+  String? get title => _source?.widget.title;
+  List<Widget> get actions => _source?.widget.actions ?? const [];
+
+  void _update(_PageToolbarContentState? source) {
+    if (_disposed) return;
+    _source = source;
+    if (_pending) return;
+    _pending = true;
+    // A page can change its toolbar during layout, e.g. when comments
+    // replace the article after a resize.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pending = false;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _source = null;
+    super.dispose();
+  }
+}
+
+/// Replaces a detail page's local toolbar in the wide workspace.
+class PageToolbarContent extends StatefulWidget {
+  const PageToolbarContent({
+    super.key,
+    required this.title,
+    required this.actions,
+  });
+
+  final String title;
+  final List<Widget> actions;
+
+  @override
+  State<PageToolbarContent> createState() => _PageToolbarContentState();
+}
+
+class _PageToolbarContentState extends State<PageToolbarContent> {
+  PageToolbarController? _controller;
+
+  void _detach() {
+    if (_controller?._source == this) _controller?._update(null);
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = WorkspaceActivity.isActive(context)
+        ? context
+              .dependOnInheritedWidgetOfExactType<PageToolbarLeading>()
+              ?.details
+        : null;
+    if (_controller != controller) {
+      _detach();
+      _controller = controller;
+      controller?._update(this);
+    }
+  }
+
+  @override
+  void didUpdateWidget(PageToolbarContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller?._update(this);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// A page title and actions that keep their touch targets at narrow widths.

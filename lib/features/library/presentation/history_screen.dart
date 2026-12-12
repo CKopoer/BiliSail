@@ -11,6 +11,7 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/content_search_field.dart';
+import '../../../shared/ui/page_toolbar.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
@@ -202,6 +203,8 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final showHeading =
+        widget.showHeading && !PageToolbarLeading.integratedOf(context);
     ref.listen(historyProvider.select((state) => state.keyword), (_, keyword) {
       if (_searchText.text != keyword) _searchText.text = keyword;
     });
@@ -227,7 +230,7 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverCardGridPadding(
-              top: widget.showHeading ? 16 : 8,
+              top: showHeading ? 16 : 8,
               bottom: 84,
               sliver: SliverMainAxisGroup(
                 slivers: [
@@ -283,7 +286,7 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    if (widget.showHeading) ...[
+                                    if (showHeading) ...[
                                       Text(
                                         '观看历史',
                                         style: Theme.of(context)

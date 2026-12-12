@@ -6,6 +6,7 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/workspace_tabs.dart';
 import 'package:bilisail/core/platform/detached_playback_window.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
+import 'package:bilisail/shared/ui/page_toolbar.dart';
 import 'package:bilisail/shared/ui/playback_navigation.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -281,20 +282,19 @@ void main() {
         tester.view.physicalSize = Size(width, 844);
         fixture.router.go('/user/123');
         await tester.pumpAndSettle();
-        final header = find.byKey(const ValueKey('profile-back'));
+        final header = find.byKey(
+          ValueKey(width >= 600 ? 'workspace-back' : 'profile-back'),
+        );
         expect(header, findsOneWidget);
         expect(View.of(tester.element(header)).viewId, tester.view.viewId);
-        expect(
-          find.byKey(const ValueKey('profile-back')).hitTestable(),
-          findsOneWidget,
-        );
+        expect(header.hitTestable(), findsOneWidget);
         expect(find.byKey(const ValueKey('workspace-tab-strip')), findsNothing);
         expect(
           find.byKey(const ValueKey('workspace-common-tools')),
-          findsNothing,
+          width >= 600 ? findsOneWidget : findsNothing,
         );
         _expectViews(tester, [tester.view.viewId, window.viewId]);
-        await tester.tap(find.byKey(const ValueKey('profile-back')));
+        await tester.tap(header);
         await tester.pumpAndSettle();
         expect(tester.element(_page('home')), same(browser));
         expect(tester.element(_page('tab-1')), same(playback));
@@ -748,7 +748,8 @@ class _PageProbeState extends ConsumerState<_PageProbe> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.tab.isProfile)
+        if (widget.tab.isProfile &&
+            !PageToolbarLeading.hasHeaderBackOf(context))
           IconButton(
             key: const ValueKey('profile-back'),
             onPressed: PlaybackNavigation.maybeOf(context)?.onBack,

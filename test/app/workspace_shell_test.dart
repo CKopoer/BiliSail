@@ -996,12 +996,7 @@ void main() {
                   ? findsOneWidget
                   : findsNothing,
             );
-            final integrated =
-                width >= 600 &&
-                (location == '/' ||
-                    location == '/settings' ||
-                    location.startsWith('/search') ||
-                    playback);
+            final integrated = width >= 600;
             expect(
               find.byKey(const ValueKey('workspace-integrated-header')),
               integrated ? findsOneWidget : findsNothing,
@@ -1020,18 +1015,18 @@ void main() {
               );
             }
             final hasBack =
+                (profile && integrated) ||
                 (dual || single) &&
-                !const ['/', '/settings'].contains(location) &&
-                (!mobile ||
-                    (!profile &&
-                        (!playback || platform == TargetPlatform.iOS)));
+                    !const ['/', '/settings'].contains(location) &&
+                    (!mobile ||
+                        (!profile &&
+                            (!playback || platform == TargetPlatform.iOS)));
             expect(
               find.byKey(const ValueKey('workspace-back')),
               hasBack ? findsOneWidget : findsNothing,
               reason: '$location width=$width',
             );
-            // The real profile owns its Back button inside the image header;
-            // the shell must not reserve a second row above this page probe.
+            // The profile never needs a separate row above its image header.
             expect(
               find.byKey(const ValueKey('workspace-profile-back-header')),
               findsNothing,
@@ -1281,7 +1276,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             find.byKey(const ValueKey('workspace-common-tools')),
-            findsNothing,
+            width >= 600 ? findsOneWidget : findsNothing,
           );
           await _back(tester);
           await tester.pumpAndSettle();

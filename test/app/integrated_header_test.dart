@@ -41,6 +41,14 @@ void main() {
         ('/messages', heading),
         ('/downloads', heading),
         ('/settings', heading),
+        ('/user/42', heading),
+        ('/history', heading),
+        ('/topic/12', heading),
+        ('/dynamic/123', heading),
+        ('/dynamic/resource/456', heading),
+        ('/article/100', heading),
+        ('/opus/123', heading),
+        ('/article-list/42', heading),
         ('/video/BV1234567890', heading),
       ]) {
         final app = MaterialApp(

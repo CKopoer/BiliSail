@@ -234,7 +234,7 @@ void main() {
   for (final mode in WorkspaceNavigationMode.values) {
     for (final width in [390.0, 1280.0]) {
       testWidgets(
-        'topic route owns navigation without workspace tools in $mode at $width',
+        'topic uses a single responsive toolbar in $mode at $width',
         (tester) async {
           final router = createBiliRouter(
             initialLocation: '/topic/12',
@@ -257,17 +257,36 @@ void main() {
           expect(find.byType(DynamicTopicScreen), findsOneWidget);
           expect(find.text('应用内话题'), findsOneWidget);
           expect(find.text('话题简介'), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('workspace-common-tools')),
-            findsNothing,
+          final wide = width >= 600;
+          final header = find.byKey(
+            ValueKey(
+              wide ? 'workspace-integrated-header' : 'topic-page-navigation',
+            ),
           );
-          expect(find.byKey(const ValueKey('workspace-search')), findsNothing);
+          for (final label in ['刷新话题', '话题操作']) {
+            expect(
+              find
+                  .descendant(of: header, matching: findMaterialTooltip(label))
+                  .hitTestable(),
+              findsOneWidget,
+            );
+          }
+          expect(
+            find.byKey(const ValueKey('workspace-search')),
+            wide ? findsOneWidget : findsNothing,
+          );
           expect(
             find.byKey(const ValueKey('search-category-strip')),
             findsNothing,
           );
-          expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
-          expect(find.byKey(const ValueKey('topic-back')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('workspace-back')),
+            wide ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('topic-back')),
+            wide ? findsNothing : findsOneWidget,
+          );
           expect(
             find.byKey(const ValueKey('home-channel-strip')),
             findsNothing,

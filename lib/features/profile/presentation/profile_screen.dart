@@ -16,6 +16,7 @@ import '../../../domain/user.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/page_toolbar.dart';
 import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/image_viewer.dart';
 import '../../live/domain/live_room.dart';
@@ -214,7 +215,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final navigation = PlaybackNavigation.maybeOf(context);
+    final navigation = PageToolbarLeading.hasHeaderBackOf(context)
+        ? null
+        : PlaybackNavigation.maybeOf(context);
     final actionsProvider = profileActionsControllerProvider(widget.id);
     final (
       generation,

@@ -6,6 +6,7 @@ import '../../../domain/app_failure.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/network_avatar.dart';
+import '../../../shared/ui/page_toolbar.dart';
 import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/dynamic_compose_dialog.dart';
 import '../../../shared/ui/app_dialog.dart';
@@ -73,92 +74,96 @@ class DynamicTopicScreen extends ConsumerWidget {
       if (submitted == true && context.mounted) showAppNotice(context, '举报已提交');
     }
 
-    return Column(
-      children: [
-        Material(
-          key: const ValueKey('topic-page-navigation'),
-          color: theme.colorScheme.surface,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              children: [
-                IconButton(
-                  key: const ValueKey('topic-back'),
-                  tooltip: '返回',
-                  onPressed:
-                      PlaybackNavigation.maybeOf(context)?.onBack ??
-                      () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                Expanded(
-                  child: InkWell(
-                    onTap: detail?.creatorId == null || onOpenUser == null
-                        ? null
-                        : () => onOpenUser!(detail!.creatorId!),
-                    child: Row(
-                      children: [
-                        NetworkAvatar(
-                          url: detail?.creatorAvatar,
-                          name: detail?.creatorName ?? '',
-                          radius: 16,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            detail?.creatorName.isNotEmpty == true
-                                ? '${detail!.creatorName} 发起'
-                                : '话题发起人',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '刷新话题',
-                  onPressed: state.loading || state.actionBusy
-                      ? null
-                      : controller.refresh,
-                  icon: const Icon(Icons.refresh),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: '话题操作',
-                  onSelected: (value) async {
-                    if (value == 'report') {
-                      await report();
-                    } else if (!signedIn) {
-                      login();
-                    } else {
-                      await controller.toggleFavorite();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'favorite',
-                      enabled:
-                          detail != null &&
-                          !state.loading &&
-                          !state.actionBusy &&
-                          !state.favoriteUncertain,
-                      child: Text(detail?.isFavorite == true ? '取消收藏' : '收藏'),
-                    ),
-                    PopupMenuItem(
-                      value: 'report',
-                      enabled:
-                          !state.actionBusy &&
-                          !state.reportUncertain &&
-                          !state.reported,
-                      child: Text(state.reported ? '已举报' : '举报'),
-                    ),
-                  ],
-                ),
-              ],
+    final integrated = PageToolbarLeading.integratedOf(context);
+    final creator = InkWell(
+      onTap: detail?.creatorId == null || onOpenUser == null
+          ? null
+          : () => onOpenUser!(detail!.creatorId!),
+      child: Row(
+        children: [
+          NetworkAvatar(
+            url: detail?.creatorAvatar,
+            name: detail?.creatorName ?? '',
+            radius: 16,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              detail?.creatorName.isNotEmpty == true
+                  ? '${detail!.creatorName} 发起'
+                  : '话题发起人',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
             ),
           ),
-        ),
+        ],
+      ),
+    );
+    final actions = <Widget>[
+      IconButton(
+        tooltip: '刷新话题',
+        onPressed: state.loading || state.actionBusy
+            ? null
+            : controller.refresh,
+        icon: const Icon(Icons.refresh),
+      ),
+      PopupMenuButton<String>(
+        tooltip: '话题操作',
+        onSelected: (value) async {
+          if (value == 'report') {
+            await report();
+          } else if (!signedIn) {
+            login();
+          } else {
+            await controller.toggleFavorite();
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: 'favorite',
+            enabled:
+                detail != null &&
+                !state.loading &&
+                !state.actionBusy &&
+                !state.favoriteUncertain,
+            child: Text(detail?.isFavorite == true ? '取消收藏' : '收藏'),
+          ),
+          PopupMenuItem(
+            value: 'report',
+            enabled:
+                !state.actionBusy && !state.reportUncertain && !state.reported,
+            child: Text(state.reported ? '已举报' : '举报'),
+          ),
+        ],
+      ),
+    ];
+    return Column(
+      children: [
+        if (integrated)
+          PageToolbarContent(title: '话题', actions: actions)
+        else
+          Material(
+            key: const ValueKey('topic-page-navigation'),
+            color: theme.colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('topic-back'),
+                    tooltip: '返回',
+                    onPressed:
+                        PlaybackNavigation.maybeOf(context)?.onBack ??
+                        () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                  Expanded(child: creator),
+                  ...actions,
+                ],
+              ),
+            ),
+          ),
         Expanded(
           child: PagedScrollViewport(
             key: ValueKey((id, state.sort)),
@@ -187,6 +192,10 @@ class DynamicTopicScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (integrated) ...[
+                                creator,
+                                const SizedBox(height: 10),
+                              ],
                               Text(
                                 detail?.name ?? '话题',
                                 style: theme.textTheme.headlineSmall?.copyWith(

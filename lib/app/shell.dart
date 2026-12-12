@@ -254,6 +254,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   int _nextViewId = 0;
   final _searchDrafts = <String, String>{};
   final _pageBack = <String, PageBackController>{};
+  final _detailToolbars = <String, PageToolbarController>{};
   final _pagingProgress = <(String, bool), TabPagingProgress>{};
   final _accountHeader = AccountHeaderController();
   final _featuredSelection = ValueNotifier(0);
@@ -326,10 +327,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       !_television &&
       width >= WindowSizePolicy.expandedWidth &&
       !_usesBottomNavigation(width);
-
-  bool _usesIntegratedHeader(WorkspaceTab tab, double width) =>
-      _wideSidebar(width) &&
-      (tab.isRoot || tab.location.path == '/search' || tab.isPlayback);
 
   bool get _canReturnFromMessages =>
       _mobile && _workspace.canReturnFromMessages;
@@ -556,6 +553,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
       controller.dispose();
       return true;
     });
+    _detailToolbars.removeWhere((id, controller) {
+      if (liveIds.contains(id)) return false;
+      controller.dispose();
+      return true;
+    });
     _pagingProgress.removeWhere((key, progress) {
       if (liveIds.contains(key.$1)) return false;
       progress.dispose();
@@ -594,6 +596,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
       controller.dispose();
     }
     for (final controller in _pageBack.values) {
+      controller.dispose();
+    }
+    for (final controller in _detailToolbars.values) {
       controller.dispose();
     }
     for (final progress in _pagingProgress.values) {
@@ -1165,12 +1170,21 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     };
               final playback = _workspace.latestPlayback;
               final nativeCaption = MacOSMainCaption.of(context);
-              final integrated = _usesIntegratedHeader(tab, availableWidth);
+              final integrated = _wideSidebar(availableWidth);
+              final details = integrated && tab.hasOwnNavigation
+                  ? _detailToolbars.putIfAbsent(
+                      tab.id,
+                      PageToolbarController.new,
+                    )
+                  : null;
               final headerBack =
                   integrated &&
-                  (tab.isSettings
-                      ? (_pageBack[tab.id]?.canGoBack ?? false)
-                      : _frameShowsBack(context));
+                  switch (tab) {
+                    _ when tab.isSettings =>
+                      _pageBack[tab.id]?.canGoBack ?? false,
+                    _ when tab.hasOwnNavigation || tab.isProfile => true,
+                    _ => _frameShowsBack(context),
+                  };
               final mobileLandscape =
                   _mobile &&
                   MediaQuery.orientationOf(context) == Orientation.landscape;
@@ -1208,6 +1222,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     nativeCaption: nativeCaption,
                     hasPlayback: playback != null,
                     headerBack: headerBack,
+                    details: details,
                   )
                 else if (_dualTabs || _singlePage) ...[
                   if (!_android && widget.windowControlsBuilder != null)
@@ -1372,8 +1387,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                           )
                                         : const SizedBox.shrink(),
                                     PageToolbarLeading(
-                                      integrated: _wideSidebar(availableWidth),
+                                      integrated: integrated,
                                       hasHeaderBack: headerBack,
+                                      details: details,
                                       leading:
                                           !integrated &&
                                               tab.isMessages &&
@@ -1383,7 +1399,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                           ? _backButton()
                                           : null,
                                       child: AccountHeaderScope(
-                                        controller: _wideSidebar(availableWidth)
+                                        controller: integrated
                                             ? _accountHeader
                                             : null,
                                         child: tv.content(pages),
@@ -1431,24 +1447,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required Size? nativeCaption,
     required bool hasPlayback,
     required bool headerBack,
+    required PageToolbarController? details,
   }) {
     final search = tab.location.path == '/search';
     final playback = tab.isPlayback;
-    final utility = tab.isMessages || tab.isDownloads || tab.isSettings;
     final playbackActions =
         playback && !_multipleTabs && !_playerShowsNavigation;
     final showTools =
         !playback &&
-        (search || utility || _navigationToolsVisible(context, compact: false));
-    final navigation = switch (tab) {
-      _ when search => _searchCategories(tab),
-      _ when tab.isAccount => _accountTabs(context),
-      _ when utility || tab.isFeatured || playback => _pageHeading(
-        context,
-        tab,
-      ),
-      _ => _channelBar(context, compact: false, integrated: true),
-    };
+        !tab.isAccount &&
+        (!tab.isBrowse || _navigationToolsVisible(context, compact: false));
     final controls = _multipleTabs ? null : widget.windowControlsBuilder;
     final embeddedDual = playbackActions && _dualTabs && controls == null;
     final leading = _multipleTabs ? 0.0 : nativeCaption?.width ?? 0;
@@ -1469,7 +1477,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           icon: const Icon(Icons.arrow_back_rounded, size: 18),
         )
       else if (playback ? playbackActions : headerBack)
-        _backButton(caption: true),
+        _backButton(caption: true, closeSeparateTab: _usesGestureBack(tab)),
       if (playbackActions) _homeButton(caption: true),
       if (!playback && (!_mobile || hasPlayback))
         _returnToPlaybackButton(enabled: hasPlayback),
@@ -1478,6 +1486,36 @@ final class _BiliAppShellState extends State<BiliAppShell>
     ];
     final centerX =
         width / 2 - inset - desktopCaptionButtonWidth * actions.length;
+    Widget center(BuildContext context, {bool allowSearch = true}) {
+      final navigation = switch (tab) {
+        _ when search => _searchCategories(tab),
+        _ when tab.isAccount => _accountTabs(context),
+        _ when tab.isBrowse => _channelBar(
+          context,
+          compact: false,
+          integrated: true,
+        ),
+        _ => _pageHeading(context, tab, title: details?.title),
+      };
+      if (!showTools || !allowSearch) {
+        return CustomSingleChildLayout(
+          delegate: ToolbarCenter(centerX, ellipsize: playback),
+          child: navigation,
+        );
+      }
+      return SizedBox(
+        key: const ValueKey('workspace-common-tools'),
+        child: SearchEntryHeader(
+          key: ValueKey(('search-entry', tab.id)),
+          controller: _searchFor(tab),
+          onSearch: _search,
+          navigation: navigation,
+          integrated: true,
+          toolbarCenterX: centerX,
+        ),
+      );
+    }
+
     return Material(
       key: const ValueKey('workspace-integrated-header'),
       type: MaterialType.transparency,
@@ -1493,21 +1531,26 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 for (final action in actions)
                   SizedBox(width: desktopCaptionButtonWidth, child: action),
                 Expanded(
-                  child: showTools
-                      ? SizedBox(
-                          key: const ValueKey('workspace-common-tools'),
-                          child: SearchEntryHeader(
-                            key: ValueKey(('search-entry', tab.id)),
-                            controller: _searchFor(tab),
-                            onSearch: _search,
-                            navigation: navigation,
-                            integrated: true,
-                            toolbarCenterX: centerX,
+                  child: details == null
+                      ? center(context)
+                      : ListenableBuilder(
+                          key: ValueKey(tab.id),
+                          listenable: details,
+                          builder: (context, _) => Row(
+                            children: [
+                              Expanded(
+                                child: LayoutBuilder(
+                                  // Reserve the minimum search slot (140)
+                                  // only if 100 remains for the page title.
+                                  builder: (context, bounds) => center(
+                                    context,
+                                    allowSearch: bounds.maxWidth >= 240,
+                                  ),
+                                ),
+                              ),
+                              ...details.actions,
+                            ],
                           ),
-                        )
-                      : CustomSingleChildLayout(
-                          delegate: ToolbarCenter(centerX, ellipsize: playback),
-                          child: navigation,
                         ),
                 ),
                 // A real drag target even when the channel strip overflows.
@@ -1549,7 +1592,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     ),
   );
 
-  Widget _pageHeading(BuildContext context, WorkspaceTab tab) {
+  Widget _pageHeading(BuildContext context, WorkspaceTab tab, {String? title}) {
     final theme = Theme.of(context);
     // The label is part of the draggable caption, including over long titles.
     return IgnorePointer(
@@ -1570,7 +1613,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
           const SizedBox(width: 7),
           Flexible(
             child: Text(
-              tab.title,
+              title ??
+                  switch (tab) {
+                    _ when tab.isProfile => '个人空间',
+                    _ when tab.isTopic => '话题',
+                    _ when tab.isArticle => '专栏',
+                    _ when tab.isArticleCollection => '文集',
+                    _ => tab.title,
+                  },
               key: ValueKey(
                 tab.isFeatured || tab.isPlayback
                     ? 'workspace-media-title'
@@ -1867,9 +1917,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                       _desktopDual &&
                                           tab.id == _workspace.playbackId
                                       ? _playbackWindowBack
-                                      : view.isTopic ||
-                                            view.isArticle ||
-                                            view.isArticleCollection
+                                      : _usesGestureBack(view)
                                       ? _gestureBack
                                       : _goBack,
                                   onHome: _playbackHome,
@@ -2549,15 +2597,21 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _backButton({bool caption = false}) => IconButton(
-    key: const ValueKey('workspace-back'),
-    tooltip: '返回上一页',
-    onPressed: _canGoBack ? _goBack : null,
-    style: caption ? _navigationButtonStyle : null,
-    icon: caption
-        ? const Icon(Icons.arrow_back_rounded, size: 18)
-        : const Icon(Icons.arrow_back, size: 20),
-  );
+  bool _usesGestureBack(WorkspaceTab tab) =>
+      tab.isTopic || tab.isArticle || tab.isArticleCollection;
+
+  Widget _backButton({bool caption = false, bool closeSeparateTab = false}) =>
+      IconButton(
+        key: const ValueKey('workspace-back'),
+        tooltip: '返回上一页',
+        onPressed: closeSeparateTab
+            ? (_canGestureBack ? _gestureBack : null)
+            : (_canGoBack ? _goBack : null),
+        style: caption ? _navigationButtonStyle : null,
+        icon: caption
+            ? const Icon(Icons.arrow_back_rounded, size: 18)
+            : const Icon(Icons.arrow_back, size: 20),
+      );
 
   Widget _homeButton({bool caption = false}) => IconButton(
     key: const ValueKey('workspace-playback-home'),
@@ -2671,6 +2725,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
     '/search' => BiliIcons.search,
     '/history' => BiliIcons.history,
     '/settings' => _sectionIcon(WorkspaceSection.settings),
+    _ when tab.isTopic => Icons.tag_rounded,
+    _ when tab.isDynamicDetail => _sectionIcon(WorkspaceSection.dynamic),
+    _ when tab.isArticle => Icons.article_outlined,
+    _ when tab.isArticleCollection => Icons.library_books_outlined,
     _ =>
       tab.isProfile
           ? Icons.person_outline
@@ -2812,7 +2870,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }
 
   Widget _searchHeader(BuildContext context, WorkspaceTab tab) {
-    if (_usesIntegratedHeader(tab, _navigationWidth)) {
+    if (_wideSidebar(_navigationWidth)) {
       if (!_mobile) {
         final scope = _categoryScope(tab.id);
         final container = ProviderScope.containerOf(context);

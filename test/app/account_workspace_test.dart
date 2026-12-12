@@ -164,6 +164,13 @@ void main() {
     (
       InboxSection.replies,
       WorkspaceNavigationMode.singlePage,
+      760.0,
+      const ArticleAddress(ArticleKind.column, '100'),
+      const CommentTarget('100', CommentTargetType.article),
+    ),
+    (
+      InboxSection.replies,
+      WorkspaceNavigationMode.singlePage,
       390.0,
       const ArticleAddress(ArticleKind.column, '100'),
       const CommentTarget('100', CommentTargetType.article),
@@ -184,7 +191,7 @@ void main() {
     ),
   ]) {
     testWidgets(
-      '$section ${address.kind.name} notification shows the images and locates its article comment',
+      '$section ${address.kind.name} notification shows the images and locates its article comment at $width',
       (tester) async {
         messages.entries = [
           InboxEntry(
@@ -241,6 +248,23 @@ void main() {
         expect(find.byType(Dialog), findsNothing);
         expect(articles.reads, [address]);
         final article = find.byType(ArticleScreen);
+        final header = find.byKey(
+          const ValueKey('workspace-integrated-header'),
+        );
+        if (width >= 900) {
+          for (final label in ['在浏览器打开', '更多操作', '调节专栏与评论宽度']) {
+            expect(
+              find
+                  .descendant(of: header, matching: findMaterialTooltip(label))
+                  .hitTestable(),
+              findsOneWidget,
+            );
+          }
+          expect(
+            find.descendant(of: article, matching: findMaterialTooltip('返回')),
+            findsNothing,
+          );
+        }
         final panel = find.descendant(
           of: article,
           matching: find.byType(CommentsPanel),
@@ -260,14 +284,24 @@ void main() {
         expect(find.text('普通评论').hitTestable(), findsOneWidget);
 
         if (width < 900) {
-          expect(find.text('专栏评论').hitTestable(), findsOneWidget);
-          await tester.binding.handlePopRoute();
+          if (width >= 600) {
+            expect(
+              find.descendant(of: header, matching: find.text('专栏评论')),
+              findsOneWidget,
+            );
+            expect(findMaterialTooltip('在浏览器打开'), findsNothing);
+            await tester.tap(find.byKey(const ValueKey('workspace-back')));
+          } else {
+            expect(find.text('专栏评论').hitTestable(), findsOneWidget);
+            await tester.binding.handlePopRoute();
+          }
           await tester.pumpAndSettle();
           expect(
             router.routeInformationProvider.value.uri.path,
             address.location,
           );
-          expect(find.text('专栏评论').hitTestable(), findsNothing);
+          expect(find.text('专栏评论'), findsNothing);
+          expect(findMaterialTooltip('在浏览器打开').hitTestable(), findsOneWidget);
         }
         final photo = find.bySemanticsLabel('查看图片 2');
         await tester.ensureVisible(photo);
@@ -299,7 +333,12 @@ void main() {
         await tester.tap(findMaterialTooltip('关闭图片'));
         await tester.pumpAndSettle();
         await tester.tap(
-          find.descendant(of: article, matching: findMaterialTooltip('返回')),
+          width >= 600
+              ? find.byKey(const ValueKey('workspace-back'))
+              : find.descendant(
+                  of: article,
+                  matching: findMaterialTooltip('返回'),
+                ),
         );
         await tester.pumpAndSettle();
         expect(router.routeInformationProvider.value.uri.path, '/messages');
@@ -357,6 +396,24 @@ void main() {
         if (mode == WorkspaceNavigationMode.multipleTabs) {
           router.go('/history');
           await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('workspace-integrated-header')),
+              matching: find.text('观看历史'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(HistoryScreen),
+              matching: find.text('观看历史'),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('history-search')).hitTestable(),
+            findsOneWidget,
+          );
           router.go('/messages');
           await tester.pumpAndSettle();
         }
@@ -391,7 +448,13 @@ void main() {
           await tester.tap(findMaterialTooltip('返回评论'));
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.byKey(const ValueKey('dynamic-detail-back')));
+        final localBack = find.byKey(const ValueKey('dynamic-detail-back'));
+        expect(localBack, width >= 600 ? findsNothing : findsOneWidget);
+        await tester.tap(
+          width >= 600
+              ? find.byKey(const ValueKey('workspace-back'))
+              : localBack,
+        );
         await tester.pumpAndSettle();
         expect(router.routeInformationProvider.value.uri.path, '/messages');
         expect(tester.state(find.byType(MessagesScreen)), same(inbox));
@@ -468,15 +531,11 @@ void main() {
       if (mode == WorkspaceNavigationMode.multipleTabs) {
         await tester.tap(find.text('我的消息').hitTestable().first);
       } else {
-        await tester.tap(
-          find.descendant(
-            of: find.byType(ArticleScreen),
-            matching: findMaterialTooltip('返回'),
-          ),
-        );
+        await tester.tap(find.byKey(const ValueKey('workspace-back')));
       }
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/messages');
+      expect(findMaterialTooltip('在浏览器打开'), findsNothing);
       expect(tester.state(find.byType(MessagesScreen)), same(inbox));
       expect(tester.takeException(), isNull);
     });
