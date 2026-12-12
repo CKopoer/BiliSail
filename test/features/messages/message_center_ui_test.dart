@@ -1,4 +1,7 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
+
+import 'package:flutter/services.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -31,6 +34,7 @@ void main() {
     double width = 390,
     Future<MessageLocalImage?> Function()? picker,
     bool workspaceScope = false,
+    bool television = false,
     ValueNotifier<bool>? pageVisible,
   }) async {
     tester.view.physicalSize = Size(width, 900);
@@ -40,37 +44,40 @@ void main() {
     final auth = AuthFake();
     addTearDown(auth.stream.close);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authRepositoryProvider.overrideWithValue(auth),
-          messageRepositoryProvider.overrideWithValue(messages),
-          messageCenterRepositoryProvider.overrideWithValue(center),
-          messageImagePickerProvider.overrideWithValue(
-            ({int? viewId}) async => picker == null ? null : picker(),
-          ),
-        ],
-        child: MaterialApp(
-          builder: AppNoticeHost.builder,
-          home: Scaffold(
-            body: ValueListenableBuilder<bool>(
-              valueListenable:
-                  pageVisible ?? const AlwaysStoppedAnimation(true),
-              builder: (_, visible, _) => !visible
-                  ? const SizedBox.shrink()
-                  : workspaceScope
-                  ? ProviderScope(
-                      // Match the controller scope used by workspace pages.
-                      overrides: [
-                        messagesControllerProvider.overrideWith(
-                          MessagesController.new,
-                        ),
-                      ],
-                      child: const MessagesScreen(),
-                    )
-                  : const MessagesScreen(),
+      withTelevisionScope(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(auth),
+            messageRepositoryProvider.overrideWithValue(messages),
+            messageCenterRepositoryProvider.overrideWithValue(center),
+            messageImagePickerProvider.overrideWithValue(
+              ({int? viewId}) async => picker == null ? null : picker(),
+            ),
+          ],
+          child: MaterialApp(
+            builder: AppNoticeHost.builder,
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable:
+                    pageVisible ?? const AlwaysStoppedAnimation(true),
+                builder: (_, visible, _) => !visible
+                    ? const SizedBox.shrink()
+                    : workspaceScope
+                    ? ProviderScope(
+                        // Match the controller scope used by workspace pages.
+                        overrides: [
+                          messagesControllerProvider.overrideWith(
+                            MessagesController.new,
+                          ),
+                        ],
+                        child: const MessagesScreen(),
+                      )
+                    : const MessagesScreen(),
+              ),
             ),
           ),
         ),
+        enabled: television,
       ),
     );
     await tester.pumpAndSettle();
@@ -78,6 +85,144 @@ void main() {
       tester.element(find.byType(MessagesScreen)),
     );
   }
+
+  Future<void> focus(WidgetTester tester, Finder finder) async {
+    Focus.of(tester.element(finder)).requestFocus();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'TV reading a long message pages and exposes trusted links only',
+    (tester) async {
+      Uri? selected;
+      final value =
+          '${'多行正文\n' * 80}https://b23.tv/abc https://example.test/other';
+      await tester.pumpWidget(
+        withTelevisionScope(
+          MaterialApp(
+            home: Scaffold(
+              body: MessageRichText(
+                text: value,
+                onOpenTarget: (uri) => selected = uri,
+              ),
+            ),
+          ),
+          enabled: true,
+        ),
+      );
+      await focus(tester, find.byType(Text));
+      await pressRemote(tester);
+      expect(find.text('消息全文'), findsOneWidget);
+      expect(find.text('https://example.test/other'), findsNothing);
+      final body = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text(value),
+      );
+      final before = tester.getTopLeft(body).dy;
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      await pressRemote(tester);
+      expect(tester.getTopLeft(body).dy, lessThan(before));
+      await focus(tester, find.text('https://b23.tv/abc'));
+      await pressRemote(tester);
+      expect(selected, Uri.parse('https://b23.tv/abc'));
+      expect(find.text('消息全文'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'TV batch read defaults to cancel and separates uncertain writes',
+    (tester) async {
+      final center = _CenterFake()..uncertainRead = true;
+      await mount(
+        tester,
+        _RichMessages(),
+        center,
+        width: 1080,
+        television: true,
+      );
+      await focus(tester, find.byIcon(Icons.done_all_rounded));
+      await pressRemote(tester);
+      await pressRemote(tester);
+      expect(center.acknowledgements, isEmpty);
+      await pressRemote(tester);
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      await pressRemote(tester);
+      expect(center.acknowledgements.single.id, conversation.id);
+      expect(find.textContaining('请求 1 · 成功 0 · 失败 0 · 不确定 1'), findsOneWidget);
+      await pressRemote(tester);
+      expect(find.textContaining('不确定 1'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'TV conversation focus is passive and private sends require confirmation',
+    (tester) async {
+      final messages = _RichMessages();
+      final container = await mount(
+        tester,
+        messages,
+        _CenterFake(),
+        width: 1080,
+        television: true,
+      );
+      await focus(tester, find.text('测试会话'));
+      expect(container.read(messagesControllerProvider).selected, isNull);
+      await pressRemote(tester);
+      await focus(tester, find.text('输入私信消息'));
+      await pressRemote(tester);
+      await pressRemote(tester);
+      await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+      await pressRemote(tester);
+      expect(messages.sends, 0);
+      await focus(tester, find.text('发送'));
+      await pressRemote(tester);
+      expect(find.textContaining('将文字发送给'), findsOneWidget);
+      await remoteBack(tester);
+      expect(messages.sends, 0);
+      expect(find.text('a'), findsOneWidget);
+      await pressRemote(tester);
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      await pressRemote(tester);
+      expect(messages.sends, 1);
+    },
+  );
+
+  testWidgets(
+    'TV private image requires a fresh confirmation for this account',
+    (tester) async {
+      final messages = _RichMessages();
+      final image = MessageLocalImage(
+        bytes: base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+        ),
+        mimeType: 'image/png',
+      );
+      await mount(
+        tester,
+        messages,
+        _CenterFake(),
+        width: 1080,
+        television: true,
+        picker: () async => image,
+      );
+      await focus(tester, find.text('测试会话'));
+      await pressRemote(tester);
+      await focus(tester, find.byIcon(Icons.image_outlined));
+      await pressRemote(tester);
+      expect(messages.imageSends, 0);
+      await focus(tester, find.text('发送图片'));
+      await pressRemote(tester);
+      expect(find.text('发送私信图片？'), findsOneWidget);
+      await pressRemote(tester);
+      expect(messages.imageSends, 0);
+      await pressRemote(tester);
+      messages.sessionEpoch++;
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      await pressRemote(tester);
+      expect(messages.imageSends, 0);
+      expect(messages.sends, 0);
+    },
+  );
 
   testWidgets('outer actions expose native message settings and contacts', (
     tester,
@@ -522,6 +667,7 @@ class _RichMessages extends ManagementMessageRepositoryFake
 }
 
 class _CenterFake extends Fake implements MessageCenterRepository {
+  bool uncertainRead = false;
   final reports = <(int, String)>[];
   @override
   Future<void> reportConversation(
@@ -591,6 +737,14 @@ class _CenterFake extends Fake implements MessageCenterRepository {
     required RequestCancellation cancellation,
   }) async {
     acknowledgements = entries;
+    if (uncertainRead) {
+      return MarkPrivateReadResult(
+        requested: entries.length,
+        acknowledged: 0,
+        failed: 1,
+        uncertain: true,
+      );
+    }
     return MarkPrivateReadResult(
       requested: entries.length,
       acknowledged: entries.length,

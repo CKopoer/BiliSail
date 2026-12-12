@@ -2,6 +2,8 @@ import '../../support/material_tooltip_finder.dart';
 
 import '../../support/input_test_app.dart';
 
+import 'package:bilisail/core/presentation/television_scope.dart';
+
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -35,6 +37,60 @@ Uri preview(Uri source) =>
     publicImageThumbnail(source, width: 1280, resizeAnimated: true);
 
 void main() {
+  testWidgets('TV image panning and gallery changes stay separate', (
+    tester,
+  ) async {
+    final bytes = await tester.runAsync(() => png(width: 24, height: 480));
+    final repository = _Repository(
+      OriginalImage(bytes: bytes!, width: 24, height: 480),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          originalImageRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: TelevisionScope(
+          enabled: true,
+          safeInsetPercent: 4,
+          economy: false,
+          chooseMode: null,
+          offerMode: null,
+          child: MaterialApp(
+            home: ImageViewer(
+              request: ImageViewerRequest([
+                Uri.parse('https://i0.hdslb.com/a.png'),
+                Uri.parse('https://i0.hdslb.com/b.png'),
+              ], 0),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(String label) async {
+      Focus.of(tester.element(find.text(label))).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    await press('适合宽度');
+    final matrix = tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!;
+    expect(matrix.value.storage[13], 0);
+    await press('平移图片');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(matrix.value.storage[13], lessThan(0));
+    expect(find.text('1 / 2'), findsOneWidget);
+    await press('结束平移');
+    await tester.tap(findMaterialTooltip('下一张'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+  });
+
   testWidgets(
     'Windows image wheel uses normal zoom after refocus with stale Control',
     (tester) async {

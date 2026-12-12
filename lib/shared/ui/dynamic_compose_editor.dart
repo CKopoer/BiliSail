@@ -1,3 +1,6 @@
+import '../../core/presentation/television_scope.dart';
+import 'television_text_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,6 +31,9 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
     text: ref.read(dynamicComposerProvider).title,
   );
   bool _picking = false;
+  bool _confirming = false;
+  ({LocalImage before, LocalImage after})? _cropUndo;
+  ({LocalImage image, int index})? _moveUndo;
   @override
   void dispose() {
     _text.dispose();
@@ -43,6 +49,124 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
             controller.isCurrent(draft.accountScope, draft.sessionEpoch)
         ? result
         : null;
+  }
+
+  Future<void> _finish(
+    DynamicComposerState draft, {
+    bool publish = false,
+    bool clear = false,
+  }) async {
+    if (_confirming ||
+        _picking ||
+        draft.busy ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    final controller = ref.read(dynamicComposerProvider.notifier);
+    if (!publish && !clear && draft.mid == null) {
+      Navigator.pop(context);
+      return;
+    }
+    final edit = draft.editId != null;
+    final tv = TelevisionScope.active(context);
+    final changed =
+        edit ||
+        draft.images.isNotEmpty ||
+        draft.topic != null ||
+        draft.poll != null ||
+        draft.reserve != null ||
+        draft.text.isNotEmpty ||
+        draft.title.isNotEmpty ||
+        draft.uncertain;
+    _confirming = true;
+    try {
+      if (tv && (publish || changed)) {
+        final action = publish
+            ? (edit ? '确认保存' : '确认发布')
+            : (clear ? '确认清空' : '放弃草稿');
+        final choice = await _choose<String>(
+          (context) => AlertDialog(
+            title: Text(
+              publish
+                  ? (edit ? '保存修改？' : '发布这条动态？')
+                  : (clear ? '清空草稿？' : '退出编辑？'),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (draft.title.isNotEmpty) Text(draft.title),
+                  if (draft.text.isNotEmpty)
+                    Text(
+                      draft.text,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  Text(
+                    '${draft.images.length + draft.existingPictures.length} 张图片 · ${draft.options.onlySelf ? '仅自己可见' : '所有人可见'} · ${_replyLabel(draft.options.replyPolicy)}',
+                  ),
+                  if (draft.options.publishAt case final time?)
+                    Text('定时发布 ${dynamicDateLabel(time)}'),
+                  if (draft.poll case final poll?)
+                    Text(
+                      '${controller.pollCreated ? '已创建投票' : '投票'} ${poll.title}',
+                    ),
+                  if (draft.reserve case final reserve?)
+                    Text(
+                      '${controller.reserveCreated ? '已创建预约' : '直播预约'} ${reserve.title}',
+                    ),
+                  if (draft.uncertain) const Text('结果尚未确认，请先核对后再决定是否发布。'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(context),
+                child: const Text('继续编辑'),
+              ),
+              if (!publish && !clear && (!edit || draft.uncertain))
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'keep'),
+                  child: Text(edit ? '退出并核对' : '保留草稿'),
+                ),
+              if (!draft.uncertain)
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, 'confirm'),
+                  child: Text(action),
+                ),
+            ],
+          ),
+        );
+        if (!mounted ||
+            choice == null ||
+            !identical(ref.read(dynamicComposerProvider), draft)) {
+          return;
+        }
+        if (choice == 'keep') {
+          Navigator.pop(context);
+          return;
+        }
+      }
+      if (!mounted || ModalRoute.isCurrentOf(context) == false) return;
+      if (publish) {
+        if (await controller.publish() &&
+            mounted &&
+            ModalRoute.isCurrentOf(context) != false) {
+          Navigator.pop(context, true);
+        }
+      } else {
+        if (clear || (tv && changed)) {
+          _cropUndo = null;
+          _moveUndo = null;
+          controller.clear();
+        }
+        if (!clear) Navigator.pop(context);
+      }
+    } finally {
+      _confirming = false;
+    }
   }
 
   Future<void> _pickImages() async {
@@ -171,6 +295,8 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
       (_, _) {
         _text.clear();
         _title.clear();
+        _cropUndo = null;
+        _moveUndo = null;
       },
     );
     _text.spans = state.spans;
@@ -180,8 +306,12 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
     final options = state.options;
     final length =
         state.text.runes.length + (state.poll?.title.runes.length ?? 0);
-    return PopScope(
-      canPop: !busy,
+    final tv = TelevisionScope.active(context);
+    return PopScope<bool>(
+      canPop: !busy && !tv,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && tv && !busy) _finish(state);
+      },
       child: Dialog(
         insetPadding: const EdgeInsets.all(12),
         child: SizedBox(
@@ -204,16 +334,12 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                       tooltip: '清空草稿',
                       onPressed: !enabled || state.uncertain
                           ? null
-                          : () {
-                              controller.clear();
-                              _text.clear();
-                              _title.clear();
-                            },
+                          : () => _finish(state, clear: true),
                       icon: const Icon(Icons.delete_sweep_outlined),
                     ),
                     IconButton(
                       tooltip: state.editId == null ? '关闭并保留草稿' : '关闭编辑',
-                      onPressed: busy ? null : () => Navigator.pop(context),
+                      onPressed: busy ? null : () => _finish(state),
                       icon: const Icon(Icons.close),
                     ),
                   ],
@@ -283,30 +409,60 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                                 : null,
                           ),
                         ),
-                      TextField(
-                        key: const ValueKey('dynamic-compose-title'),
-                        controller: _title,
-                        enabled: enabled,
-                        maxLength: 20,
-                        decoration: const InputDecoration(
-                          hintText: '标题（选填，最多20字）',
-                          border: InputBorder.none,
+                      if (TelevisionScope.active(context))
+                        TelevisionTextField(
+                          key: const ValueKey('dynamic-compose-title'),
+                          controller: _title,
+                          enabled: enabled,
+                          label: '标题（选填）',
+                          maxLength: 20,
+                          onChanged: controller.setTitle,
+                          stillCurrent: () => controller.isCurrent(
+                            state.accountScope,
+                            state.sessionEpoch,
+                          ),
+                        )
+                      else
+                        TextField(
+                          key: const ValueKey('dynamic-compose-title'),
+                          controller: _title,
+                          enabled: enabled,
+                          maxLength: 20,
+                          decoration: const InputDecoration(
+                            hintText: '标题（选填，最多20字）',
+                            border: InputBorder.none,
+                          ),
+                          style: theme.textTheme.titleMedium,
+                          onChanged: controller.setTitle,
                         ),
-                        style: theme.textTheme.titleMedium,
-                        onChanged: controller.setTitle,
-                      ),
-                      TextField(
-                        key: const ValueKey('dynamic-compose-text'),
-                        controller: _text,
-                        enabled: enabled,
-                        minLines: 4,
-                        maxLines: null,
-                        decoration: const InputDecoration(
-                          hintText: '分享新鲜事…',
-                          border: InputBorder.none,
+                      if (TelevisionScope.active(context))
+                        TelevisionTextField(
+                          key: const ValueKey('dynamic-compose-text'),
+                          controller: _text,
+                          enabled: enabled,
+                          autofocus: true,
+                          label: '分享新鲜事…',
+                          multiline: true,
+                          maxLength: 1000,
+                          onChanged: controller.setText,
+                          stillCurrent: () => controller.isCurrent(
+                            state.accountScope,
+                            state.sessionEpoch,
+                          ),
+                        )
+                      else
+                        TextField(
+                          key: const ValueKey('dynamic-compose-text'),
+                          controller: _text,
+                          enabled: enabled,
+                          minLines: 4,
+                          maxLines: null,
+                          decoration: const InputDecoration(
+                            hintText: '分享新鲜事…',
+                            border: InputBorder.none,
+                          ),
+                          onChanged: controller.setText,
                         ),
-                        onChanged: controller.setText,
-                      ),
                       Text(
                         '$length/1000',
                         textAlign: TextAlign.right,
@@ -356,6 +512,12 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                                                                 ),
                                                           );
                                                       if (edited != null) {
+                                                        if (tv) {
+                                                          _cropUndo = (
+                                                            before: image,
+                                                            after: edited,
+                                                          );
+                                                        }
                                                         controller.replaceImage(
                                                           image,
                                                           edited,
@@ -421,8 +583,24 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                                             tooltip: '调整图片${i + 1}顺序',
                                             enabled: enabled,
                                             icon: const Icon(Icons.swap_horiz),
-                                            onSelected: (d) =>
-                                                controller.moveImage(i, d),
+                                            onSelected: (d) {
+                                              if (!mounted ||
+                                                  !identical(
+                                                    ref.read(
+                                                      dynamicComposerProvider,
+                                                    ),
+                                                    state,
+                                                  )) {
+                                                return;
+                                              }
+                                              if (tv) {
+                                                _moveUndo = (
+                                                  image: image,
+                                                  index: i,
+                                                );
+                                              }
+                                              controller.moveImage(i, d);
+                                            },
                                             itemBuilder: (_) => [
                                               if (i > 0)
                                                 const PopupMenuItem(
@@ -451,6 +629,43 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                             '${state.images.length}/18 张 · 点击预览或裁剪',
                             style: theme.textTheme.bodySmall,
                           ),
+                        ),
+                      if (_cropUndo case final record?
+                          when tv && state.images.contains(record.after))
+                        TextButton.icon(
+                          onPressed: !enabled
+                              ? null
+                              : () {
+                                  _cropUndo = null;
+                                  controller.replaceImage(
+                                    record.after,
+                                    record.before,
+                                  );
+                                },
+                          icon: const Icon(Icons.undo),
+                          label: const Text('撤销裁剪'),
+                        ),
+                      if (_moveUndo case final move?
+                          when tv && state.images.contains(move.image))
+                        TextButton.icon(
+                          onPressed: !enabled
+                              ? null
+                              : () {
+                                  _moveUndo = null;
+                                  final index = state.images.indexOf(
+                                    move.image,
+                                  );
+                                  controller.moveImage(
+                                    index,
+                                    move.index.clamp(
+                                          0,
+                                          state.images.length - 1,
+                                        ) -
+                                        index,
+                                  );
+                                },
+                          icon: const Icon(Icons.undo),
+                          label: const Text('撤销排序'),
                         ),
                       if (state.poll case final poll?)
                         _attachment(
@@ -567,6 +782,10 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                                 : '已上传 ${state.uploaded}/${state.images.length} 张图片，正在发布…',
                           ),
                         ),
+                      if (tv && controller.pollCreated)
+                        const Text('投票已创建，保留此投票重试不会重复创建。'),
+                      if (tv && controller.reserveCreated)
+                        const Text('直播预约已创建，保留此预约重试不会重复创建。'),
                       if (state.message case final message?)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -591,6 +810,7 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                                   TextButton(
                                     onPressed: () =>
                                         Navigator.pop(context, false),
+                                    autofocus: tv,
                                     child: const Text('返回核对'),
                                   ),
                                   FilledButton(
@@ -662,12 +882,7 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                     FilledButton(
                       key: const ValueKey('dynamic-compose-submit'),
                       onPressed: state.canPublish && !_picking
-                          ? () async {
-                              if (await controller.publish() &&
-                                  context.mounted) {
-                                Navigator.pop(context, true);
-                              }
-                            }
+                          ? () => _finish(state, publish: true)
                           : null,
                       child: Text(
                         state.busy
@@ -774,20 +989,35 @@ class DynamicTopicPickerState extends ConsumerState<DynamicTopicPicker> {
       title: '选择话题',
       body: Column(
         children: [
-          TextField(
-            key: const ValueKey('dynamic-topic-search'),
-            controller: _text,
-            maxLength: 512,
-            onSubmitted: (_) => search(),
-            decoration: InputDecoration(
-              hintText: '搜索话题',
-              suffixIcon: IconButton(
-                tooltip: '搜索话题',
-                onPressed: search,
-                icon: const Icon(Icons.search),
+          if (TelevisionScope.active(context))
+            Row(
+              children: [
+                Expanded(
+                  child: TelevisionTextField(
+                    controller: _text,
+                    label: '搜索话题',
+                    autofocus: true,
+                    maxLength: 512,
+                  ),
+                ),
+                TextButton(onPressed: search, child: const Text('搜索')),
+              ],
+            )
+          else
+            TextField(
+              key: const ValueKey('dynamic-topic-search'),
+              controller: _text,
+              maxLength: 512,
+              onSubmitted: (_) => search(),
+              decoration: InputDecoration(
+                hintText: '搜索话题',
+                suffixIcon: IconButton(
+                  tooltip: '搜索话题',
+                  onPressed: search,
+                  icon: const Icon(Icons.search),
+                ),
               ),
             ),
-          ),
           Expanded(
             child: items.when(
               loading: () => const Center(child: CircularProgressIndicator()),

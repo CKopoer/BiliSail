@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_text_reader.dart';
 import '../../../domain/bilibili_link.dart';
 import '../../../domain/bilibili_video_reference.dart';
 import '../../../shared/ui/workspace_link.dart';
@@ -53,6 +55,8 @@ class _MessageRichTextState extends State<MessageRichText> {
   Widget build(BuildContext context) {
     _release();
     final spans = <InlineSpan>[];
+    final television = TelevisionScope.active(context);
+    final actions = <TelevisionReadingAction>[];
     var end = 0;
     for (final match in _tokens.allMatches(widget.text)) {
       if (match.start > end) {
@@ -91,6 +95,7 @@ class _MessageRichTextState extends State<MessageRichText> {
           void open() => widget.onOpenTarget?.call(
             target.scheme == 'http' ? target.replace(scheme: 'https') : target,
           );
+          if (television) actions.add((label: link, open: open));
           final recognizer = TapGestureRecognizer()
             ..onTap = open
             ..onTertiaryTapUp = WorkspaceLinkScope.middleClick(context, open);
@@ -115,6 +120,18 @@ class _MessageRichTextState extends State<MessageRichText> {
       spans.add(TextSpan(text: widget.text.substring(end)));
     }
     final span = TextSpan(children: spans, style: widget.style);
+    if (television && widget.text.isNotEmpty) {
+      return TelevisionTextReader(
+        title: '消息全文',
+        text: widget.text,
+        actions: actions,
+        child: Text.rich(
+          span,
+          maxLines: widget.maxLines ?? 4,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
     if (widget.maxLines != null) {
       return Text.rich(
         span,

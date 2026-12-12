@@ -15,6 +15,9 @@ class TelevisionTextField extends StatefulWidget {
     required this.label,
     this.autofocus = false,
     this.focusNode,
+    this.maxLength,
+    this.onChanged,
+    this.enabled = true,
     this.fallbackHint,
     this.stillCurrent,
     this.multiline = false,
@@ -24,6 +27,9 @@ class TelevisionTextField extends StatefulWidget {
 
   final TextEditingController controller;
   final FocusNode? focusNode;
+  final int? maxLength;
+  final bool enabled;
+  final ValueChanged<String>? onChanged;
   final String label;
   final bool autofocus, multiline, obscureText;
   final TextInputType? keyboardType;
@@ -69,6 +75,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
     final source = widget;
     bool valid() =>
         mounted &&
+        widget.enabled &&
         identical(controller, widget.controller) &&
         original == controller.value &&
         (context.getInheritedWidgetOfExactType<WorkspaceActivity>()?.active ??
@@ -84,6 +91,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
           return _TextEditor(
             label: source.label,
             initial: original,
+            maxLength: source.maxLength,
             fallbackHint: source.fallbackHint,
             multiline: source.multiline,
             obscureText: source.obscureText,
@@ -95,8 +103,13 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
       if (!mounted || !valid() || ModalRoute.isCurrentOf(context) == false) {
         return;
       }
-      if (result != null) controller.value = result;
-      (widget.focusNode ?? _focus).requestFocus();
+      if (result != null) {
+        controller.value = result;
+        if (mounted && original.text != result.text) {
+          widget.onChanged?.call(result.text);
+        }
+      }
+      if (mounted) (widget.focusNode ?? _focus).requestFocus();
     } finally {
       _open = false;
       _editor = null;
@@ -115,7 +128,7 @@ class _TelevisionTextFieldState extends State<TelevisionTextField> {
   Widget build(BuildContext context) => OutlinedButton.icon(
     autofocus: widget.autofocus,
     focusNode: widget.focusNode ?? _focus,
-    onPressed: _edit,
+    onPressed: widget.enabled ? _edit : null,
     style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
     icon: const Icon(Icons.edit_outlined),
     label: ValueListenableBuilder<TextEditingValue>(
@@ -137,6 +150,7 @@ class _TextEditor extends StatefulWidget {
   const _TextEditor({
     required this.label,
     required this.initial,
+    required this.maxLength,
     required this.fallbackHint,
     required this.multiline,
     required this.obscureText,
@@ -147,6 +161,7 @@ class _TextEditor extends StatefulWidget {
   final String label;
   final String? fallbackHint;
   final TextEditingValue initial;
+  final int? maxLength;
   final bool multiline, obscureText;
   final TextInputType? keyboardType;
   final bool Function() valid;
@@ -233,8 +248,13 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
     if (backspace && start == end && start > 0) {
       start -= value.text.substring(0, start).characters.last.length;
     }
+    final updated = value.text.replaceRange(start, end, text);
+    final limit = widget.maxLength;
+    if (limit != null && !backspace && updated.characters.length > limit) {
+      return;
+    }
     _draft.value = TextEditingValue(
-      text: value.text.replaceRange(start, end, text),
+      text: updated,
       selection: TextSelection.collapsed(offset: start + text.length),
     );
   }
@@ -282,7 +302,12 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _draft,
                     builder: (_, value, _) => InputDecorator(
-                      decoration: InputDecoration(labelText: widget.label),
+                      decoration: InputDecoration(
+                        labelText: widget.label,
+                        counterText: widget.maxLength == null
+                            ? null
+                            : '${value.text.characters.length}/${widget.maxLength}',
+                      ),
                       child: Text(
                         widget.obscureText
                             ? '•' * value.text.characters.length
@@ -296,6 +321,7 @@ class _TextEditorState extends State<_TextEditor> with WidgetsBindingObserver {
                   TextField(
                     focusNode: _field,
                     controller: _draft,
+                    maxLength: widget.maxLength,
                     obscureText: widget.obscureText,
                     keyboardType: widget.keyboardType,
                     enableInteractiveSelection: !widget.obscureText,

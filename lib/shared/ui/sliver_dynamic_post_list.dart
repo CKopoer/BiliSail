@@ -8,6 +8,9 @@ import '../../domain/dynamic_post.dart';
 import '../../domain/user.dart';
 import '../../domain/video.dart';
 import 'dynamic_post_card.dart';
+import '../../core/presentation/television_scope.dart';
+import '../../core/presentation/television_grid_focus.dart';
+import 'paged_scroll_viewport.dart';
 import 'dynamic_post_interactions.dart';
 import 'widget_measurement.dart';
 
@@ -121,6 +124,7 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
     final defaults = DefaultTextStyle.of(context);
     final textLayout = (
       Theme.of(context),
+      TelevisionScope.active(context),
       MediaQuery.textScalerOf(context),
       MediaQuery.boldTextOf(context),
       Directionality.of(context),
@@ -243,11 +247,12 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
       final indices = {
         for (final (index, post) in widget.posts.indexed) post.id: index,
       };
-      return _sliver = _KnownExtentSliverList(
+      final tv = TelevisionScope.active(context);
+      final list = _KnownExtentSliverList(
         delegate: _KnownExtentDelegate(
           (context, index) {
             final post = widget.posts[index];
-            return _ObserveHeight(
+            final child = _ObserveHeight(
               key: ValueKey(post.id),
               onHeight: (height) => _recordSize(post, height),
               child: _row(
@@ -262,6 +267,12 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
                 ),
               ),
             );
+            if (!tv) return child;
+            return TelevisionGridCell(
+              key: ValueKey(post.id),
+              index: index,
+              child: child,
+            );
           },
           childCount: widget.posts.length,
           findChildIndexCallback: (key) =>
@@ -269,6 +280,16 @@ class _SliverDynamicPostListState extends State<_RetainedDynamicPostList> {
           extent: extent,
         ),
       );
+      final posts = widget.posts;
+      return _sliver = tv
+          ? TelevisionGridRegion(
+              columns: 1,
+              itemCount: posts.length,
+              identityAt: (i) => posts[i].id,
+              loadMore: () => PagedScrollViewport.requestMore(context),
+              child: list,
+            )
+          : list;
     },
   );
 

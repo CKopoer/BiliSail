@@ -1,6 +1,10 @@
 import '../../support/material_tooltip_finder.dart';
 
+import 'package:bilisail/core/presentation/television_scope.dart';
+
 import 'dart:async';
+
+import 'package:bilisail/shared/ui/television_card_focus.dart';
 
 import 'package:bilisail/domain/comment_target.dart';
 import 'package:bilisail/domain/dynamic_post.dart';
@@ -55,6 +59,7 @@ void main() {
     double keyboardInset = 0,
     double scale = 1,
     DynamicPost? value,
+    bool television = false,
     void Function(String)? onOpenCommentLink,
   }) async {
     await tester.binding.setSurfaceSize(Size(width, height));
@@ -79,7 +84,14 @@ void main() {
               textScaler: TextScaler.linear(scale),
               viewInsets: EdgeInsets.only(bottom: keyboardInset),
             ),
-            child: AppNoticeHost(child: child!),
+            child: TelevisionScope(
+              enabled: television,
+              safeInsetPercent: 4,
+              economy: false,
+              chooseMode: null,
+              offerMode: null,
+              child: AppNoticeHost(child: child!),
+            ),
           ),
           home: Scaffold(
             body: SingleChildScrollView(
@@ -91,6 +103,30 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV dynamic card opens its own detail before nested actions', (
+    tester,
+  ) async {
+    await show(tester, television: true);
+    final target = find.byType(TelevisionCardFocus);
+    expect(target, findsOneWidget);
+    final focus = tester
+        .widgetList<Focus>(
+          find.descendant(of: target, matching: find.byType(Focus)),
+        )
+        .firstWhere((node) => node.focusNode?.debugLabel == 'Television card');
+    focus.focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DynamicDetailPage>(find.byType(DynamicDetailPage)).post.id,
+      post.id,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(focus.focusNode!.hasFocus, isTrue);
+  });
 
   for (final width in [320.0, 360.0, 600.0]) {
     testWidgets('comment decoration stays beside the avatar at $width pixels', (

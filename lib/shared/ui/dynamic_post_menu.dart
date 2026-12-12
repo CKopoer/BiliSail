@@ -1,3 +1,6 @@
+import '../../core/presentation/television_scope.dart';
+import 'television_text_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -586,14 +589,23 @@ class _DynamicReportDialogState extends ConsumerState<_DynamicReportDialog> {
                   ? null
                   : (v) => setState(() => _reason = v ?? 4),
             ),
-            TextField(
-              controller: _text,
-              enabled: !state.busy && !locked,
-              maxLength: 500,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(labelText: '补充说明'),
-            ),
+            if (TelevisionScope.active(context))
+              TelevisionTextField(
+                controller: _text,
+                label: '补充说明',
+                maxLength: 500,
+                multiline: true,
+                enabled: !state.busy && !locked,
+              )
+            else
+              TextField(
+                controller: _text,
+                enabled: !state.busy && !locked,
+                maxLength: 500,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(labelText: '补充说明'),
+              ),
             if (state.message case final message?) Text(message),
             if (locked) const Text('举报已提交或结果未确认，请勿重复举报。'),
           ],

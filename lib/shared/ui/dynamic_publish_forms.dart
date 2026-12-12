@@ -1,3 +1,6 @@
+import '../../core/presentation/television_scope.dart';
+import 'television_text_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -83,19 +86,34 @@ class _DynamicMentionPickerState extends ConsumerState<DynamicMentionPicker> {
       title: '@用户',
       body: Column(
         children: [
-          TextField(
-            controller: _search,
-            maxLength: 512,
-            onSubmitted: (_) => search(),
-            decoration: InputDecoration(
-              hintText: '搜索用户',
-              suffixIcon: IconButton(
-                tooltip: '搜索用户',
-                onPressed: search,
-                icon: const Icon(Icons.search),
+          if (TelevisionScope.active(context))
+            Row(
+              children: [
+                Expanded(
+                  child: TelevisionTextField(
+                    controller: _search,
+                    label: '搜索用户',
+                    autofocus: true,
+                    maxLength: 512,
+                  ),
+                ),
+                TextButton(onPressed: search, child: const Text('搜索')),
+              ],
+            )
+          else
+            TextField(
+              controller: _search,
+              maxLength: 512,
+              onSubmitted: (_) => search(),
+              decoration: InputDecoration(
+                hintText: '搜索用户',
+                suffixIcon: IconButton(
+                  tooltip: '搜索用户',
+                  onPressed: search,
+                  icon: const Icon(Icons.search),
+                ),
               ),
             ),
-          ),
           Expanded(
             child: items.when(
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -356,19 +374,36 @@ class _DynamicPollEditorState extends ConsumerState<DynamicPollEditor> {
     title: '投票',
     body: ListView(
       children: [
-        TextField(
-          key: const ValueKey('dynamic-poll-title'),
-          controller: _title,
-          maxLength: 100,
-          decoration: const InputDecoration(labelText: '投票标题'),
-        ),
-        TextField(
-          controller: _description,
-          maxLength: 500,
-          minLines: 1,
-          maxLines: 4,
-          decoration: const InputDecoration(labelText: '补充说明（选填）'),
-        ),
+        if (TelevisionScope.active(context))
+          TelevisionTextField(
+            key: const ValueKey('dynamic-poll-title'),
+            controller: _title,
+            label: '投票标题',
+            autofocus: true,
+            maxLength: 100,
+          )
+        else
+          TextField(
+            key: const ValueKey('dynamic-poll-title'),
+            controller: _title,
+            maxLength: 100,
+            decoration: const InputDecoration(labelText: '投票标题'),
+          ),
+        if (TelevisionScope.active(context))
+          TelevisionTextField(
+            controller: _description,
+            label: '补充说明（选填）',
+            multiline: true,
+            maxLength: 500,
+          )
+        else
+          TextField(
+            controller: _description,
+            maxLength: 500,
+            minLines: 1,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: '补充说明（选填）'),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('图片投票'),
@@ -383,12 +418,21 @@ class _DynamicPollEditorState extends ConsumerState<DynamicPollEditor> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        key: ValueKey('dynamic-poll-option-$i'),
-                        controller: option.text,
-                        maxLength: 50,
-                        decoration: InputDecoration(labelText: '选项${i + 1}'),
-                      ),
+                      child: TelevisionScope.active(context)
+                          ? TelevisionTextField(
+                              key: ValueKey('dynamic-poll-option-$i'),
+                              controller: option.text,
+                              label: '选项${i + 1}',
+                              maxLength: 50,
+                            )
+                          : TextField(
+                              key: ValueKey('dynamic-poll-option-$i'),
+                              controller: option.text,
+                              maxLength: 50,
+                              decoration: InputDecoration(
+                                labelText: '选项${i + 1}',
+                              ),
+                            ),
                     ),
                     IconButton(
                       tooltip: '删除选项${i + 1}',
@@ -515,12 +559,21 @@ class _DynamicReserveEditorState extends ConsumerState<DynamicReserveEditor> {
     title: '直播预约',
     body: ListView(
       children: [
-        TextField(
-          key: const ValueKey('dynamic-reserve-title'),
-          controller: _title,
-          maxLength: 50,
-          decoration: const InputDecoration(labelText: '预约标题'),
-        ),
+        if (TelevisionScope.active(context))
+          TelevisionTextField(
+            key: const ValueKey('dynamic-reserve-title'),
+            controller: _title,
+            label: '预约标题',
+            autofocus: true,
+            maxLength: 50,
+          )
+        else
+          TextField(
+            key: const ValueKey('dynamic-reserve-title'),
+            controller: _title,
+            maxLength: 50,
+            decoration: const InputDecoration(labelText: '预约标题'),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('大航海直播'),

@@ -1,4 +1,5 @@
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -88,6 +89,7 @@ void main() {
     double keyboard = 0,
     CommentTarget target = _target,
     bool detached = false,
+    bool television = false,
   }) async {
     await tester.binding.setSurfaceSize(Size(width, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -125,12 +127,59 @@ void main() {
               ),
               child: const SizedBox.shrink(),
             )
-          : content,
+          : withTelevisionScope(content, enabled: television),
     );
     await tester.pumpAndSettle();
+    if (television) return;
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV comment saves, cancels and confirms without replay', (
+    tester,
+  ) async {
+    await show(tester, television: true);
+    Focus.of(tester.element(find.text('发一条友善的评论'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+    await pressRemote(tester);
+    expect(find.text('a'), findsOneWidget);
+    expect(repo.posts, 0);
+    Focus.of(tester.element(find.text('发布'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    expect(find.text('发送评论？'), findsOneWidget);
+    await pressRemote(tester);
+    expect(repo.posts, 0);
+    expect(find.text('a'), findsOneWidget);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(repo.posts, 1);
+    expect(find.text('发一条友善的评论'), findsOneWidget);
+  });
+
+  testWidgets('TV reply cancellation restores focus to the original comment', (
+    tester,
+  ) async {
+    repo.entries = const [CommentEntry(id: '100', author: '读者', message: '留言')];
+    await controller.load(refresh: true);
+    await show(tester, television: true);
+    final origin = Focus.of(tester.element(find.text('回复')));
+    origin.requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    expect(find.text('回复 @读者'), findsOneWidget);
+    await pressRemote(tester);
+    await remoteBack(tester);
+    Focus.of(tester.element(find.byIcon(Icons.close).first)).requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    expect(origin.hasFocus, isTrue);
+    expect(repo.posts, 0);
+  });
 
   for (final (width, scale, target, replying) in [
     (376.0, 1.0, _target, false),
@@ -404,6 +453,7 @@ class _Repo extends Fake
   @override
   int sessionEpoch = 1;
   int posts = 0, uploads = 0;
+  List<CommentEntry> entries = const [];
   bool sync = false;
   List<CommentPicture> pictures = [];
   Map<String, UserId> mentions = {};
@@ -416,7 +466,7 @@ class _Repo extends Fake
     CommentSort sort,
     RequestCancellation cancellation, {
     String? cursor,
-  }) async => const CommentPage(items: [], hasMore: false);
+  }) async => CommentPage(items: entries, hasMore: false);
   @override
   Future<List<CommentMention>> searchMentions(
     String keyword,

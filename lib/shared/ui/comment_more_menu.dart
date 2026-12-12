@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/presentation/television_scope.dart';
 import '../../features/comments/application/comment_image_saver.dart';
+import 'television_text_field.dart';
 import '../../features/comments/application/comments_controller.dart';
 import '../../features/comments/domain/comments_repository.dart';
 import 'app_dialog.dart';
@@ -104,6 +106,7 @@ Future<void> showCommentMoreMenu({
           content: Text(body),
           actions: [
             TextButton(
+              autofocus: TelevisionScope.active(dialog),
               onPressed: () => Navigator.pop(dialog),
               child: const Text('取消'),
             ),
@@ -134,7 +137,7 @@ Future<void> showCommentMoreMenu({
     case _Action.report:
       final report = await showAppDialog<({int reason, String description})>(
         context: context,
-        builder: (_) => const _ReportDialog(),
+        builder: (_) => _ReportDialog(author: comment.author),
       );
       if (report == null || !current()) return;
       success = await controller.reportComment(
@@ -171,7 +174,8 @@ Future<void> showCommentMoreMenu({
 }
 
 class _ReportDialog extends StatefulWidget {
-  const _ReportDialog();
+  const _ReportDialog({required this.author});
+  final String author;
   @override
   State<_ReportDialog> createState() => _ReportDialogState();
 }
@@ -199,12 +203,26 @@ class _ReportDialogState extends State<_ReportDialog> {
   };
   int? _reason;
   String _description = '';
+  final _editor = TextEditingController();
+
+  @override
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final reason = _reason;
     final required = reason == 0 || reason == 22;
     return AlertDialog(
-      title: const Text('举报评论'),
+      title: TelevisionScope.active(context)
+          ? Text(
+              '举报 @${widget.author} 的评论',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            )
+          : const Text('举报评论'),
       scrollable: true,
       content: SizedBox(
         width: 360,
@@ -221,20 +239,30 @@ class _ReportDialogState extends State<_ReportDialog> {
               onChanged: (v) => setState(() => _reason = v),
             ),
             const SizedBox(height: 12),
-            TextField(
-              maxLength: 500,
-              minLines: 2,
-              maxLines: 4,
-              decoration: InputDecoration(
-                labelText: required ? '补充说明（必填）' : '补充说明（选填）',
+            if (TelevisionScope.active(context))
+              TelevisionTextField(
+                controller: _editor,
+                label: required ? '补充说明（必填）' : '补充说明（选填）',
+                maxLength: 500,
+                multiline: true,
+                onChanged: (text) => setState(() => _description = text.trim()),
+              )
+            else
+              TextField(
+                maxLength: 500,
+                minLines: 2,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  labelText: required ? '补充说明（必填）' : '补充说明（选填）',
+                ),
+                onChanged: (text) => setState(() => _description = text.trim()),
               ),
-              onChanged: (text) => setState(() => _description = text.trim()),
-            ),
           ],
         ),
       ),
       actions: [
         TextButton(
+          autofocus: TelevisionScope.active(context),
           onPressed: () => Navigator.pop(context),
           child: const Text('取消'),
         ),

@@ -1,4 +1,6 @@
-import 'dart:typed_data';
+import 'package:bilisail/core/presentation/television_scope.dart';
+import 'package:flutter/services.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:bilisail/domain/local_image.dart';
@@ -26,6 +28,38 @@ void main() {
     source.dispose();
     return data!.buffer.asUint8List();
   }
+
+  testWidgets('TV crop can move one edge and restore its original position', (
+    tester,
+  ) async {
+    final bytes = await tester.runAsync(image);
+    await tester.pumpWidget(
+      TelevisionScope(
+        enabled: true,
+        safeInsetPercent: 4,
+        economy: false,
+        chooseMode: null,
+        offerMode: null,
+        child: MaterialApp(
+          home: DynamicImageEditor(image: LocalImage(bytes!, 'image/png')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> activate(String text) async {
+      Focus.of(tester.element(find.text(text).first)).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    await activate('裁剪');
+    await activate('+5%');
+    expect(find.text('5%'), findsOneWidget);
+    await activate('还原边界');
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.text('5%'), findsNothing);
+  });
 
   testWidgets(
     'preview keeps non-square geometry and crop returns the selected original pixels',

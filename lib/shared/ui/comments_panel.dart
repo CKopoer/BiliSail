@@ -7,6 +7,9 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_dialog.dart';
+import '../../core/presentation/television_scope.dart';
+import 'television_send_confirmation.dart';
+import 'television_text_field.dart';
 import 'workspace_link.dart';
 import 'content_link_scope.dart';
 import '../../domain/content_link.dart';
@@ -63,6 +66,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _composerFocus = FocusNode(skipTraversal: true);
+  FocusNode? _replyOrigin;
   final _emotePickerOpen = ValueNotifier(false);
   final _draftVersion = ValueNotifier(0);
   final _images = <CommentLocalImage>[];
@@ -176,6 +180,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
   void _handleOpenLink(Uri uri) => unawaited(_openLink(uri));
 
   void _resetDraft() {
+    _replyOrigin = null;
     ++_draftGeneration;
     _text.clear();
     _images.clear();
@@ -273,6 +278,28 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     _focus.requestFocus();
   }
 
+  void _focusReply() {
+    if (TelevisionScope.active(context)) {
+      _replyOrigin = FocusManager.instance.primaryFocus;
+    }
+    _focus.requestFocus();
+  }
+
+  void _restoreReplyOrigin() {
+    final origin = _replyOrigin;
+    _replyOrigin = null;
+    if (origin != null &&
+        origin.context?.mounted == true &&
+        origin.canRequestFocus) {
+      origin.requestFocus();
+    }
+  }
+
+  void _cancelReply() {
+    ref.read(_provider.notifier).cancelTarget();
+    _restoreReplyOrigin();
+  }
+
   Future<void> _send() async {
     final state = ref.read(_provider);
     if (widget.composerOnly && state.replyTarget == null) return;
@@ -284,6 +311,35 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     final root = state.openRoot?.id;
     final version = _draftVersion.value;
     final generation = _draftGeneration;
+    if (TelevisionScope.active(context)) {
+      final recipient = state.replyTarget?.author;
+      final summary = [
+        if (recipient != null) '回复 @$recipient' else '将公开发布这条评论。',
+        if (_images.isNotEmpty) '将上传 ${_images.length} 张图片。',
+        if (_syncToDynamic) '同时分享到动态。',
+      ];
+      if (!await confirmTelevisionSend(
+            context,
+            title: recipient == null ? '发送评论？' : '发送回复？',
+            summary: summary.join('\n'),
+          ) ||
+          !mounted ||
+          target != widget.target ||
+          generation != _draftGeneration ||
+          version != _draftVersion.value ||
+          text != _text.text) {
+        return;
+      }
+      final current = ref.read(_provider);
+      if (current.busy ||
+          current.openRoot?.id != root ||
+          current.replyTarget?.id != state.replyTarget?.id ||
+          !ref
+              .read(_provider.notifier)
+              .isCurrentAccount(state.accountScope, state.sessionEpoch)) {
+        return;
+      }
+    }
     final ok = await ref
         .read(_provider.notifier)
         .send(
@@ -300,6 +356,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         text == _text.text) {
       final current = ref.read(_provider);
       if (current.openRoot?.id == root && current.replyTarget == null) {
+        _restoreReplyOrigin();
         _resetDraft();
       }
       widget.onSent?.call();
@@ -409,9 +466,16 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         }
       });
     }
+    final replying =
+        TelevisionScope.active(context) &&
+        ref.watch(_provider.select((state) => state.replyTarget != null));
     return PageBackHandler(
-      enabled: rootId != null,
-      onBack: _closeDetail,
+      enabled: rootId != null || replying,
+      onBack: () {
+        if (!replying) return _closeDetail();
+        if (!ref.read(_provider).busy) _cancelReply();
+        return true;
+      },
       child: CustomMultiChildLayout(
         delegate: _CommentsLayoutDelegate(),
         children: [
@@ -544,6 +608,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         builder: (context, _) => _composerContent(
           expanded:
               widget.composerOnly ||
+              TelevisionScope.active(context) ||
               _composerFocus.hasFocus ||
               _emotePickerOpen.value,
           duration: shouldReduceMotion(context)
@@ -576,6 +641,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       final controller = ref.read(_provider.notifier);
       final theme = Theme.of(context);
       final root = state.openRoot;
+      final target = widget.target;
       final styles = CommentTextStyles(theme);
       final iconStyle = IconButton.styleFrom(
         minimumSize: const Size.square(32),
@@ -619,9 +685,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                           IconButton(
                             tooltip: '取消回复',
                             style: iconStyle,
-                            onPressed: state.busy
-                                ? null
-                                : controller.cancelTarget,
+                            onPressed: state.busy ? null : _cancelReply,
                             icon: const Icon(Icons.close, size: 16),
                           ),
                       ],
@@ -630,41 +694,73 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                     duration: duration,
                     curve: Curves.easeOutCubic,
                     alignment: Alignment.topCenter,
-                    child: TextField(
-                      controller: _text,
-                      focusNode: _focus,
-                      // Keep native Enter behavior stable while collapsed.
-                      keyboardType: TextInputType.multiline,
-                      textInputAction: TextInputAction.newline,
-                      style: styles.input,
-                      readOnly: !state.signedIn,
-                      onTap: state.signedIn ? null : _login,
-                      onTapOutside: (_) => _composerFocus.unfocus(),
-                      minLines: 1,
-                      maxLines: expanded ? 4 : 1,
-                      maxLength: 1000,
-                      decoration: InputDecoration(
-                        hintStyle: state.signedIn
-                            ? styles.inputHint
-                            : styles.disabledInput,
-                        hintText: state.signedIn
-                            ? root == null
-                                  ? '发一条友善的评论'
-                                  : '发一条友善的回复'
-                            : '登录后参与评论',
-                        counterText: '',
-                        isDense: true,
-                        filled: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(6),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
+                    child: TelevisionScope.active(context)
+                        ? state.signedIn
+                              ? TelevisionTextField(
+                                  controller: _text,
+                                  focusNode: _focus,
+                                  autofocus: widget.composerOnly,
+                                  label:
+                                      root == null && state.replyTarget == null
+                                      ? '发一条友善的评论'
+                                      : '发一条友善的回复',
+                                  maxLength: 1000,
+                                  multiline: true,
+                                  enabled: !state.busy && !_pickingImages,
+                                  stillCurrent: () {
+                                    if (!mounted || widget.target != target) {
+                                      return false;
+                                    }
+                                    final current = ref.read(_provider);
+                                    return current.openRoot?.id == root?.id &&
+                                        current.replyTarget?.id ==
+                                            state.replyTarget?.id &&
+                                        controller.isCurrentAccount(
+                                          state.accountScope,
+                                          state.sessionEpoch,
+                                        );
+                                  },
+                                )
+                              : OutlinedButton(
+                                  focusNode: _focus,
+                                  onPressed: _login,
+                                  child: const Text('登录后参与评论'),
+                                )
+                        : TextField(
+                            controller: _text,
+                            focusNode: _focus,
+                            // Keep native Enter behavior stable while collapsed.
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            style: styles.input,
+                            readOnly: !state.signedIn,
+                            onTap: state.signedIn ? null : _login,
+                            onTapOutside: (_) => _composerFocus.unfocus(),
+                            minLines: 1,
+                            maxLines: expanded ? 4 : 1,
+                            maxLength: 1000,
+                            decoration: InputDecoration(
+                              hintStyle: state.signedIn
+                                  ? styles.inputHint
+                                  : styles.disabledInput,
+                              hintText: state.signedIn
+                                  ? root == null
+                                        ? '发一条友善的评论'
+                                        : '发一条友善的回复'
+                                  : '登录后参与评论',
+                              counterText: '',
+                              isDense: true,
+                              filled: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(6),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
                   ),
                   if (_images.isNotEmpty) ...[
                     const SizedBox(height: 8),
@@ -922,7 +1018,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       onOpenLink: _handleOpenLink,
       onSeek: widget.onSeek,
       onLogin: _login,
-      onReplyFocus: _focus.requestFocus,
+      onReplyFocus: _focusReply,
       onMore: _more,
     ),
   );

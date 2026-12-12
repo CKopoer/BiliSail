@@ -87,7 +87,11 @@ class _MessageReplyDialog extends ConsumerWidget {
       final repository = ref.read(messageRepositoryProvider);
       if ((repository.accountScope, repository.sessionEpoch) != account) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (context.mounted) Navigator.of(context).pop();
+          if (!context.mounted) return;
+          final route = ModalRoute.of(context);
+          if (route != null && route.isActive) {
+            route.navigator?.removeRoute(route);
+          }
         });
       }
     });

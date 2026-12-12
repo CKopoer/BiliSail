@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../core/presentation/television_scope.dart';
+
 import 'package:flutter/gestures.dart';
 
 import '../../domain/dynamic_post.dart';
@@ -79,6 +82,7 @@ class _DynamicPostTextState extends State<DynamicPostText> {
     var remaining = 32768;
     final placeholders = <PlaceholderDimensions>[];
     final children = <InlineSpan>[];
+    final links = <Widget>[];
     for (final part in parts.take(256)) {
       if (remaining <= 0) break;
       final text = part.text.length > remaining
@@ -140,6 +144,16 @@ class _DynamicPostTextState extends State<DynamicPostText> {
           }
         }
 
+        if (widget.inDetail &&
+            !widget.layoutOnly &&
+            TelevisionScope.active(context)) {
+          links.add(
+            OutlinedButton(
+              onPressed: open,
+              child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          );
+        }
         final recognizer = TapGestureRecognizer()
           ..onTap = open
           ..onTertiaryTapUp = link == null || pictures.isNotEmpty
@@ -220,6 +234,7 @@ class _DynamicPostTextState extends State<DynamicPostText> {
                   ? TextOverflow.ellipsis
                   : TextOverflow.clip,
             ),
+            if (links.isNotEmpty) Wrap(spacing: 8, children: links),
             if (canExpand && !widget.inDetail)
               TextButton(
                 onPressed: () => setState(() {

@@ -123,6 +123,8 @@ class DynamicComposerController extends Notifier<DynamicComposerState> {
   int _generation = 0;
   final _pictures = <LocalImage, DynamicPicture>{};
   String? _pollId, _reserveId;
+  bool get pollCreated => _pollId != null;
+  bool get reserveCreated => _reserveId != null;
   @override
   DynamicComposerState build() {
     final repository = ref.watch(dynamicComposerRepositoryProvider);

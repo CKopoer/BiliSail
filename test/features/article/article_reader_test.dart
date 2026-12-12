@@ -1,3 +1,6 @@
+import 'package:bilisail/core/presentation/television_scope.dart';
+import 'package:flutter/services.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -54,6 +57,31 @@ const _settings = AppSettings.defaults(
 );
 
 void main() {
+  testWidgets('TV articles page through plain text and return to the top', (
+    tester,
+  ) async {
+    await _mountReader(
+      tester,
+      television: true,
+      size: const Size(840, 500),
+      document: _document(_column, '测试', '连续文字内容。' * 1800),
+      comments: DynamicCommentsFake(),
+    );
+    final position = tester
+        .widget<CustomScrollView>(
+          find.byKey(const PageStorageKey('article-reading')),
+        )
+        .controller!
+        .position;
+    expect(position.pixels, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(100));
+    await tester.tap(findMaterialTooltip('回到文章顶部'));
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+  });
+
   test(
     'validates article destinations without interpreting dynamic IDs as cv IDs',
     () {
@@ -1197,6 +1225,7 @@ Future<void> _mountReader(
   ValueChanged<Uri>? onOpenWeb,
   AppImageCache? imageCache,
   OriginalImageRepository? originals,
+  bool television = false,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1237,7 +1266,16 @@ Future<void> _mountReader(
           child: MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
-            child: imageCache == null
+            child: television
+                ? TelevisionScope(
+                    enabled: true,
+                    safeInsetPercent: 4,
+                    economy: false,
+                    chooseMode: null,
+                    offerMode: null,
+                    child: child!,
+                  )
+                : imageCache == null
                 ? child!
                 : AppImageCacheScope(cache: imageCache, child: child!),
           ),

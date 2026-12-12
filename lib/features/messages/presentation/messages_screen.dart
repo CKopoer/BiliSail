@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/presentation/page_back_scope.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/user.dart';
 import '../../../shared/ui/network_avatar.dart';
@@ -615,6 +617,14 @@ class _InboxList extends ConsumerStatefulWidget {
 }
 
 class _InboxListState extends ConsumerState<_InboxList> {
+  late final _search = TextEditingController(text: _query);
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   String get _query => widget.filter?.query ?? '';
   set _query(String value) => widget.filter?.query = value;
   bool get _searching => widget.filter?.searching ?? false;
@@ -728,7 +738,12 @@ class _InboxListState extends ConsumerState<_InboxList> {
                 tooltip: _searching ? '关闭会话搜索' : '搜索会话',
                 onPressed: () => setState(() {
                   _searching = !_searching;
-                  if (!_searching) _query = '';
+                  if (!_searching) {
+                    _query = '';
+                    _search.clear();
+                  } else {
+                    _search.text = _query;
+                  }
                 }),
                 icon: Icon(
                   _searching ? Icons.search_off_rounded : Icons.search_rounded,
@@ -746,17 +761,25 @@ class _InboxListState extends ConsumerState<_InboxList> {
         if (_searching)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: TextFormField(
-              key: const ValueKey('message-search-field'),
-              initialValue: _query,
-              onChanged: (value) => setState(() => _query = value),
-              decoration: const InputDecoration(
-                hintText: '搜索已加载的会话',
-                prefixIcon: Icon(Icons.search),
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
+            child: TelevisionScope.active(context)
+                ? TelevisionTextField(
+                    key: const ValueKey('message-search-field'),
+                    controller: _search,
+                    label: '搜索已加载的会话',
+                    autofocus: true,
+                    onChanged: (value) => setState(() => _query = value),
+                  )
+                : TextFormField(
+                    key: const ValueKey('message-search-field'),
+                    initialValue: _query,
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: const InputDecoration(
+                      hintText: '搜索已加载的会话',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
           ),
         const _InboxWriteMessage(),
         Expanded(child: list),
@@ -849,9 +872,11 @@ class _ConversationRow extends ConsumerWidget {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('移除会话？'),
+            scrollable: true,
             content: Text('将“${entry.title}”从会话列表中移除，此操作不会撤回已发送的消息。'),
             actions: [
               TextButton(
+                autofocus: TelevisionScope.active(context),
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('取消'),
               ),
@@ -1411,8 +1436,18 @@ class _ConversationThread extends ConsumerWidget {
       return StateView.error(message: error, onAction: onRefresh);
     }
     if (items.isEmpty) return const StateView.empty(message: '暂无会话消息');
+    // Reverse-index changes when new messages arrive must keep the focused row.
+    final positions = TelevisionScope.active(context)
+        ? {
+            for (var index = 0; index < items.length; index++)
+              ValueKey(items[index].id): items.length - 1 - index,
+          }
+        : null;
     final list = ListView.builder(
       reverse: true,
+      findChildIndexCallback: positions == null
+          ? null
+          : (key) => positions[key],
       padding: const EdgeInsets.all(16),
       itemCount: items.length + 1,
       itemBuilder: (context, index) {

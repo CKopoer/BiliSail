@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/local_image.dart';
+import '../../core/presentation/television_scope.dart';
 import 'app_notice.dart';
 import 'dynamic_publish_forms.dart';
 
@@ -16,6 +17,85 @@ class DynamicImageEditor extends StatefulWidget {
 
 class _DynamicImageEditorState extends State<DynamicImageEditor> {
   bool _crop = false, _busy = false;
+  String _edge = '左边';
+
+  void _adjust(double delta) {
+    if (_busy) return;
+    final r = _selection;
+    setState(
+      () => _selection = switch (_edge) {
+        '左边' => Rect.fromLTRB(
+          (r.left + delta).clamp(0, r.right - .02),
+          r.top,
+          r.right,
+          r.bottom,
+        ),
+        '右边' => Rect.fromLTRB(
+          r.left,
+          r.top,
+          (r.right + delta).clamp(r.left + .02, 1),
+          r.bottom,
+        ),
+        '上边' => Rect.fromLTRB(
+          r.left,
+          (r.top + delta).clamp(0, r.bottom - .02),
+          r.right,
+          r.bottom,
+        ),
+        _ => Rect.fromLTRB(
+          r.left,
+          r.top,
+          r.right,
+          (r.bottom + delta).clamp(r.top + .02, 1),
+        ),
+      },
+    );
+  }
+
+  Widget _remoteControls() {
+    final r = _selection;
+    final value = switch (_edge) {
+      '左边' => r.left,
+      '右边' => r.right,
+      '上边' => r.top,
+      _ => r.bottom,
+    };
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        DropdownButton<String>(
+          value: _edge,
+          items: [
+            for (final edge in const ['左边', '右边', '上边', '下边'])
+              DropdownMenuItem(value: edge, child: Text(edge)),
+          ],
+          onChanged: _busy
+              ? null
+              : (edge) => setState(() => _edge = edge ?? _edge),
+        ),
+        Text('${(value * 100).round()}%'),
+        for (final step in const [-5, -1, 1, 5])
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: _busy ? null : () => _adjust(step / 100),
+            child: Text('${step > 0 ? '+' : ''}$step%'),
+          ),
+        TextButton(
+          onPressed: _busy
+              ? null
+              : () => setState(
+                  () => _selection = const Rect.fromLTWH(0, 0, 1, 1),
+                ),
+          child: const Text('还原边界'),
+        ),
+      ],
+    );
+  }
+
   Rect _selection = const Rect.fromLTWH(.1, .1, .8, .8);
   Offset? _start;
   double _ratio = 1;
@@ -172,7 +252,9 @@ class _DynamicImageEditorState extends State<DynamicImageEditor> {
                     ),
                   ),
           ),
-          if (_crop)
+          if (_crop && TelevisionScope.active(context))
+            _remoteControls()
+          else if (_crop)
             const Padding(
               padding: EdgeInsets.all(8),
               child: Text('拖动选择需要保留的区域'),
@@ -182,7 +264,16 @@ class _DynamicImageEditorState extends State<DynamicImageEditor> {
       actions: [
         if (widget.image.mimeType != 'image/gif')
           TextButton.icon(
-            onPressed: _busy ? null : () => setState(() => _crop = !_crop),
+            autofocus: TelevisionScope.active(context),
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                    _crop = !_crop;
+                    if (TelevisionScope.active(context)) {
+                      _selection = const Rect.fromLTWH(0, 0, 1, 1);
+                      _edge = '左边';
+                    }
+                  }),
             icon: const Icon(Icons.crop),
             label: Text(_crop ? '取消裁剪' : '裁剪'),
           ),

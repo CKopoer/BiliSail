@@ -3,6 +3,9 @@ import '../../support/material_tooltip_finder.dart';
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bilisail/core/presentation/television_scope.dart';
+import 'package:flutter/services.dart';
+
 import 'package:bilisail/domain/local_image.dart';
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/features/dynamic/domain/dynamic_draft.dart';
@@ -43,6 +46,7 @@ void main() {
     double height = 800,
     double keyboard = 0,
     bool dark = false,
+    bool television = false,
   }) async {
     await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -70,7 +74,14 @@ void main() {
               textScaler: TextScaler.linear(scale),
               viewInsets: EdgeInsets.only(bottom: keyboard),
             ),
-            child: AppNoticeHost(child: child!),
+            child: TelevisionScope(
+              enabled: television,
+              safeInsetPercent: 4,
+              economy: false,
+              chooseMode: null,
+              offerMode: null,
+              child: AppNoticeHost(child: child!),
+            ),
           ),
           home: Scaffold(
             body: topicPage
@@ -94,6 +105,37 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dynamic-compose')));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV composer keeps a draft and waits for a second confirmation', (
+    tester,
+  ) async {
+    await show(tester, television: true, height: 540);
+    await open(tester);
+    Future<void> activate(String text) async {
+      Focus.of(tester.element(find.text(text).first)).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    await activate('分享新鲜事…');
+    await activate('a');
+    await activate('保存');
+    await activate('发布');
+    expect(repository.drafts, isEmpty);
+    await activate('继续编辑');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await activate('保留草稿');
+    await open(tester);
+    expect(find.text('a'), findsOneWidget);
+    await activate('发布');
+    expect(repository.drafts, isEmpty);
+    await activate('确认发布');
+    expect(repository.drafts.single.text, 'a');
+    expect(published, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'Bili emotes replace the selection and publish as type 9 alongside identified mentions',

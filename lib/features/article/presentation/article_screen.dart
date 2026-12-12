@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
+
 import '../../../core/presentation/public_image_variant.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/article_address.dart';
@@ -74,7 +76,52 @@ final class ArticleScreen extends ConsumerWidget {
       ref.invalidate(provider);
     }
 
+    final articleLinks = <Uri, String>{
+      if (document != null &&
+          document.accessMessage == null &&
+          TelevisionScope.active(context))
+        for (final block in document.blocks)
+          for (final run in block.text) ?run.link: run.text,
+    };
     final actions = <Widget>[
+      if (articleLinks.isNotEmpty)
+        IconButton(
+          tooltip: '文内链接',
+          icon: const Icon(Icons.link),
+          onPressed: () async {
+            final links = articleLinks.entries.toList(growable: false);
+            final target = await showDialog<Uri>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('文内链接'),
+                content: SizedBox(
+                  width: 480,
+                  height: 340,
+                  child: ListView.builder(
+                    itemCount: links.length,
+                    itemBuilder: (context, i) => ListTile(
+                      autofocus: i == 0,
+                      title: Text(
+                        links[i].value,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => Navigator.pop(context, links[i].key),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            if (context.mounted &&
+                target != null &&
+                identical(
+                  ref.read(provider).asData?.value.document,
+                  document,
+                )) {
+              onOpenLink(target);
+            }
+          },
+        ),
       if (state != null) ...[
         IconButton(
           tooltip: '在浏览器打开',

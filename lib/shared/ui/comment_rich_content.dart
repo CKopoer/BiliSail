@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/public_image_variant.dart';
+import '../../core/presentation/television_scope.dart';
+import 'television_text_reader.dart';
 import '../../domain/user.dart';
 import 'app_network_image.dart';
 import 'bili_badges.dart';
@@ -117,6 +119,8 @@ class _CommentRichContentState extends State<CommentRichContent> {
     final comment = widget.comment;
     final styles = CommentTextStyles(Theme.of(context));
     final spans = <InlineSpan>[if (widget.compact) ..._previewAuthor(styles)];
+    final television = TelevisionScope.active(context);
+    final actions = <TelevisionReadingAction>[];
     for (var i = 0; i < _parts.length; i++) {
       final part = _parts[i];
       if (part.kind != CommentTextKind.emote) {
@@ -131,6 +135,9 @@ class _CommentRichContentState extends State<CommentRichContent> {
             ? () => openUser(userId)
             : null;
         final recognizer = _recognizer(i + 1, widget.layoutOnly ? null : onTap);
+        if (television && !widget.layoutOnly && onTap != null) {
+          actions.add((label: part.linkTitle ?? part.text, open: onTap));
+        }
         final middleClick = url == null || widget.layoutOnly
             ? null
             : WorkspaceLinkScope.middleClick(context, onTap);
@@ -212,14 +219,25 @@ class _CommentRichContentState extends State<CommentRichContent> {
     final body = Text.rich(
       TextSpan(children: spans),
       style: widget.compact ? styles.previewBody : styles.body,
-      maxLines: widget.compact ? 2 : null,
-      overflow: widget.compact ? TextOverflow.ellipsis : null,
+      maxLines: widget.compact
+          ? 2
+          : television
+          ? 4
+          : null,
+      overflow: widget.compact || television ? TextOverflow.ellipsis : null,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.layoutOnly)
           body
+        else if (television && comment.message.isNotEmpty)
+          TelevisionTextReader(
+            title: '@${comment.author} 的评论',
+            text: comment.message,
+            actions: actions,
+            child: body,
+          )
         else
           SelectionArea(
             // 回复预览外层的 InkWell 会让正文继承按钮光标。

@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/app_failure.dart';
+import '../../../shared/ui/television_send_confirmation.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/emoticon_picker_dialog.dart';
@@ -97,10 +100,44 @@ class _MessageComposerBarState extends ConsumerState<MessageComposerBar> {
     widget.onChanged(text);
   }
 
+  Future<bool> _confirm({required bool image}) async {
+    final recipient = ref.read(messagesControllerProvider).selected;
+    if (recipient == null) return false;
+    return confirmTelevisionSend(
+      context,
+      title: image ? '发送私信图片？' : '发送私信？',
+      summary: image
+          ? '将上传一张图片并单独发送给“${recipient.title}”。'
+          : '将文字发送给“${recipient.title}”。',
+    );
+  }
+
+  Future<void> _sendText() async {
+    final text = widget.text.text;
+    final account = _account();
+    if (text.trim().isEmpty) {
+      showAppNotice(context, '请先输入私信消息');
+      return;
+    }
+    if (await _confirm(image: false) &&
+        _current(account) &&
+        !widget.busy &&
+        widget.text.text == text) {
+      await widget.onSend();
+    }
+  }
+
   Future<void> _sendImage() async {
     final image = widget.image;
     if (image == null || widget.busy) return;
     final account = _account();
+    if (TelevisionScope.active(context) &&
+        (!await _confirm(image: true) ||
+            !_current(account) ||
+            widget.busy ||
+            !identical(widget.image, image))) {
+      return;
+    }
     final sent = await widget.onSendImage(image);
     if (sent && _current(account) && identical(image, widget.image)) {
       widget.onImageChanged(null);
@@ -115,6 +152,8 @@ class _MessageComposerBarState extends ConsumerState<MessageComposerBar> {
       ),
     );
     final busy = widget.busy || _picking;
+    final television = TelevisionScope.active(context);
+    final account = television ? _account() : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
@@ -180,22 +219,36 @@ class _MessageComposerBarState extends ConsumerState<MessageComposerBar> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: TextField(
-                  controller: widget.text,
-                  minLines: 1,
-                  maxLines: 4,
-                  maxLength: 1000,
-                  onChanged: widget.onChanged,
-                  decoration: const InputDecoration(
-                    hintText: '输入私信消息',
-                    border: OutlineInputBorder(),
-                    counterText: '',
-                  ),
-                ),
+                child: television
+                    ? TelevisionTextField(
+                        controller: widget.text,
+                        onChanged: widget.onChanged,
+                        enabled: !busy,
+                        maxLength: 1000,
+                        multiline: true,
+                        label: '输入私信消息',
+                        stillCurrent: () => _account() == account,
+                      )
+                    : TextField(
+                        controller: widget.text,
+                        minLines: 1,
+                        maxLines: 4,
+                        maxLength: 1000,
+                        onChanged: widget.onChanged,
+                        decoration: const InputDecoration(
+                          hintText: '输入私信消息',
+                          border: OutlineInputBorder(),
+                          counterText: '',
+                        ),
+                      ),
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: busy ? null : widget.onSend,
+                onPressed: busy
+                    ? null
+                    : television
+                    ? _sendText
+                    : widget.onSend,
                 child: Text(widget.busy ? '发送中' : '发送'),
               ),
             ],

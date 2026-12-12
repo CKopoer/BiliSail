@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/input/input_stroke.dart';
 import '../../core/input/shortcut_dispatcher.dart';
 import '../../core/presentation/input_scope.dart';
+import '../../core/presentation/television_scope.dart';
 import '../../domain/shortcut_command.dart';
 
 import '../../features/image_viewer/application/image_viewer_controller.dart';
@@ -82,6 +83,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   final _transform = TransformationController();
   final _focus = FocusNode();
   late final AnimationController _slideOffset;
+  bool _panning = false;
   OriginalImage? _shown;
   int? _shownIndex;
   Size _viewport = Size.zero;
@@ -266,6 +268,46 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     _scale(_transform.value.getMaxScaleOnAxis() * factor);
   }
 
+  void _panImage(double dx, double dy) {
+    final image = _shown;
+    if (image == null || _viewport.isEmpty) return;
+    final matrix = _transform.value.clone();
+    final scale = matrix.getMaxScaleOnAxis();
+    double axis(
+      double viewport,
+      double length,
+      double value,
+      double direction,
+    ) {
+      final margin = viewport - length * scale;
+      if (margin >= 0) return margin / 2;
+      return (value - direction * viewport * .65).clamp(margin, 0);
+    }
+
+    matrix.setTranslationRaw(
+      axis(_viewport.width, image.width.toDouble(), matrix.storage[12], dx),
+      axis(_viewport.height, image.height.toDouble(), matrix.storage[13], dy),
+      0,
+    );
+    _transform.value = matrix;
+  }
+
+  KeyEventResult _pictureKey(FocusNode node, KeyEvent event) {
+    if (!_panning) return KeyEventResult.ignored;
+    final movement = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => const Offset(0, -1),
+      LogicalKeyboardKey.arrowDown => const Offset(0, 1),
+      LogicalKeyboardKey.arrowLeft => const Offset(-1, 0),
+      LogicalKeyboardKey.arrowRight => const Offset(1, 0),
+      _ => null,
+    };
+    if (movement == null) return KeyEventResult.ignored;
+    if (event is! KeyUpEvent && !event.synthesized) {
+      _panImage(movement.dx, movement.dy);
+    }
+    return KeyEventResult.handled;
+  }
+
   void _move(int delta) {
     _resetSwipe();
     final provider = imageViewerControllerProvider(widget.request);
@@ -276,11 +318,23 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     if (stroke.phase == InputPhase.up) return CommandOutcome.noOp;
     switch (command) {
       case ReservedShortcut.imageClose:
-        Navigator.pop(context);
+        if (_panning) {
+          setState(() => _panning = false);
+        } else {
+          Navigator.pop(context);
+        }
       case ReservedShortcut.imagePrevious:
-        _move(-1);
+        if (_panning) {
+          _panImage(-1, 0);
+        } else {
+          _move(-1);
+        }
       case ReservedShortcut.imageNext:
-        _move(1);
+        if (_panning) {
+          _panImage(1, 0);
+        } else {
+          _move(1);
+        }
       case ReservedShortcut.imageZoomIn:
         _zoom(1.25);
       case ReservedShortcut.imageZoomOut:
@@ -474,6 +528,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     ref.listen(provider, (_, next) {
       if (identical(next.image, _shown) && next.index == _shownIndex) return;
       _evict(_shown);
+      _panning = false;
       _shown = next.image;
       _shownIndex = next.index;
       _fit();
@@ -482,6 +537,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       if (previous != next) _resetSwipe();
     });
     final canExport = ref.watch(imageExportServiceProvider).supported;
+    final tv = TelevisionScope.active(context);
     final safePadding = MediaQuery.paddingOf(context);
     final image = state.image;
     return CommandTargetScope<Object>(
@@ -496,223 +552,267 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
         ])
           command: (stroke) => _command(command, stroke),
       },
-      child: Dialog.fullscreen(
-        child: Focus(
-          autofocus: true,
-          focusNode: _focus,
+      child: PopScope<void>(
+        canPop: !_panning,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _panning) setState(() => _panning = false);
+        },
+        child: Dialog.fullscreen(
+          child: Focus(
+            autofocus: !tv,
+            focusNode: _focus,
+            onKeyEvent: tv ? _pictureKey : null,
 
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: () => Navigator.pop(context),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: Theme.of(context).colorScheme.surface,
-                  ),
-                ),
-                if (image != null)
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: () => Navigator.pop(context),
+              child: Stack(
+                children: [
                   Positioned.fill(
-                    child: Opacity(
-                      opacity: .14,
-                      child: ImageFiltered(
-                        imageFilter: ui.ImageFilter.blur(
-                          sigmaX: 28,
-                          sigmaY: 28,
-                        ),
-                        child: Image(
-                          image: _imageProvider(image, background: true),
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
-                          excludeFromSemantics: true,
+                    child: ColoredBox(
+                      color: Theme.of(context).colorScheme.surface,
+                    ),
+                  ),
+                  if (image != null &&
+                      !(TelevisionScope.maybeOf(context)?.economy ?? false))
+                    Positioned.fill(
+                      child: Opacity(
+                        opacity: .14,
+                        child: ImageFiltered(
+                          imageFilter: ui.ImageFilter.blur(
+                            sigmaX: 28,
+                            sigmaY: 28,
+                          ),
+                          child: Image(
+                            image: _imageProvider(image, background: true),
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            excludeFromSemantics: true,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                Positioned.fill(
-                  child: SafeArea(
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 48),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: _buildViewport(state),
+                  Positioned.fill(
+                    child: SafeArea(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 48),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: _buildViewport(state),
+                            ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                spacing: 10,
-                                runSpacing: 8,
-                                children: [
-                                  if (!state.isOriginal &&
-                                      (image != null ||
-                                          !state.originalRequested) &&
-                                      widget.request.previewSource(
-                                            state.index,
-                                          ) !=
-                                          widget.request.images[state.index])
-                                    _group([
-                                      TextButton.icon(
-                                        onPressed:
-                                            state.loading &&
-                                                state.originalRequested
-                                            ? null
-                                            : () => ref
-                                                  .read(
-                                                    imageViewerControllerProvider(
-                                                      widget.request,
-                                                    ).notifier,
-                                                  )
-                                                  .loadOriginal(),
-                                        icon:
-                                            state.loading &&
-                                                state.originalRequested
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                    ),
-                                              )
-                                            : const Icon(Icons.hd_outlined),
-                                        label: Text(
-                                          state.loading &&
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    if (!state.isOriginal &&
+                                        (image != null ||
+                                            !state.originalRequested) &&
+                                        widget.request.previewSource(
+                                              state.index,
+                                            ) !=
+                                            widget.request.images[state.index])
+                                      _group([
+                                        TextButton.icon(
+                                          onPressed:
+                                              state.loading &&
                                                   state.originalRequested
-                                              ? '正在加载原图…'
-                                              : '查看原图',
+                                              ? null
+                                              : () => ref
+                                                    .read(
+                                                      imageViewerControllerProvider(
+                                                        widget.request,
+                                                      ).notifier,
+                                                    )
+                                                    .loadOriginal(),
+                                          icon:
+                                              state.loading &&
+                                                  state.originalRequested
+                                              ? const SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Icon(Icons.hd_outlined),
+                                          label: Text(
+                                            state.loading &&
+                                                    state.originalRequested
+                                                ? '正在加载原图…'
+                                                : '查看原图',
+                                          ),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: Colors.white,
+                                          ),
                                         ),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: Colors.white,
+                                      ]),
+                                    if (canExport)
+                                      _group([
+                                        _button(
+                                          state.isOriginal ? '保存图片' : '保存预览图',
+                                          Icons.save_alt,
+                                          image == null || state.exporting
+                                              ? null
+                                              : () => ref
+                                                    .read(
+                                                      imageViewerControllerProvider(
+                                                        widget.request,
+                                                      ).notifier,
+                                                    )
+                                                    .export(save: true),
                                         ),
-                                      ),
-                                    ]),
-                                  if (canExport)
+                                        _button(
+                                          state.isOriginal ? '复制图片' : '复制预览图',
+                                          Icons.copy_outlined,
+                                          image == null || state.exporting
+                                              ? null
+                                              : () => ref
+                                                    .read(
+                                                      imageViewerControllerProvider(
+                                                        widget.request,
+                                                      ).notifier,
+                                                    )
+                                                    .export(save: false),
+                                        ),
+                                      ]),
+                                    if (tv)
+                                      _group([
+                                        TextButton(
+                                          onPressed: image == null
+                                              ? null
+                                              : () {
+                                                  _scale(
+                                                    _viewport.width /
+                                                        image.width,
+                                                  );
+                                                  _panImage(
+                                                    0,
+                                                    -image.height.toDouble(),
+                                                  );
+                                                },
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          child: const Text('适合宽度'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: image == null
+                                              ? null
+                                              : () => setState(
+                                                  () => _panning = !_panning,
+                                                ),
+                                          child: Text(
+                                            _panning ? '结束平移' : '平移图片',
+                                          ),
+                                        ),
+                                      ]),
                                     _group([
                                       _button(
-                                        state.isOriginal ? '保存图片' : '保存预览图',
-                                        Icons.save_alt,
-                                        image == null || state.exporting
-                                            ? null
-                                            : () => ref
-                                                  .read(
-                                                    imageViewerControllerProvider(
-                                                      widget.request,
-                                                    ).notifier,
-                                                  )
-                                                  .export(save: true),
+                                        '适应窗口',
+                                        Icons.fit_screen,
+                                        image == null ? null : _fit,
                                       ),
                                       _button(
-                                        state.isOriginal ? '复制图片' : '复制预览图',
-                                        Icons.copy_outlined,
-                                        image == null || state.exporting
-                                            ? null
-                                            : () => ref
-                                                  .read(
-                                                    imageViewerControllerProvider(
-                                                      widget.request,
-                                                    ).notifier,
-                                                  )
-                                                  .export(save: false),
+                                        '实际大小',
+                                        Icons.photo_size_select_actual_outlined,
+                                        image == null ? null : () => _scale(1),
                                       ),
-                                    ]),
-                                  _group([
-                                    _button(
-                                      '适应窗口',
-                                      Icons.fit_screen,
-                                      image == null ? null : _fit,
-                                    ),
-                                    _button(
-                                      '实际大小',
-                                      Icons.photo_size_select_actual_outlined,
-                                      image == null ? null : () => _scale(1),
-                                    ),
-                                    _button(
-                                      '缩小',
-                                      Icons.remove_circle_outline,
-                                      image == null ? null : () => _zoom(.8),
-                                    ),
-                                    ValueListenableBuilder<Matrix4>(
-                                      valueListenable: _transform,
-                                      builder: (_, matrix, _) => SizedBox(
-                                        width: 54,
-                                        child: Text(
-                                          '${(matrix.getMaxScaleOnAxis() * 100).round()}%',
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            color: Colors.white,
+                                      _button(
+                                        '缩小',
+                                        Icons.remove_circle_outline,
+                                        image == null ? null : () => _zoom(.8),
+                                      ),
+                                      ValueListenableBuilder<Matrix4>(
+                                        valueListenable: _transform,
+                                        builder: (_, matrix, _) => SizedBox(
+                                          width: 54,
+                                          child: Text(
+                                            '${(matrix.getMaxScaleOnAxis() * 100).round()}%',
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    _button(
-                                      '放大',
-                                      Icons.add_circle_outline,
-                                      image == null ? null : () => _zoom(1.25),
-                                    ),
-                                  ]),
-                                  _group([
-                                    _button(
-                                      '上一张',
-                                      Icons.skip_previous_outlined,
-                                      state.index <= 0 ? null : () => _move(-1),
-                                    ),
-                                    Text(
-                                      '${state.index + 1} / ${widget.request.images.length}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      _button(
+                                        '放大',
+                                        Icons.add_circle_outline,
+                                        image == null
+                                            ? null
+                                            : () => _zoom(1.25),
                                       ),
-                                    ),
-                                    _button(
-                                      '下一张',
-                                      Icons.skip_next_outlined,
-                                      state.index + 1 >=
-                                              widget.request.images.length
-                                          ? null
-                                          : () => _move(1),
-                                    ),
-                                  ]),
-                                ],
-                              ),
-                            ],
+                                    ]),
+                                    _group([
+                                      _button(
+                                        '上一张',
+                                        Icons.skip_previous_outlined,
+                                        state.index <= 0
+                                            ? null
+                                            : () => _move(-1),
+                                      ),
+                                      Text(
+                                        '${state.index + 1} / ${widget.request.images.length}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      _button(
+                                        '下一张',
+                                        Icons.skip_next_outlined,
+                                        state.index + 1 >=
+                                                widget.request.images.length
+                                            ? null
+                                            : () => _move(1),
+                                      ),
+                                    ]),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: safePadding.top + 8,
-                  right: safePadding.right + 8,
-                  child: IconButton(
-                    tooltip: '关闭图片',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ),
-                if (state.exportMessage != null ||
-                    (image != null && state.message != null) ||
-                    image?.scaledPreview == true)
                   Positioned(
-                    top: safePadding.top + 12,
-                    left: safePadding.left + 16,
-                    right: safePadding.right + 64,
-                    child: Text(
-                      state.exportMessage ??
-                          state.message ??
-                          '大图采用缩小预览，保存和复制使用原图',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+                    top: safePadding.top + 8,
+                    right: safePadding.right + 8,
+                    child: IconButton(
+                      autofocus: tv,
+                      tooltip: '关闭图片',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
                     ),
                   ),
-              ],
+                  if (state.exportMessage != null ||
+                      (image != null && state.message != null) ||
+                      image?.scaledPreview == true)
+                    Positioned(
+                      top: safePadding.top + 12,
+                      left: safePadding.left + 16,
+                      right: safePadding.right + 64,
+                      child: Text(
+                        state.exportMessage ??
+                            state.message ??
+                            '大图采用缩小预览，保存和复制使用原图',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

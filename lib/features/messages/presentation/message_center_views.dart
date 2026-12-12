@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/user.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/network_avatar.dart';
@@ -93,8 +95,23 @@ class MessageReadAllButton extends ConsumerWidget {
                   .markAllPrivateRead(current);
               if (!context.mounted) return;
               await ref.read(messagesControllerProvider.notifier).refresh();
-              if (context.mounted && result != null) {
-                showAppNotice(context, result.summary);
+              if (context.mounted &&
+                  result != null &&
+                  identical(
+                    repository,
+                    ref.read(messageCenterRepositoryProvider),
+                  ) &&
+                  (repository?.accountScope, repository?.sessionEpoch) ==
+                      account) {
+                await _batchResult(
+                  context,
+                  title: '私信标为已读',
+                  summary: result.summary,
+                  requested: result.requested,
+                  succeeded: result.acknowledged,
+                  failed: result.failed,
+                  uncertain: result.uncertain,
+                );
               }
             },
       icon: const Icon(Icons.done_all_rounded),
@@ -209,7 +226,56 @@ Future<void> _clearLoaded(BuildContext context, WidgetRef ref) async {
       .clearConversations(confirmedEntries);
   if (!context.mounted) return;
   await ref.read(messagesControllerProvider.notifier).refresh();
-  if (context.mounted && result != null) showAppNotice(context, result.summary);
+  if (context.mounted &&
+      result != null &&
+      identical(repository, ref.read(messageCenterRepositoryProvider)) &&
+      (repository?.accountScope, repository?.sessionEpoch) == account) {
+    await _batchResult(
+      context,
+      title: '移除已加载会话',
+      summary: result.summary,
+      requested: result.requested,
+      succeeded: result.removed,
+      failed: result.failed,
+      uncertain: result.uncertain,
+    );
+  }
+}
+
+Future<void> _batchResult(
+  BuildContext context, {
+  required String title,
+  required String summary,
+  required int requested,
+  required int succeeded,
+  required int failed,
+  required bool uncertain,
+}) async {
+  if (!TelevisionScope.active(context)) {
+    showAppNotice(context, summary);
+    return;
+  }
+  // The repository stops at the first error and includes an uncertain
+  // operation in 'failed'. Count that operation only once.
+  final unknown = uncertain ? 1 : 0;
+  await showAppDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      scrollable: true,
+      title: Text(title),
+      content: Text(
+        '请求 $requested · 成功 $succeeded · 失败 ${failed - unknown} · 不确定 $unknown'
+        '\n未执行 ${requested - succeeded - failed}\n$summary',
+      ),
+      actions: [
+        TextButton(
+          autofocus: true,
+          onPressed: () => Navigator.pop(dialog),
+          child: const Text('关闭'),
+        ),
+      ],
+    ),
+  );
 }
 
 Future<void> showConversationSettings(
@@ -291,7 +357,11 @@ class _AccountDialog extends ConsumerWidget {
     ) {
       if (old != next) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (context.mounted) Navigator.of(context).maybePop();
+          if (!context.mounted) return;
+          final route = ModalRoute.of(context);
+          if (route != null && route.isActive) {
+            route.navigator?.removeRoute(route);
+          }
         });
       }
     });
@@ -395,14 +465,21 @@ class _BlockedWordsState extends ConsumerState<_BlockedWords> {
           child: Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _word,
-                  maxLength: state.blockedWordLength,
-                  decoration: const InputDecoration(
-                    labelText: '添加屏蔽词',
-                    counterText: '',
-                  ),
-                ),
+                child: TelevisionScope.active(context)
+                    ? TelevisionTextField(
+                        controller: _word,
+                        maxLength: state.blockedWordLength,
+                        enabled: !state.busy,
+                        label: '添加屏蔽词',
+                      )
+                    : TextField(
+                        controller: _word,
+                        maxLength: state.blockedWordLength,
+                        decoration: const InputDecoration(
+                          labelText: '添加屏蔽词',
+                          counterText: '',
+                        ),
+                      ),
               ),
               TextButton(
                 onPressed: state.busy
@@ -436,7 +513,19 @@ class _BlockedWordsState extends ConsumerState<_BlockedWords> {
                         tooltip: '删除屏蔽词',
                         onPressed: state.busy
                             ? null
-                            : () => controller.removeBlockedWord(word),
+                            : () async {
+                                if (TelevisionScope.active(context) &&
+                                    (!await _confirm(
+                                          context,
+                                          '删除屏蔽词？',
+                                          '将移除“$word”。',
+                                        ) ||
+                                        !mounted ||
+                                        !context.mounted)) {
+                                  return;
+                                }
+                                await controller.removeBlockedWord(word);
+                              },
                         icon: const Icon(Icons.close),
                       ),
                     );
@@ -866,15 +955,26 @@ class _ReportConversationState extends ConsumerState<_ReportConversation> {
                   }
                 },
         ),
-        TextField(
-          controller: _text,
-          maxLength: 160,
-          maxLines: 4,
-          decoration: InputDecoration(
-            labelText: '补充说明',
-            errorText: _validationMessage,
+        if (TelevisionScope.active(context)) ...[
+          TelevisionTextField(
+            controller: _text,
+            label: '补充说明',
+            maxLength: 160,
+            multiline: true,
+            enabled: !state.busy,
+            onChanged: (_) => setState(() => _validationMessage = null),
           ),
-        ),
+          if (_validationMessage case final message?) Text(message),
+        ] else
+          TextField(
+            controller: _text,
+            maxLength: 160,
+            maxLines: 4,
+            decoration: InputDecoration(
+              labelText: '补充说明',
+              errorText: _validationMessage,
+            ),
+          ),
         if (state.error case final error?) _Status(text: error),
         FilledButton(
           onPressed: state.busy
@@ -885,6 +985,16 @@ class _ReportConversationState extends ConsumerState<_ReportConversation> {
                   final details = _text.text.trim();
                   if (_reason == 0 && details.isEmpty) {
                     setState(() => _validationMessage = '选择“其他”时请补充说明');
+                    return;
+                  }
+                  if (TelevisionScope.active(context) &&
+                      (!await _confirm(
+                            context,
+                            '提交举报？',
+                            '举报“${entry.title}”，理由为“${_reasons[_reason]}”。',
+                          ) ||
+                          !context.mounted ||
+                          widget.resolveEntry()?.id != entry.id)) {
                     return;
                   }
                   if (await ref
@@ -934,9 +1044,11 @@ Future<bool> _confirm(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
+        scrollable: true,
         content: Text(message),
         actions: [
           TextButton(
+            autofocus: TelevisionScope.active(context),
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
