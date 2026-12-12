@@ -7,7 +7,7 @@
 | 目标 | 主机 | 最低范围 | 产物 |
 | --- | --- | --- | --- |
 | `ios-arm64` | `xcode-27` / Apple Silicon / Xcode 27.1 / CocoaPods | iOS 15，iPhoneOS arm64 | `BiliSail-<version>-ios-arm64-unsigned.ipa` |
-| `linux-x64` | `ubuntu-24.04` / GTK 3 / libsecret / libmpv | AppImage 基线 Ubuntu 24.04，Flatpak Freedesktop 25.08，原生 Wayland 优先，兼容 X11 | `BiliSail-<version>-linux-x64.AppImage` 与 `.flatpak` |
+| `linux-x64` | `ubuntu-24.04` / GTK 3 / libsecret / libmpv / dpkg-dev | AppImage 和 DEB 基线为 Ubuntu 24.04，Flatpak Freedesktop 25.08，原生 Wayland 优先，兼容 X11 | `BiliSail-<version>-linux-x64.AppImage`、`.flatpak`、`.deb` |
 
 两个平台均复用 [CI](../../.github/workflows/ci.yml) 的并行检查、原生 mux 回归及 [build-release.ps1](../../tool/build-release.ps1)。push／PR 默认构建全部五个平台，手动 CI 和 [Release preview](../../.github/workflows/release.yml) 通过 `enable_ios`、`enable_linux` 分别选择。构建在检查成功后启动，所选目标全部成功才创建 Release 草稿；继续使用 `github.token`，无需增加 GitHub secret。原有 Android、Windows 和 macOS 签名方式沿用现有配置。
 
@@ -45,10 +45,11 @@ Windows/MSYS2 与 WSL Ubuntu 22.04 上的 [目录生成回归](../../packages/bi
 
 1. 保留可执行文件相邻的 `lib/` 和 `data/`，显式添加由播放器 `dlopen` 的 `libmpv.so.2`；linuxdeploy 收集动态依赖，GTK hook 收集其资源及加载器。不把宿主 GPU 驱动目录作为应用资产。
 2. linuxdeploy 固定 `1-alpha-20251107-1`，GTK 部署脚本固定提交 `7a3fbc31a9e5075073ff8790f26effbac5f84453`；两者下载后校验 SHA-256 才执行。`APPIMAGE_EXTRACT_AND_RUN=1` 使 CI 不依赖 FUSE 挂载。
-3. [校验脚本](../../tool/linux-package-validation.py) 核对应用版本、`libmpv.so.2` 和动态依赖，并保留 Ubuntu binary／source 包版本及版权文本。再从同一 AppDir 生成 AppImage 和 Flatpak，在临时 CI runner 安装导出的 Flatpak 后，使用实际 Runtime 另运行一遍动态依赖校验，缺库即失败，避免 SDK 的额外库掩盖问题。该检查不等于真实播放或启动通过。
+3. [校验脚本](../../tool/linux-package-validation.py) 核对应用版本、`libmpv.so.2` 和动态依赖，并保留 Ubuntu binary／source 包版本及版权文本。从同一 AppDir 生成 AppImage、DEB 和 Flatpak。临时 CI runner 安装导出的 Flatpak 后，使用实际 Runtime 另运行一遍动态依赖校验，缺库即失败，避免 SDK 的额外库掩盖问题。该检查不等于真实播放或启动通过。
 4. [Flatpak manifest](../../linux/packaging/dev.bilisail.bilisail.json) 使用 Freedesktop 25.08 Runtime／SDK，图形权限随桌面选择 Wayland 或 X11，另开放网络、IPC、PulseAudio、DRI 和 Secret Service。数据库、缓存与下载均在沙盒内持久保存，默认离线目录为应用支持目录下的 `offline/`。
+5. [DEB 打包脚本](../../tool/linux-deb.sh) 保留完整版本号 `x.y.z+N`，包名为 `bilisail`，架构为 `amd64`。应用及第三方说明位于 `/opt/bilisail`，桌面菜单和 `/usr/bin/bilisail` 通过同一份 AppRun 启动。用 `dpkg-shlibdeps` 分析程序、私有库和 WebKit 辅助进程的系统依赖，[包配置](../../linux/packaging/debian/control) 另声明 GLES、WebKit 沙盒工具和证书。生成后解包检查元数据、启动入口、图标和动态依赖。
 
-AppImage 的宿主要求由 Ubuntu 24.04 构建基线决定。[linuxdeploy 文档](https://docs.appimage.org/packaging-guide/from-source/linuxdeploy-user-guide.html)
+AppImage 和 DEB 的宿主要求由 Ubuntu 24.04 构建基线决定。[linuxdeploy 文档](https://docs.appimage.org/packaging-guide/from-source/linuxdeploy-user-guide.html)
 
 从本次构建变更起，[启动器](../../linux/packaging/AppRun)默认让 GTK 先连接 Wayland，再尝试 X11，也允许调用者显式选择后端。[Flatpak 清单](../../linux/packaging/dev.bilisail.bilisail.json)使用 `wayland` 和 `fallback-x11`，在提供 Wayland 的桌面仅暴露 Wayland 套接字。在 X11 桌面继续使用 X11。需要在 Wayland 桌面临时诊断 XWayland 时，AppImage 可用 `GDK_BACKEND=x11` 启动，Flatpak 可用 `flatpak run --nosocket=wayland --socket=x11 --env=GDK_BACKEND=x11 dev.bilisail.bilisail` 单次启动。[Flatpak 图形权限](https://docs.flatpak.org/en/latest/sandbox-permissions.html)
 
@@ -78,9 +79,19 @@ flatpak run dev.bilisail.bilisail
 chmod +x ./BiliSail-<version>-linux-x64.AppImage
 ./BiliSail-<version>-linux-x64.AppImage
 # 缺少 FUSE 时可用 --appimage-extract 后运行 squashfs-root/AppRun。
+
+# DEB 在下载目录执行，将 <version> 替换为文件名中的完整版本号。
+sudo apt install ./BiliSail-<version>-linux-x64.deb
+bilisail
 ```
 
-登录持久化要求桌面具有已解锁的 `org.freedesktop.secrets` 服务，例如 GNOME Keyring 或兼容的 KWallet。服务不可用或保存失败不能退回明文。Flatpak 与 AppImage 的数据目录可能不同，不自动迁移账号或下载文件。
+登录持久化要求桌面具有已解锁的 `org.freedesktop.secrets` 服务，例如 GNOME Keyring 或兼容的 KWallet。DEB 将两者列为可选其一的推荐依赖。服务不可用或保存失败不能退回明文。Flatpak 与 AppImage／DEB 的数据目录可能不同，不自动迁移账号或下载文件。
+
+### DEB 验证（2026-12-12）
+
+Ubuntu 24.04 x64（WSL）用本地 `1.3.0+7` 光标测试包解出的 AppDir 生成 DEB，检查包名、版本、架构、文件归属、桌面入口和动态依赖。apt 模拟安装通过，在临时根目录用 dpkg 安装、同版本覆盖及卸载通过。旧版程序在缺少或未解锁 Secret Service 时出现 `LibsecretError` 并退出。确认临时 GNOME Keyring 已解锁后，从安装目录的 `usr/bin/bilisail` 在 Xvfb 中打开主窗口。该样本只验证打包及启动路径，当前源码的完整 Linux 构建、跨版本升级、登录和播放仍待验证。
+
+[打包回归](../../tool/test_linux_deb.py) 用小型 ELF 样本检查实际生成的 DEB，覆盖私有库与宿主依赖区分、桌面入口、GTK 启动钩子以及缺少 WebKit 辅助进程时中止输出。
 
 ## Linux 网页登录
 

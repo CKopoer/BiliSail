@@ -256,7 +256,7 @@ async function makeAssets(t, targets = allTargets) {
   const expected = { directory, version, targets, sourceRevision: context.sha,
     flutterRevision: 'e'.repeat(40), pubspecLockSha256s: ['c'.repeat(64), 'f'.repeat(64)] };
   const suffixes = [['.apk'], ['.msix', '.msi', '.exe', '.cer'], ['.msix', '.msi', '.exe', '.cer'], ['.dmg'], ['.dmg'],
-    ['-unsigned.ipa'], ['.AppImage', '.flatpak'], ['.apk']];
+    ['-unsigned.ipa'], ['.AppImage', '.flatpak', '.deb'], ['.apk']];
   for (const target of targets) {
     const prefix = `BiliSail-${version}-${target}`;
     const metadata = { version, target, sourceRevision: context.sha, sourceDirty: false,
@@ -334,6 +334,16 @@ test('accepts complete packages for all eight targets including BOM metadata and
   await verifyReleaseAssets(await makeAssets(t));
 });
 
+test('Linux release requires the DEB and its matching checksum', async (t) => {
+  const expected = await makeAssets(t, ['linux-x64']);
+  const deb = path.join(expected.directory, `BiliSail-${version}-linux-x64.deb`);
+  await verifyReleaseAssets(expected);
+  await rm(deb + '.sha256');
+  await assert.rejects(verifyReleaseAssets(expected), /linux-x64\.deb\.sha256/);
+  await rm(deb);
+  await assert.rejects(verifyReleaseAssets(expected), /linux-x64\.deb"/);
+});
+
 test('reports installer build directories and missing files without weakening asset verification', async (t) => {
   const expected = await makeAssets(t);
   for (const directory of ['installer-native', 'installer-artwork']) {
@@ -404,7 +414,7 @@ test('draft uploads packages, the original release bundle and their checksums', 
   const packages = ['android-arm64.apk', 'windows-x64.msix', 'windows-x64.msi', 'windows-x64.exe',
     'windows-x64.cer', 'windows-arm64.msix', 'windows-arm64.msi', 'windows-arm64.exe',
     'windows-arm64.cer', 'macos-arm64.dmg', 'macos-x64.dmg', 'ios-arm64-unsigned.ipa',
-    'linux-x64.AppImage', 'linux-x64.flatpak', 'android-armv7.apk'].map((suffix) => `BiliSail-${version}-${suffix}`);
+    'linux-x64.AppImage', 'linux-x64.flatpak', 'linux-x64.deb', 'android-armv7.apk'].map((suffix) => `BiliSail-${version}-${suffix}`);
   const attachments = [...packages.flatMap((name) => [name, name + '.sha256']),
     bundleName, bundleName + '.sha256', 'THIRD_PARTY_NOTICES.md'];
   assert.deepEqual(args.slice(3, args.indexOf('--repo')).map((file) => path.basename(file)).sort(), attachments.sort());
@@ -417,6 +427,7 @@ test('draft uploads packages, the original release bundle and their checksums', 
   assert.ok(notes.includes('[Actions 构建记录](https://github.com/CKopoer/BiliSail/actions/runs/1234)'));
   assert.ok(!notes.includes('见 build-info.json'));
   assert.ok(notes.includes('release-bundle.zip'));
+  assert.ok(notes.includes(`sudo apt install ./BiliSail-${version}-linux-x64.deb`));
   await verifyReleaseAssets({ ...expected, directory: assetsDirectory });
 });
 

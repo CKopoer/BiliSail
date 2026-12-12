@@ -15,7 +15,7 @@ const downloadGroups = [
     ['Apple Silicon DMG', 'macos-arm64.dmg'], ['Intel x64 DMG', 'macos-x64.dmg'],
   ]],
   ['iOS arm64', [['未签名 IPA', 'ios-arm64-unsigned.ipa']]],
-  ['Linux x64', [['Flatpak', 'linux-x64.flatpak'], ['AppImage', 'linux-x64.AppImage']]],
+  ['Linux x64', [['Flatpak', 'linux-x64.flatpak'], ['AppImage', 'linux-x64.AppImage'], ['DEB', 'linux-x64.deb']]],
 ];
 
 function updateReadmeDownloads(readme, release) {

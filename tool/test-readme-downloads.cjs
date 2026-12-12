@@ -7,7 +7,7 @@ const suffixes = [
   'windows-x64.exe', 'windows-x64.msi', 'windows-x64.msix', 'windows-x64.cer',
   'windows-arm64.exe', 'windows-arm64.msi', 'windows-arm64.msix', 'windows-arm64.cer',
   'android-arm64.apk', 'android-armv7.apk', 'macos-arm64.dmg', 'macos-x64.dmg', 'ios-arm64-unsigned.ipa',
-  'linux-x64.flatpak', 'linux-x64.AppImage',
+  'linux-x64.flatpak', 'linux-x64.AppImage', 'linux-x64.deb',
 ];
 const readme = [
   'Content before the table.', '<!-- release-downloads:start -->', '下载版本：old',
@@ -38,6 +38,14 @@ test('matches every package format while preserving instructions and surrounding
   assert.ok(updated.endsWith('Content after the table.\n'));
   assert.ok(updated.includes(`[v1.2.3+1](${release.html_url})`));
   assert.equal(updateReadmeDownloads(updated, release), updated);
+});
+
+test('Linux releases without a DEB retain the other package links', () => {
+  const release = makeRelease('1.3.3+0', ['linux-x64.AppImage', 'linux-x64.flatpak']);
+  const updated = updateReadmeDownloads(readme, release);
+  for (const asset of release.assets) assert.ok(updated.includes(asset.browser_download_url));
+  assert.ok(updated.includes('DEB：暂未提供'));
+  assert.ok(!updated.includes('.deb'));
 });
 
 test('legacy tables gain one ARMv7 row without copying the arm64 link or instructions', () => {

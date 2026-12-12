@@ -319,8 +319,11 @@ try {
       Invoke-BuildStage 'Flutter Linux build' { Invoke-BuildDependencyCommand flutter (@('build', 'linux', '--target-platform', 'linux-x64') + $versionArgs) }
       Invoke-BuildStage 'Linux package and Runtime validation' { Invoke-BuildCommand bash @((Join-Path $PSScriptRoot 'package-linux.sh'), $Version, $releaseDir) }
       $package = Join-Path $releaseDir "$name.AppImage"
-      if (!(Test-Path -LiteralPath $package) -or !(Test-Path -LiteralPath (Join-Path $releaseDir "$name.flatpak"))) {
-        throw 'Linux packaging did not produce both AppImage and Flatpak.'
+      foreach ($extension in @('AppImage', 'flatpak', 'deb')) {
+        $file = Join-Path $releaseDir "$name.$extension"
+        if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+          throw "Missing or empty Linux package: $file"
+        }
       }
       $signing = 'unsigned-sha256'
     }
@@ -460,6 +463,7 @@ try {
     "$hash  $([System.IO.Path]::GetFileName($file))" | Set-Content -LiteralPath "$file.sha256" -Encoding ascii
   }
   Write-Output "Packaged $package"
+  if ($Target -eq 'linux-x64') { Write-Output "Also packaged $name.flatpak and $name.deb" }
   if ($isWindowsTarget) { Write-Output "Also packaged $name.msi and $name.exe" }
 } finally {
   Save-BuildStageTimings

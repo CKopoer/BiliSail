@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run inside the installed Flatpak Runtime, not the SDK or host.
+# Run inside the installed Flatpak Runtime, or against an extracted DEB.
 set -eu
 root=${1:-/app}
 export LC_ALL=C
@@ -41,4 +41,4 @@ find "$root/usr" -type f \( -name '*.so*' -o -name 'WebKit*Process' -o -path "$r
     done
     exit "$failed"
   ' sh {} +
-echo 'Installed Flatpak Runtime dependency checks passed.'
+echo "Runtime dependency checks passed for $root."

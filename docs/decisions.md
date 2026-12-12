@@ -448,6 +448,8 @@ FRB 支持跨平台是可行性依据，但平台构建、取消、错误和流�
 
 Linux 暂用扫码登录，以显式的 Dart 平台适配禁用实验 WPE WebKit 原生实现；其他平台的网页登录和四个业务包职责保持。新目标的首次远端构建、安装与设备播放须独立验收，不能以 Windows 离线检查或旧三端记录代替。细节与未测项见[iOS／Linux 记录](validation/ios-linux.md)。
 
+**更新（2026-12-12）**：Linux x64 在同一构建中增加 DEB。三种格式共用已校验的 AppDir，DEB 将私有库保留在 `/opt/bilisail` 下，由 dpkg 分析其余系统依赖。安装方式和验证范围见 [Linux 打包记录](validation/ios-linux.md#linux)。
+
 ## D57：播放器触摸调节使用窗口亮度与可选音量目标
 
 **决定（2026-10-26，按用户后续要求扩展）**：普通／全屏左／右侧纵向滑动分别调整亮度与播放器音量，共用持久化开关，保留原 `fullscreenSwipeControls` 设置字段与有效旧值。Android 使用不需要系统设置权限的 Activity 窗口亮度覆盖，退出全屏／后台／关闭后恢复原值；其他平台用画面遮罩调暗。音量继续通过 `PlaybackSession` 归属当前源并继承应用运行期间的手动选择，不增加第二份播放器状态。实现与验证边界见[专项记录](validation/fullscreen-swipe-controls.md)。

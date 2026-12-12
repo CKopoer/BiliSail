@@ -1,0 +1,12 @@
+Source: bilisail
+Section: video
+Priority: optional
+Maintainer: BiliSail contributors <CKopoer@users.noreply.github.com>
+Homepage: https://github.com/CKopoer/BiliSail
+
+Package: bilisail
+Architecture: amd64
+Depends: ${shlibs:Depends}, libgles2, bubblewrap, xdg-dbus-proxy, ca-certificates
+Recommends: xdg-utils, gnome-keyring | libkf5wallet-bin
+Description: Third-party Bilibili desktop client
+ BiliSail provides video playback, live streams and downloads.

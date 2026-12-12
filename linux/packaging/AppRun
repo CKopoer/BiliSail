@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep Flutter's executable/lib/data layout together in both package formats.
+# Keep Flutter's executable/lib/data layout together in all package formats.
 set -e
 export APPDIR="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)"
 export LD_LIBRARY_PATH="$APPDIR/usr/bin/lib:$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

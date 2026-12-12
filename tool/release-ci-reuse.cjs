@@ -13,7 +13,7 @@ const packageSuffixes = {
   'macos-arm64': ['.dmg'],
   'macos-x64': ['.dmg'],
   'ios-arm64': ['-unsigned.ipa'],
-  'linux-x64': ['.AppImage', '.flatpak'],
+  'linux-x64': ['.AppImage', '.flatpak', '.deb'],
 };
 
 function validateSelection(version, targets) {
