@@ -566,7 +566,7 @@ final class DanmakuController extends ChangeNotifier
     for (final item in _active) {
       final ageMicros = atMicros - item.start.inMicroseconds;
       final x = item.event.mode == DanmakuMode.scroll
-          ? _width - (_width + item.width) * (ageMicros / scrollMicros)
+          ? _scrollX(item.width, ageMicros, scrollMicros)
           : (_width - item.width) / 2;
       final y = item.event.mode == DanmakuMode.bottom
           ? bottom - (item.lane + 1) * _laneHeight
@@ -641,7 +641,10 @@ final class DanmakuController extends ChangeNotifier
         dropped++;
         continue;
       }
-      final lane = _findLane(event, width, at, lanes[event.mode.index]);
+      final modeLanes = lanes[event.mode.index];
+      final lane = event.mode == DanmakuMode.scroll
+          ? _findScrollLane(width, start, at, modeLanes)
+          : modeLanes.indexWhere((items) => items.isEmpty);
       if (lane < 0) {
         dropped++;
         continue;
@@ -650,42 +653,44 @@ final class DanmakuController extends ChangeNotifier
       _active.add(item);
       _visualRevision++;
       _rasterProtectionDirty = true;
-      lanes[event.mode.index][lane].add(item);
+      modeLanes[lane].add(item);
     }
   }
 
-  int _findLane(
-    DanmakuEvent event,
+  double _scrollX(double textWidth, int ageMicros, int lifetimeMicros) =>
+      _width - (_width + textWidth) * (ageMicros / lifetimeMicros);
+
+  int _findScrollLane(
     double textWidth,
+    Duration start,
     Duration at,
     List<List<_Active>> lanes,
   ) {
+    const gap = 8.0;
+    final lifetime = _scrollLifetime.inMicroseconds;
+    final age = at.inMicroseconds - start.inMicroseconds;
+    final x = _scrollX(textWidth, age, lifetime);
     for (var lane = 0; lane < lanes.length; lane++) {
       var free = true;
       for (final prior in lanes[lane]) {
-        if (event.mode != DanmakuMode.scroll) {
+        // Seek history is already in motion. A late segment can even put the
+        // new comment ahead of one already on screen.
+        final priorAge = at.inMicroseconds - prior.start.inMicroseconds;
+        final priorX = _scrollX(prior.width, priorAge, lifetime);
+        final priorLeads = priorAge >= age;
+        final frontTail = priorLeads ? priorX + prior.width : x + textWidth;
+        final backHead = priorLeads ? x : priorX;
+        if (backHead < frontTail + gap) {
           free = false;
           break;
         }
-        final oldSpeed =
-            (_width + prior.width) / _scrollLifetime.inMicroseconds;
-        final newSpeed = (_width + textWidth) / _scrollLifetime.inMicroseconds;
-        final elapsed = (at - prior.start).inMicroseconds;
-        final oldTailNow = _width - oldSpeed * elapsed + prior.width;
-        if (oldTailNow + 8 > _width) {
+        // The gap is linear until the leader's tail reaches x=0. At that
+        // instant the follower still has the age difference left to travel.
+        final backWidth = priorLeads ? textWidth : prior.width;
+        final backAgeAtExit = lifetime - (priorAge - age).abs();
+        if (_scrollX(backWidth, backAgeAtExit, lifetime) < gap) {
           free = false;
           break;
-        }
-        if (newSpeed > oldSpeed) {
-          final remaining = ((_scrollLifetime.inMicroseconds - elapsed).clamp(
-            0,
-            _scrollLifetime.inMicroseconds,
-          ));
-          if (_width - newSpeed * remaining <
-              oldTailNow - oldSpeed * remaining + 8) {
-            free = false;
-            break;
-          }
         }
       }
       if (free) return lane;
