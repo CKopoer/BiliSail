@@ -84,22 +84,15 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
     }
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncActivity();
-  }
-
-  void _syncActivity() {
+  void _syncActivity(TelevisionGridController? toolbar) {
     final active = widget.active && WorkspaceActivity.isVisible(context);
     final tv =
-        widget.active &&
-            widget.onRefresh != null &&
-            TelevisionScope.active(context) &&
+        toolbar != null &&
+            widget.active &&
             WorkspaceActivity.isActive(context) &&
             TickerMode.valuesOf(context).enabled &&
             ModalRoute.isCurrentOf(context) != false
-        ? TelevisionGridScope.maybeOf(context)?.controller
+        ? toolbar
         : null;
     if (_television != tv) {
       _television?.detachViewport(_scrollController);
@@ -225,7 +218,12 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
 
   @override
   Widget build(BuildContext context) {
-    _syncActivity();
+    // A retained list detaches from the TV toolbar while hidden. It must
+    // not create a second set of focusable actions when that happens.
+    final toolbar = widget.onRefresh != null && TelevisionScope.active(context)
+        ? TelevisionGridScope.maybeOf(context)?.controller
+        : null;
+    _syncActivity(toolbar);
     return Stack(
       children: [
         TickerMode(
@@ -238,7 +236,7 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
             ),
           ),
         ),
-        if (widget.onRefresh != null && _television == null)
+        if (widget.onRefresh != null && toolbar == null)
           Positioned(
             right: 20,
             bottom: 20,

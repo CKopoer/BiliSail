@@ -108,7 +108,11 @@ class _ChannelGroupActivity extends StatelessWidget {
     return WorkspaceActivity(
       active: active,
       previewing: visible && !active,
-      child: RetainedPageLayout(visible: visible, child: child),
+      // Offstage still allows focus on the idle pager's last selected tab.
+      child: ExcludeFocus(
+        excluding: !active,
+        child: RetainedPageLayout(visible: visible, child: child),
+      ),
     );
   }
 }

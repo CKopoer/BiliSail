@@ -7,6 +7,7 @@ import 'package:bilisail/core/presentation/television_playback_scope.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/search/presentation/search_entry_header.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/shared/ui/scroll_floating_actions.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:bilisail/shared/ui/video_grid.dart';
 import 'package:bilisail/shared/ui/workspace_link.dart';
@@ -15,6 +16,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/primary_switch_app.dart';
+import '../support/television_test_host.dart';
 
 const _left = LogicalKeyboardKey.arrowLeft;
 const _right = LogicalKeyboardKey.arrowRight;
@@ -180,6 +184,55 @@ Future<GoRouter> _open(
 }
 
 void main() {
+  testWidgets(
+    'TV Down from home tabs skips the retained dynamic filters and refresh',
+    (tester) async {
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1920, 1080);
+      addTearDown(tester.view.reset);
+      final fixture = PrimarySwitchFixture(
+        Uint8List(0),
+        feed: SwitchFeedRepository(covers: false),
+        home: SwitchHomeRepository(covers: false),
+      );
+      try {
+        await tester.pumpWidget(
+          withTelevisionScope(fixture.app, enabled: true),
+        );
+        await tester.pumpAndSettle();
+        expect(_title, startsWith('推荐视频 0：'));
+        await _keys(tester, [_left, _down, _down, _ok]);
+        final filter = Focus.of(tester.element(find.text('图文')));
+        expect(filter.canRequestFocus, isTrue);
+        await _keys(tester, [_up, _up, _ok, _right]);
+        expect(_title, startsWith('推荐视频 1：'));
+        await _keys(tester, [_up]);
+        expect(
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<SearchEntryHeader>(),
+          isNotNull,
+        );
+        await _keys(tester, [_down]);
+        expect(_title, startsWith('推荐视频 1：'));
+        expect(filter.canRequestFocus, isFalse);
+        expect(
+          find.byType(ScrollFloatingActions, skipOffstage: false),
+          findsNothing,
+        );
+        await _keys(tester, [_down]);
+        expect(_title, startsWith('推荐视频 4：'));
+        await _keys(tester, [_left, _left, _down, _down, _ok]);
+        expect(filter.canRequestFocus, isTrue);
+        expect(fixture.feed.reads, 1);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        await fixture.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets(
     'TV browse tabs, account and search share one row at 1080p and in a narrow view',
     (tester) async {
