@@ -32,6 +32,55 @@ DownloadTask task(
 );
 
 void main() {
+  test(
+    'online downloads target the selected CID or the episode even with a BV',
+    () {
+      final item = DownloadItem(video: video(first), part: part(5));
+      expect(item.onlineLocation?.toString(), '/video/BV1234567890?cid=5');
+      final episode = DownloadItem(
+        video: video(first),
+        part: part(1),
+        episodeId: '9007199254740993',
+        seasonId: '42',
+      );
+      expect(
+        episode.onlineLocation?.toString(),
+        '/pgc/episode/9007199254740993',
+      );
+      expect(
+        DownloadItem(
+          video: video(const VideoId('')),
+          part: part(1),
+        ).onlineLocation,
+        isNull,
+      );
+    },
+  );
+
+  test('only distinct local parts form a folder outside a collection', () {
+    final item = DownloadItem(video: video(first), part: part(5));
+    final tasks = [task('high', item), task('low', item, quality: 32)];
+    final single = OfflineLibrary(tasks, {
+      item.workKey: const DownloadWork(partCount: 10, collectionId: ' '),
+    });
+    expect(single.groups.single.showFolder, isFalse);
+    expect(single.isMultipart(single.groups.single, item), isTrue);
+    final multi = OfflineLibrary([
+      ...tasks,
+      task('p2', DownloadItem(video: video(first), part: part(2))),
+    ], {});
+    expect(multi.groups.single.showFolder, isTrue);
+    expect(multi.groups.single.count, '2 P');
+    final collection = OfflineLibrary(tasks, {
+      item.workKey: const DownloadWork(
+        collectionId: '42',
+        collectionTitle: '摄影合集',
+      ),
+    });
+    expect(collection.groups.single.showFolder, isTrue);
+    expect(collection.groups.single.title, '摄影合集');
+  });
+
   test('collection downloads use each BV and the full current part list', () {
     final cover = Uri.parse('https://i0.hdslb.com/second.jpg');
     final collection = VideoCollection(

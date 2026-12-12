@@ -206,7 +206,7 @@ void main() {
         ('国创', [3]),
         ('影视', [4, 5]),
       ]) {
-        await tester.tap(find.text(label));
+        await tester.tap(find.widgetWithText(TextButton, label));
         await tester.pumpAndSettle();
         for (var i = 1; i <= 6; i++) {
           expect(

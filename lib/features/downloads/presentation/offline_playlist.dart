@@ -10,8 +10,7 @@ import '../../../shared/ui/video_card.dart' show durationLabel;
 import '../domain/download_models.dart';
 import '../domain/offline_library.dart';
 import 'download_local_cover.dart';
-import 'downloads_screen.dart'
-    show downloadQualityText, downloadCodecText, downloadFormatText;
+import 'download_labels.dart';
 
 class OfflineSummary extends StatelessWidget {
   const OfflineSummary({
@@ -163,11 +162,7 @@ class _OfflinePlaylistState extends State<OfflinePlaylist> {
       }
       if (group.kind == OfflineGroupKind.collection) {
         final id = item.video.id.value;
-        final multipart =
-            group.multipartVideos.contains(id) ||
-            (widget.library.workFor(item)?.partCount ?? 0) > 1 ||
-            item.part.page > 1;
-        if (multipart) {
+        if (widget.library.isMultipart(group, item)) {
           if (last != id) {
             yield (
               title: item.video.title,
@@ -380,12 +375,7 @@ class _OfflinePlaylistState extends State<OfflinePlaylist> {
                 : entry.preferred(current);
             final item = task.item, selected = task.id == current?.id;
             final parent = widget.library.find(task.id)!.group;
-            final isPart =
-                item.episodeId == null &&
-                (parent.kind == OfflineGroupKind.video && parent.multipart ||
-                    parent.multipartVideos.contains(item.video.id.value) ||
-                    (widget.library.workFor(item)?.partCount ?? 0) > 1 ||
-                    item.part.page > 1);
+            final isPart = widget.library.isMultipart(parent, item);
             final label = item.episodeId != null
                 ? item.displayPartTitle
                 : isPart

@@ -55,6 +55,17 @@ final class DownloadItem {
   final String? aid, episodeId, seasonId;
   final DownloadWork? work;
   final String? section, episodeTitle, episodeLongTitle;
+
+  /// PGC downloads may also carry a BV, but belong on the episode page.
+  Uri? get onlineLocation {
+    if (!isValid) return null;
+    if (episodeId != null) return Uri(path: '/pgc/episode/$episodeId');
+    return Uri(
+      path: '/video/${video.id.value}',
+      queryParameters: {'cid': part.cid},
+    );
+  }
+
   String get displayPartTitle {
     final short = episodeTitle?.trim() ?? '',
         long = episodeLongTitle?.trim() ?? '';

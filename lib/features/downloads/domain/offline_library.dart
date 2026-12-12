@@ -13,8 +13,12 @@ final class OfflineLibrary {
     for (final task in tasks) {
       final item = task.item;
       final work = works[item.workKey] ?? item.work;
-      final groupId = item.episodeId == null && work?.collectionId != null
-          ? 'collection:${work?.collectionId}'
+      final collectionId = work?.collectionId?.trim();
+      final groupId =
+          item.episodeId == null &&
+              collectionId != null &&
+              collectionId.isNotEmpty
+          ? 'collection:$collectionId'
           : item.workKey;
       final content = item.episodeId == null
           ? item.key
@@ -57,13 +61,21 @@ final class OfflineLibrary {
           ? OfflineGroupKind.collection
           : OfflineGroupKind.video;
       final work = workFor(first);
+      var title = first.video.title;
+      if (kind == OfflineGroupKind.collection) {
+        for (final entry in entries) {
+          final name = workFor(entry.task.item)?.collectionTitle?.trim();
+          if (name != null && name.isNotEmpty) {
+            title = name;
+            break;
+          }
+        }
+      }
       final result = OfflineGroup(
         id: group.key,
         kind: kind,
         entries: entries,
-        title: kind == OfflineGroupKind.collection
-            ? work?.collectionTitle ?? first.video.title
-            : first.video.title,
+        title: title,
         multipart:
             (work?.partCount ?? 0) > 1 ||
             entries.length > 1 ||
@@ -89,6 +101,12 @@ final class OfflineLibrary {
       _locations[taskId];
   DownloadWork? workFor(DownloadItem item) =>
       _metadata[item.workKey] ?? item.work;
+
+  bool isMultipart(OfflineGroup group, DownloadItem item) =>
+      item.episodeId == null &&
+      (group.multipartVideos.contains(item.video.id.value) ||
+          (workFor(item)?.partCount ?? 0) > 1 ||
+          item.part.page > 1);
 }
 
 final class OfflineGroup {
@@ -117,12 +135,19 @@ final class OfflineGroup {
       .map((entry) => entry.task.createdAt)
       .reduce((a, b) => a.isAfter(b) ? a : b);
   bool get showCurrent => kind != OfflineGroupKind.video || multipart;
+
+  /// A single local part outside a collection needs no extra browsing step.
+  bool get showFolder => kind != OfflineGroupKind.video || entries.length > 1;
+
+  late final int downloadedBytes = entries
+      .expand((entry) => entry.versions)
+      .fold<int>(0, (bytes, task) => bytes + task.downloadedBytes);
   String get label => switch (kind) {
     OfflineGroupKind.season => '本季剧集',
     OfflineGroupKind.collection => '视频合集',
     OfflineGroupKind.video => '视频分 P',
   };
-  String get count => switch (kind) {
+  late final String count = switch (kind) {
     OfflineGroupKind.season => '${entries.length} 集',
     OfflineGroupKind.collection =>
       '${entries.map((e) => e.task.item.video.id).toSet().length} 个投稿 · ${entries.length} P',

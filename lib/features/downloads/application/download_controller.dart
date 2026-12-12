@@ -159,10 +159,14 @@ final class DownloadQueueIndexController extends Notifier<DownloadQueueIndex> {
               scope: task.scope,
               videoTitle: task.item.video.title,
               partTitle: task.item.part.title,
-              searchText: sameTitle
-                  ? previous.searchText
-                  : '${task.item.video.title} ${task.item.part.title}'
-                        .toLowerCase(),
+              searchText: [
+                task.item.video.title,
+                task.item.part.title,
+                if (completed && task.item.episodeId != null)
+                  task.item.displayPartTitle
+                else if (completed)
+                  'P${task.item.part.page}',
+              ].join(' ').toLowerCase(),
               completed: completed,
               category: category,
               completedTask: completed ? task : null,

@@ -11,7 +11,7 @@ import '../application/download_controller.dart';
 import '../domain/download_models.dart';
 import 'download_collection_list.dart';
 import 'download_destination_dialog.dart';
-import 'downloads_screen.dart';
+import 'download_labels.dart';
 
 Future<void> showDownloadDialog(
   BuildContext context, {

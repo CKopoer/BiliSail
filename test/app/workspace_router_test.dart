@@ -38,6 +38,8 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/platform_defaults.dart';
 import 'package:bilisail/app/workspace_navigation.dart';
 import 'package:bilisail/features/auth/presentation/account_screen.dart';
+import 'package:bilisail/features/downloads/application/download_controller.dart';
+import 'package:bilisail/features/downloads/domain/download_repository.dart';
 import 'package:bilisail/shared/ui/retained_tab_view.dart';
 import 'package:bilisail/features/messages/application/messages_controller.dart';
 import 'package:bilisail/features/messages/presentation/messages_screen.dart';
@@ -1012,6 +1014,77 @@ void main() {
       },
     );
   }
+  for (final season in [false, true]) {
+    _workspaceTestWidgets(
+      'completed download opens the online ${season ? 'episode' : 'part'}',
+      (tester) async {
+        final video = _videoWithTitle(const VideoId('BV1234567890'), '分 P 样本');
+        final item = season
+            ? DownloadItem(
+                video: video.summary,
+                part: video.parts.first,
+                seasonId: '28747',
+                episodeId: '123',
+              )
+            : DownloadItem.fromVideo(video).last;
+        final router = createBiliRouter(
+          initialLocation: '/downloads',
+          playerBuilder: (_, _, part) => Text('在线播放分 P ${part.cid}'),
+          pgcPlayerBuilder: (_, _, episode) =>
+              Text('在线播放剧集 ${episode.episodeId}'),
+        );
+        addTearDown(router.dispose);
+        final auth = _AuthRepository();
+        addTearDown(auth.dispose);
+        final pgc = _ContentPgcRepository();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              settingsRepositoryProvider.overrideWithValue(
+                _SettingsRepository(
+                  navigationMode: WorkspaceNavigationMode.singlePage,
+                ),
+              ),
+              authRepositoryProvider.overrideWithValue(auth),
+              downloadRepositoryProvider.overrideWithValue(
+                _CompletedDownload(item),
+              ),
+              videoRepositoryProvider.overrideWithValue(_VideoRepository()),
+              relatedVideosProvider.overrideWith((ref, id) async => []),
+              videoTagsProvider.overrideWith((ref, id) async => []),
+              pgcRepositoryProvider.overrideWithValue(pgc),
+              feedRepositoryProvider.overrideWithValue(_FeedRepository()),
+              homeRepositoryProvider.overrideWithValue(_HomeRepository()),
+            ],
+            child: InputTestApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('已完成'));
+        await tester.pumpAndSettle();
+        if (season) {
+          await tester.tap(find.text('分 P 样本'));
+          await tester.pumpAndSettle();
+        }
+        expect(pgc.reads, 0);
+        await tester.tap(find.text('在线观看'));
+        await tester.pumpAndSettle();
+        if (season) {
+          expect(find.byType(PgcScreen), findsOneWidget);
+          expect(find.text('在线播放剧集 123'), findsOneWidget);
+        } else {
+          expect(
+            tester.widget<VideoScreen>(find.byType(VideoScreen)).id,
+            video.summary.id,
+          );
+          expect(find.text('在线播放分 P 2'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final (path, label, screenType) in [
     ('/video/BV1234567890', '视频', VideoScreen),
     ('/pgc/episode/123', '影视', PgcScreen),
@@ -3666,6 +3739,31 @@ VideoDetail _videoWithTitle(VideoId id, String title) => VideoDetail(
     VideoPart(cid: '2', page: 2, title: '第二集', duration: Duration(minutes: 1)),
   ],
 );
+
+final class _CompletedDownload extends Fake implements DownloadRepository {
+  _CompletedDownload(DownloadItem item)
+    : current = DownloadQueueState(
+        initialized: true,
+        tasks: [
+          DownloadTask(
+            id: 'local',
+            scope: 'guest',
+            item: item,
+            selection: const DownloadSelection(),
+            status: DownloadStatus.completed,
+            directory: '',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        ],
+      );
+  @override
+  final DownloadQueueState current;
+  @override
+  Stream<DownloadQueueState> get changes => const Stream.empty();
+  @override
+  Future<void> initialize() async {}
+}
 
 final class _VideoRepository implements VideoRepository {
   _VideoRepository({this.authorId});
