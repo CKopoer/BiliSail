@@ -23,18 +23,29 @@ bool vodRouteNeedsRefresh(VodRoute route, DateTime now) {
   return false;
 }
 
-/// Keep the resolver's order and original signed addresses on each track.
-List<VodRoute> vodRoutes(PlaybackMedia media, {required bool audioOnly}) {
+/// Keep signed track pairs intact. On recovery, try a different host pair
+/// before another signature on the same hosts, preserving order within each.
+List<VodRoute> vodRoutes(
+  PlaybackMedia media, {
+  required bool audioOnly,
+  VodRoute? failedRoute,
+}) {
   final video = audioOnly ? const <Uri>[] : media.video.urls;
   final audio = media.kind == PlaybackMediaKind.dash
       ? media.audio?.urls ?? const <Uri>[]
       : const <Uri>[];
   Uri? at(List<Uri> urls, int index) =>
       urls.elementAtOrNull(index) ?? urls.firstOrNull;
-  return {
+  final routes = {
     for (var i = 0; i < math.max(video.length, audio.length); i++)
       (video: at(video, i), audio: at(audio, i)),
-  }.toList();
+  };
+  if (failedRoute == null) return routes.toList();
+  final hosts = failedRoute.hosts;
+  return [
+    ...routes.where((route) => route.hosts != hosts),
+    ...routes.where((route) => route.hosts == hosts),
+  ];
 }
 
 /// mpv observes the combined EDL reader. Penalize only the exact host pair

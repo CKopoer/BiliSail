@@ -171,11 +171,12 @@ class _Backend extends Fake implements PlaybackBackend {
 
 final class _CacheBackend extends _Backend implements NativeCacheReader {
   int samples = 0;
+  NativePlaybackState? cache;
 
   @override
   Future<NativePlaybackState?> sampleCache() async {
     samples++;
-    return null;
+    return cache;
   }
 }
 
@@ -323,6 +324,50 @@ void main() {
             : PlayerFailureKind.videoInterrupted,
       );
       await engine.dispose();
+    });
+  }
+
+  for (final backup in [true, false]) {
+    testWidgets('repeated empty DASH pauses with backup=$backup', (
+      tester,
+    ) async {
+      final backend = _CacheBackend()
+        ..cache = const NativePlaybackState(
+          pausedForCache: true,
+          cacheReading: true,
+          cacheEof: false,
+          cacheDurationMs: 0,
+        );
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      final failures = <PlayerFailure>[];
+      engine.failures.listen(failures.add);
+      await engine.open(
+        pair,
+        OpenOptions(play: true, rate: 2, hasNetworkAlternative: backup),
+      );
+      for (final ms in [27920, 62760]) {
+        backend.signals.add(
+          BackendEvent(
+            BackendEventKind.sample,
+            position: Duration(milliseconds: ms),
+            duration: const Duration(minutes: 17),
+          ),
+        );
+        backend.signals.add(buffering);
+        await tester.pump(const Duration(seconds: 8));
+        if (ms == 27920) {
+          expect(failures, isEmpty);
+          backend.signals.add(
+            const BackendEvent(BackendEventKind.buffering, value: false),
+          );
+          await tester.pump(const Duration(seconds: 17));
+        }
+      }
+      expect(backend.samples, backup ? 8 : 0);
+      expect(failures.map((failure) => failure.kind), [
+        if (backup) PlayerFailureKind.cacheUnderrun,
+      ]);
+      await tester.runAsync(engine.dispose);
     });
   }
 

@@ -5,6 +5,124 @@ import 'package:bili_player/src/cache_underrun_monitor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('repeated VOD stalls', () {
+    late CacheUnderrunMonitor monitor;
+    late Duration elapsed;
+    late int recoveries;
+    NativePlaybackState? state;
+    const empty = NativePlaybackState(
+      pausedForCache: true,
+      cacheReading: true,
+      cacheEof: false,
+      cacheDurationMs: 0,
+    );
+
+    setUp(() {
+      elapsed = Duration.zero;
+      recoveries = 0;
+      state = empty;
+      monitor = CacheUnderrunMonitor(
+        live: false,
+        now: () => elapsed,
+        snapshot: () => const PlaybackSnapshot(
+          phase: PlaybackPhase.buffering,
+          desiredPlaying: true,
+          generation: 1,
+          duration: Duration(minutes: 17),
+          rate: 2,
+        ),
+        sample: () async => state,
+        onUnderrun: (_) => recoveries++,
+      );
+    });
+
+    Future<void> ticks(WidgetTester tester, int count) async {
+      for (var i = 0; i < count; i++) {
+        elapsed += const Duration(seconds: 2);
+        await tester.pump(const Duration(seconds: 2));
+      }
+    }
+
+    void stall({bool advanced = true}) {
+      if (advanced) monitor.advanced();
+      monitor.bufferingChanged(true);
+    }
+
+    testWidgets('a second long empty pause recovers once after playback', (
+      tester,
+    ) async {
+      stall();
+      await ticks(tester, 5);
+      expect(recoveries, 0);
+      monitor.bufferingChanged(false);
+      elapsed += const Duration(seconds: 17);
+      stall();
+      await ticks(tester, 3);
+      expect(recoveries, 0);
+      await ticks(tester, 1);
+      expect(recoveries, 1);
+      await ticks(tester, 4);
+      expect(recoveries, 1);
+    });
+
+    testWidgets('two temporary gaps stay native, a third can switch', (
+      tester,
+    ) async {
+      for (var i = 0; i < 2; i++) {
+        stall();
+        await ticks(tester, 3);
+        await tester.pump(const Duration(seconds: 1));
+        monitor.bufferingChanged(false);
+        elapsed += const Duration(seconds: 6);
+        expect(recoveries, 0);
+      }
+      stall();
+      await ticks(tester, 1);
+      expect(recoveries, 0);
+      await ticks(tester, 1);
+      expect(recoveries, 1);
+    });
+
+    for (final scenario in ['expired', 'reset', 'no playback', 'brief']) {
+      testWidgets('ignores stale or unconfirmed stalls ($scenario)', (
+        tester,
+      ) async {
+        stall();
+        await ticks(tester, scenario == 'brief' ? 1 : 2);
+        monitor.bufferingChanged(false);
+        if (scenario == 'expired') elapsed += const Duration(seconds: 45);
+        if (scenario == 'reset') monitor.reset();
+        stall(advanced: scenario != 'no playback');
+        await ticks(tester, 5);
+        expect(recoveries, 0);
+        monitor.reset();
+      });
+    }
+
+    testWidgets('missing data and a refill break consecutive stalls', (
+      tester,
+    ) async {
+      stall();
+      await ticks(tester, 2);
+      monitor.bufferingChanged(false);
+      stall();
+      await ticks(tester, 3);
+      state = null;
+      await ticks(tester, 1);
+      state = empty;
+      await ticks(tester, 3);
+      state = const NativePlaybackState(
+        pausedForCache: true,
+        cacheReading: true,
+        cacheEof: false,
+        cacheDurationMs: 5200,
+      );
+      await ticks(tester, 5);
+      expect(recoveries, 0);
+      monitor.reset();
+    });
+  });
+
   testWidgets(
     'two low-speed pauses use the shorter window only after actual playback',
     (tester) async {

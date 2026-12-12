@@ -2120,6 +2120,48 @@ void main() {
       );
     }
 
+    for (final otherHost in [true, false]) {
+      testWidgets(
+        'VOD underrun prefers a different host pair when available ($otherHost)',
+        (tester) async {
+          setupSession();
+          final original = _backupMedia();
+          PlaybackTrack withSignatures(PlaybackTrack track) => PlaybackTrack(
+            urls: [
+              track.urls.first,
+              track.urls.first.replace(query: 'k=second'),
+              if (otherHost) track.urls.last,
+            ],
+            codec: track.codec,
+            bandwidth: track.bandwidth,
+          );
+          final media = PlaybackMedia(
+            video: withSignatures(original.video),
+            audio: withSignatures(original.audio!),
+            quality: original.quality,
+            qualities: original.qualities,
+            duration: original.duration,
+            headers: original.headers,
+          );
+          repository.resolvedMedia = media;
+          await open();
+          expect(engine.openedUris.single, media.video.urls.first);
+          advance(27);
+          fail(PlayerFailureKind.cacheUnderrun);
+          await tester.pump(Duration.zero);
+          final backup = engine.sources.last as DashPairSource;
+          expect(backup.video.uri, media.video.urls.last);
+          expect(backup.audio!.uri, media.audio!.urls.last);
+          expect(
+            engine.openOptions.last.startPosition,
+            const Duration(seconds: 27),
+          );
+          expect(engine.openOptions.last.hasNetworkAlternative, isFalse);
+          expect(repository.qualities, hasLength(1));
+        },
+      );
+    }
+
     for (final startup in [true, false]) {
       testWidgets(
         'a later independent failure gets one retry after startup=$startup',

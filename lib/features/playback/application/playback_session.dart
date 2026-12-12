@@ -1564,7 +1564,11 @@ class PlaybackSession extends ChangeNotifier {
       }
       final candidates = isLive || target is OfflinePlaybackTarget
           ? const <VodRoute>[]
-          : vodRoutes(resolved, audioOnly: requestedAudioOnly);
+          : vodRoutes(
+              resolved,
+              audioOnly: requestedAudioOnly,
+              failedRoute: failedRoute,
+            );
       VodRoute? choose(VodRoute? exclude) =>
           health?.select(
             candidates,
