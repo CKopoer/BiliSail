@@ -145,6 +145,87 @@ void main() {
   );
 
   testWidgets(
+    'SDR quality switches reuse the native player and replace both tracks',
+    (tester) async {
+      initializePlayerBackend();
+      final path = Platform.environment['BILI_TEST_MEDIA_DIR']!;
+      final engine = MediaKitEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakePlaybackRepository(
+          File('$path/video.mp4').uri,
+          File('$path/audio.m4a').uri,
+          lowVideo: File('$path/video_preview.mp4').uri,
+        ),
+        progress: _NoopProgressStore(),
+        accountScope: () => 'guest',
+      );
+      const part = VideoPart(
+        cid: 'switch',
+        page: 1,
+        title: 'local',
+        duration: Duration(seconds: 12),
+      );
+      final detail = VideoDetail(
+        summary: const VideoSummary(
+          id: VideoId('BV1abc123456'),
+          title: 'quality',
+          coverUrl: '',
+          author: 'fixture',
+          duration: Duration(seconds: 12),
+        ),
+        description: '',
+        parts: const [part],
+      );
+      try {
+        await tester.pumpWidget(
+          MaterialApp(home: VideoSurface(engine: engine)),
+        );
+        await session.open(detail, part, desiredPlaying: false, volume: 0);
+        expect(session.error, isNull);
+        await session.seek(const Duration(seconds: 2));
+        final backend = engine.activeBackend;
+        expect(backend, isNotNull);
+        expect(engine.currentSnapshot.videoDimensions?.width, 320);
+        await session.changeQuality(64);
+        expect(session.error, isNull);
+        expect(engine.activeBackend, same(backend));
+        expect(engine.currentSnapshot.videoDimensions?.width, 160);
+        expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+        expect(
+          (engine.currentSnapshot.position.inMilliseconds - 2000).abs(),
+          lessThan(300),
+        );
+        await session.play();
+        await _until(
+          tester,
+          () => engine.currentSnapshot.position.inMilliseconds > 2300,
+        );
+        final before = engine.currentSnapshot.position;
+        await session.changeQuality(80);
+        expect(session.error, isNull);
+        expect(engine.activeBackend, same(backend));
+        expect(engine.currentSnapshot.videoDimensions?.width, 320);
+        expect(
+          engine.currentSnapshot.position,
+          greaterThanOrEqualTo(before - const Duration(milliseconds: 300)),
+        );
+        await _until(
+          tester,
+          () =>
+              engine.currentSnapshot.position >
+              before + const Duration(milliseconds: 300),
+        );
+        expect(engine.inspectDiagnostics().hasDecodedAudio, isTrue);
+        expect(engine.inspectDiagnostics().hasDecodedVideo, isTrue);
+      } finally {
+        await session.close();
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets(
     'Windows independent tabs decode concurrently and exclusive playback pauses other streams',
     (tester) async {
       initializePlayerBackend();
@@ -1812,9 +1893,10 @@ void main() {
 }
 
 final class _FakePlaybackRepository implements PlaybackRepository {
-  const _FakePlaybackRepository(this.videoUri, this.audioUri);
+  const _FakePlaybackRepository(this.videoUri, this.audioUri, {this.lowVideo});
   final Uri videoUri;
   final Uri audioUri;
+  final Uri? lowVideo;
 
   @override
   Future<PlaybackMedia> resolve(
@@ -1824,10 +1906,14 @@ final class _FakePlaybackRepository implements PlaybackRepository {
     VideoCodecPreference preferredCodec = VideoCodecPreference.h264,
     required RequestCancellation cancellation,
   }) async => PlaybackMedia(
-    video: PlaybackTrack(urls: [videoUri], codec: 'avc1', bandwidth: 1000000),
+    video: PlaybackTrack(
+      urls: [quality == 64 ? lowVideo ?? videoUri : videoUri],
+      codec: 'avc1',
+      bandwidth: 1000000,
+    ),
     audio: PlaybackTrack(urls: [audioUri], codec: 'mp4a', bandwidth: 64000),
-    quality: 80,
-    qualities: const [80],
+    quality: lowVideo == null ? 80 : quality,
+    qualities: lowVideo == null ? const [80] : const [80, 64],
     duration: const Duration(seconds: 12),
     headers: const {},
   );

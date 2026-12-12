@@ -12,6 +12,20 @@ Linux x64 沿用同一份 `MediaKitEngine`、音轨和播放时钟。GTK runner 
 
 播放 E-AC-3 点播或离线音轨时，mpv 查询**当前播放流所在的 Pulse sink**。活动 HDMI 端口需公布 `PA_ENCODING_EAC3_IEC61937`，适用于 PulseAudio 或提供该能力的 PipeWire-Pulse。1 倍速、100% 音量、0 dB 增益时允许编码输出；改变处理条件或接到 PCM 设备后恢复 PCM。可从独立 E-AC-3 或 AC-3 核心后的依赖子流识别 JOC。诊断须一起记录片源 JOC、实际 AO 与输出格式，接收端显示另行记录。当前范围是 DD+ 携带的 Atmos。
 
+### PulseAudio 编码率与载波率（2026-12-12）
+
+固定版 mpv 将 E-AC-3 封装为 192 kHz 的 IEC 61937 载波，PulseAudio 16.1 在读取编码格式时还会将采样率乘四。原来填写 192 kHz 导致服务端尝试 768 kHz，超出上限。[输出补丁](../../linux/native/mpv/linux-output.patch)仅在 `ao_pulse.c` 的 `set_format` 中为 E-AC-3 填写载波率的四分之一。mpv 仍以 192 kHz 计算缓冲大小和播放时钟，PCM、AC-3 及其他输出驱动保持原逻辑。
+
+在 Ubuntu 24.04 安装 `pulseaudio`、`pulseaudio-utils` 和 `ffmpeg`，构建播放库后运行 [PulseAudio 回归](../../tool/validation/linux_pulse_passthrough.py)。
+
+```sh
+python3 tool/validation/linux_pulse_passthrough.py build/linux-media/libmpv.so.2
+```
+
+脚本启动独立 PulseAudio 实例，只加载本地套接字和空输出端点，使用本地生成的音频核对服务端实际接受的流格式。WSL 上的 Ubuntu 24.04 以固定提交的缓存重编译 PulseAudio 输出模块并重新链接。旧库无法建立 DD+ 流，修复后服务端接受 `eac3-iec61937`，编码率为 48 kHz，载波为双声道 16 位 192 kHz。192 kHz PCM、48 kHz AC-3 和 DD+ 解码后的 48 kHz PCM 对照均通过。
+
+另用[载荷验证](../../tool/validation/windows_ddp_carrier.py)逐字节比对 5.1、7.1 JOC 各 8 秒的正片，两组各 250 个突发均匹配。7.1 原容器另有 5 个负时间戳预卷包，新旧库从零点输出的完整载波一致。上述验证未覆盖 PipeWire-Pulse、实体 HDMI 端口识别和功放接收。
+
 ## 自动验证与实体设备验收
 
 [分支工作流](../../.github/workflows/linux-playback.yml)使用固定版本的 Linux 播放器、Dolby 官方 P5＋JOC 样片及仓库内的 P8.4、HDR10、HLG。Xvfb 对照使用软件解码：按帧 PTS 与来源 NAL 核对 RPU 的 SHA-256；移除 P8.4 后半段的 RPU，检查 HLG 基础层及回跳后的映射恢复。音频回归拆开 IEC 61937 载波比对原始 E-AC-3 数据，并验证 PCM／编码切换。应用探针另走正式 GTK runner、VideoSurface 及 DASH 分轨路径。

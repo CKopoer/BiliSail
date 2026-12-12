@@ -2,9 +2,67 @@ import 'dart:async';
 
 import 'package:bili_player/src/native_load_observer.dart';
 import 'package:bili_player/src/native_readiness.dart';
+import 'package:bili_player/src/player_contract.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/generated/libmpv/bindings.dart' as mpv;
 
 void main() {
+  test('observer failures preserve explicit errors and never imply DV', () {
+    final state = NativeLoadState()
+      ..failPreparation(error: StateError('observer'));
+    addTearDown(state.dispose);
+    for (final mapping in [false, true]) {
+      final failure = state.loadFailure(
+        2,
+        networkOpenError: false,
+        mappingVideoColor: mapping,
+      );
+      expect(failure?.kind, PlayerFailureKind.nativePlayback);
+      expect(failure?.generation, 2);
+    }
+    const typed = PlayerFailure(PlayerFailureKind.audioOutput, 'audio', 2);
+    final explicit = NativeLoadState()..failPreparation(error: typed);
+    addTearDown(explicit.dispose);
+    expect(
+      explicit.loadFailure(2, networkOpenError: false, mappingVideoColor: true),
+      same(typed),
+    );
+  });
+
+  test(
+    'mapped video keeps terminal network, video and audio failures distinct',
+    () {
+      PlayerFailureKind? classify(
+        int code, {
+        bool network = false,
+        bool mapping = true,
+      }) {
+        final state = NativeLoadState()
+          ..started(1)
+          ..ended(entryId: 1, reason: 4, error: code);
+        addTearDown(state.dispose);
+        return state
+            .loadFailure(
+              2,
+              networkOpenError: network,
+              mappingVideoColor: mapping,
+            )
+            ?.kind;
+      }
+
+      const load = mpv.mpv_error.MPV_ERROR_LOADING_FAILED;
+      const vo = mpv.mpv_error.MPV_ERROR_VO_INIT_FAILED;
+      expect(classify(load, network: true), PlayerFailureKind.networkOpen);
+      expect(classify(load), PlayerFailureKind.nativePlayback);
+      expect(classify(vo), PlayerFailureKind.unsupportedVideoColor);
+      expect(classify(vo, mapping: false), PlayerFailureKind.nativePlayback);
+      expect(
+        classify(mpv.mpv_error.MPV_ERROR_AO_INIT_FAILED),
+        PlayerFailureKind.audioOutput,
+      );
+    },
+  );
+
   test('paused track readiness belongs to the current load and seek', () async {
     final state = NativeLoadState();
     addTearDown(state.dispose);

@@ -306,9 +306,10 @@ struct HdrVideoChannel::State {
               static_cast<int>(Field(args, "y")),
               static_cast<int>(Field(args, "width")),
               static_cast<int>(Field(args, "height"))};
-          video->second.UpdatePlacement();
+          result->Success(Value(video->second.UpdatePlacement()));
+        } else {
+          result->Success(Value(false));
         }
-        result->Success();
       } else if (method == "hide") {
         if (video != videos.end()) {
           video->second.placements.erase(Field(args, "owner"));

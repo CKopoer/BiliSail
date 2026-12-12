@@ -51,6 +51,7 @@ jobs:
         name: Verify application playback and SDR/PCM fallback
         run: |
           sudo apt-get install -y pulseaudio
+          python3 tool/validation/linux_pulse_passthrough.py build/linux-media/libmpv.so.2
           pulseaudio --start --exit-idle-time=-1
           export BILISAIL_MEDIA_FIXTURES="$PWD/build/fixtures"
           GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- timeout 180 build/linux/x64/release/bundle/bilisail

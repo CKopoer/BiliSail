@@ -908,9 +908,11 @@ void main() {
       await previews.start(cardPreviewMedia(), token);
       token.cancel();
       final engine = _FakeEngine();
+      var now = Duration.zero;
       final session = PlaybackSession(
         engine: engine,
         cardPreviews: previews,
+        startupNow: () => now,
         repository: _FakeRepository(autoResolve: true),
         progress: _FakeProgress(),
         accountScope: () => 'guest',
@@ -926,11 +928,23 @@ void main() {
         expect(previewEngine.disposals, 1);
         expect(engine.openOptions, isEmpty);
         // The user can select another video while Windows unregisters the texture.
+        await session.seek(const Duration(seconds: 30));
         final newest = session.open(_detail('two'), _part('two'));
         await _flush();
+        expect(session.commandPosition, Duration.zero);
+        now += const Duration(seconds: 4);
+        await session.seek(const Duration(seconds: 12));
         disposing.complete();
         await Future.wait([opening, newest]);
         expect(engine.openedUris.single.path, contains('two-video'));
+        expect(
+          engine.openOptions.single.openTimeout,
+          const Duration(seconds: 31),
+        );
+        expect(
+          engine.openOptions.single.startPosition,
+          const Duration(seconds: 12),
+        );
       } finally {
         if (!releasing.isCompleted) releasing.complete();
         if (!disposing.isCompleted) disposing.complete();
@@ -1533,6 +1547,40 @@ void main() {
   }
 
   test(
+    'only a compatible same-part switch can hand off a paused backend',
+    () async {
+      final engine = _FakeEngine()..canReuseBackend = true;
+      final repository = _FakeRepository(autoResolve: true)
+        ..mediaForQuality = _colorMedia;
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      await session.open(_detail('one'), _part('one'));
+      final stops = engine.stopCount;
+      await session.changeQuality(64);
+      expect(engine.pauseCount, 1);
+      expect(engine.stopCount, stops);
+      expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
+      await session.changeQuality(125);
+      expect(engine.stopCount, stops + 1);
+      await session.changeQuality(80);
+      expect(engine.stopCount, stops + 2);
+      await session.open(_detail('two'), _part('two'));
+      expect(engine.stopCount, stops + 3);
+      repository.failNextResolve = true;
+      await session.changeQuality(64);
+      expect(session.error, isNotNull);
+      expect(engine.stopCount, stops + 4);
+      expect(engine.currentSnapshot.phase, PlaybackPhase.idle);
+      expect(engine.maxSimultaneousPlayers, 1);
+    },
+  );
+
+  test(
     'HDR output hint uses the actual quality after a resolver fallback',
     () async {
       final engine = _FakeEngine();
@@ -1547,6 +1595,27 @@ void main() {
       await session.open(_detail('one'), _part('one'), quality: 125);
       expect(session.media?.quality, 80);
       expect((engine.sources.single as DashPairSource).video.isHdr, isFalse);
+    },
+  );
+
+  test(
+    'compatibility resolution cannot open the rejected DV stream again',
+    () async {
+      final engine = _FakeEngine()
+        ..nextOpenFailure = PlayerFailureKind.unsupportedVideoColor;
+      final repository = _FakeRepository(autoResolve: true)
+        ..resolvedMedia = _colorMedia(126);
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      await session.open(_detail('one'), _part('one'), quality: 126);
+      expect(repository.qualities, [126, 125]);
+      expect(engine.openOptions, hasLength(1));
+      expect(session.error, contains('未取得兼容视频流'));
     },
   );
 
@@ -3920,6 +3989,50 @@ void main() {
     await session.close();
   });
 
+  for (final manual in [true, false]) {
+    test(
+      'pause interrupts first play and waits for native pause manual=$manual',
+      () async {
+        final play = Completer<void>();
+        final pause = Completer<void>();
+        final engine = _FakeEngine()
+          ..nextPlay = play
+          ..nextPause = pause;
+        final session = PlaybackSession(
+          engine: engine,
+          repository: _FakeRepository(autoResolve: true),
+          progress: _FakeProgress(),
+          accountScope: () => 'guest',
+        );
+        addTearDown(session.close);
+        final opening = session.open(_detail('one'), _part('one'));
+        await _flush();
+        expect(engine.playCount, 1);
+        var done = false;
+        final suspending =
+            (manual
+                    ? session.togglePlaying()
+                    : session.setPlaybackAllowed(false))
+                .whenComplete(() {
+                  done = true;
+                });
+        await _flush();
+        expect(engine.pauseCount, 1);
+        play.complete();
+        await _flush();
+        expect(done, isFalse);
+        pause.complete();
+        await Future.wait([opening, suspending]);
+        expect(engine.pauseCount, 1);
+        expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+        if (!manual) {
+          await session.setPlaybackAllowed(true);
+          expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
+        }
+      },
+    );
+  }
+
   for (final action in ['stop', 'close', 'replace', 'account', 'epoch']) {
     test(
       'audio failure cannot recover an obsolete source after $action',
@@ -5868,11 +5981,67 @@ void main() {
       final opening = session.open(_detail('11'), _part('11'));
       await _flush();
       await session.seek(const Duration(seconds: 10));
-      gate.complete(null);
+      await session.seekBy(const Duration(seconds: 5));
+      expect(session.commandPosition, const Duration(seconds: 15));
+      gate.complete(const Duration(seconds: 45));
       await opening;
       await _flush();
       expect(history.reads, isEmpty);
-      expect(engine.seekTargets, [const Duration(seconds: 10)]);
+      expect(engine.seekTargets, isEmpty);
+      expect(
+        engine.openOptions.single.startPosition,
+        const Duration(seconds: 15),
+      );
+      expect(engine.currentSnapshot.position, const Duration(seconds: 15));
+    },
+  );
+
+  test(
+    'pending seek is clamped to the new source and does not carry over',
+    () async {
+      final engine = _FakeEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      final opening = session.open(_detail('one'), _part('one'));
+      await session.seek(const Duration(hours: 1));
+      await opening;
+      expect(engine.openOptions.single.startPosition, session.media!.duration);
+      await session.open(_detail('two'), _part('two'));
+      expect(engine.openOptions.last.startPosition, Duration.zero);
+    },
+  );
+
+  test(
+    'local read error preserves playback and a paused unread record',
+    () async {
+      final gate = Completer<Duration?>();
+      final progress = _FakeProgress()..nextRead = gate;
+      final engine = _FakeEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        progress: progress,
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      final opening = session.open(
+        _detail('one'),
+        _part('one'),
+        desiredPlaying: false,
+      );
+      await _flush();
+      gate.completeError(StateError('local read failed'));
+      await opening;
+      expect(session.error, isNull);
+      expect(session.auxiliaryMessage, contains('本地进度读取失败'));
+      expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+      await session.stop();
+      expect(progress.writes, isEmpty);
     },
   );
 
@@ -9520,9 +9689,13 @@ final class _FakeEngine
   Stream<PlaybackSnapshot> get snapshots => _snapshots.stream;
   @override
   Stream<PlayerFailure> get failures => _failures.stream;
+  bool canReuseBackend = false;
   @override
-  PlayerCapabilities get capabilities =>
-      const PlayerCapabilities(externalAudio: true, externalAudioHeaders: true);
+  PlayerCapabilities get capabilities => PlayerCapabilities(
+    externalAudio: true,
+    externalAudioHeaders: true,
+    canReuseBackend: canReuseBackend,
+  );
 
   @override
   Future<void> confirmPreparedPresentation(Duration timeout) async {
@@ -9544,7 +9717,10 @@ final class _FakeEngine
   Future<void> open(ResolvedMediaSource source, OpenOptions options) async {
     ++_playRevision;
     // Same-source recovery delegates replacement/release to PlayerEngine.open.
-    if (options.retainPresentation) _players = 0;
+    if (options.retainPresentation ||
+        canReuseBackend && _current.phase == PlaybackPhase.paused) {
+      _players = 0;
+    }
     _players++;
     if (_players > maxSimultaneousPlayers) maxSimultaneousPlayers = _players;
     sources.add(source);

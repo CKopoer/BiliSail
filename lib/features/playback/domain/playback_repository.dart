@@ -94,6 +94,14 @@ final class PlaybackMedia {
 
   bool get isHdr => quality == 125 || quality == 129 || isDolbyVision;
 
+  bool get hasDolbyAudio =>
+      audioQuality == AudioQualityPreference.dolby ||
+      AudioQualityPreference.identify(
+            0,
+            audio?.codec ?? video.embeddedAudioCodec ?? '',
+          ) ==
+          AudioQualityPreference.dolby;
+
   /// Whether the resolver confirmed a complete video with no audio resource.
   final bool isIntentionallySilent;
   final List<PlaybackAudioTrack> audioTracks;

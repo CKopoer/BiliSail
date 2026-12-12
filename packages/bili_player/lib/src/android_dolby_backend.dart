@@ -19,11 +19,12 @@ import 'video_composition.dart';
 /// sole timeline and falls back to mpv after a rejected player is released.
 final class AndroidDolbyBackend
     implements PlaybackBackend, FlutterVideoOutput, VideoFrameReadiness {
-  AndroidDolbyBackend._(this._generation);
+  AndroidDolbyBackend._(this._generation, this._expectsDolbyVideo);
   static const _channel = MethodChannel('bilisail/dolby_player');
   static int _nextId = 0;
   final int _id = ++_nextId;
   final int _generation;
+  final bool _expectsDolbyVideo;
   final _events = StreamController<BackendEvent>.broadcast();
   final _frame = ValueNotifier(false);
   Map<Object?, Object?> _state = const {};
@@ -61,14 +62,30 @@ final class AndroidDolbyBackend
     PlaybackOperation operation,
   ) async {
     if (!candidate(plan)) return null;
-    final backend = AndroidDolbyBackend._(operation.generation);
+    operation.check();
+    final backend = AndroidDolbyBackend._(
+      operation.generation,
+      !plan.audioOnly && plan.media.isDolbyVision,
+    );
     var accepted = false;
     try {
       // Reserve the rest of the shared opening budget for the ordinary player.
-      final deadline = operation.remaining ~/ 3;
-      final clock = Stopwatch()..start();
-      await operation.wait(
-        backend._command('open', {
+      final share = operation.remaining ~/ 3;
+      const limit = Duration(seconds: 8);
+      final deadline = operation.elapsed + (share < limit ? share : limit);
+      Future<void> probe(Future<void> Function() call) async {
+        operation.check();
+        final remaining = deadline - operation.elapsed;
+        if (remaining <= Duration.zero) throw TimeoutException('Dolby probe');
+        await operation.wait(call(), timeout: remaining);
+        // A delayed platform reply can run before an overdue Dart timer.
+        if (operation.elapsed >= deadline) {
+          throw TimeoutException('Dolby probe');
+        }
+      }
+
+      await probe(
+        () => backend._command('open', {
           'media': plan.media.uri.toString(),
           'audio': plan.audio?.uri.toString(),
           'headers': plan.media.requestPolicy.headers,
@@ -78,22 +95,31 @@ final class AndroidDolbyBackend
           'bufferMs': plan.options.maxBufferAhead.inMilliseconds,
         }),
       );
-      while (clock.elapsed < deadline &&
-          clock.elapsed < const Duration(seconds: 8)) {
-        await operation.wait(backend._sample());
+      while (true) {
+        await probe(backend._sample);
         if (backend._state['failed'] == true) return null;
+        final video = backend._state['video'];
+        // A selected HEVC base layer cannot turn into a verified Dolby
+        // decoder by waiting for the audio renderer or more frames.
+        if (backend._expectsDolbyVideo &&
+            video != null &&
+            video != 'video/dolby-vision') {
+          return null;
+        }
         if (backend._state['ready'] == true &&
             backend._hasDolbyPlayback &&
-            (plan.audioOnly || !plan.requiresVideo || backend._frame.value) &&
-            (backend._state['video'] == null || backend._frame.value) &&
-            (!plan.audioOnly || backend._state['video'] == null)) {
+            backend._presentable(plan)) {
           accepted = true;
           return backend;
         }
-        await operation.wait(
-          Future<void>.delayed(const Duration(milliseconds: 50)),
+        await probe(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
       }
+    } on TimeoutException {
+      // Only our local probe deadline can yield to mpv. The parent still owns
+      // cancellation, the overall deadline and the release barrier below.
+      operation.check();
       return null;
     } on MissingPluginException {
       return null;
@@ -104,11 +130,28 @@ final class AndroidDolbyBackend
     }
   }
 
-  bool get _hasDolbyPlayback => _state['audio'] == 'audio/eac3-joc'
-      ? _state['dolbyRenderer'] == true
-      : _state['audio'] != null &&
-            _state['video'] == 'video/dolby-vision' &&
-            _state['hardwareDolbyVideo'] == true;
+  bool _presentable(ValidatedSource plan) {
+    if (_state['video'] == null) return !plan.requiresVideo;
+    return !plan.audioOnly && _frame.value && _dimensions != null;
+  }
+
+  bool get _hasDolbyPlayback {
+    final dolbyVideo = _state['video'] == 'video/dolby-vision';
+    if ((_expectsDolbyVideo || dolbyVideo) &&
+        (!dolbyVideo || _state['hardwareDolbyVideo'] != true)) {
+      return false;
+    }
+    return _state['audio'] == 'audio/eac3-joc'
+        ? _state['dolbyRenderer'] == true
+        : _state['audio'] != null && dolbyVideo;
+  }
+
+  PlayerFailureKind get _failureKind => switch (_state['failureKind']) {
+    'networkRejected' => PlayerFailureKind.networkRejected,
+    'networkRead' => PlayerFailureKind.networkRead,
+    'audioOutput' => PlayerFailureKind.audioOutput,
+    _ => PlayerFailureKind.nativePlayback,
+  };
 
   Future<void> _command(
     String method, [
@@ -137,7 +180,9 @@ final class AndroidDolbyBackend
       if (_closed) return;
       if (_state['failed'] == true) {
         _samples?.cancel();
-        _events.add(const BackendEvent(BackendEventKind.failure));
+        _events.add(
+          BackendEvent(BackendEventKind.failure, failureKind: _failureKind),
+        );
         return;
       }
       _events.add(
@@ -218,7 +263,9 @@ final class AndroidDolbyBackend
       operation.check();
       if (_closed || revision != _seek) throw const SourceSuperseded();
       await operation.wait(_sample());
-      if (_state['failed'] == true) throw StateError('Platform seek failed');
+      if (_state['failed'] == true) {
+        throw PlayerFailure(_failureKind, '播放定位失败', _generation);
+      }
       if ((_state['ready'] == true || _state['ended'] == true) &&
           (_time('position') - target).abs() <
               const Duration(milliseconds: 250)) {

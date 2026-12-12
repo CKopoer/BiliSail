@@ -88,6 +88,7 @@ final class NativeHdrOutput {
     required bool dolby,
     required VideoDecodingMode decoding,
     required String profile,
+    required bool Function() isCurrent,
     void Function(NativeHdrOutput)? mountNativeLayer,
     VoidCallback? showNegotiatedLayer,
   }) async {
@@ -122,6 +123,10 @@ final class NativeHdrOutput {
     if (id == null || id == 0) return null;
     final original = <String, String>{};
     final target = NativeHdrOutput._(id, viewId, size, transfer, original);
+    if (!isCurrent()) {
+      await target.release();
+      return null;
+    }
     void set(String key, String value) {
       final previous = original[key] ?? player.getProperty(key);
       player.setProperty(key, value);
@@ -190,6 +195,7 @@ final class NativeHdrOutput {
         // A paused frame submitted to an unattached layer may never appear.
         var attached = false;
         for (var i = 0; i < 50 && !attached; i++) {
+          if (!isCurrent()) break;
           attached = await _channel.invokeMethod<bool>('attached', id) == true;
           if (!attached) {
             await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -202,6 +208,7 @@ final class NativeHdrOutput {
       // surface negotiated PQ. Inspect the actual output before revealing it.
       var exposed = false;
       for (var i = 0; i < (usesAppleMetalOutput ? 160 : 80); i++) {
+        if (!isCurrent()) break;
         final matrix = player.getProperty('video-out-params/colormatrix');
         final inputTransfer = player.getProperty('video-out-params/gamma');
         // Prefer the full RPU even for Profile 8. After giving software decode
@@ -280,6 +287,7 @@ final class NativeHdrOutput {
             await Future<void>.delayed(const Duration(milliseconds: 25));
             continue;
           }
+          if (!isCurrent()) break;
           target.verified = true;
           return target;
         }
@@ -294,6 +302,7 @@ final class NativeHdrOutput {
         }
         await Future<void>.delayed(const Duration(milliseconds: 25));
       }
+      if (!isCurrent()) throw const _HdrCancelled();
       final surface = usesAppleMetalOutput
           ? await _channel.invokeMethod<String>('describe', id)
           : null;
@@ -305,7 +314,7 @@ final class NativeHdrOutput {
         'target=${player.getProperty('video-target-params/gamma')}, layer=$surface)',
       );
     } on Object catch (error) {
-      debugPrint('HDR output unavailable: $error');
+      if (isCurrent()) debugPrint('HDR output unavailable: $error');
       await target.restore(player);
       return null;
     }
@@ -355,10 +364,14 @@ final class NativeHdrOutput {
           creationParamsCodec: const StandardMessageCodec(),
           hitTestBehavior: PlatformViewHitTestBehavior.transparent,
         ),
-        _ => _DesktopHdrSurface(key: ValueKey(id), target: id),
+        _ => buildDesktopHdrSurface(id),
       },
     ),
   );
+}
+
+final class _HdrCancelled implements Exception {
+  const _HdrCancelled();
 }
 
 Widget buildAndroidDecoderSurface(int id) => PlatformViewLink(
@@ -382,6 +395,9 @@ Widget buildAndroidDecoderSurface(int id) => PlatformViewLink(
   },
 );
 
+Widget buildDesktopHdrSurface(int id) =>
+    _DesktopHdrSurface(key: ValueKey(id), target: id);
+
 final class _DesktopHdrSurface extends LeafRenderObjectWidget {
   const _DesktopHdrSurface({super.key, required this.target});
   final int target;
@@ -401,7 +417,9 @@ final class _DesktopHdrBox extends RenderBox {
   final int placementId = ++_nextOwner;
   final int target;
   double dpr;
-  Rect? last;
+  Rect? _placed, _pending;
+  Timer? _retry;
+  int _attempt = 0;
   int revision = 0;
   @override
   void attach(PipelineOwner owner) {
@@ -441,24 +459,54 @@ final class _DesktopHdrBox extends RenderBox {
       (box.right * dpr).roundToDouble(),
       (box.bottom * dpr).roundToDouble(),
     );
-    if (last != rect) {
-      last = rect;
-      unawaited(
-        _channel.invokeMethod<void>('place', {
-          'id': target,
-          'owner': placementId,
-          'x': rect.left.toInt(),
-          'y': rect.top.toInt(),
-          'width': rect.width.toInt(),
-          'height': rect.height.toInt(),
-        }),
-      );
+    if (_placed == rect || _pending == rect) return;
+    _retry?.cancel();
+    _placed = null;
+    _pending = rect;
+    unawaited(_submit(rect, ++_attempt));
+  }
+
+  Future<void> _submit(Rect rect, int attempt, {int retries = 0}) async {
+    bool accepted;
+    try {
+      final result = await _channel
+          .invokeMethod<bool>('place', {
+            'id': target,
+            'owner': placementId,
+            'x': rect.left.toInt(),
+            'y': rect.top.toInt(),
+            'width': rect.width.toInt(),
+            'height': rect.height.toInt(),
+          })
+          .timeout(const Duration(seconds: 2));
+      // Wayland acknowledges placement with an empty reply and reports
+      // presentation separately. DirectComposition returns Commit's result.
+      accepted = result ?? !Platform.isWindows;
+    } on PlatformException {
+      accepted = false;
+    } on TimeoutException {
+      accepted = false;
+    } on MissingPluginException {
+      return;
+    }
+    if (!attached || attempt != _attempt) return;
+    if (accepted) {
+      _placed = rect;
+      _pending = null;
+    } else if (retries < 2) {
+      // A paused video need not produce another frame. A move or detach
+      // invalidates both the pending timer and any late channel response.
+      _retry = Timer(Duration(milliseconds: 100 << retries), () {
+        unawaited(_submit(rect, attempt, retries: retries + 1));
+      });
     }
   }
 
   @override
   void detach() {
-    last = null;
+    _retry?.cancel();
+    _attempt++;
+    _placed = _pending = null;
     revision++;
     unawaited(
       _channel.invokeMethod<void>('hide', {'id': target, 'owner': placementId}),

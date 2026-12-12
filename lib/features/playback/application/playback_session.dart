@@ -522,6 +522,8 @@ class PlaybackSession extends ChangeNotifier {
   bool _disposed = false;
   bool _closing = false;
   bool _resolving = false;
+  int? _awaitingOpen;
+  bool _localResumeFailed = false;
   int? _openingLiveGeneration;
   bool _desiredPlaying = true;
   ({
@@ -535,6 +537,7 @@ class PlaybackSession extends ChangeNotifier {
   _nextSourceIntent;
   bool _playbackAllowed = true;
   Future<void>? _playbackCommands;
+  int? _startingPlayback;
   Duration _lastSaved = const Duration(seconds: -10);
   Duration? _commentWindowEnd;
   String _scope = 'guest';
@@ -1203,6 +1206,8 @@ class PlaybackSession extends ChangeNotifier {
     bool? liveLinePinned,
     LiveStreamPreference? liveStream,
     bool allowColorFallback = true,
+    bool reuseForQualitySwitch = false,
+    PlaybackMedia? incompatibleMedia,
     Duration? startupBudget,
     PlaybackMedia? retryMedia,
     bool refreshUrls = false,
@@ -1307,6 +1312,7 @@ class PlaybackSession extends ChangeNotifier {
       PlaybackStartupStage.saveProgress,
       _saveProgress,
     );
+    _localResumeFailed = false;
     _cancelCloudResume();
     final resumeRevision = _resumeRevision;
     final mediaReady = Completer<bool>();
@@ -1416,16 +1422,34 @@ class PlaybackSession extends ChangeNotifier {
         sourceScope == accountScope() &&
         sourceEpoch == sessionEpoch();
     _resolving = true;
+    _awaitingOpen = generation;
     danmaku.replaceEvents(const []);
     _notify();
     Duration? nativeOpenStarted;
     PlaybackMedia? compatibilityMedia;
+    var heldForSwitch = false;
     try {
       await savedProgress;
       if (!isCurrent()) return;
       // Saving the previous source must finish before reading its local resume
       // record. Release, resolution and that read otherwise share no state.
       final scope = _scope;
+      Future<Duration?> readLocalResume(VideoId id, String cid) async {
+        try {
+          return await startupDiagnostics.measure(
+            generation,
+            PlaybackStartupStage.localResumeRead,
+            () => progress.read(scope, id, cid),
+          );
+        } catch (_) {
+          if (isCurrent()) {
+            _localResumeFailed = true;
+            auxiliaryMessage = '本地进度读取失败，本次仍可继续播放';
+          }
+          return null;
+        }
+      }
+
       final requestedVoice = _voice;
       final readResume =
           !isLive &&
@@ -1440,6 +1464,11 @@ class PlaybackSession extends ChangeNotifier {
         PlaybackStartupStage.stopPrevious,
         () async {
           if (retryMedia != null) {
+            await previousEngine.pause();
+          } else if (reuseForQualitySwitch && samePart && !openingFeatured) {
+            // Keep one silent backend during resolution. The engine still
+            // checks its native configuration before resetting the source.
+            heldForSwitch = true;
             await previousEngine.pause();
           } else if (canPark) {
             parked = await _parkFeaturedEngine(previousEngine, isCurrent);
@@ -1530,35 +1559,53 @@ class PlaybackSession extends ChangeNotifier {
           compatibilityMedia = resolved;
         }),
         if (readResume)
-          startupDiagnostics
-              .measure(
-                generation,
-                PlaybackStartupStage.localResumeRead,
-                () => progress.read(scope, video.summary.id, selected.cid),
-              )
-              .then<void>((value) {
-                localResume = value;
-              }),
+          readLocalResume(video.summary.id, selected.cid).then<void>((value) {
+            localResume = value;
+          }),
       ]);
       if (!isCurrent()) return;
+      if (heldForSwitch && !_ordinaryDash(resolved)) {
+        heldForSwitch = false;
+        await previousEngine.stop();
+        if (!isCurrent()) return;
+      }
+      // A compatibility request may resolve back to the only available
+      // representation. Changing the CDN cannot fix its color format.
+      if (incompatibleMedia != null &&
+          (resolved.isDolbyVision && incompatibleMedia.isDolbyVision ||
+              resolved.quality == incompatibleMedia.quality &&
+                  resolved.video.codec == incompatibleMedia.video.codec)) {
+        throw const AppFailure(
+          AppFailureKind.playback,
+          '当前设备无法正确显示此视频格式，未取得兼容视频流',
+        );
+      }
       // A user may enable resume while resolution is pending. Preserve that
       // intent without treating an unread local record as a cache miss.
       if (!readResume &&
           !isLive &&
           position == null &&
+          _seekTargetGeneration != generation &&
           _settings.resumePlayback &&
           video != null &&
           selected != null) {
-        localResume = await startupDiagnostics.measure(
-          generation,
-          PlaybackStartupStage.localResumeRead,
-          () => progress.read(scope, video.summary.id, selected.cid),
-        );
+        localResume = await readLocalResume(video.summary.id, selected.cid);
         if (!isCurrent()) return;
       }
-      final resume = isLive
+      Duration? pendingSeek() {
+        final target = _seekTargetGeneration == generation ? _seekTarget : null;
+        if (target != null &&
+            resolved.duration > Duration.zero &&
+            target > resolved.duration) {
+          return resolved.duration;
+        }
+        return target;
+      }
+
+      var resume = isLive
           ? Duration.zero
-          : position ??
+          : pendingSeek() ??
+                position ??
                 (_settings.resumePlayback && video != null && selected != null
                     ? _resumePosition(
                         localResume,
@@ -1662,7 +1709,7 @@ class PlaybackSession extends ChangeNotifier {
           throw const AppFailure(AppFailureKind.playback, '打开媒体超时');
         }
 
-        if (openingFeatured && _featuredDolby(resolved)) {
+        if (openingFeatured && resolved.hasDolbyAudio) {
           _discardFeaturedPaused();
           await featuredStandby?.clear(owner: this).timeout(remainingBudget());
           if (parked && isCurrent()) await previousEngine.stop();
@@ -1687,6 +1734,13 @@ class PlaybackSession extends ChangeNotifier {
               park: parked ? outgoingClip : null,
               useVisited: resumeFeaturedMedia,
             )) {
+          if (!isCurrent()) return;
+          _awaitingOpen = null;
+          final target = pendingSeek();
+          _seekTarget = null;
+          if (target != null && target != resume) {
+            await engine.seek(target).timeout(remainingBudget());
+          }
           return;
         }
         if (openingFeatured) {
@@ -1708,11 +1762,17 @@ class PlaybackSession extends ChangeNotifier {
           _markFeaturedPresentation(nextFeaturedClip, engine);
           _notify();
         }
+        if (!isCurrent()) return;
+        // Preview release and featured handoff can outlive a manual seek.
+        // From the first native open onwards the engine coalesces seeks.
+        resume = pendingSeek() ?? resume;
+        _openingPosition = resume;
+        _seekTarget = null;
+        _awaitingOpen = null;
         try {
-          await engine.open(
-            source,
-            optionsFor(openingFeatured ? remainingBudget() : openBudget),
-          );
+          final options = optionsFor(remainingBudget());
+          heldForSwitch = false;
+          await engine.open(source, options);
         } on PlayerFailure catch (failure) {
           if (isCurrent() &&
               !_vodRecoveryUsed &&
@@ -1950,6 +2010,7 @@ class PlaybackSession extends ChangeNotifier {
             voice: _voice,
             audioQuality: requestedAudioQuality,
             allowColorFallback: false,
+            incompatibleMedia: original,
             startupBudget: remaining,
           );
           if (!_disposed &&
@@ -1989,6 +2050,10 @@ class PlaybackSession extends ChangeNotifier {
         _notify();
       }
     } finally {
+      if (_awaitingOpen == generation) {
+        _awaitingOpen = null;
+        _seekTarget = null;
+      }
       if (_openingLiveGeneration == generation) _openingLiveGeneration = null;
       if (isCurrent()) _finishFeaturedSwipePreview(nextFeaturedClip);
       if (isCurrent() &&
@@ -2001,6 +2066,7 @@ class PlaybackSession extends ChangeNotifier {
         _notify();
       }
       if (!mediaReady.isCompleted) mediaReady.complete(false);
+      if (heldForSwitch && isCurrent()) await _command(engine.stop);
     }
   }
 
@@ -2092,6 +2158,7 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _saveProgress({bool report = true}) async {
     // A temporary start-at-zero position must not replace the resume record.
     if (_cloudResumeCancellation != null) return;
+    if (_localResumeFailed && snapshots.value.position == Duration.zero) return;
     if (report) _reportProgress(force: true);
     final generation = _generation;
     final video = detail;
@@ -3240,9 +3307,20 @@ class PlaybackSession extends ChangeNotifier {
       if (sleepTimer.elapsed) _desiredPlaying = false;
       return _syncOpeningLivePlayback(generation);
     }
-    final operation = (_playbackCommands ?? Future<void>.value()).then((
-      _,
-    ) async {
+    // pause() cancels the engine's pending audio and first-frame checks.
+    // Keep the actual pause in the queue barrier for the next playback owner.
+    final previous = _playbackCommands ?? Future<void>.value();
+    final interrupt =
+        _startingPlayback == generation &&
+        (!_desiredPlaying ||
+            !_playbackAllowed ||
+            isCastingRemotely ||
+            _featuredWaitingForPanel);
+    if (interrupt) _startingPlayback = null;
+    final barrier = interrupt
+        ? Future.wait<void>([previous, engine.pause()])
+        : previous;
+    final operation = barrier.then<void>((_) async {
       if (_disposed || generation != _generation) return;
       sleepTimer.checkDeadline();
       if (sleepTimer.elapsed) _desiredPlaying = false;
@@ -3257,10 +3335,16 @@ class PlaybackSession extends ChangeNotifier {
         if (_desiredPlaying &&
             (forcePlay || !engine.currentSnapshot.desiredPlaying)) {
           if (audioFocus == null || await _requestAudioFocus(generation)) {
-            await engine.play();
+            _startingPlayback = generation;
+            try {
+              await engine.play();
+            } finally {
+              if (_startingPlayback == generation) _startingPlayback = null;
+            }
           }
         } else if (!_desiredPlaying &&
-            (forcePause || engine.currentSnapshot.desiredPlaying)) {
+            (forcePause && !interrupt ||
+                engine.currentSnapshot.desiredPlaying)) {
           await engine.pause();
         }
       }
@@ -3303,16 +3387,23 @@ class PlaybackSession extends ChangeNotifier {
   int? _seekTargetGeneration;
 
   // Command anchors may use an unconfirmed target; playback clocks must not.
-  Duration get commandPosition => _seekTargetGeneration == _generation
-      ? _seekTarget ?? snapshots.value.position
-      : snapshots.value.position;
+  Duration get commandPosition {
+    if (_seekTargetGeneration == _generation && _seekTarget != null) {
+      return _seekTarget!;
+    }
+    return _awaitingOpen == _generation
+        ? _openingPosition ?? Duration.zero
+        : snapshots.value.position;
+  }
 
   Future<void> seekBy(Duration offset) {
     // Native position remains at the old frame until seek finishes. Repeated
     // relative commands must advance the pending target instead of restarting it.
     final position = commandPosition;
     var target = position + offset;
-    final duration = snapshots.value.duration;
+    final duration = _awaitingOpen == _generation
+        ? Duration.zero
+        : snapshots.value.duration;
     if (target < Duration.zero) target = Duration.zero;
     if (duration > Duration.zero && target > duration) target = duration;
     if (target == position) return Future.value();
@@ -3333,6 +3424,10 @@ class PlaybackSession extends ChangeNotifier {
       _desiredPlaying = false;
     }
     _cancelCloudResume();
+    if (_awaitingOpen == generation) {
+      _openingPosition = target;
+      return;
+    }
     try {
       await _command(() => engine.seek(target));
     } finally {
@@ -3592,14 +3687,39 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
+  static bool _ordinaryDash(PlaybackMedia? source) =>
+      source != null &&
+      source.kind == PlaybackMediaKind.dash &&
+      source.audio != null &&
+      !source.isHdr &&
+      !source.hasDolbyAudio;
+
+  bool get _canSwitchQualityInPlace =>
+      contentTarget == null &&
+      _featuredOwner == null &&
+      !_audioOnly &&
+      !_listeningMode.enabled &&
+      !_resolving &&
+      !_reopening &&
+      !isCastingRemotely &&
+      error == null &&
+      sourceMatchesAccount &&
+      _playbackCommands == null &&
+      !snapshots.value.isSeeking &&
+      (snapshots.value.phase == PlaybackPhase.paused ||
+          snapshots.value.phase == PlaybackPhase.playing) &&
+      engine.capabilities.canReuseBackend &&
+      _ordinaryDash(media);
+
   Future<void> changeQuality(int quality) async {
     final video = detail;
     final selected = part;
     if (contentTarget == null && (video == null || selected == null)) return;
-    await open(
+    await _open(
       video,
       selected,
       quality: quality,
+      reuseForQualitySwitch: _canSwitchQualityInPlace,
       force: true,
       position: media == null ? _openingPosition : snapshots.value.position,
       rate:
@@ -3623,13 +3743,14 @@ class PlaybackSession extends ChangeNotifier {
         current.audioQuality == quality) {
       return;
     }
-    await open(
+    await _open(
       detail,
       part,
       target: contentTarget,
       title: contentTitle,
       quality: _quality,
       audioQuality: quality,
+      reuseForQualitySwitch: _canSwitchQualityInPlace,
       force: true,
       position: snapshots.value.position,
       rate: _temporaryRateOriginal ?? snapshots.value.rate,

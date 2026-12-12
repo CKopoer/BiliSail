@@ -93,8 +93,26 @@ class SharedPlayerEngine
   @override
   PlaybackSnapshot get currentSnapshot => _snapshot;
   @override
-  PlayerCapabilities get capabilities =>
-      const PlayerCapabilities(externalAudio: true, externalAudioHeaders: true);
+  PlayerCapabilities get capabilities => PlayerCapabilities(
+    externalAudio: true,
+    externalAudioHeaders: true,
+    canReuseBackend: _canReuseBackend,
+  );
+
+  bool get _canReuseBackend =>
+      !_disposed &&
+      !_opening &&
+      !_seeking &&
+      _failing == null &&
+      _releaseBarrier == null &&
+      _backend is ReusablePlaybackBackend &&
+      const {
+        PlaybackPhase.ready,
+        PlaybackPhase.playing,
+        PlaybackPhase.paused,
+        PlaybackPhase.buffering,
+        PlaybackPhase.ended,
+      }.contains(_snapshot.phase);
 
   bool _current(int generation, [PlaybackBackend? backend]) =>
       !_disposed &&
@@ -309,19 +327,7 @@ class SharedPlayerEngine
       );
     }
     final previous = _snapshot;
-    final reuseCandidate =
-        !_opening &&
-        !_seeking &&
-        _failing == null &&
-        _releaseBarrier == null &&
-        _backend is ReusablePlaybackBackend &&
-        const {
-          PlaybackPhase.ready,
-          PlaybackPhase.playing,
-          PlaybackPhase.paused,
-          PlaybackPhase.buffering,
-          PlaybackPhase.ended,
-        }.contains(previous.phase);
+    final reuseCandidate = _canReuseBackend;
     _invalidate(
       retainPresentation: options.retainPresentation,
       keepBackend: reuseCandidate,

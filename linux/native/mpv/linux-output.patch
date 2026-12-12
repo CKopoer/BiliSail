@@ -99,7 +99,7 @@ index ce044fd..ee308b3 100644
      AOCONTROL_SET_MUTE,
      // Has char* as argument, which contains the desired stream title.
 diff --git a/audio/out/ao_pulse.c b/audio/out/ao_pulse.c
-index 2f79ea6..44571d7 100644
+index 2f79ea6..fd5fcbb 100644
 --- a/audio/out/ao_pulse.c
 +++ b/audio/out/ao_pulse.c
 @@ -44,6 +44,10 @@ struct priv {
@@ -113,7 +113,21 @@ index 2f79ea6..44571d7 100644
      struct pa_threaded_mainloop *mainloop;
  
      // temporary during control()
-@@ -722,10 +726,46 @@ static void info_func(struct pa_context *c, const struct pa_sink_input_info *i,
+@@ -432,7 +436,12 @@ static bool set_format(struct ao *ao, pa_format_info *format)
+     if (!select_chmap(ao, &map))
+         return false;
+ 
+-    pa_format_info_set_rate(format, ao->samplerate);
++    // PulseAudio expands the E-AC-3 format rate to a 4x IEC 61937 carrier.
++    // Keep mpv's carrier rate for buffer sizing and the playback clock.
++    int rate = ao->samplerate;
++    if (format->encoding == PA_ENCODING_EAC3_IEC61937)
++        rate /= 4;
++    pa_format_info_set_rate(format, rate);
+     pa_format_info_set_channels(format, ao->channels.num);
+     pa_format_info_set_channel_map(format, &map);
+ 
+@@ -722,10 +731,46 @@ static void info_func(struct pa_context *c, const struct pa_sink_input_info *i,
      pa_threaded_mainloop_signal(priv->mainloop, 0);
  }
  

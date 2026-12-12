@@ -22,6 +22,44 @@ import 'playback_backend.dart';
 import 'video_composition.dart';
 import 'video_decoder_configuration.dart';
 
+/// A supported transfer is a request. Only a verified surface confirms it.
+/// Retry once on the existing display poll, never during repeated startup calls.
+final class HdrDisplaySelection {
+  ({int view, String? transfer})? _requested;
+  bool get initialized => _requested != null;
+  bool _retried = false;
+  bool _reattached = false;
+  int _checks = 0;
+
+  void reattach() => _reattached = true;
+
+  bool shouldSelect({
+    required int view,
+    required String? transfer,
+    required String? activeTransfer,
+    required bool visiblePoll,
+  }) {
+    final display = (view: view, transfer: transfer);
+    if (_requested != display) {
+      _requested = display;
+      _retried = _reattached = false;
+      _checks = 0;
+      return true;
+    }
+    if (!visiblePoll ||
+        _retried ||
+        (transfer != 'pq' && transfer != 'hlg') ||
+        activeTransfer == transfer) {
+      return false;
+    }
+    // Do not tear down a working Apple SDR layer during uninterrupted playback.
+    // A texture fallback gets two stable observations before another VO switch.
+    if (activeTransfer == 'srgb' ? !_reattached : ++_checks < 2) return false;
+    _retried = true;
+    return true;
+  }
+}
+
 /// Owns the current media-kit output without issuing playback commands.
 final class MediaKitVideoOutput
     implements
@@ -207,7 +245,7 @@ final class MediaKitVideoOutput
   VideoDecodingMode _decoding = VideoDecodingMode.automatic;
   String _hdrProfile = '';
   bool _hdrSource = false;
-  ({int view, String? transfer})? _hdrDisplay;
+  var _hdrDisplay = HdrDisplaySelection();
   int? _viewId;
 
   bool get hasNativeSurface => _hdr.value?.verified == true;
@@ -270,7 +308,7 @@ final class MediaKitVideoOutput
       transfer: player.getProperty('video-params/gamma'),
       hdrHint: hinted,
     );
-    _selectingHdr = _hdrSource && _hdrDisplay == null;
+    _selectingHdr = _hdrSource && !_hdrDisplay.initialized;
     _hdrDolby = profile == '5' || profile == '8' || matrix == 'dolbyvision';
     if (Platform.isAndroid &&
         _hdrSource &&
@@ -301,44 +339,66 @@ final class MediaKitVideoOutput
     // HDR while paused, need not generate a Flutter layout/metrics change.
     _hdrDisplayTimer ??= Timer.periodic(const Duration(seconds: 2), (_) {
       unawaited(
-        _refreshHdrDisplay().catchError((Object e) {
+        _refreshHdrDisplay(poll: true).catchError((Object e) {
           debugPrint('Could not refresh HDR display: ${e.runtimeType}');
         }),
       );
     });
   }
 
-  Future<void> _refreshHdrDisplay() {
+  Future<void> _refreshHdrDisplay({bool poll = false}) {
     final running = _hdrAttempt;
     if (running != null) return running;
-    return _hdrAttempt = _selectHdrDisplay().whenComplete(
-      () => _hdrAttempt = null,
-    );
+    return _hdrAttempt = _selectHdrDisplay(poll: poll)
+        .whenComplete(() => _hdrAttempt = null);
   }
 
-  Future<void> _selectHdrDisplay() async {
+  Future<void> _selectHdrDisplay({required bool poll}) async {
     final player = _player;
+    final owner = _viewportOwner;
+    final generation = _sourceGeneration;
     final views = WidgetsBinding.instance.platformDispatcher.views;
     final view = _viewId ?? (views.length == 1 ? views.first.viewId : null);
-    if (player == null || view == null || _hdrRetired || _disposed) return;
+    bool current() =>
+        !_hdrRetired &&
+        !_disposed &&
+        _hdrSource &&
+        _sourceGeneration == generation &&
+        identical(player, _player) &&
+        (_viewId == null || _viewId == view) &&
+        (!poll ||
+            (owner != null &&
+                identical(owner, _viewportOwner) &&
+                switch (WidgetsBinding.instance.lifecycleState) {
+                  AppLifecycleState.resumed ||
+                  AppLifecycleState.inactive => true,
+                  _ => false,
+                }));
+    if (player == null || view == null || !current()) return;
     final transfer = await NativeHdrOutput.supportedTransfer(
       view,
       sourceTransfer: Platform.isLinux && !_hdrDolby
           ? player.getProperty('video-params/gamma')
           : null,
     );
-    if (_hdrRetired || _disposed || !identical(player, _player)) return;
-    final display = (view: view, transfer: transfer);
+    if (!current()) return;
     final old = _hdr.value;
-    if (display == _hdrDisplay) {
+    if (!_hdrDisplay.shouldSelect(
+      view: view,
+      transfer: transfer,
+      activeTransfer: old?.transfer,
+      visiblePoll: poll,
+    )) {
       if (!Platform.isLinux || old == null || await old.stillPresented()) {
         return;
       }
-      if (_hdrRetired || _disposed || !identical(player, _player)) return;
+      if (!current()) return;
     }
     final size = nativeVideoSurfaceDimensions(player.getProperty) ?? dimensions;
-    if (size == null || size.width < 2 || size.height < 2) return;
-    _hdrDisplay = display;
+    if (size == null || size.width < 2 || size.height < 2) {
+      _hdrDisplay = HdrDisplaySelection();
+      return;
+    }
     if (usesPresentationFeedback && (old != null || transfer != null)) {
       _frameReady.value = false;
     }
@@ -349,7 +409,7 @@ final class MediaKitVideoOutput
         _hdr.value = null;
       }
     }
-    if (transfer != null && !_hdrRetired) {
+    if (transfer != null && current()) {
       Future<NativeHdrOutput?> open(String targetTransfer) =>
           NativeHdrOutput.tryOpen(
             player,
@@ -359,6 +419,7 @@ final class MediaKitVideoOutput
             dolby: _hdrDolby,
             decoding: _decoding,
             profile: _hdrProfile,
+            isCurrent: current,
             mountNativeLayer: (target) {
               _appleLayerVisible.value = false;
               _hdr.value = target;
@@ -369,7 +430,7 @@ final class MediaKitVideoOutput
       if (usesAppleMetalOutput &&
           transfer == 'pq' &&
           _hdr.value == null &&
-          !_hdrRetired) {
+          current()) {
         _hdr.value = await open('srgb');
       }
     }
@@ -735,7 +796,7 @@ final class MediaKitVideoOutput
     _hdrDolby = false;
     _hdrSource = false;
     _selectingHdr = false;
-    _hdrDisplay = null;
+    _hdrDisplay = HdrDisplaySelection();
     _sourceFrame = Completer<void>();
     _videoDimensions = null;
     _frameReady.value = false;
@@ -860,6 +921,7 @@ final class MediaKitVideoOutput
         _disposed) {
       return;
     }
+    if (!identical(_viewportOwner, owner)) _hdrDisplay.reattach();
     _viewportOwner = owner;
     _watchHdrDisplay();
     _viewportLayout = null;

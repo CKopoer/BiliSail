@@ -7,6 +7,7 @@ import 'package:media_kit/generated/libmpv/bindings.dart' as mpv;
 import 'package:media_kit/media_kit.dart' as mk;
 
 import 'native_readiness.dart';
+import 'player_contract.dart';
 
 enum NativeOutputProperty { colorMatrix, driver }
 
@@ -77,6 +78,31 @@ final class NativeLoadState {
 
   bool get preparationFailed => _preparationFailed;
   Object? get preparationError => _preparationError;
+
+  PlayerFailure? loadFailure(
+    int generation, {
+    required bool networkOpenError,
+    required bool mappingVideoColor,
+  }) {
+    if (audioOutputFailed) {
+      return PlayerFailure(
+        PlayerFailureKind.audioOutput,
+        'Audio output initialization failed.',
+        generation,
+      );
+    }
+    if (_preparationError case final PlayerFailure failure) return failure;
+    if (!_preparationFailed && _errorCode == null) return null;
+    // An observer or file-option failure is independent of the selected
+    // transfer function. Only a failing video output implicates the mapper.
+    final kind = _errorCode != null && networkOpenError
+        ? PlayerFailureKind.networkOpen
+        : mappingVideoColor &&
+              _errorCode == mpv.mpv_error.MPV_ERROR_VO_INIT_FAILED
+        ? PlayerFailureKind.unsupportedVideoColor
+        : PlayerFailureKind.nativePlayback;
+    return PlayerFailure(kind, 'Native source loading failed.', generation);
+  }
 
   void failPreparation({Object? error}) {
     if (_disposed || _preparationFailed) return;

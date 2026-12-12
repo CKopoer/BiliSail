@@ -300,21 +300,13 @@ extension FeaturedSessionPreparation on PlaybackSession {
 
   bool _canParkFeaturedEngine(PlayerEngine player, PlaybackMedia? media) =>
       media != null &&
-      !_featuredDolby(media) &&
+      !media.hasDolbyAudio &&
       switch (player.currentSnapshot.phase) {
         PlaybackPhase.playing ||
         PlaybackPhase.paused ||
         PlaybackPhase.ready => true,
         _ => false,
       };
-
-  bool _featuredDolby(PlaybackMedia media) =>
-      media.audioQuality == AudioQualityPreference.dolby ||
-      AudioQualityPreference.identify(
-            0,
-            media.audio?.codec ?? media.video.embeddedAudioCodec ?? '',
-          ) ==
-          AudioQualityPreference.dolby;
 
   void _stopDetachedOwner() {
     if (_featuredOwner != null && _featuredPlaying != null && media != null) {
@@ -517,7 +509,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
           : media.selectAudioQuality(audioQuality);
       // A passthrough/system Dolby route can reserve the hardware audio
       // device even while paused. Open it only when this card owns playback.
-      if (_featuredDolby(resolved)) {
+      if (resolved.hasDolbyAudio) {
         throw const AppFailure(AppFailureKind.playback, '杜比音频在切换后打开');
       }
       if (_retiringEngine case final retired?) await retired;

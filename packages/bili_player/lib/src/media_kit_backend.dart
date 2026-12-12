@@ -90,7 +90,6 @@ final class MediaKitBackend
   int _generation = 0;
   int _seekRevision = 0;
   NativeReadinessStage? _readinessStage;
-  Timer? _colorDeadline;
   Timer? _startupCacheCheck;
   Future<void> Function()? _sourceOptionsHook;
   bool _networkOpenError = false;
@@ -414,6 +413,7 @@ final class MediaKitBackend
     Duration timeout,
     String safeMessage, {
     bool Function()? superseded,
+    PlayerFailureKind timeoutKind = PlayerFailureKind.nativePlayback,
   }) async {
     try {
       await waitForNativeState(
@@ -433,47 +433,16 @@ final class MediaKitBackend
         failure: () => _loadFailure(generation),
       );
     } on TimeoutException {
-      throw PlayerFailure(
-        PlayerFailureKind.nativePlayback,
-        safeMessage,
-        generation,
-      );
+      throw PlayerFailure(timeoutKind, safeMessage, generation);
     }
   }
 
-  PlayerFailure? _loadFailure(int generation) {
-    if (_nativeLoad?.state.audioOutputFailed == true) {
-      return PlayerFailure(
-        PlayerFailureKind.audioOutput,
-        'Audio output initialization failed.',
-        generation,
-      );
-    }
-    if (_nativeLoad?.state.preparationFailed ?? false) {
-      if (_nativeLoad?.state.preparationError
-          case final PlayerFailure failure) {
-        return failure;
-      }
-      return PlayerFailure(
-        PlayerFailureKind.unsupportedVideoColor,
-        '当前播放后端无法正确显示此杜比视界视频',
-        generation,
-      );
-    }
-    final code = _nativeLoad?.state.errorCode;
-    return code == null
-        ? null
-        : PlayerFailure(
-            // A filter/VO can fail before video readiness confirms its output.
-            _requiresVideoColorMapping
-                ? PlayerFailureKind.unsupportedVideoColor
-                : _networkOpenError && _snapshot.phase == PlaybackPhase.opening
-                ? PlayerFailureKind.networkOpen
-                : PlayerFailureKind.nativePlayback,
-            'Native source loading terminated with an error.',
-            generation,
-          );
-  }
+  PlayerFailure? _loadFailure(int generation) => _nativeLoad?.state.loadFailure(
+    generation,
+    networkOpenError:
+        _networkOpenError && _snapshot.phase == PlaybackPhase.opening,
+    mappingVideoColor: _requiresVideoColorMapping,
+  );
 
   @override
   Future<PreparedTracks> prepare(
@@ -832,9 +801,6 @@ final class MediaKitBackend
               onAndroidDolbyVision: _videoOutput.enableAndroidGpuNext,
               codecHint: video.codec,
             );
-        await operation.wait(
-          _videoOutput.prepareAndroidSurface(player.getProperty),
-        );
       } on Object {
         throw PlayerFailure(
           PlayerFailureKind.unsupportedVideoColor,
@@ -842,13 +808,9 @@ final class MediaKitBackend
           generation,
         );
       }
-      if (_requiresVideoColorMapping) {
-        _colorDeadline = Timer(const Duration(seconds: 6), () {
-          if (generation == _generation && !_disposed) {
-            _nativeLoad?.state.failPreparation();
-          }
-        });
-      }
+      await operation.wait(
+        _videoOutput.prepareAndroidSurface(player.getProperty),
+      );
     }
 
     if (options.startPosition > Duration.zero) {
@@ -949,6 +911,10 @@ final class MediaKitBackend
     }
 
     if (_requiresVideoColorMapping) {
+      // Decode and track restart use the shared deadline. Only time spent
+      // waiting for a decoded frame's color conversion counts against this cap.
+      const colorBudget = Duration(seconds: 6);
+      final remaining = _remaining(watch, openBudget);
       await _waitReady(
         player,
         generation,
@@ -957,8 +923,9 @@ final class MediaKitBackend
           load.state.videoOutputMatrix,
         ),
         const [],
-        _remaining(watch, openBudget),
+        remaining < colorBudget ? remaining : colorBudget,
         'Video color conversion did not become ready.',
+        timeoutKind: PlayerFailureKind.unsupportedVideoColor,
       );
     }
     final profile = player.getProperty(
@@ -981,7 +948,6 @@ final class MediaKitBackend
       );
     }
 
-    _colorDeadline?.cancel();
     _videoOutput.identifyHdrSource(hinted: _hdrHint);
     _videoOutput.confirmSourceFrame(
       appleTextureMapped: _requiresVideoColorMapping,
@@ -1431,7 +1397,6 @@ final class MediaKitBackend
     _preparation?.cancel();
     _generationChanges.add(_generation);
     _audioGain?.cancel();
-    _colorDeadline?.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
@@ -1453,7 +1418,6 @@ final class MediaKitBackend
     _bufferDiagnostics = null;
     interrupt();
     _disposed = true;
-    _colorDeadline?.cancel();
     await _videoOutput.retireHdr();
     _videoOutput.clearPlayer();
     final creating = _creating;

@@ -304,9 +304,14 @@ final class PlayerCapabilities {
   const PlayerCapabilities({
     required this.externalAudio,
     required this.externalAudioHeaders,
+    this.canReuseBackend = false,
   });
   final bool externalAudio;
   final bool externalAudioHeaders;
+
+  /// A paused source can be replaced directly by open(). The engine checks
+  /// compatibility with the new tracks before retaining any native resources.
+  final bool canReuseBackend;
 }
 
 abstract interface class PlayerEngine {

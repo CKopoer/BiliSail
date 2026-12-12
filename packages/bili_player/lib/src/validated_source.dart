@@ -58,7 +58,9 @@ final class ValidatedSource {
       ProgressiveSource(:final media, :final isAudioOnly, :final isLive) => (
         media,
         null,
-        false,
+        // A combined download or HDR video cannot become an audio-only
+        // success when the platform skips an unsupported video track.
+        !isAudioOnly && (media.embeddedAudioCodec != null || media.isHdr),
         isAudioOnly,
         false,
         isLive,
