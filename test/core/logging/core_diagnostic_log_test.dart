@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bilisail/core/logging/core_diagnostic_log.dart';
+import 'package:bilisail/core/input/shortcut_dispatcher.dart';
 import 'package:bilisail/core/logging/diagnostic_log_writer.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
@@ -17,6 +18,48 @@ void main() {
   tearDown(() async {
     await directory.delete(recursive: true);
   });
+
+  test(
+    'TV diagnostics allow only known ABI values and bounded input categories',
+    () async {
+      final log = CoreDiagnosticLog(directory);
+      for (var i = 0; i < 20; i++) {
+        log.interfaceProfile(
+          origin: InterfaceOrigin.automatic,
+          television: true,
+          economy: true,
+          memoryPressure: false,
+          api: 28,
+          lowRam: true,
+          abis: ['armeabi-v7a', 'https://fixture.invalid/?SECRET', 'arm64-v8a'],
+        );
+        log.televisionInput(
+          InputRegion.modal,
+          DispatchReason.televisionDirection,
+          false,
+        );
+      }
+      await log.close();
+      final file = await directory
+          .list()
+          .where((entry) => entry is File)
+          .cast<File>()
+          .single;
+      final lines = await file.readAsLines();
+      expect(lines, hasLength(2));
+      expect(lines.join(), isNot(contains('SECRET')));
+      final profile = jsonDecode(lines.first) as Map<String, Object?>;
+      expect(profile['abis'], 'armeabi-v7a,arm64-v8a');
+      expect(profile['origin'], 'automatic');
+      final input = jsonDecode(lines.last) as Map<String, Object?>;
+      expect(input['region'], 'modal');
+      expect(input['layer'], 'local');
+      expect(
+        input.keys,
+        unorderedEquals(['time', 'event', 'region', 'reason', 'layer']),
+      );
+    },
+  );
 
   test(
     'core errors retain categories and safe locations, never raw secrets',

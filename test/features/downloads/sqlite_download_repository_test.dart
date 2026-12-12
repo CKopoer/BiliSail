@@ -302,6 +302,70 @@ void main() {
     },
   );
 
+  test('economy admission throttles new downloads without pausing running work or overwriting settings', () async {
+    final gate = Completer<void>();
+    final first = Completer<void>();
+    final second = Completer<void>();
+    streamVideo = (response) async {
+      if (!first.isCompleted) {
+        first.complete();
+      } else if (!second.isCompleted) {
+        second.complete();
+      }
+      await gate.future;
+      response.add(media);
+    };
+    final items = [
+      for (var i = 1; i <= 3; i++)
+        DownloadItem(
+          video: item.video,
+          part: VideoPart(
+            cid: '$i',
+            page: i,
+            title: 'P$i',
+            duration: item.part.duration,
+          ),
+        ),
+    ];
+    repository.setEconomyMode(true);
+    final finished = repository.changes.firstWhere(
+      (state) =>
+          state.tasks.length == items.length &&
+          state.tasks.every((task) => task.status == DownloadStatus.completed),
+    );
+    try {
+      await repository.enqueue(items, const DownloadSelection());
+      await first.future.timeout(const Duration(seconds: 5));
+      expect(
+        repository.current.tasks.where(
+          (t) => t.status == DownloadStatus.queued,
+        ),
+        hasLength(2),
+      );
+      expect(repository.current.preferences.concurrency, 2);
+      repository.setEconomyMode(false);
+      await second.future.timeout(const Duration(seconds: 5));
+      repository.setEconomyMode(true);
+      expect(
+        repository.current.tasks.where(
+          (t) => t.status == DownloadStatus.queued,
+        ),
+        hasLength(1),
+      );
+      expect(
+        repository.current.tasks.where(
+          (t) => t.status == DownloadStatus.paused,
+        ),
+        isEmpty,
+      );
+    } finally {
+      gate.complete();
+    }
+    final completed = await finished.timeout(const Duration(seconds: 8));
+    expect(completed.preferences.concurrency, 2);
+    expect(videoRequests, 3);
+  });
+
   test('snapshots keep creation order through transfers and removal', () async {
     await repository.close();
     await db.close();

@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/platform/android_device.dart';
+import '../core/logging/core_diagnostic_log.dart';
+import '../core/presentation/app_image_provider.dart';
 import '../core/presentation/television_focus_outline.dart';
 import '../core/presentation/television_scope.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../shared/ui/app_dialog.dart';
 import '../shared/ui/app_notice.dart';
+import '../shared/ui/app_network_image.dart';
 
 enum AndroidLayout { standard, television, ask }
 
@@ -31,6 +34,8 @@ class AndroidInterfaceHost extends StatefulWidget {
   const AndroidInterfaceHost({
     super.key,
     required this.device,
+    this.diagnostics,
+    this.onEconomyChanged,
     this.ready = true,
     required this.navigatorKey,
     required this.settings,
@@ -40,6 +45,8 @@ class AndroidInterfaceHost extends StatefulWidget {
   });
 
   final ValueListenable<AndroidCapabilities?>? device;
+  final CoreDiagnosticLog? diagnostics;
+  final ValueChanged<bool>? onEconomyChanged;
   final bool ready;
   final GlobalKey<NavigatorState> navigatorKey;
   final AppSettings settings;
@@ -51,7 +58,59 @@ class AndroidInterfaceHost extends StatefulWidget {
   State<AndroidInterfaceHost> createState() => _AndroidInterfaceHostState();
 }
 
-class _AndroidInterfaceHostState extends State<AndroidInterfaceHost> {
+class _AndroidInterfaceHostState extends State<AndroidInterfaceHost>
+    with WidgetsBindingObserver {
+  AppImageCache? _images;
+  bool _economy = false;
+  Timer? _pressure;
+  int _revision = 0;
+
+  @override
+  void didHaveMemoryPressure() {
+    if (widget.device == null || _layout != AndroidLayout.television) return;
+    _images?.trimInactiveImages();
+    _pressure?.cancel();
+    // Keep the response local to this session and avoid repeated mode changes
+    // during a burst of platform memory pressure notifications.
+    _pressure = Timer(const Duration(minutes: 2), () {
+      if (mounted) setState(() => _pressure = null);
+    });
+    setState(() {});
+  }
+
+  void _updateResources(bool television, bool economy) {
+    final cache = AppImageCacheScope.maybeOf(context);
+    final revision = ++_revision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || revision != _revision) return;
+      if (!identical(cache, _images)) {
+        _images?.setDisplayBudget(television: false, economy: false);
+        _images = cache;
+      }
+      cache?.setDisplayBudget(television: television, economy: economy);
+      if (_economy != economy) {
+        _economy = economy;
+        widget.onEconomyChanged?.call(economy);
+      }
+      final profile = widget.device?.value;
+      if (widget.device == null) return;
+      widget.diagnostics?.interfaceProfile(
+        origin: _preview != null
+            ? InterfaceOrigin.preview
+            : widget.settings.androidInterfaceMode ==
+                  AndroidInterfaceMode.automatic
+            ? InterfaceOrigin.automatic
+            : InterfaceOrigin.manual,
+        television: television,
+        economy: economy,
+        memoryPressure: television && _pressure != null,
+        api: profile?.api,
+        abis: profile?.abis ?? const [],
+        lowRam: profile?.lowRam,
+      );
+    });
+  }
+
   AndroidInterfaceMode? _preview;
   bool _choosing = false;
   bool _offered = false;
@@ -64,12 +123,17 @@ class _AndroidInterfaceHostState extends State<AndroidInterfaceHost> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.device?.addListener(_changed);
   }
 
   @override
   void didUpdateWidget(AndroidInterfaceHost oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_economy && widget.onEconomyChanged != oldWidget.onEconomyChanged) {
+      oldWidget.onEconomyChanged?.call(false);
+      _economy = false;
+    }
     if (widget.device != oldWidget.device) {
       oldWidget.device?.removeListener(_changed);
       widget.device?.addListener(_changed);
@@ -78,6 +142,10 @@ class _AndroidInterfaceHostState extends State<AndroidInterfaceHost> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pressure?.cancel();
+    _images?.setDisplayBudget(television: false, economy: false);
+    if (_economy) widget.onEconomyChanged?.call(false);
     widget.device?.removeListener(_changed);
     super.dispose();
   }
@@ -190,7 +258,10 @@ class _AndroidInterfaceHostState extends State<AndroidInterfaceHost> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.device == null) return widget.child;
+    if (widget.device == null) {
+      if (_images != null || _economy) _updateResources(false, false);
+      return widget.child;
+    }
     final layout = _layout;
     final television = layout == AndroidLayout.television;
     // A TV running the ordinary layout still needs a way out when the
@@ -208,17 +279,23 @@ class _AndroidInterfaceHostState extends State<AndroidInterfaceHost> {
         if (mounted && _layout == AndroidLayout.ask) _offer();
       });
     }
-    final economy = switch (widget.settings.tvResourceMode) {
-      TvResourceMode.automatic => widget.device?.value?.lowRam ?? false,
-      TvResourceMode.standard => false,
-      TvResourceMode.economy => true,
-    };
+    final economy =
+        television &&
+        switch (widget.settings.tvResourceMode) {
+          TvResourceMode.automatic =>
+            profile?.lowRam == true || _pressure != null,
+          TvResourceMode.standard => false,
+          TvResourceMode.economy => true,
+        };
+    _updateResources(television, economy);
     return TelevisionScope(
+      diagnostics: widget.diagnostics,
       enabled: television,
       showModeShortcut: showModeShortcut,
+      abis: profile?.abis ?? const [],
       televisionDisplay:
           profile != null && (profile.television || profile.leanback),
-      economy: television && economy,
+      economy: economy,
       safeInsetPercent: widget.settings.tvSafeInsetPercent,
       chooseMode: _choose,
       offerMode: television ? null : _offer,

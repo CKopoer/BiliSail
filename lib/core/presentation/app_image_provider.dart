@@ -24,9 +24,36 @@ final class AppImageCache extends ChangeNotifier {
   final ImageCache decoded;
   final Map<AppImageProvider, _ImageDemand> _demands = {};
   final _viewerPreviews = <Uri, CachedImagePreview>{};
-  static const _viewerPreviewBudget = 8 * 1024 * 1024;
+  int _viewerPreviewBudget = 8 * 1024 * 1024;
   int _viewerPreviewBytes = 0;
   bool get enabled => bytes.enabled;
+
+  void setDisplayBudget({required bool television, required bool economy}) {
+    const mib = 1024 * 1024;
+    final limited = television && economy;
+    final target = !television
+        ? 64
+        : limited
+        ? 16
+        : 32;
+    if (decoded.maximumSizeBytes == target * mib) return;
+    decoded.maximumSize = !television
+        ? 256
+        : limited
+        ? 96
+        : 160;
+    decoded.maximumSizeBytes = target * mib;
+    _viewerPreviewBudget = (limited ? 2 : 8) * mib;
+    if (_viewerPreviewBytes > _viewerPreviewBudget) _clearPreviews();
+  }
+
+  void trimInactiveImages() {
+    _clearPreviews();
+    // Evict LRU entries only. Live image streams and current requests remain.
+    final limit = decoded.maximumSizeBytes;
+    decoded.maximumSizeBytes = 1;
+    decoded.maximumSizeBytes = limit;
+  }
 
   static Uri _https(Uri uri) =>
       uri.scheme == 'http' ? uri.replace(scheme: 'https') : uri;

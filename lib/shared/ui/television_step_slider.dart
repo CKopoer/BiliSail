@@ -18,15 +18,21 @@ class TelevisionStepSlider extends StatelessWidget {
     required this.save,
     this.fractionDigits = 0,
     this.autofocus = false,
+    this.suffix = '',
+    this.zeroLabel,
   }) : assert(divisions > 0 && max > min);
 
-  final String label;
+  final String label, suffix;
+  final String? zeroLabel;
   final double value, min, max;
   final int divisions, fractionDigits;
   final ValueChanged<double> save;
   final bool autofocus;
 
-  String _format(double value) => value.toStringAsFixed(fractionDigits);
+  String _format(double value) {
+    if (value == 0 && zeroLabel != null) return '0（$zeroLabel）';
+    return '${value.toStringAsFixed(fractionDigits)}$suffix';
+  }
 
   Future<void> _edit(BuildContext context) async {
     final step = (max - min) / divisions;

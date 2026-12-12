@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_dialog.dart';
+import '../../core/presentation/television_scope.dart';
+import 'television_text_field.dart';
 import '../../features/settings/application/system_fonts_controller.dart';
 
 final class SystemFontPicker extends ConsumerWidget {
@@ -43,6 +45,13 @@ final class _SystemFontDialog extends ConsumerStatefulWidget {
 
 final class _SystemFontDialogState extends ConsumerState<_SystemFontDialog> {
   String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -52,13 +61,23 @@ final class _SystemFontDialogState extends ConsumerState<_SystemFontDialog> {
       height: 440,
       child: Column(
         children: [
-          TextField(
-            decoration: const InputDecoration(
-              labelText: '搜索字体',
-              prefixIcon: Icon(Icons.search),
+          if (TelevisionScope.active(context))
+            TelevisionTextField(
+              controller: _search,
+              label: '搜索字体',
+              autofocus: true,
+              onChanged: (value) =>
+                  setState(() => _query = value.toLowerCase()),
+            )
+          else
+            TextField(
+              decoration: const InputDecoration(
+                labelText: '搜索字体',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onChanged: (value) =>
+                  setState(() => _query = value.toLowerCase()),
             ),
-            onChanged: (value) => setState(() => _query = value.toLowerCase()),
-          ),
           const SizedBox(height: 12),
           Expanded(
             child: ref

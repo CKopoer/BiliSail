@@ -551,6 +551,8 @@ class _BiliAppState extends ConsumerState<BiliApp> {
         scrollBehavior: const SmoothScrollBehavior(),
         builder: (context, child) => AndroidInterfaceHost(
           device: widget.dependencies.androidDevice,
+          diagnostics: widget.dependencies.coreLog,
+          onEconomyChanged: widget.dependencies.downloads.setEconomyMode,
           ready: loaded.hasValue,
           settings: settings,
           navigatorKey: _router.routerDelegate.navigatorKey,

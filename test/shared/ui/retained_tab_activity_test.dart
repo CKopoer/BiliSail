@@ -1,9 +1,54 @@
 import 'package:bilisail/core/presentation/workspace_activity.dart';
+import 'package:bilisail/core/presentation/television_scope.dart';
 import 'package:bilisail/shared/ui/retained_tab_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'TV economy disables speculative construction but retains visited tabs',
+    (tester) async {
+      final visited = <int>{};
+      Widget app(int selected) => MaterialApp(
+        home: TelevisionScope(
+          enabled: true,
+          economy: true,
+          safeInsetPercent: 0,
+          chooseMode: null,
+          offerMode: null,
+          child: Scaffold(
+            body: RetainedTabView<int>(
+              tabs: const [0, 1],
+              value: selected,
+              onChanged: (_) {},
+              preloadPages: true,
+              pageBuilder: (context, tab, active) {
+                visited.add(tab);
+                return TextField(key: ValueKey(tab));
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(app(0));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '保留内容');
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(PageView)),
+      );
+      await gesture.moveBy(const Offset(-100, 0));
+      await tester.pump();
+      expect(visited, {0});
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(1));
+      await tester.pumpAndSettle();
+      expect(visited, {0, 1});
+      await tester.pumpWidget(app(0));
+      await tester.pumpAndSettle();
+      expect(find.text('保留内容'), findsOneWidget);
+    },
+  );
   testWidgets('activity gates a retained page without rebuilding its content', (
     tester,
   ) async {

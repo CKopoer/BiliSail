@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../support/television_test_host.dart';
+
+import 'package:flutter/services.dart';
+
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/domain/app_failure.dart';
@@ -113,6 +117,32 @@ Widget _app(
 }
 
 void main() {
+  testWidgets(
+    'TV long release notes scroll from the remote without opening a link',
+    (tester) async {
+      final repo = _UpdateRepository()
+        ..release = _release('0.2.0', notes: '更新说明\n\n' * 80);
+      final opened = <Uri>[];
+      await tester.pumpWidget(
+        withTelevisionScope(_app(repo, _CheckStore(), opened), enabled: true),
+      );
+      await tester.pumpAndSettle();
+      final url = find.text(repo.release!.url.toString());
+      final scroll = Scrollable.of(tester.element(url)).position;
+      expect(scroll.pixels, 0);
+      await pressRemote(tester, LogicalKeyboardKey.arrowLeft);
+      await pressRemote(tester, LogicalKeyboardKey.arrowLeft);
+      await pressRemote(tester);
+      expect(scroll.pixels, greaterThan(0));
+      await pressRemote(tester, LogicalKeyboardKey.arrowLeft);
+      await pressRemote(tester);
+      expect(scroll.pixels, 0);
+      await remoteBack(tester);
+      expect(opened, isEmpty);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
   for (final failSave in [false, true]) {
     testWidgets(
       'prerelease switch controls the next check and rolls back failed saves: $failSave',

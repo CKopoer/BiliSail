@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../settings/domain/app_settings.dart';
 import '../application/live_controller.dart';
 import '../domain/live_chat_repository.dart';
@@ -52,12 +53,19 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
   StreamSubscription<List<LiveChatMessage>>? _messages;
   LiveController? _liveController;
   bool _foreground = true;
+  bool _economy = false;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
     _danmaku = LiveDanmakuController(monotonicNow: () => _clock.elapsed);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _economy = TelevisionScope.maybeOf(context)?.economy == true;
     _configure();
   }
 
@@ -69,7 +77,11 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
     lineSpacing: widget.settings.danmakuLineSpacing,
     offset: widget.settings.danmakuOffset,
     mergeDuplicates: widget.settings.danmakuMergeDuplicates,
-    maxOnScreen: widget.settings.danmakuMaxOnScreen,
+    maxOnScreen: _economy
+        ? TelevisionScope.economyDanmakuLimit(
+            widget.settings.danmakuMaxOnScreen,
+          )
+        : widget.settings.danmakuMaxOnScreen,
     textStyle: DanmakuTextStyle(
       fontFamily: widget.settings.danmakuFontFamily,
       bold: widget.settings.danmakuBold,

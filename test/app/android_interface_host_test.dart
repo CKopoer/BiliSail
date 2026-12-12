@@ -4,6 +4,9 @@ import 'package:bilisail/core/input/shortcut_dispatcher.dart';
 import 'package:bilisail/core/platform/android_device.dart';
 import 'package:bilisail/core/presentation/app_input_host.dart';
 import 'package:bilisail/core/presentation/television_scope.dart';
+import 'package:bilisail/core/presentation/app_image_provider.dart';
+import 'package:bilisail/core/storage/image_byte_cache.dart';
+import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
@@ -19,16 +22,72 @@ AndroidCapabilities _device({
   bool television = false,
   bool touchscreen = true,
   bool lowRam = false,
+  List<String> abis = const ['arm64-v8a'],
 }) => (
   leanback: leanback,
   television: television,
   touchscreen: touchscreen,
   lowRam: lowRam,
   api: 31,
-  abis: const ['arm64-v8a'],
+  abis: abis,
 );
 
 void main() {
+  testWidgets(
+    'automatic TV memory pressure trims temporarily, respects manual mode and restores ordinary budgets',
+    (tester) async {
+      final app = _Fixture(tester);
+      addTearDown(app.dispose);
+      app.device.value = _device(television: true);
+      final cache = AppImageCache(
+        ImageByteCache(directory: () => throw StateError('No disk access')),
+      );
+      await tester.pumpWidget(
+        AppImageCacheScope(cache: cache, child: app.build(true, false)),
+      );
+      await tester.pumpAndSettle();
+      final workspace = tester.state(find.byType(Scaffold));
+      const mib = 1024 * 1024;
+      expect(cache.decoded.maximumSizeBytes, 32 * mib);
+      expect(app.scope.economy, isFalse);
+      tester.binding.handleMemoryPressure();
+      await tester.pumpAndSettle();
+      expect(app.scope.economy, isTrue);
+      expect(cache.decoded.maximumSizeBytes, 16 * mib);
+      expect(app.scope.danmakuLimit(0), 30);
+      expect(app.scope.danmakuLimit(20), 20);
+      expect(app.scope.danmakuLimit(100), 30);
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pumpAndSettle();
+      expect(app.scope.economy, isFalse);
+      expect(app.scope.danmakuLimit(0), 0);
+      expect(app.budgets, [true, false]);
+      app.device.value = _device(television: true, lowRam: true);
+      await tester.pumpAndSettle();
+      expect(app.scope.economy, isTrue);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold)),
+        listen: false,
+      );
+      await container
+          .read(settingsControllerProvider.notifier)
+          .setTvResourceMode(TvResourceMode.standard);
+      await tester.pumpAndSettle();
+      tester.binding.handleMemoryPressure();
+      await tester.pumpAndSettle();
+      expect(app.scope.economy, isFalse);
+      expect(cache.decoded.maximumSizeBytes, 32 * mib);
+      app.device.value = _device();
+      await tester.pumpAndSettle();
+      expect(cache.decoded.maximumSizeBytes, 64 * mib);
+      expect(cache.decoded.maximumSize, 256);
+      expect(app.budgets, [true, false, true, false]);
+      expect(tester.state(find.byType(Scaffold)), same(workspace));
+      expect(app.saves, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await cache.close();
+    },
+  );
   test(
     'manual layouts override every device signal including missing detection',
     () {
@@ -69,6 +128,16 @@ void main() {
       expect(app.scope.enabled, isTrue);
       expect(app.scope.economy, isTrue);
       expect(app.scope.safeInsetPercent, 4);
+      expect(app.scope.abis, ['arm64-v8a']);
+      final original = app.scope;
+      app.device.value = _device(
+        leanback: true,
+        lowRam: true,
+        abis: const ['armeabi-v7a'],
+      );
+      await tester.pumpAndSettle();
+      expect(app.scope.abis, ['armeabi-v7a']);
+      expect(app.scope.updateShouldNotify(original), isTrue);
       expect(
         TelevisionScope.safeInsets(tester.element(find.byType(Scaffold))),
         const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
@@ -351,6 +420,7 @@ class _Fixture {
     editorException: (_, _) => false,
   );
   final saves = <AndroidInterfaceMode>[];
+  final budgets = <bool>[];
   bool atRoot = true;
 
   TelevisionScope get scope => tester.widget(find.byType(TelevisionScope));
@@ -366,6 +436,7 @@ class _Fixture {
           navigatorObservers: [routes],
           builder: (context, child) => AndroidInterfaceHost(
             device: device,
+            onEconomyChanged: budgets.add,
             navigatorKey: navigator,
             settings: settings,
             isRoot: () => atRoot && !routes.modal && !routes.presenting,

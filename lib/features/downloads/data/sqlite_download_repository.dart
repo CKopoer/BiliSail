@@ -425,11 +425,21 @@ final class SqliteDownloadRepository implements DownloadRepository {
     ).join();
   }
 
+  bool _economy = false;
+
+  /// Admission only. Existing runs publish or pause through their normal
+  /// lifecycle and the user's concurrency setting stays unchanged.
+  void setEconomyMode(bool enabled) {
+    if (_economy == enabled || _closed || _closing) return;
+    _economy = enabled;
+    if (!enabled) _pump();
+  }
+
   void _pump() {
     if (_suspendPump || _storageFault || _closing || _closed || !_initialized) {
       return;
     }
-    while (_runs.length < _preferences.concurrency) {
+    while (_runs.length < (_economy ? 1 : _preferences.concurrency)) {
       final queued = _tasks.values
           .where(
             (task) =>

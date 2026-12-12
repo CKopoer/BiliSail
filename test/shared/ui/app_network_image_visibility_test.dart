@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:bilisail/core/presentation/app_image_provider.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
+import 'package:bilisail/core/presentation/television_scope.dart';
 import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/shared/ui/app_network_image.dart';
@@ -102,6 +103,51 @@ final class _ManualImageCompleter extends ImageStreamCompleter {
 
 void main() {
   final binding = _CountingImageBinding();
+  testWidgets(
+    'TV economy releases hidden frames and keeps a visible image through pressure',
+    (tester) async {
+      final bytes = await tester.runAsync(_png);
+      if (bytes == null) throw StateError('Missing PNG');
+      final cache = AppImageCache(
+        ImageByteCache(
+          directory: () async => throw const FileSystemException('optional'),
+          loader: (_, _) async => bytes,
+        ),
+      );
+      cache.setDisplayBudget(television: true, economy: true);
+      Widget app(bool active) => _app(
+        cache,
+        TelevisionScope(
+          enabled: true,
+          economy: true,
+          safeInsetPercent: 0,
+          chooseMode: null,
+          offerMode: null,
+          child: WorkspaceActivity(active: active, child: _image(0)),
+        ),
+      );
+      await tester.pumpWidget(app(true));
+      await _until(
+        tester,
+        () => tester
+            .widgetList<RawImage>(find.byType(RawImage))
+            .any((image) => image.image != null),
+      );
+      final activeImage = tester.widget<RawImage>(find.byType(RawImage)).image;
+      cache.trimInactiveImages();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<RawImage>(find.byType(RawImage)).image,
+        same(activeImage),
+      );
+      expect(cache.decoded.maximumSizeBytes, 16 * 1024 * 1024);
+      await tester.pumpWidget(app(false));
+      await tester.pumpAndSettle();
+      expect(find.byType(RawImage), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await cache.close();
+    },
+  );
   testWidgets('unchanged image configuration does not schedule viewport work', (
     tester,
   ) async {

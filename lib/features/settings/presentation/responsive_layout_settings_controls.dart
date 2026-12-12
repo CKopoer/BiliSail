@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../shared/ui/television_form_field.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../../domain/responsive_layout_settings.dart';
@@ -201,7 +204,8 @@ class _BreakpointDialogState extends State<_BreakpointDialog> {
               for (var i = 0; i < _controllers.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: TextFormField(
+                  child: adaptiveTextFormField(
+                    context,
                     key: ValueKey('layout-breakpoint-$i'),
                     controller: _controllers[i],
                     enabled: !_saving,

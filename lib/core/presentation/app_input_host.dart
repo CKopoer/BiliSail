@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../input/input_stroke.dart';
 import '../input/shortcut_dispatcher.dart';
+import '../logging/core_diagnostic_log.dart';
 import 'input_scope.dart';
 import 'television_scope.dart';
 import 'window_input_focus.dart';
@@ -620,6 +621,22 @@ class _AppInputHostState<C> extends State<AppInputHost<C>>
       input,
     );
     _traceFocusDecision('dispatch-${result.reason.name}');
+    if (remote != null && event is KeyDownEvent && !event.synthesized) {
+      final region = input.editing
+          ? InputRegion.editor
+          : input.modal
+          ? InputRegion.modal
+          : input.presentation || result.scope == CommandScope.playback
+          ? InputRegion.playback
+          : input.reserveActivation
+          ? InputRegion.control
+          : InputRegion.workspace;
+      _television?.diagnostics?.televisionInput(
+        region,
+        result.reason,
+        result.claimed || !input.layerHasFocus,
+      );
+    }
     return result.claimed || !input.layerHasFocus
         ? KeyEventResult.handled
         : KeyEventResult.ignored;

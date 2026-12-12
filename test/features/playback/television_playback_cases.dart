@@ -101,6 +101,37 @@ void _televisionPlaybackCases() {
     await tester.pump();
   }
 
+  testWidgets('TV economy toggles retain playback ownership and manual pause', (
+    tester,
+  ) async {
+    await mount(tester);
+    await key(tester, select);
+    final child = tester
+        .widget<TelevisionScope>(find.byType(TelevisionScope))
+        .child;
+    final generation = session.sourceGeneration;
+    for (final economy in [true, false, true]) {
+      await tester.pumpWidget(
+        TelevisionScope(
+          enabled: true,
+          economy: economy,
+          safeInsetPercent: 4,
+          chooseMode: null,
+          offerMode: null,
+          child: child,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(engine.currentSnapshot.desiredPlaying, isFalse);
+      expect(session.sourceGeneration, generation);
+      expect(settings.danmakuMaxOnScreen, 0);
+      expect(engine.opens, 1);
+      expect(engine.maxSurfaces, 1);
+      expect(engine.activeSurfaces, 1);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV picture');
+    }
+  });
+
   testWidgets(
     'toggle briefly displays status, Down focuses controls without pausing',
     (tester) async {

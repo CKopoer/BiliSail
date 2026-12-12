@@ -125,6 +125,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   );
   bool _isFeatured = false;
   bool _television = false;
+  bool _economy = false;
   final _fullScreenExitCover = ValueNotifier(false);
   final _panelPicture = PlayerPictureController();
   FeaturedInlinePicture? _featuredInline;
@@ -205,7 +206,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _television = TelevisionScope.active(context);
+    final previousEconomy = _economy;
+    final scope = TelevisionScope.maybeOf(context);
+    _television = scope?.enabled == true;
+    _economy = _television && scope?.economy == true;
     final featured = FeaturedPagingScope.maybeOf(context);
     final isFeatured = featured != null;
     final featuredChanged = isFeatured != _isFeatured;
@@ -235,7 +239,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
     if (active) widget.window.onMiniPlayerRequested = _requestMiniPlayer;
     if (_active == active) {
-      if (active && featuredChanged) _configure();
+      if (active && (featuredChanged || previousEconomy != _economy)) {
+        _configure();
+      }
       if (active &&
           ((linkChanged && _linkPosition != null) || recommendationChanged)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -299,11 +305,22 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     });
   }
 
-  void _configure() => _session.configureSettings(
-    _isFeatured
-        ? widget.settings.copyWith(playbackMode: PlaybackMode.singleLoop)
-        : widget.settings,
-  );
+  void _configure() {
+    final settings = widget.settings;
+    final limit = _economy
+        ? TelevisionScope.economyDanmakuLimit(settings.danmakuMaxOnScreen)
+        : settings.danmakuMaxOnScreen;
+    _session.configureSettings(
+      _isFeatured || limit != settings.danmakuMaxOnScreen
+          ? settings.copyWith(
+              playbackMode: _isFeatured
+                  ? PlaybackMode.singleLoop
+                  : settings.playbackMode,
+              danmakuMaxOnScreen: limit,
+            )
+          : settings,
+    );
+  }
 
   bool _mustPauseInBackground(AppLifecycleState? state) =>
       ((_television && !_session.audioOnly) ||

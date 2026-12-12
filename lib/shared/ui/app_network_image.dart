@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/presentation/app_image_provider.dart';
 import '../../core/presentation/workspace_activity.dart';
+import '../../core/presentation/television_scope.dart';
 import '../../core/storage/image_byte_cache.dart';
 
 final class AppImageCacheScope extends InheritedNotifier<AppImageCache> {
@@ -160,6 +161,7 @@ final class _AppNetworkImageState extends State<AppNetworkImage> {
   StreamSubscription<void>? _capacitySubscription;
   AppImageCache? _waitingCache;
   bool _active = true;
+  bool _economy = false;
   bool _visible = false;
   ImageLoadPriority _priority = ImageLoadPriority.prefetch;
   bool _visibilityChecked = false;
@@ -181,6 +183,9 @@ final class _AppNetworkImageState extends State<AppNetworkImage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final wasActive = _active;
+    final economy = TelevisionScope.maybeOf(context)?.economy == true;
+    if (_economy != economy) _visibilityChecked = false;
+    _economy = economy;
     _active =
         TickerMode.valuesOf(context).enabled &&
         WorkspaceActivity.isVisible(context);
@@ -196,6 +201,10 @@ final class _AppNetworkImageState extends State<AppNetworkImage> {
       _stopWaiting();
       _cancelLoadRetry();
       _source?.releaseDemand();
+      if (_economy) {
+        _hasFrame = false;
+        _releaseSource();
+      }
       _imageVisibilityChecks.pending.remove(this);
     } else if (!wasActive ||
         resized ||
@@ -325,12 +334,12 @@ final class _AppNetworkImageState extends State<AppNetworkImage> {
           // transforming axis-aligned bounds would overestimate rotated images.
           final bounds = MatrixUtils.transformRect(transform, paintBounds);
           final viewportBounds = geometry.bounds(entry.viewport);
-          final viewport = viewportBounds.inflate(160);
+          final viewport = viewportBounds.inflate(_economy ? 80 : 160);
           if (!bounds.overlaps(viewport)) visible = false;
           if (!bounds.overlaps(viewportBounds)) inViewport = false;
           // Keep a ready frame during page swipes, but release it for inner
           // scrolling or outer vertical clipping.
-          if (entry.insidePage
+          if (entry.insidePage || _economy
               ? !bounds.overlaps(viewport)
               : bounds.bottom <= viewport.top ||
                     bounds.top >= viewport.bottom) {

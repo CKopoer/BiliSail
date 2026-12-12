@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/ui/app_dialog.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../application/log_export_controller.dart';
 
@@ -41,6 +42,7 @@ final class LogExportButton extends ConsumerWidget {
                       child: const Text('复制位置'),
                     ),
                     FilledButton(
+                      autofocus: TelevisionScope.active(context),
                       onPressed: () => Navigator.of(context).pop(),
                       child: const Text('完成'),
                     ),

@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
+
+import '../logging/core_diagnostic_log.dart';
 
 /// Effective UI policy. Device identity and persisted preferences stay separate.
 class TelevisionScope extends InheritedWidget {
@@ -11,6 +14,8 @@ class TelevisionScope extends InheritedWidget {
     required this.offerMode,
     this.showModeShortcut = false,
     this.televisionDisplay = false,
+    this.abis = const [],
+    this.diagnostics,
     required super.child,
   });
 
@@ -21,6 +26,15 @@ class TelevisionScope extends InheritedWidget {
   final bool Function()? offerMode;
   final bool showModeShortcut;
   final bool televisionDisplay;
+  final List<String> abis;
+  final CoreDiagnosticLog? diagnostics;
+
+  /// Zero uses the renderer's normal limit. Never persist this temporary cap.
+  int danmakuLimit(int requested) =>
+      enabled && economy ? economyDanmakuLimit(requested) : requested;
+
+  static int economyDanmakuLimit(int requested) =>
+      requested == 0 || requested > 30 ? 30 : requested;
 
   static TelevisionScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TelevisionScope>();
@@ -44,8 +58,10 @@ class TelevisionScope extends InheritedWidget {
       enabled != oldWidget.enabled ||
       safeInsetPercent != oldWidget.safeInsetPercent ||
       economy != oldWidget.economy ||
+      diagnostics != oldWidget.diagnostics ||
       showModeShortcut != oldWidget.showModeShortcut ||
       televisionDisplay != oldWidget.televisionDisplay ||
+      !listEquals(abis, oldWidget.abis) ||
       chooseMode != oldWidget.chooseMode ||
       offerMode != oldWidget.offerMode;
 }

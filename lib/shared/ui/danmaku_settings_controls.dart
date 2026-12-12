@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'system_font_picker.dart';
+import '../../core/presentation/television_scope.dart';
+import 'television_text_field.dart';
+import 'television_step_slider.dart';
 
 import '../../features/settings/domain/app_settings.dart';
 
@@ -138,6 +141,17 @@ final class _DanmakuSettingsControlsState
   @override
   Widget build(BuildContext context) {
     final s = widget.settings;
+    final tv = TelevisionScope.active(context);
+    void removeWord(String word) {
+      _save(
+        (s) => s.copyWith(
+          danmakuBlockedWords: s.danmakuBlockedWords
+              .where((v) => v != word)
+              .toList(),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -218,6 +232,11 @@ final class _DanmakuSettingsControlsState
           suffix: ' 条',
         ),
         const Text('同屏最多 120 条；实际数量还受每秒数量、显示区域和防重叠轨道限制。'),
+        if (TelevisionScope.maybeOf(context) case final scope?
+            when scope.enabled && scope.economy)
+          Text(
+            '节省模式当前同屏上限为 ${scope.danmakuLimit(s.danmakuMaxOnScreen)} 条，保留原有设置。',
+          ),
         _slider(
           '每秒最大数量（0 为不限）',
           'danmaku-density',
@@ -251,25 +270,37 @@ final class _DanmakuSettingsControlsState
         const Text('弹幕偏移（秒）'),
         const Text('正数延后，负数提前；直播仅支持延后', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 6),
-        TextField(
-          key: const ValueKey('danmaku-offset'),
-          controller: _offset,
-          focusNode: _offsetFocus,
-          keyboardType: const TextInputType.numberWithOptions(
-            decimal: true,
-            signed: true,
-          ),
-          onSubmitted: (_) => _setOffset(),
-          decoration: InputDecoration(
-            isDense: true,
-            suffixText: '秒',
-            suffixIcon: IconButton(
-              tooltip: '应用弹幕偏移',
-              onPressed: _setOffset,
-              icon: const Icon(Icons.check),
+        if (tv)
+          TelevisionTextField(
+            key: const ValueKey('danmaku-offset'),
+            controller: _offset,
+            label: '弹幕偏移（秒）',
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            onChanged: (_) => _setOffset(),
+          )
+        else
+          TextField(
+            key: const ValueKey('danmaku-offset'),
+            controller: _offset,
+            focusNode: _offsetFocus,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            onSubmitted: (_) => _setOffset(),
+            decoration: InputDecoration(
+              isDense: true,
+              suffixText: '秒',
+              suffixIcon: IconButton(
+                tooltip: '应用弹幕偏移',
+                onPressed: _setOffset,
+                icon: const Icon(Icons.check),
+              ),
             ),
           ),
-        ),
         Wrap(
           spacing: 8,
           children: [
@@ -329,12 +360,20 @@ final class _DanmakuSettingsControlsState
           (s, v) => s.copyWith(danmakuBottomEnabled: v),
         ),
         const Text('关键词屏蔽（最多 200 项，每项 100 字）'),
-        TextField(
-          key: const ValueKey('danmaku-blocked-word'),
-          controller: _word,
-          maxLength: 100,
-          decoration: const InputDecoration(hintText: '输入要屏蔽的关键词'),
-        ),
+        if (tv)
+          TelevisionTextField(
+            key: const ValueKey('danmaku-blocked-word'),
+            controller: _word,
+            label: '输入要屏蔽的关键词',
+            maxLength: 100,
+          )
+        else
+          TextField(
+            key: const ValueKey('danmaku-blocked-word'),
+            controller: _word,
+            maxLength: 100,
+            decoration: const InputDecoration(hintText: '输入要屏蔽的关键词'),
+          ),
         TextButton.icon(
           icon: const Icon(Icons.add),
           label: const Text('添加关键词'),
@@ -354,16 +393,14 @@ final class _DanmakuSettingsControlsState
           runSpacing: 6,
           children: [
             for (final word in s.danmakuBlockedWords)
-              InputChip(
-                label: Text(word),
-                onDeleted: () => _save(
-                  (s) => s.copyWith(
-                    danmakuBlockedWords: s.danmakuBlockedWords
-                        .where((v) => v != word)
-                        .toList(),
-                  ),
-                ),
-              ),
+              if (tv)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.close),
+                  label: Text('取消屏蔽 $word'),
+                  onPressed: () => removeWord(word),
+                )
+              else
+                InputChip(label: Text(word), onDeleted: () => removeWord(word)),
           ],
         ),
         if (_error != null)
@@ -400,6 +437,18 @@ final class _DanmakuSliderState extends State<_DanmakuSlider> {
   @override
   Widget build(BuildContext context) {
     final value = (_draft ?? widget.value).clamp(widget.min, widget.max);
+    if (TelevisionScope.active(context)) {
+      return TelevisionStepSlider(
+        label: widget.title,
+        suffix: widget.suffix,
+        value: value,
+        min: widget.min,
+        max: widget.max,
+        divisions: widget.divisions ?? ((widget.max - widget.min) * 20).round(),
+        fractionDigits: widget.max > 3 ? 0 : 2,
+        save: widget.save,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

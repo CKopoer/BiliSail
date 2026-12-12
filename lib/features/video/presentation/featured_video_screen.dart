@@ -11,6 +11,7 @@ import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/input_scope.dart';
 import '../../../core/presentation/television_playback_scope.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/motion_preferences.dart';
@@ -99,6 +100,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   bool _appVisible = true;
   bool _routeCurrent = true;
   bool _television = false;
+  bool _economy = false;
 
   @override
   void initState() {
@@ -128,7 +130,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   }
 
   void _nominate(VideoSummary selected, int index) {
-    if (_preparingSession == null) return;
+    if (_preparingSession == null || _economy) return;
     final candidate =
         feed.at(index + _direction) ?? feed.at(index - _direction);
     _preparingSession?.setFeaturedNeighbor(this, (
@@ -156,7 +158,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
 
   void _syncSwipePreview({bool updateClip = false}) {
     final session = _preparingSession;
-    if (!_canPage || session == null || !pages.hasClients) return;
+    if (_economy || !_canPage || session == null || !pages.hasClients) return;
     final page = pages.page;
     if (page == null) return;
     final offset = page - feed.selected;
@@ -219,6 +221,12 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _television = TelevisionPlaybackScope.maybeOf(context) != null;
+    final economy = TelevisionScope.maybeOf(context)?.economy == true;
+    if (!_economy && economy) {
+      _clearSwipePreview();
+      _preparingSession?.leaveFeatured(this);
+    }
+    _economy = economy;
     active =
         WorkspaceActivity.isActive(context) &&
         WorkspaceMediaPermission.isAllowed(context);
@@ -451,8 +459,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       watchFeaturedVideoPreparation(
         ref,
         current: current,
-        previous: feed.at(feed.selected - 1),
-        next: feed.at(feed.selected + 1),
+        previous: _economy ? null : feed.at(feed.selected - 1),
+        next: _economy ? null : feed.at(feed.selected + 1),
         hasReusableMedia: _preparingSession?.hasFeaturedVisit,
       );
       if (current != null && detail?.value != null) {
@@ -528,7 +536,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                           pageSnapping: false,
                           // Keep one viewport on either side so a prepared
                           // texture is attached before the first drag frame.
-                          allowImplicitScrolling: _canPage,
+                          allowImplicitScrolling: !_economy && _canPage,
                           physics: _canPage
                               ? _FeaturedScrollPhysics(
                                   feed.first,

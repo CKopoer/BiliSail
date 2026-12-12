@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../core/presentation/workspace_activity.dart';
+import '../../core/presentation/television_scope.dart';
 import 'app_network_image.dart';
 import 'state_view.dart';
 import 'tab_paging_motion.dart';
@@ -121,7 +122,7 @@ final class _RetainedTabViewState<T extends Object>
   bool _dragging = false;
   bool _active = true;
   int _generation = 0;
-  (RetainedTabView<T>, ScrollBehavior, PageStorageBucket, Object)?
+  (RetainedTabView<T>, ScrollBehavior, PageStorageBucket, Object, bool)?
   _pagesConfiguration;
   List<Widget> _pages = const [];
 
@@ -288,7 +289,16 @@ final class _RetainedTabViewState<T extends Object>
       return element.widget is! PageStorage;
     });
     final scrollBehavior = ScrollConfiguration.of(context);
-    final configuration = (widget, scrollBehavior, pageStorage, storageScope);
+    final preload =
+        widget.preloadPages &&
+        TelevisionScope.maybeOf(context)?.economy != true;
+    final configuration = (
+      widget,
+      scrollBehavior,
+      pageStorage,
+      storageScope,
+      preload,
+    );
     if (_pagesConfiguration != configuration) {
       _pagesConfiguration = configuration;
       // Activity changes only gate input and visibility. Reuse the children so
@@ -305,7 +315,7 @@ final class _RetainedTabViewState<T extends Object>
               tab: tab,
               selection: _selection,
               pageBuilder: widget.pageBuilder,
-              preload: widget.preloadPages,
+              preload: preload,
               scrollBehavior: scrollBehavior,
             ),
           ),

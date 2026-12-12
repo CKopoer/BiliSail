@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/app_failure.dart';
+import '../input/shortcut_dispatcher.dart';
 import 'diagnostic_log_writer.dart';
 
 enum CoreDiagnosticEvent {
@@ -25,6 +26,10 @@ enum CoreDiagnosticEvent {
 
 enum CoreDiagnosticOutcome { success, cancelled, failed }
 
+enum InterfaceOrigin { automatic, manual, preview }
+
+enum InputRegion { editor, modal, playback, control, workspace }
+
 /// No exception messages, URLs, headers, user content or account identifiers.
 final class CoreDiagnosticLog {
   CoreDiagnosticLog(Directory directory, {int maxBytes = 256 * 1024})
@@ -35,6 +40,70 @@ final class CoreDiagnosticLog {
       );
 
   final DiagnosticLogWriter _writer;
+  Object? _lastProfile;
+  Object? _lastInput;
+  final _inputInterval = Stopwatch();
+
+  void interfaceProfile({
+    required InterfaceOrigin origin,
+    required bool television,
+    required bool economy,
+    required bool memoryPressure,
+    required int? api,
+    required bool? lowRam,
+    required Iterable<String> abis,
+  }) {
+    const supported = {'armeabi-v7a', 'arm64-v8a', 'x86_64', 'x86'};
+    final abi = abis.where(supported.contains).toSet().join(',');
+    final profile = (
+      origin,
+      television,
+      economy,
+      memoryPressure,
+      api,
+      lowRam,
+      abi,
+    );
+    if (profile == _lastProfile) return;
+    _lastProfile = profile;
+    _writer.record({
+      'time': DateTime.now().toUtc().toIso8601String(),
+      'event': 'androidInterface',
+      'origin': origin.name,
+      'television': television,
+      'economy': economy,
+      'memoryPressure': memoryPressure,
+      'api': ?api,
+      'lowRam': ?lowRam,
+      if (abi.isNotEmpty) 'abis': abi,
+    });
+  }
+
+  // Never capture the key, command, focus label, route name or form contents.
+  void televisionInput(
+    InputRegion region,
+    DispatchReason reason,
+    bool claimed,
+  ) {
+    final sample = (region, reason, claimed);
+    if (sample == _lastInput ||
+        (_inputInterval.isRunning &&
+            _inputInterval.elapsedMilliseconds < 250)) {
+      return;
+    }
+    _inputInterval
+      ..reset()
+      ..start();
+    _lastInput = sample;
+    _writer.record({
+      'time': DateTime.now().toUtc().toIso8601String(),
+      'event': 'televisionInput',
+      'region': region.name,
+      'reason': reason.name,
+      'layer': claimed ? 'dispatcher' : 'local',
+    }, lowPriority: true);
+  }
+
   Directory get directory => _writer.directory;
 
   static Future<CoreDiagnosticLog?> create() async {
