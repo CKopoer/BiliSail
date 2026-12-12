@@ -15,6 +15,7 @@ import 'dart:io';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:bili_player/bili_player.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
@@ -300,8 +301,15 @@ class AppDependencies {
     );
     final sponsorTransport = DioApiTransport();
     final playbackLog = await PlaybackDiagnosticLog.create();
+    final device = Platform.isAndroid ? AndroidDevice() : null;
+    await device?.initialize();
+    final profile = device?.value;
     final settings = SqliteSettingsRepository(
       database,
+      defaultOrientation: orientationForPlatform(
+        defaultTargetPlatform,
+        television: profile != null && (profile.leanback || profile.television),
+      ),
       defaultNavigationMode: defaultWorkspaceNavigationMode,
       defaultRecommendationSource: defaultRecommendationSource,
       defaultShortcuts: defaultShortcuts,
@@ -514,8 +522,6 @@ class AppDependencies {
         unawaited(downloads.sessionChanged().catchError((Object _) {}));
       }
     });
-    final device = Platform.isAndroid ? AndroidDevice() : null;
-    await device?.initialize();
     dependencies = AppDependencies._(
       database,
       requests,

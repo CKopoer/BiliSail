@@ -365,9 +365,14 @@ final class _SettingsCategoryPageState
                             AppOrientationPreference.portrait: '竖屏',
                             AppOrientationPreference.landscape: '横屏',
                           }, controller.setOrientation),
-                          const Text(
-                            '自动：窄屏移动设备浏览时保持竖屏，其他设备按系统方向或窗口尺寸自适应；竖屏或横屏：固定普通页面方向。播放全屏始终按视频方向自动选择。',
-                            style: TextStyle(fontSize: 12),
+                          Text(
+                            TelevisionScope.maybeOf(context)
+                                            ?.televisionDisplay ==
+                                        true ||
+                                    TelevisionScope.active(context)
+                                ? '电视设备默认横屏。选择自动时跟随系统方向，播放全屏按视频方向自动选择。'
+                                : '自动：窄屏移动设备浏览时保持竖屏，其他设备按系统方向或窗口尺寸自适应；竖屏或横屏：固定普通页面方向。播放全屏始终按视频方向自动选择。',
+                            style: const TextStyle(fontSize: 12),
                           ),
                           _choices('页面导航模式', s.navigationMode, const {
                             WorkspaceNavigationMode.singlePage: '单标签页',

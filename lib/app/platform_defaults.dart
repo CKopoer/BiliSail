@@ -5,6 +5,13 @@ import '../domain/responsive_layout_settings.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../features/settings/domain/shortcut_settings.dart';
 
+AppOrientationPreference orientationForPlatform(
+  TargetPlatform platform, {
+  required bool television,
+}) => platform == TargetPlatform.android && television
+    ? AppOrientationPreference.landscape
+    : AppOrientationPreference.automatic;
+
 ShortcutSettings shortcutSettingsForPlatform(TargetPlatform platform) =>
     ShortcutSettings.defaults(
       useAppleDefaults:

@@ -565,18 +565,11 @@ class _BiliAppState extends ConsumerState<BiliApp> {
             builder: (context) {
               final scope = TelevisionScope.maybeOf(context);
               final television = scope?.enabled ?? false;
-              // A 1080p TV can report a 540 dp short side. The phone
-              // portrait heuristic would letterbox the recovery dialog.
-              final landscape =
-                  television ||
-                  (scope?.televisionDisplay == true &&
-                      settings.orientation ==
-                          AppOrientationPreference.automatic);
               return WindowOrientationHost(
                 window: widget.dependencies.window,
-                orientation: landscape
-                    ? AppOrientationPreference.landscape
-                    : settings.orientation,
+                orientation: settings.orientation,
+                compactPortrait:
+                    !television && scope?.televisionDisplay != true,
                 child: VideoCompositionScope(
                   adapter: widget.videoComposition,
                   child: SmoothScrollScope(

@@ -507,6 +507,7 @@ class WindowService {
   Future<void> updateDisplaySize(
     Size logicalDisplaySize, {
     AppOrientationPreference orientation = AppOrientationPreference.automatic,
+    bool compactPortrait = true,
     Size? logicalWindowSize,
   }) {
     _orientationPreference = orientation;
@@ -515,7 +516,10 @@ class WindowService {
       _desktopDisplaySize = logicalDisplaySize;
       return _applyDesktopOrientation();
     }
-    _browsePortrait = WindowSizePolicy.compactDisplay(logicalDisplaySize);
+    // A 1080p television may have a 540 dp short side. Automatic mode
+    // should leave that display to Android instead of forcing portrait.
+    _browsePortrait =
+        compactPortrait && WindowSizePolicy.compactDisplay(logicalDisplaySize);
     return _applyMobileOrientation();
   }
 

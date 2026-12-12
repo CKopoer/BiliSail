@@ -18,6 +18,7 @@ class SqliteSettingsRepository implements SettingsRepository {
   SqliteSettingsRepository(
     this.database, {
     this.defaultNavigationMode = WorkspaceNavigationMode.dualTabs,
+    this.defaultOrientation = AppOrientationPreference.automatic,
     this.defaultRecommendationSource = RecommendationSource.web,
     this.defaultHighEnergyProgressEnabled = false,
     this.defaultDanmakuArea = 0.75,
@@ -31,6 +32,7 @@ class SqliteSettingsRepository implements SettingsRepository {
        );
   final AppDatabase database;
   final WorkspaceNavigationMode defaultNavigationMode;
+  final AppOrientationPreference defaultOrientation;
   final RecommendationSource defaultRecommendationSource;
   final bool defaultHighEnergyProgressEnabled;
   final double defaultDanmakuArea;
@@ -46,6 +48,7 @@ class SqliteSettingsRepository implements SettingsRepository {
       source: defaultRecommendationSource,
     ),
     navigationMode: defaultNavigationMode,
+    orientation: defaultOrientation,
     responsiveLayout: _defaultResponsiveLayout,
     highEnergyProgressEnabled: defaultHighEnergyProgressEnabled,
     danmakuArea: defaultDanmakuArea,
@@ -190,7 +193,7 @@ class SqliteSettingsRepository implements SettingsRepository {
           AppOrientationPreference.values
               .where((item) => item.name == decoded['orientation'])
               .firstOrNull ??
-          AppOrientationPreference.automatic,
+          defaultOrientation,
       appIcon:
           AppIconPreference.values
               .where((item) => item.name == decoded['appIcon'])

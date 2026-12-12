@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bilisail/app/platform_defaults.dart';
 import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/core/presentation/window_orientation_host.dart';
 import 'package:bilisail/core/storage/app_database.dart';
@@ -18,6 +19,104 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/memory_settings_repository.dart';
 
 void main() {
+  test(
+    'Android TV defaults to landscape but keeps valid saved directions',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final tv = SqliteSettingsRepository(
+        database,
+        defaultOrientation: orientationForPlatform(
+          TargetPlatform.android,
+          television: true,
+        ),
+      );
+      expect((await tv.load()).orientation, AppOrientationPreference.landscape);
+      for (final platform in TargetPlatform.values) {
+        expect(
+          orientationForPlatform(platform, television: false),
+          AppOrientationPreference.automatic,
+        );
+        if (platform != TargetPlatform.android) {
+          expect(
+            orientationForPlatform(platform, television: true),
+            AppOrientationPreference.automatic,
+          );
+        }
+      }
+      for (final value in [
+        null,
+        'broken',
+        'automatic',
+        'portrait',
+        'landscape',
+      ]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({'schemaVersion': 75, 'orientation': ?value}),
+        );
+        expect((await tv.load()).orientation, switch (value) {
+          'automatic' => AppOrientationPreference.automatic,
+          'portrait' => AppOrientationPreference.portrait,
+          _ => AppOrientationPreference.landscape,
+        });
+      }
+      final container = ProviderContainer(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(tv),
+          settingsDefaultsProvider.overrideWithValue(tv.defaults),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      final settings = container.read(settingsControllerProvider.notifier);
+      await settings.setOrientation(AppOrientationPreference.portrait);
+      await settings.setAndroidInterfaceMode(AndroidInterfaceMode.standard);
+      expect((await tv.load()).orientation, AppOrientationPreference.portrait);
+      await settings.resetToDefaults();
+      expect((await tv.load()).orientation, AppOrientationPreference.landscape);
+    },
+  );
+
+  testWidgets(
+    'automatic on a 540 dp TV follows Android and respects fixed choices',
+    (tester) async {
+      final applied = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          applied.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final window = _MobileWindow();
+      const display = Size(960, 540);
+      await window.updateDisplaySize(
+        display,
+        compactPortrait: false,
+        orientation: AppOrientationPreference.landscape,
+      );
+      expect(applied.last, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
+      await window.updateDisplaySize(display, compactPortrait: false);
+      expect(applied.last, isEmpty);
+      expect(window.keepsBrowsePortrait, isFalse);
+      await window.updateDisplaySize(
+        display,
+        compactPortrait: false,
+        orientation: AppOrientationPreference.portrait,
+      );
+      expect(applied.last, ['DeviceOrientation.portraitUp']);
+      await window.updateDisplaySize(display);
+      expect(window.keepsBrowsePortrait, isTrue);
+    },
+  );
+
   test(
     'orientation defaults, old snapshots and invalid values stay automatic',
     () async {

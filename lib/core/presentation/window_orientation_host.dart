@@ -12,11 +12,13 @@ class WindowOrientationHost extends StatefulWidget {
     super.key,
     required this.window,
     this.orientation = AppOrientationPreference.automatic,
+    this.compactPortrait = true,
     required this.child,
   });
 
   final WindowService window;
   final AppOrientationPreference orientation;
+  final bool compactPortrait;
   final Widget child;
 
   static AppOrientationPreference orientationOf(BuildContext context) =>
@@ -69,6 +71,7 @@ class _WindowOrientationHostState extends State<WindowOrientationHost>
       widget.window.updateDisplaySize(
         size,
         orientation: widget.orientation,
+        compactPortrait: widget.compactPortrait,
         logicalWindowSize: view.physicalSize / view.devicePixelRatio,
       ),
     );
@@ -85,7 +88,8 @@ class _WindowOrientationHostState extends State<WindowOrientationHost>
       unawaited(oldWidget.window.clearDisplayOrientationPolicy());
     }
     if (!identical(oldWidget.window, widget.window) ||
-        oldWidget.orientation != widget.orientation) {
+        oldWidget.orientation != widget.orientation ||
+        oldWidget.compactPortrait != widget.compactPortrait) {
       _updateDisplay();
     }
   }
