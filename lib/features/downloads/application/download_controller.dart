@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
+import '../../../domain/video.dart';
+import '../../video/application/video_controller.dart';
 import '../domain/download_repository.dart';
 import '../domain/offline_library.dart';
 import '../domain/public_download_storage.dart';
@@ -228,6 +230,17 @@ final class DownloadController extends Notifier<DownloadQueueState> {
   }) => ref
       .read(downloadSourceRepositoryProvider)
       .options(item, cancellation: cancellation);
+
+  Future<DownloadVideoGroup> loadCollectionParts(
+    VideoCollection collection,
+    DownloadVideoGroup group, {
+    required RequestCancellation cancellation,
+  }) async {
+    final detail = await ref
+        .read(videoRepositoryProvider)
+        .loadDetail(group.id, cancellation: cancellation);
+    return group.withDetail(collection, detail);
+  }
 
   Future<bool> hasDestination() async =>
       await ref.read(publicDownloadStorageProvider)?.hasDestination() ?? true;

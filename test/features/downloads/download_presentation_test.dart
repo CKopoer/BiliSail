@@ -14,6 +14,8 @@ import 'package:bilisail/features/downloads/domain/download_repository.dart';
 import 'package:bilisail/features/downloads/presentation/download_dialog.dart';
 import 'package:bilisail/features/downloads/presentation/downloads_screen.dart';
 import 'package:bilisail/features/downloads/presentation/offline_screen.dart';
+import 'package:bilisail/features/video/application/video_controller.dart';
+import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:bilisail/features/downloads/domain/public_download_storage.dart';
@@ -42,6 +44,37 @@ DownloadItem _item(int index) => DownloadItem(
   ),
 );
 
+const _otherId = VideoId('BV1234567891');
+
+DownloadDialog _collectionDialog(
+  List<VideoCollectionEntry> entries, {
+  int currentPage = 2,
+}) {
+  final detail = VideoDetail(
+    summary: _video,
+    description: '当前视频简介',
+    parts: [for (var i = 1; i <= currentPage; i++) _item(i).part],
+    collection: VideoCollection(
+      id: '42',
+      title: '测试合集',
+      entries: [
+        ...entries,
+        VideoCollectionEntry(
+          id: _video.id,
+          title: '摘要',
+          parts: [_item(1).part],
+        ),
+      ],
+    ),
+  );
+  final items = DownloadItem.fromVideo(detail);
+  return DownloadDialog(
+    items: items,
+    initialKey: items.last.key,
+    collection: detail.collection,
+  );
+}
+
 DownloadTask _task(int index, DownloadStatus status) => DownloadTask(
   id: '$index',
   scope: 'user:1',
@@ -66,6 +99,7 @@ Future<void> _pump(
   double textScale = 1,
   GlobalKey? captureKey,
   PublicDownloadStorage? storage,
+  VideoRepository? videos,
 }) async {
   tester.view.physicalSize = size * pixelRatio;
   tester.view.devicePixelRatio = pixelRatio;
@@ -77,6 +111,7 @@ Future<void> _pump(
         downloadRepositoryProvider.overrideWithValue(repository),
         publicDownloadStorageProvider.overrideWithValue(storage),
         downloadSourceRepositoryProvider.overrideWithValue(source),
+        if (videos != null) videoRepositoryProvider.overrideWithValue(videos),
       ],
       child: MaterialApp(
         theme: BiliTheme.light(),
@@ -191,6 +226,200 @@ void main() {
     expect(repository.selection?.output, DownloadOutput.mp4);
     await repository.close();
   });
+
+  testWidgets(
+    'collection selects whole videos and individual parts across BVs',
+    (tester) async {
+      final repository = _DownloadRepository();
+      addTearDown(repository.close);
+      final source = _SourceRepository();
+      await _pump(
+        tester,
+        _collectionDialog([
+          VideoCollectionEntry(
+            id: _otherId,
+            title: '其他多 P',
+            parts: [_item(1).part, _item(2).part],
+          ),
+          VideoCollectionEntry(
+            id: const VideoId('BV1234567892'),
+            title: '其他单 P',
+            parts: [_item(1).part],
+          ),
+        ]),
+        repository,
+        source,
+      );
+      CheckboxListTile tile(String text) =>
+          tester.widget(find.widgetWithText(CheckboxListTile, text));
+      expect(find.text('测试合集'), findsOneWidget);
+      expect(find.textContaining('已选 1 / 5'), findsOneWidget);
+      expect(tile('测试视频').value, isNull);
+      expect(tile('P2 · 第 2 集').value, isTrue);
+      expect(tile('其他多 P').value, isFalse);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已选 5 / 5'), findsOneWidget);
+      await tester.tap(find.text('清空'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已选 0 / 5'), findsOneWidget);
+      await tester.tap(find.text('测试视频'));
+      await tester.pumpAndSettle();
+      expect(tile('测试视频').value, isTrue);
+      await tester.tap(find.text('P1 · 第 1 集'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('收起分 P'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('其他单 P'));
+      await tester.tap(find.byTooltip('展开分 P').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('P1 · 第 1 集'));
+      await tester.pumpAndSettle();
+      expect(tile('其他多 P').value, isNull);
+      expect(find.textContaining('已选 3 / 5'), findsOneWidget);
+      expect(repository.enqueued, isEmpty);
+      await tester.tap(find.text('开始下载'));
+      await tester.pumpAndSettle();
+      expect(source.optionKeys, [_item(2).key]);
+      expect(repository.enqueued.single.map((item) => item.key), [
+        'video:BV1234567891:1',
+        'video:BV1234567892:1',
+        _item(2).key,
+      ]);
+    },
+  );
+
+  testWidgets(
+    'omitted collection parts load on demand and retry without changing selection',
+    (tester) async {
+      final repository = _DownloadRepository();
+      addTearDown(repository.close);
+      final videos = _Videos();
+      final source = _SourceRepository();
+      await _pump(
+        tester,
+        _collectionDialog(const [
+          VideoCollectionEntry(id: _otherId, title: '待加载', parts: []),
+        ]),
+        repository,
+        source,
+        videos: videos,
+      );
+      expect(videos.requests, isEmpty);
+      expect(find.text('全选已加载'), findsOneWidget);
+      await tester.tap(find.text('加载分 P'));
+      await tester.pump();
+      videos.requests.single.completeError(
+        const AppFailure(AppFailureKind.network, '网络中断'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('点击重试'));
+      await tester.pump();
+      expect(videos.requests, hasLength(2));
+      videos.requests.last.complete(_otherDetail);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已选 1 / 4'), findsOneWidget);
+      expect(find.text('全选'), findsOneWidget);
+      await tester.tap(find.text('P2 · 花絮'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('开始下载'));
+      await tester.pumpAndSettle();
+      final batch = repository.enqueued.single;
+      expect(batch.map((item) => item.key), [
+        'video:BV1234567891:44',
+        _item(2).key,
+      ]);
+      expect(batch.first.work?.collectionPosition, 0);
+      expect(batch.first.aid, '55');
+      expect(source.optionKeys, [_item(2).key]);
+    },
+  );
+
+  testWidgets(
+    'a single-part video can be replaced by another collection selection',
+    (tester) async {
+      final repository = _DownloadRepository();
+      addTearDown(repository.close);
+      final source = _SourceRepository();
+      await _pump(
+        tester,
+        _collectionDialog([
+          VideoCollectionEntry(
+            id: _otherId,
+            title: '其他多 P',
+            parts: [_item(1).part, _item(2).part],
+          ),
+        ], currentPage: 1),
+        repository,
+        source,
+        size: const Size(320, 680),
+        textScale: 1.5,
+      );
+      expect(find.textContaining('已选 1 / 3'), findsOneWidget);
+      await tester.tap(find.text('测试视频'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('其他多 P'));
+      await tester.pumpAndSettle();
+      expect(find.text('2/2 P'), findsOneWidget);
+      await tester.tap(find.text('开始下载'));
+      await tester.pumpAndSettle();
+      expect(source.optionKeys, [_item(1).key]);
+      expect(repository.enqueued.single.map((item) => item.key), [
+        'video:BV1234567891:1',
+        'video:BV1234567891:2',
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('closing collection cancels a pending part list', (tester) async {
+    final repository = _DownloadRepository();
+    addTearDown(repository.close);
+    final videos = _Videos();
+    await _pump(
+      tester,
+      _collectionDialog(const [
+        VideoCollectionEntry(id: _otherId, title: '待加载', parts: []),
+      ]),
+      repository,
+      _SourceRepository(),
+      videos: videos,
+    );
+    await tester.tap(find.text('加载分 P'));
+    await tester.pumpWidget(const SizedBox());
+    expect(videos.cancellation.isCancelled, isTrue);
+    videos.requests.single.complete(_otherDetail);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(repository.enqueued, isEmpty);
+  });
+
+  testWidgets(
+    'narrow collection opens at a late current part with large text',
+    (tester) async {
+      final repository = _DownloadRepository();
+      addTearDown(repository.close);
+      await _pump(
+        tester,
+        _collectionDialog([
+          for (var i = 0; i < 605; i++)
+            VideoCollectionEntry(
+              id: VideoId('BV${i.toString().padLeft(10, '0')}'),
+              title: '第 $i 个视频',
+              parts: [_item(1).part],
+            ),
+        ], currentPage: 110),
+        repository,
+        _SourceRepository(),
+        size: const Size(320, 680),
+        textScale: 1.5,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('P110 · 第 110 集').hitTestable(), findsOneWidget);
+      expect(find.textContaining('已选 1 / 715'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('download confirmation stays visible for 1.5 seconds', (
     tester,
@@ -811,12 +1040,46 @@ void main() {
   }
 }
 
+final _otherDetail = VideoDetail(
+  summary: const VideoSummary(
+    id: _otherId,
+    title: '其他视频',
+    coverUrl: '',
+    author: '作者',
+    duration: Duration.zero,
+  ),
+  description: '其他简介',
+  aid: '55',
+  parts: [
+    _item(1).part,
+    const VideoPart(cid: '44', page: 2, title: '花絮', duration: Duration.zero),
+  ],
+);
+
+class _Videos implements VideoRepository {
+  final requests = <Completer<VideoDetail>>[];
+  late RequestCancellation cancellation;
+
+  @override
+  Future<VideoDetail> loadDetail(
+    VideoId id, {
+    required RequestCancellation cancellation,
+  }) {
+    expect(id, _otherId);
+    this.cancellation = cancellation;
+    final request = Completer<VideoDetail>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
 final class _SourceRepository implements DownloadSourceRepository {
   Map<String, Set<DownloadVideoOption>> optionsByCid = {};
   Map<String, Set<AudioQualityPreference>> audioByCid = {};
   String scope = 'user:1';
   int epoch = 1;
   final optionCids = <String>[];
+  final optionKeys = <String>[];
   int get qualityCalls => optionCids.length;
   @override
   String get accountScope => scope;
@@ -828,6 +1091,7 @@ final class _SourceRepository implements DownloadSourceRepository {
     required RequestCancellation cancellation,
   }) async {
     optionCids.add(item.part.cid);
+    optionKeys.add(item.key);
     return (
       video:
           optionsByCid[item.part.cid] ??

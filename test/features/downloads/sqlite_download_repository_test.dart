@@ -184,6 +184,78 @@ void main() {
     },
   );
 
+  test('a collection batch keeps saved BV descriptions and updates order after restart', () async {
+    final first = DownloadItem.fromVideo(
+      VideoDetail(
+        summary: item.video,
+        description: '已保存的投稿简介',
+        parts: [item.part],
+      ),
+    );
+    await repository.enqueue(first, const DownloadSelection());
+    await _waitFor(repository, DownloadStatus.completed);
+    const other = VideoSummary(
+      id: VideoId('BV1234567891'),
+      title: '当前视频',
+      coverUrl: '',
+      author: 'Author',
+      duration: Duration(seconds: 3),
+    );
+    const next = VideoPart(
+      cid: '2',
+      page: 2,
+      title: 'P2',
+      duration: Duration(seconds: 3),
+    );
+    final collection = VideoCollection(
+      id: '42',
+      title: '合集',
+      entries: [
+        VideoCollectionEntry(
+          id: other.id,
+          title: other.title,
+          parts: [item.part],
+        ),
+        VideoCollectionEntry(
+          id: item.video.id,
+          title: 'Fixture',
+          parts: [item.part, next],
+        ),
+      ],
+    );
+    final groups = DownloadVideoGroup.forCollection(
+      collection,
+      DownloadItem.fromVideo(
+        VideoDetail(
+          summary: other,
+          description: '当前视频简介',
+          parts: [item.part],
+          collection: collection,
+        ),
+      ),
+    );
+    await repository.enqueue(
+      groups.expand((group) => group.items).toList(),
+      const DownloadSelection(),
+    );
+    await repository.close();
+    await db.close();
+    await openRepository();
+    final tasks = repository.current.tasks;
+    expect(tasks, hasLength(3));
+    final original = tasks.where((t) => t.item.video.id == item.video.id);
+    expect(original.map((t) => t.item.part.cid), unorderedEquals(['1', '2']));
+    final work = original.first.item.work;
+    expect(original.last.item.work, same(work));
+    expect(work?.description, '已保存的投稿简介');
+    expect(work?.partCount, 2);
+    expect(work?.collectionPosition, 1);
+    expect(work?.collectionId, '42');
+    final current = tasks.singleWhere((t) => t.item.video.id == other.id);
+    expect(current.item.work?.description, '当前视频简介');
+    expect(current.item.work?.collectionPosition, 0);
+  });
+
   test(
     'background execution spans concurrent and queued jobs until idle',
     () async {

@@ -280,9 +280,15 @@ final class VideoCollectionEntry {
     required this.title,
     required this.parts,
     this.duration,
+    this.aid,
+    this.coverUrl,
+    this.author,
+    this.description,
   });
   final VideoId id;
   final String title;
   final List<VideoPart> parts;
   final Duration? duration;
+  final String? aid, author, description;
+  final Uri? coverUrl;
 }

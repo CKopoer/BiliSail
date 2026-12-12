@@ -5,21 +5,25 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/audio_quality.dart';
 import '../../../domain/request_cancellation.dart';
+import '../../../domain/video.dart';
 import '../../../domain/video_codec.dart';
 import '../application/download_controller.dart';
 import '../domain/download_models.dart';
+import 'download_collection_list.dart';
 import 'download_destination_dialog.dart';
 import 'downloads_screen.dart';
 
 Future<void> showDownloadDialog(
   BuildContext context, {
   required List<DownloadItem> items,
+  VideoCollection? collection,
   String? initialKey,
   DownloadSelection? initialSelection,
 }) => showAppDialog<void>(
   context: context,
   builder: (_) => DownloadDialog(
     items: items,
+    collection: collection,
     initialKey: initialKey,
     initialSelection: initialSelection,
   ),
@@ -29,11 +33,13 @@ final class DownloadDialog extends ConsumerStatefulWidget {
   const DownloadDialog({
     super.key,
     required this.items,
+    this.collection,
     this.initialKey,
     this.initialSelection,
   });
 
   final List<DownloadItem> items;
+  final VideoCollection? collection;
   final String? initialKey;
   final DownloadSelection? initialSelection;
 
@@ -47,15 +53,23 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
           .where((item) => item.isValid && item.key == widget.initialKey)
           .firstOrNull ??
       widget.items.where((item) => item.isValid).firstOrNull;
-  late final Set<String> _selected = widget.initialKey == null
-      ? widget.items
-            .where((item) => item.isValid)
-            .map((item) => item.key)
-            .toSet()
-      : widget.items
-            .where((item) => item.isValid && item.key == widget.initialKey)
-            .map((item) => item.key)
-            .toSet();
+  late final _groups = <DownloadVideoGroup>[
+    if (widget.collection case final collection?)
+      ...DownloadVideoGroup.forCollection(collection, widget.items),
+  ];
+  bool get _hasCollection => _groups.length > 1;
+  Iterable<DownloadItem> get _items =>
+      _hasCollection ? _groups.expand((group) => group.items) : widget.items;
+  late final Set<String> _selected = {
+    if (widget.initialKey == null && !_hasCollection) ...[
+      for (final item in widget.items)
+        if (item.isValid) item.key,
+    ] else if (_currentItem case final current?)
+      current.key,
+  };
+  RequestCancellation? _partsRequest;
+  VideoId? _loadingParts;
+  final _partsFailed = <VideoId>{};
   late int? _preferredQuality = widget.initialSelection?.quality;
   late VideoCodecPreference _preferredCodec =
       widget.initialSelection?.codec ?? VideoCodecPreference.h264;
@@ -94,6 +108,7 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
   @override
   void dispose() {
     _cancellation?.cancel();
+    _partsRequest?.cancel();
     super.dispose();
   }
 
@@ -139,14 +154,42 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
     }
   }
 
-  void _select(String key, bool selected) {
+  void _select(Iterable<DownloadItem> items, bool selected) {
+    final keys = items.where((item) => item.isValid).map((item) => item.key);
     setState(() {
       if (selected) {
-        _selected.add(key);
+        _selected.addAll(keys);
       } else {
-        _selected.remove(key);
+        _selected.removeAll(keys);
       }
     });
+  }
+
+  Future<void> _loadParts(DownloadVideoGroup group) async {
+    final collection = widget.collection;
+    if (collection == null || _loadingParts != null || _accountChanged) return;
+    final cancellation = RequestCancellation();
+    _partsRequest = cancellation;
+    setState(() {
+      _loadingParts = group.id;
+      _partsFailed.remove(group.id);
+    });
+    try {
+      final loaded = await ref
+          .read(downloadControllerProvider.notifier)
+          .loadCollectionParts(collection, group, cancellation: cancellation);
+      if (!mounted || cancellation.isCancelled || _accountChanged) return;
+      setState(() => _groups[_groups.indexOf(group)] = loaded);
+    } catch (_) {
+      if (mounted && !cancellation.isCancelled && !_accountChanged) {
+        setState(() => _partsFailed.add(group.id));
+      }
+    } finally {
+      if (mounted) {
+        _partsRequest = null;
+        setState(() => _loadingParts = null);
+      }
+    }
   }
 
   Future<void> _submit(DownloadSelection selection) async {
@@ -163,7 +206,7 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
       return;
     }
     final source = ref.read(downloadSourceRepositoryProvider);
-    final selected = widget.items
+    final selected = _items
         .where((item) => item.isValid && _selected.contains(item.key))
         .toList();
     setState(() {
@@ -203,10 +246,20 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final canMerge = ref.watch(downloadControllerProvider).canMerge;
-    ref.watch(downloadSourceRepositoryProvider);
-    final accountChanged = _accountChanged;
-    final validCount = widget.items.where((item) => item.isValid).length;
+    final source = ref.watch(downloadSourceRepositoryProvider);
+    // Progress updates should not rebuild a long collection. Account changes
+    // can arrive on the queue stream even when the source instance is stable.
+    final (canMerge, accountChanged) = ref.watch(
+      downloadControllerProvider.select(
+        (queue) => (
+          queue.canMerge,
+          source.accountScope != _openedScope ||
+              source.sessionEpoch != _openedEpoch,
+        ),
+      ),
+    );
+    final validCount = _items.where((item) => item.isValid).length;
+    final hasUnloadedParts = _groups.any((group) => group.items.isEmpty);
     final options = accountChanged ? null : _options;
     final videoOptions = options?.video ?? const <DownloadVideoOption>{};
     final qualities =
@@ -242,26 +295,29 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('选择分 P 或剧集 · 已选 ${_selected.length} / $validCount'),
+                if (_hasCollection)
+                  Text(
+                    widget.collection?.title ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                Text(
+                  '${_hasCollection ? '选择视频或分 P' : '选择分 P 或剧集'} · 已选 ${_selected.length} / $validCount',
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
                   children: [
                     TextButton(
-                      onPressed: _submitting
+                      onPressed: _submitting || accountChanged
                           ? null
-                          : () => setState(
-                              () => _selected.addAll(
-                                widget.items
-                                    .where((item) => item.isValid)
-                                    .map((item) => item.key),
-                              ),
-                            ),
-                      child: const Text('全选'),
+                          : () => _select(_items, true),
+                      child: Text(hasUnloadedParts ? '全选已加载' : '全选'),
                     ),
                     TextButton(
-                      onPressed: _submitting
+                      onPressed: _submitting || accountChanged
                           ? null
                           : () => setState(_selected.clear),
                       child: const Text('清空'),
@@ -276,31 +332,42 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
                     ),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: widget.items.length,
-                    itemBuilder: (context, index) {
-                      final item = widget.items[index];
-                      return CheckboxListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                  child: _hasCollection
+                      ? DownloadCollectionList(
+                          groups: _groups,
+                          current: _currentItem,
+                          selected: _selected,
+                          enabled: !_submitting && !accountChanged,
+                          onSelect: _select,
+                          loading: _loadingParts,
+                          failed: _partsFailed,
+                          onLoad: _loadParts,
+                        )
+                      : ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: widget.items.length,
+                          itemBuilder: (context, index) {
+                            final item = widget.items[index];
+                            return CheckboxListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              title: Text(
+                                item.part.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: item.isValid
+                                  ? Text('第 ${item.part.page} 集')
+                                  : const Text('不可下载'),
+                              value: _selected.contains(item.key),
+                              onChanged: item.isValid && !_submitting
+                                  ? (value) => _select([item], value ?? false)
+                                  : null,
+                            );
+                          },
                         ),
-                        title: Text(
-                          item.part.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: item.isValid
-                            ? Text('第 ${item.part.page} 集')
-                            : const Text('不可下载'),
-                        value: _selected.contains(item.key),
-                        onChanged: item.isValid && !_submitting
-                            ? (value) => _select(item.key, value ?? false)
-                            : null,
-                      );
-                    },
-                  ),
                 ),
                 const SizedBox(height: 14),
                 if (_loading && !accountChanged) ...[

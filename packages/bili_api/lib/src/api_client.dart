@@ -2811,6 +2811,12 @@ final class BiliApiClient {
           ApiVideoCollectionEntry(
             bvid: bvid,
             title: _requiredString(episode['title'] ?? arc?['title'], endpoint),
+            aid: _userMid(episode['aid'] ?? arc?['aid']),
+            coverUrl: _uri(arc?['pic']),
+            ownerName: _string(
+              _optionalMap(arc?['author'] ?? arc?['owner'])?['name'],
+            ),
+            description: _string(arc?['desc']),
             pages: List.unmodifiable(pages),
             duration: switch (_int(arc?['duration'] ?? episode['duration'])) {
               final int seconds when seconds >= 0 => Duration(seconds: seconds),

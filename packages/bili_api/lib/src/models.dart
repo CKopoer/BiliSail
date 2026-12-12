@@ -279,10 +279,16 @@ final class ApiVideoCollectionEntry {
     required this.title,
     this.pages = const [],
     this.duration,
+    this.aid,
+    this.coverUrl,
+    this.ownerName,
+    this.description,
   });
   final String bvid;
   final String title;
   final Duration? duration;
+  final String? aid, ownerName, description;
+  final Uri? coverUrl;
 
   /// Empty when the collection response omits parts; load video detail lazily.
   final List<ApiVideoPage> pages;

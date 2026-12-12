@@ -383,7 +383,7 @@ final class SqliteDownloadRepository implements DownloadRepository {
         await _files.deleteOwned(task);
         return;
       }
-      final work = item.work;
+      final work = _workForEnqueue(item);
       // A simultaneous delete may remove the previous last member. Commit
       // the work and this new member together even when memory has a snapshot.
       await _save(task, newWork: work);
@@ -395,6 +395,26 @@ final class SqliteDownloadRepository implements DownloadRepository {
       _emit();
     }
     if (_batchCurrent(scope, epoch)) _pump();
+  }
+
+  DownloadWork? _workForEnqueue(DownloadItem item) {
+    final work = item.work;
+    // Collection summaries often omit the description available on the BV's
+    // own detail page. Keep it when another part or quality is enqueued.
+    if (work == null ||
+        work.collectionId == null ||
+        work.description.isNotEmpty) {
+      return work;
+    }
+    final saved = _works[item.workKey];
+    if (saved == null || saved.description.isEmpty) return work;
+    return DownloadWork(
+      description: saved.description,
+      partCount: work.partCount,
+      collectionId: work.collectionId,
+      collectionTitle: work.collectionTitle,
+      collectionPosition: work.collectionPosition,
+    );
   }
 
   static String _newId() {

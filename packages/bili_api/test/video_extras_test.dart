@@ -400,7 +400,13 @@ void main() {
     final episode = {
       'bvid': 'BV1234567890',
       'title': 'Episode',
-      'arc': {'duration': 30},
+      'aid': '9007199254740995',
+      'arc': {
+        'duration': 30,
+        'author': {'name': '作者'},
+        'desc': '本期简介',
+        'pic': '//i0.hdslb.com/episode.jpg',
+      },
       'pages': [
         {'cid': '9007199254740993', 'page': 1, 'part': 'Part', 'duration': 30},
         for (var page = 2; page <= 120; page++)
@@ -443,6 +449,12 @@ void main() {
       const Duration(seconds: 30),
     );
     expect(detail.collection?.entries.last.duration, isNull);
+    final first = detail.collection!.entries.first;
+    expect(first.aid, '9007199254740995');
+    expect(first.ownerName, '作者');
+    expect(first.description, '本期简介');
+    expect(first.coverUrl, Uri.parse('https://i0.hdslb.com/episode.jpg'));
+    expect(detail.collection?.entries.last.aid, isNull);
     expect(
       detail.collection?.entries.first.pages.first.cid,
       '9007199254740993',

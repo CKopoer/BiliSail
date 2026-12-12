@@ -51,7 +51,7 @@
 | 本地版本 | 画质、所选编码、实际轨道记录、分轨／MP4／MKV、任务状态、创建时间、文件索引和附属警告 | 足够列出当前账号的已完成项、显示本地版本及打开具体文件 |
 | 附属内容 | 可选的本地封面、字幕和弹幕。完成清单记录媒体及轨道，附属 JSON 记录字幕、弹幕和警告 | 均不能提供作品简介或合集目录。「包含字幕」开关也不能代替实际字幕文件内容 |
 
-两个下载入口已经收到完整的 `VideoDetail` 或 `PgcSeason`。前者提供投稿简介、分 P 和可选合集，后者提供作品简介、集标题及分区。当前普通视频下载候选取自**当前 BV 的分 P**；播放页展示已分别下载的同合集投稿，不要求把下载弹窗扩展成整合集批量下载。当前合集解码保留跨视频顺序，已将原始章节展平成投稿列表，首版按「合集 → 投稿 → 分 P」展示。
+普通视频下载入口从 `VideoDetail` 读取当前投稿的完整分 P 和合集。用户可以在[下载弹窗](downloads.md#功能与界面)同时选择同合集的其他投稿或分 P。任务以 BV 号和 CID 区分，按各自的投稿保存标题、分 P 序号和合集位置。合集摘要缺少简介时，保留同账号下该 BV 已保存的简介。合集解码将原始章节展平成投稿列表，离线页按「合集 → 投稿 → 分 P」展示。影视入口仍从 `PgcSeason` 读取作品简介、集标题及分区。
 
 依据见[下载项构造](../lib/features/downloads/domain/download_models.dart)、[任务持久化](../lib/features/downloads/data/sqlite_download_repository.dart)、[完成清单与附属文件](../lib/features/downloads/data/download_file_store.dart)、[在线投稿模型](../lib/domain/video.dart)、[影视模型](../lib/features/pgc/domain/pgc_repository.dart)及[合集解码](../packages/bili_api/lib/src/api_client.dart)。
 

@@ -89,15 +89,29 @@ final class DownloadItem {
           (entry) => entry.id == detail.summary.id,
         ) ??
         -1;
+    return _videoParts(
+      detail,
+      collection: position < 0 ? null : collection,
+      position: position < 0 ? null : position,
+    );
+  }
+
+  static List<DownloadItem> _videoParts(
+    VideoDetail detail, {
+    required VideoCollection? collection,
+    required int? position,
+  }) {
+    final seen = <String>{};
+    final parts = detail.parts.where((part) => seen.add(part.cid)).toList();
     final work = DownloadWork(
       description: detail.description,
-      partCount: detail.parts.length,
-      collectionId: position < 0 ? null : collection?.id,
-      collectionTitle: position < 0 ? null : collection?.title,
-      collectionPosition: position < 0 ? null : position,
+      partCount: parts.length,
+      collectionId: collection?.id,
+      collectionTitle: collection?.title,
+      collectionPosition: position,
     );
     return List.unmodifiable([
-      for (final part in detail.parts)
+      for (final part in parts)
         DownloadItem(
           video: detail.summary,
           part: part,
@@ -139,6 +153,91 @@ final class DownloadItem {
             episodeLongTitle: episode.longTitle,
           ),
     ]);
+  }
+}
+
+/// A collection row can exist before its CIDs are known. Only resolved parts
+/// have download identities and can enter the queue.
+final class DownloadVideoGroup {
+  const DownloadVideoGroup._(this.id, this.title, this.items, this.position);
+
+  final VideoId id;
+  final String title;
+  final List<DownloadItem> items;
+  final int? position;
+
+  static List<DownloadVideoGroup> forCollection(
+    VideoCollection collection,
+    List<DownloadItem> current,
+  ) {
+    if (current.isEmpty) return const [];
+    final video = current.first.video;
+    final active = DownloadVideoGroup._(
+      video.id,
+      video.title,
+      List.unmodifiable(current),
+      current.first.work?.collectionPosition,
+    );
+    final groups = <DownloadVideoGroup>[];
+    final seen = <VideoId>{};
+    for (final (index, entry) in collection.entries.indexed) {
+      if (!entry.id.isValid || !seen.add(entry.id)) continue;
+      if (entry.id == video.id) {
+        // The nested entry may omit parts of the video that is open.
+        groups.add(active);
+        continue;
+      }
+      final author = entry.author?.trim() ?? '';
+      final detail = VideoDetail(
+        summary: VideoSummary(
+          id: entry.id,
+          title: entry.title,
+          coverUrl: entry.coverUrl?.toString() ?? '',
+          author: author.isEmpty ? video.author : author,
+          duration:
+              entry.duration ??
+              entry.parts.fold(
+                Duration.zero,
+                (sum, part) => sum + part.duration,
+              ),
+        ),
+        description: entry.description ?? '',
+        aid: entry.aid,
+        parts: entry.parts,
+      );
+      groups.add(
+        DownloadVideoGroup._(
+          entry.id,
+          entry.title,
+          DownloadItem._videoParts(
+            detail,
+            collection: collection,
+            position: index,
+          ),
+          index,
+        ),
+      );
+    }
+    if (!seen.contains(video.id)) groups.insert(0, active);
+    return List.unmodifiable(groups);
+  }
+
+  DownloadVideoGroup withDetail(
+    VideoCollection collection,
+    VideoDetail detail,
+  ) {
+    if (detail.summary.id != id) {
+      throw const AppFailure(AppFailureKind.protocol, '视频详情与合集条目不匹配');
+    }
+    final parts = DownloadItem._videoParts(
+      detail,
+      collection: collection,
+      position: position,
+    );
+    if (!parts.any((item) => item.isValid)) {
+      throw const AppFailure(AppFailureKind.protocol, '未取得可下载的分 P');
+    }
+    return DownloadVideoGroup._(id, detail.summary.title, parts, position);
   }
 }
 

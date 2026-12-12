@@ -476,6 +476,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
       showDownloadDialog(
         context,
         items: items,
+        collection: detail.collection,
         initialKey: current?.key,
         initialSelection: DownloadSelection(
           quality: settings.preferredQuality,
