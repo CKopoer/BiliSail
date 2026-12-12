@@ -1209,6 +1209,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   _integratedHeader(
                     context,
                     tab,
+                    width: availableWidth,
                     nativeCaption: nativeCaption,
                     hasPlayback: playback != null,
                   ),
@@ -1432,6 +1433,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   Widget _integratedHeader(
     BuildContext context,
     WorkspaceTab tab, {
+    required double width,
     required Size? nativeCaption,
     required bool hasPlayback,
   }) {
@@ -1450,7 +1452,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final controls = _multipleTabs ? null : widget.windowControlsBuilder;
     final embeddedDual =
         playback && _dualTabs && !playerNavigation && controls == null;
+    final showBack =
+        !playerNavigation && (_frameShowsBack(context) || playback);
     final leading = _multipleTabs ? 0.0 : nativeCaption?.width ?? 0;
+    final inset = leading > 0
+        ? leading
+        : (_sidebarRailWidth - desktopCaptionButtonWidth) / 2;
     final draggable =
         !_multipleTabs && (widget.dragRegionBuilder != null || leading > 0);
     return Material(
@@ -1464,11 +1471,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
             if (draggable) _dragArea(context),
             Row(
               children: [
-                SizedBox(
-                  width: leading > 0
-                      ? leading
-                      : (_sidebarRailWidth - desktopCaptionButtonWidth) / 2,
-                ),
+                SizedBox(width: inset),
                 _sidebarToggle(context, caption: true),
                 if (embeddedDual && !_ios)
                   IconButton(
@@ -1477,8 +1480,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     style: _navigationButtonStyle,
                     icon: const Icon(Icons.arrow_back_rounded, size: 18),
                   )
-                else if (!playerNavigation &&
-                    (_frameShowsBack(context) || playback))
+                else if (showBack)
                   _backButton(caption: true),
                 if (playback && !playerNavigation) _homeButton(caption: true),
                 Expanded(
@@ -1491,6 +1493,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
                             onSearch: _search,
                             navigation: navigation,
                             integrated: true,
+                            // The toggle and optional back button precede the
+                            // search slot. Its midpoint is not the window's.
+                            expandedCenterX:
+                                width / 2 -
+                                inset -
+                                desktopCaptionButtonWidth * (showBack ? 2 : 1),
                           ),
                         )
                       : Center(child: navigation),

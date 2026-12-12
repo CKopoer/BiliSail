@@ -30,6 +30,7 @@ final class SearchEntryHeader extends StatefulWidget {
     this.navigation,
     this.inlineNavigation = false,
     this.integrated = false,
+    this.expandedCenterX,
   });
   final TextEditingController controller;
   final ValueChanged<String> onSearch;
@@ -38,6 +39,10 @@ final class SearchEntryHeader extends StatefulWidget {
 
   /// The window has already reserved space for its native buttons and account.
   final bool integrated;
+
+  /// Center of the full toolbar in this widget's local coordinates.
+  final double? expandedCenterX;
+
   @override
   State<SearchEntryHeader> createState() => _SearchEntryHeaderState();
 }
@@ -169,7 +174,6 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
           : inline
           ? (constraints.maxWidth >= 1300 ? 470.0 : 380.0)
           : constraints.maxWidth;
-      final expandedWidth = math.min(480.0, constraints.maxWidth - 20);
       final hint = !widget.integrated || _open || toolWidth >= 240
           ? '搜索视频、UP 主、番剧'
           : toolWidth >= 180
@@ -316,36 +320,44 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, searchConstraints) {
+                          final available = searchConstraints.maxWidth;
                           final leadingWidth =
-                              constraints.maxWidth -
-                              searchConstraints.maxWidth -
-                              20;
-                          // Keep the search centered in the whole header while
-                          // the account and back controls retain their space.
-                          return Stack(
-                            children: [
-                              AnimatedPositioned(
-                                duration: duration,
-                                curve: Curves.easeInOutCubic,
-                                left: inline && _open
-                                    ? math.max(
-                                        0,
-                                        (constraints.maxWidth - expandedWidth) /
-                                                2 -
-                                            leadingWidth,
-                                      )
-                                    : 0,
-                                width: inline && _open
-                                    ? math.min(
-                                        expandedWidth - 20,
-                                        searchConstraints.maxWidth,
-                                      )
-                                    : toolWidth - 20 - leadingWidth,
-                                top: 0,
-                                bottom: 0,
-                                child: tools,
-                              ),
-                            ],
+                              constraints.maxWidth - available - 20;
+                          final collapsedWidth = toolWidth - 20 - leadingWidth;
+                          final center =
+                              (widget.expandedCenterX ??
+                                  constraints.maxWidth / 2) -
+                              leadingWidth -
+                              10;
+                          // Narrow the field symmetrically before letting the
+                          // nearest control push it off center in small windows.
+                          final centeredWidth =
+                              2.0 * math.min(center, available - center);
+                          final expandedWidth = math.min(
+                            available,
+                            centeredWidth.clamp(180.0, 460.0),
+                          );
+                          final expandedLeft = (center - expandedWidth / 2)
+                              .clamp(0.0, available - expandedWidth);
+                          // Animate only opening and closing. A resize or a
+                          // native fullscreen change moves the slot immediately.
+                          return TweenAnimationBuilder<double>(
+                            duration: duration,
+                            curve: Curves.easeInOutCubic,
+                            tween: Tween(end: inline && _open ? 1 : 0),
+                            builder: (_, t, _) => Stack(
+                              children: [
+                                Positioned(
+                                  left: expandedLeft * t,
+                                  width:
+                                      collapsedWidth +
+                                      (expandedWidth - collapsedWidth) * t,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: tools,
+                                ),
+                              ],
+                            ),
                           );
                         },
                       ),

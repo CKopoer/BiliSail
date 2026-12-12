@@ -15,6 +15,7 @@ void main() {
   final bar = _key('workspace-integrated-header');
   final toggle = _key('workspace-sidebar-toggle');
   final search = _key('workspace-search');
+  final panel = _key('search-discovery-panel');
   final channel = _key('channel-recommended');
   final body = _key('header-test-body');
   final account = _key('header-test-account');
@@ -83,7 +84,7 @@ void main() {
   );
 
   testWidgets(
-    'Windows reserves a draggable gap and keeps input and window actions separate',
+    'desktop search centers on the header without moving or covering window actions',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 800);
@@ -117,7 +118,7 @@ void main() {
         ),
       );
       final windows = _key('header-test-controls');
-      for (final width in [1280.0, 600.0]) {
+      for (final width in [1280.0, 900.0, 760.0, 600.0]) {
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(body).dy, 54);
@@ -140,15 +141,39 @@ void main() {
           const Offset(-60, 10),
         );
         expect(drags, before + 1);
+        final collapsed = tester.getRect(search);
+        final avatar = tester.getRect(account);
         await tester.tap(search);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 130));
+        expect(
+          tester.getRect(search).center.dx,
+          greaterThan(collapsed.center.dx),
+        );
+        expect(
+          tester.getRect(panel).left,
+          closeTo(tester.getRect(search).left, .1),
+        );
         await tester.pumpAndSettle();
         expect(tester.widget<TextField>(search).focusNode?.hasFocus, isTrue);
+        final expanded = tester.getRect(search);
+        if (width >= 760) {
+          expect(expanded.center.dx, closeTo(tester.getCenter(bar).dx, .1));
+        }
+        expect(expanded.width, greaterThan(collapsed.width));
+        expect(
+          tester.getRect(panel).center.dx,
+          closeTo(expanded.center.dx, .1),
+        );
+        expect(tester.getRect(panel).width, closeTo(expanded.width, .1));
+        expect(tester.getRect(account), avatar);
         expect(
           tester.getRect(search).right,
           lessThan(tester.getRect(playback).left),
         );
         await tester.tap(account);
         await tester.pumpAndSettle();
+        expect(tester.getRect(search), collapsed);
         await tester.tap(windows);
         expect(drags, before + 1);
         expect(controls, drags);
@@ -156,7 +181,67 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
+    'Mac search stays centered across native caption changes with a back button',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1080, 720);
+      addTearDown(tester.view.reset);
+      final footprint = ValueNotifier(const Size(90, 30));
+      addTearDown(footprint.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MacOSMainCaption(
+            notifier: footprint,
+            child: MaterialApp(
+              home: BiliAppShell(
+                location: '/search?q=cat',
+                navigationMode: WorkspaceNavigationMode.singlePage,
+                accountBuilder: (_) => const SizedBox.square(dimension: 44),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final back = _key('workspace-back');
+      expect(back, findsOneWidget);
+      final collapsed = tester.getRect(search);
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      for (final size in [footprint.value, Size.zero, const Size(90, 30)]) {
+        footprint.value = size;
+        // Native controls can disappear while the search is already open.
+        // The first frame should keep the input and its overlay in place.
+        await tester.pump();
+        expect(
+          tester.getCenter(search).dx,
+          closeTo(tester.getCenter(bar).dx, .1),
+        );
+        expect(
+          tester.getCenter(panel).dx,
+          closeTo(tester.getCenter(bar).dx, .1),
+        );
+        expect(
+          tester.getRect(search).left,
+          greaterThan(tester.getRect(back).right),
+        );
+        expect(tester.widget<TextField>(search).focusNode?.hasFocus, isTrue);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(search), collapsed);
+      expect(panel, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
   for (final mode in WorkspaceNavigationMode.values) {
