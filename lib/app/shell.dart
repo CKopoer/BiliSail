@@ -329,9 +329,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool _usesIntegratedHeader(WorkspaceTab tab, double width) =>
       _wideSidebar(width) &&
-      (tab.isRoot ||
-          tab.location.path == '/search' ||
-          (tab.isPlayback && !_multipleTabs));
+      (tab.isRoot || tab.location.path == '/search' || tab.isPlayback);
 
   bool get _canReturnFromMessages =>
       _mobile && _workspace.canReturnFromMessages;
@@ -1186,21 +1184,26 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   !compact &&
                   !tab.isPlayback &&
                   (!mobileLandscape || playback != null);
-              final navigationTools = showSidebarToggle || showPlaybackReturn
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (showSidebarToggle) _sidebarToggle(),
-                        if (showPlaybackReturn)
-                          _returnToPlaybackButton(enabled: playback != null),
-                      ],
-                    )
-                  : null;
+              final tools = [
+                if (showSidebarToggle) _sidebarToggle(),
+                if (showPlaybackReturn)
+                  _returnToPlaybackButton(enabled: playback != null),
+              ];
+              final navigationTools = tools.isEmpty
+                  ? null
+                  : Row(mainAxisSize: MainAxisSize.min, children: tools);
               final colors = Theme.of(context).colorScheme;
               final header = [
-                if (integrated) ...[
-                  if (_multipleTabs)
-                    _tabStrip(context, nativeCaption: nativeCaption),
+                if (_multipleTabs)
+                  _tabStrip(
+                    context,
+                    navigationTools: navigationTools,
+                    nativeCaption: nativeCaption,
+                    centerX:
+                        availableWidth / 2 -
+                        desktopCaptionButtonWidth * tools.length,
+                  ),
+                if (integrated)
                   _integratedHeader(
                     context,
                     tab,
@@ -1208,8 +1211,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     nativeCaption: nativeCaption,
                     hasPlayback: playback != null,
                     headerBack: headerBack,
-                  ),
-                ] else if (_dualTabs || _singlePage) ...[
+                  )
+                else if (_dualTabs || _singlePage) ...[
                   if (!_android && widget.windowControlsBuilder != null)
                     _dualWindowCaption(
                       context,
@@ -1242,12 +1245,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       height: nativeCaption.height,
                       child: _dragArea(context),
                     ),
-                ] else
-                  _tabStrip(
-                    context,
-                    navigationTools: navigationTools,
-                    nativeCaption: nativeCaption,
-                  ),
+                ],
               ];
               return BottomNavigationScrollRegion(
                 destination: (tab.id, tab.location),
@@ -1440,7 +1438,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final search = tab.location.path == '/search';
     final playback = tab.isPlayback;
     final utility = tab.isMessages || tab.isDownloads || tab.isSettings;
-    final playerNavigation = playback && _playerShowsNavigation;
+    final playbackActions =
+        playback && !_multipleTabs && !_playerShowsNavigation;
     final showTools =
         !playback &&
         (search || utility || _navigationToolsVisible(context, compact: false));
@@ -1454,8 +1453,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       _ => _channelBar(context, compact: false, integrated: true),
     };
     final controls = _multipleTabs ? null : widget.windowControlsBuilder;
-    final embeddedDual =
-        playback && _dualTabs && !playerNavigation && controls == null;
+    final embeddedDual = playbackActions && _dualTabs && controls == null;
     final leading = _multipleTabs ? 0.0 : nativeCaption?.width ?? 0;
     final inset = leading > 0
         ? leading
@@ -1473,14 +1471,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
           style: _navigationButtonStyle,
           icon: const Icon(Icons.arrow_back_rounded, size: 18),
         )
-      else if (!playerNavigation && (headerBack || playback))
+      else if (playback ? playbackActions : headerBack)
         _backButton(caption: true),
-      if (playback && !playerNavigation) _homeButton(caption: true),
+      if (playbackActions) _homeButton(caption: true),
       if (!playback && (!_mobile || hasPlayback))
         _returnToPlaybackButton(enabled: hasPlayback),
       if (widget.accountBuilder case final builder? when showTools)
         Center(child: builder(context)),
     ];
+    final centerX =
+        width / 2 - inset - desktopCaptionButtonWidth * actions.length;
     return Material(
       key: const ValueKey('workspace-integrated-header'),
       type: MaterialType.transparency,
@@ -1505,16 +1505,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
                             onSearch: _search,
                             navigation: navigation,
                             integrated: true,
-                            expandedCenterX:
-                                width / 2 -
-                                inset -
-                                desktopCaptionButtonWidth * actions.length,
+                            toolbarCenterX: centerX,
                           ),
                         )
-                      : Center(child: navigation),
+                      : CustomSingleChildLayout(
+                          delegate: ToolbarCenter(centerX, ellipsize: playback),
+                          child: navigation,
+                        ),
                 ),
                 // A real drag target even when the channel strip overflows.
                 if (draggable) const SizedBox(width: 36),
+                if (showTools) ?_interfaceModeShortcut(context),
                 if (embeddedDual)
                   IconButton(
                     tooltip: '关闭播放',
@@ -1556,6 +1557,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     // The label is part of the draggable caption, including over long titles.
     return IgnorePointer(
       child: Row(
+        key: const ValueKey('workspace-page-heading'),
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
@@ -2486,10 +2488,13 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   Widget _tabStrip(
     BuildContext context, {
+    required double centerX,
     Widget? navigationTools,
     Size? nativeCaption,
   }) {
     final colors = Theme.of(context).colorScheme;
+    const addWidth = 42.0;
+    final nativeWidth = nativeCaption?.width ?? 0;
     return ColoredBox(
       color: colors.surfaceContainerLow,
       child: SizedBox(
@@ -2499,54 +2504,58 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 workspaceHeaderVisibleForPlatform(Theme.of(context).platform)
             ? desktopCaptionHeight
             : 42,
-        child: Row(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            if (nativeCaption != null) SizedBox(width: nativeCaption.width),
-            ?navigationTools,
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  children: [
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: (constraints.maxWidth - 66).clamp(
-                          0,
-                          double.infinity,
-                        ),
-                      ),
-                      child: _horizontalTabs(
-                        key: const ValueKey('workspace-tab-strip'),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final tab in _workspace.visibleTabs)
-                              _tab(context, tab),
-                          ],
-                        ),
-                      ),
+            _dragArea(context),
+            Row(
+              children: [
+                SizedBox(width: nativeWidth),
+                ?navigationTools,
+                Expanded(
+                  child: CustomSingleChildLayout(
+                    delegate: ToolbarCenter(
+                      centerX - nativeWidth,
+                      followingWidth: addWidth,
                     ),
-                    if (!_dualTabs)
-                      SizedBox(
-                        width: 42,
-                        child: IconButton(
-                          key: const ValueKey('new-workspace-tab'),
-                          tooltip: shortcutHint(
-                            widget.shortcuts,
-                            ShortcutAction.newTab,
-                            '新建标签页',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: _horizontalTabs(
+                            key: const ValueKey('workspace-tab-strip'),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final tab in _workspace.visibleTabs)
+                                  _tab(context, tab),
+                              ],
+                            ),
                           ),
-                          onPressed: _newTab,
-                          icon: const Icon(Icons.add, size: 18),
                         ),
-                      ),
-                    Expanded(child: _dragArea(context)),
-                  ],
+                        SizedBox(
+                          width: addWidth,
+                          child: IconButton(
+                            key: const ValueKey('new-workspace-tab'),
+                            tooltip: shortcutHint(
+                              widget.shortcuts,
+                              ShortcutAction.newTab,
+                              '新建标签页',
+                            ),
+                            onPressed: _newTab,
+                            icon: const Icon(Icons.add, size: 18),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 24),
+                if (widget.windowControlsBuilder case final builder?
+                    when workspaceHeaderVisible)
+                  builder(context),
+              ],
             ),
-            if (widget.windowControlsBuilder case final builder?
-                when workspaceHeaderVisible)
-              builder(context),
           ],
         ),
       ),
@@ -2897,6 +2906,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
     HomeChannel.favorites => BiliIcons.favorite,
   };
 
+  Widget? _interfaceModeShortcut(BuildContext context) {
+    final scope = TelevisionScope.maybeOf(context);
+    if (scope == null || !scope.showModeShortcut) return null;
+    return IconButton(
+      key: const ValueKey('interface-mode-shortcut'),
+      tooltip: '界面模式',
+      autofocus: !scope.enabled && ModalRoute.isCurrentOf(context) != false,
+      onPressed: scope.chooseMode,
+      icon: const Icon(Icons.devices),
+    );
+  }
+
   Widget _tools(
     BuildContext context, {
     Widget? navigation,
@@ -2924,16 +2945,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(width: 5),
-          if (TelevisionScope.maybeOf(context) case final scope?
-              when scope.showModeShortcut)
-            IconButton(
-              key: const ValueKey('interface-mode-shortcut'),
-              tooltip: '界面模式',
-              autofocus:
-                  !scope.enabled && ModalRoute.isCurrentOf(context) != false,
-              onPressed: scope.chooseMode,
-              icon: const Icon(Icons.devices),
-            ),
+          ?_interfaceModeShortcut(context),
           if (_frameTab(context).location.path != '/' &&
               _frameTab(context).location.path != '/search' &&
               !_compactChannels) ...[

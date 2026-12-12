@@ -2,6 +2,7 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -50,7 +51,12 @@ void main() {
           );
           addTearDown(router.dispose);
           await tester.pumpWidget(
-            MaterialApp.router(theme: BiliTheme.light(), routerConfig: router),
+            ProviderScope(
+              child: MaterialApp.router(
+                theme: BiliTheme.light(),
+                routerConfig: router,
+              ),
+            ),
           );
           await tester.pumpAndSettle();
 

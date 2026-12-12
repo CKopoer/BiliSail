@@ -30,7 +30,7 @@ final class SearchEntryHeader extends StatefulWidget {
     this.navigation,
     this.inlineNavigation = false,
     this.integrated = false,
-    this.expandedCenterX,
+    this.toolbarCenterX,
   });
   final TextEditingController controller;
   final ValueChanged<String> onSearch;
@@ -41,7 +41,7 @@ final class SearchEntryHeader extends StatefulWidget {
   final bool integrated;
 
   /// Center of the full toolbar in this widget's local coordinates.
-  final double? expandedCenterX;
+  final double? toolbarCenterX;
 
   @override
   State<SearchEntryHeader> createState() => _SearchEntryHeaderState();
@@ -174,11 +174,6 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
           : inline
           ? (constraints.maxWidth >= 1300 ? 470.0 : 380.0)
           : constraints.maxWidth;
-      final hint = !widget.integrated || _open || toolWidth >= 240
-          ? '搜索视频、UP 主、番剧'
-          : toolWidth >= 180
-          ? '搜索视频、UP 主'
-          : '搜索';
       final searchButton = IconButton(
         tooltip: '搜索',
         onPressed: useSearchPage
@@ -212,60 +207,75 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                       const SingleActivator(LogicalKeyboardKey.escape): _close,
                     },
                     child: _SearchFieldScrollBoundary(
-                      child: ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: widget.controller,
-                        builder: (context, value, child) => TextField(
-                          key: const ValueKey('workspace-search'),
-                          controller: widget.controller,
-                          focusNode: _focus,
-                          contextMenuBuilder: _buildContextMenu,
-                          readOnly: useSearchPage,
-                          enableInteractiveSelection: !useSearchPage,
-                          onTap: useSearchPage ? _openSearchPage : _show,
-                          textInputAction: TextInputAction.search,
-                          style: const TextStyle(fontSize: 13),
-                          onSubmitted: _submit,
-                          decoration: InputDecoration(
-                            hintText: hint,
-                            prefixIcon: widget.integrated ? searchButton : null,
-                            fillColor: widget.integrated
-                                ? Theme.of(context).colorScheme.surface
-                                : null,
-                            filled: widget.integrated ? true : null,
-                            enabledBorder: pill,
-                            focusedBorder: pill?.copyWith(
-                              borderSide: BorderSide(
-                                color: Theme.of(context).colorScheme.primary,
+                      child: LayoutBuilder(
+                        builder: (context, field) {
+                          final hint =
+                              !widget.integrated || field.maxWidth >= 220
+                              ? '搜索视频、UP 主、番剧'
+                              : field.maxWidth >= 160
+                              ? '搜索视频、UP 主'
+                              : '搜索';
+                          return ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: widget.controller,
+                            builder: (context, value, child) => TextField(
+                              key: const ValueKey('workspace-search'),
+                              controller: widget.controller,
+                              focusNode: _focus,
+                              contextMenuBuilder: _buildContextMenu,
+                              readOnly: useSearchPage,
+                              enableInteractiveSelection: !useSearchPage,
+                              onTap: useSearchPage ? _openSearchPage : _show,
+                              textInputAction: TextInputAction.search,
+                              style: const TextStyle(fontSize: 13),
+                              onSubmitted: _submit,
+                              decoration: InputDecoration(
+                                hintText: hint,
+                                prefixIcon: widget.integrated
+                                    ? searchButton
+                                    : null,
+                                fillColor: widget.integrated
+                                    ? Theme.of(context).colorScheme.surface
+                                    : null,
+                                filled: widget.integrated ? true : null,
+                                enabledBorder: pill,
+                                focusedBorder: pill?.copyWith(
+                                  borderSide: BorderSide(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                ),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                suffixIcon:
+                                    widget.integrated && value.text.isEmpty
+                                    ? null
+                                    : Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (value.text.isNotEmpty)
+                                            IconButton(
+                                              tooltip: '清空输入',
+                                              onPressed: () {
+                                                widget.controller.clear();
+                                                if (!useSearchPage) {
+                                                  _focus.requestFocus();
+                                                }
+                                              },
+                                              icon: const Icon(
+                                                Icons.close,
+                                                size: 18,
+                                              ),
+                                            ),
+                                          if (!widget.integrated) searchButton,
+                                        ],
+                                      ),
                               ),
                             ),
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                            ),
-                            suffixIcon: widget.integrated && value.text.isEmpty
-                                ? null
-                                : Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (value.text.isNotEmpty)
-                                        IconButton(
-                                          tooltip: '清空输入',
-                                          onPressed: () {
-                                            widget.controller.clear();
-                                            if (!useSearchPage) {
-                                              _focus.requestFocus();
-                                            }
-                                          },
-                                          icon: const Icon(
-                                            Icons.close,
-                                            size: 18,
-                                          ),
-                                        ),
-                                      if (!widget.integrated) searchButton,
-                                    ],
-                                  ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -277,96 +287,55 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
             _collapsingTool(trailing, inline: inline, duration: duration),
         ],
       );
-      return SizedBox(
-        height: inline ? 58 : 52,
-        child: Stack(
-          children: [
-            if (inline && widget.navigation != null)
-              Positioned.fill(
-                left: toolWidth,
-                child: IgnorePointer(
-                  ignoring: _open,
-                  child: ExcludeFocus(
-                    excluding: _open,
-                    child: ExcludeSemantics(
-                      excluding: _open,
-                      child: TweenAnimationBuilder<double>(
-                        duration: duration,
-                        tween: Tween(end: _open ? 1 : 0),
-                        builder: (context, value, child) => Opacity(
-                          opacity: 1 - value,
-                          child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(
-                              sigmaX: value * 5,
-                              sigmaY: value * 5,
-                            ),
-                            child: child,
-                          ),
+      final navigation = widget.navigation;
+      final slots = [
+        if (inline && navigation != null)
+          LayoutId(
+            id: _HeaderSlot.navigation,
+            child: IgnorePointer(
+              ignoring: _open,
+              child: ExcludeFocus(
+                excluding: _open,
+                child: ExcludeSemantics(
+                  excluding: _open,
+                  child: TweenAnimationBuilder<double>(
+                    duration: duration,
+                    tween: Tween(end: _open ? 1 : 0),
+                    builder: (context, value, child) => Opacity(
+                      opacity: 1 - value,
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: value * 5,
+                          sigmaY: value * 5,
                         ),
-                        child: widget.integrated
-                            ? Center(child: widget.navigation)
-                            : widget.navigation,
+                        child: child,
                       ),
                     ),
+                    child: navigation,
                   ),
                 ),
               ),
-            Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    ?widget.leading,
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, searchConstraints) {
-                          final available = searchConstraints.maxWidth;
-                          final leadingWidth =
-                              constraints.maxWidth - available - 20;
-                          final collapsedWidth = toolWidth - 20 - leadingWidth;
-                          final center =
-                              (widget.expandedCenterX ??
-                                  constraints.maxWidth / 2) -
-                              leadingWidth -
-                              10;
-                          // Narrow the field symmetrically before letting the
-                          // nearest control push it off center in small windows.
-                          final centeredWidth =
-                              2.0 * math.min(center, available - center);
-                          final expandedWidth = math.min(
-                            available,
-                            centeredWidth.clamp(180.0, 460.0),
-                          );
-                          final expandedLeft = (center - expandedWidth / 2)
-                              .clamp(0.0, available - expandedWidth);
-                          // Animate only opening and closing. A resize or a
-                          // native fullscreen change moves the slot immediately.
-                          return TweenAnimationBuilder<double>(
-                            duration: duration,
-                            curve: Curves.easeInOutCubic,
-                            tween: Tween(end: inline && _open ? 1 : 0),
-                            builder: (_, t, _) => Stack(
-                              children: [
-                                Positioned(
-                                  left: expandedLeft * t,
-                                  width:
-                                      collapsedWidth +
-                                      (expandedWidth - collapsedWidth) * t,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: tools,
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
-          ],
+          ),
+        if (widget.leading case final leading?)
+          LayoutId(id: _HeaderSlot.leading, child: leading),
+        LayoutId(id: _HeaderSlot.search, child: tools),
+      ];
+      return SizedBox(
+        height: inline ? 58 : 52,
+        child: TweenAnimationBuilder<double>(
+          duration: duration,
+          curve: Curves.easeInOutCubic,
+          tween: Tween(end: inline && _open ? 1 : 0),
+          builder: (_, t, _) => CustomMultiChildLayout(
+            delegate: _SearchHeaderLayout(
+              centerX: widget.toolbarCenterX ?? constraints.maxWidth / 2,
+              preferredWidth: toolWidth,
+              integrated: widget.integrated,
+              expansion: t,
+            ),
+            children: slots,
+          ),
         ),
       );
     },
@@ -499,6 +468,83 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       ),
     ),
   );
+}
+
+enum _HeaderSlot { leading, navigation, search }
+
+/// Measure the actual labels, including counts and text scaling, before
+/// allocating space to the collapsed search field.
+final class _SearchHeaderLayout extends MultiChildLayoutDelegate {
+  _SearchHeaderLayout({
+    required this.centerX,
+    required this.preferredWidth,
+    required this.integrated,
+    required this.expansion,
+  });
+
+  final double centerX, preferredWidth, expansion;
+  final bool integrated;
+
+  @override
+  void performLayout(Size size) {
+    const gap = 10.0;
+    var start = gap;
+    if (hasChild(_HeaderSlot.leading)) {
+      final leading = layoutChild(
+        _HeaderSlot.leading,
+        BoxConstraints.loose(size),
+      );
+      positionChild(
+        _HeaderSlot.leading,
+        Offset(gap, (size.height - leading.height) / 2),
+      );
+      start += leading.width;
+    }
+    var searchEnd = preferredWidth;
+    if (hasChild(_HeaderSlot.navigation)) {
+      // Reserve the minimum input first. Only shift the strip off center when
+      // shrinking the input is no longer enough. Overflowing tabs scroll.
+      final reserve = math.min(size.width, integrated ? 140.0 : preferredWidth);
+      final room = Size(size.width - reserve, size.height);
+      final navigation = layoutChild(
+        _HeaderSlot.navigation,
+        integrated ? BoxConstraints.loose(room) : BoxConstraints.tight(room),
+      );
+      final left = integrated
+          ? (centerX - navigation.width / 2).clamp(
+              reserve,
+              size.width - navigation.width,
+            )
+          : reserve;
+      positionChild(
+        _HeaderSlot.navigation,
+        Offset(left, (size.height - navigation.height) / 2),
+      );
+      searchEnd = math.min(searchEnd, left);
+    }
+    final available = math.max(0.0, size.width - start - gap);
+    final collapsed = (searchEnd - start - gap).clamp(0.0, available);
+    final center = centerX - start;
+    final symmetric = 2 * math.min(center, available - center);
+    final expanded = math.min(available, symmetric.clamp(180.0, 460.0));
+    final offset = (center - expanded / 2).clamp(0.0, available - expanded);
+    // Resize and native caption changes take effect even mid-animation.
+    layoutChild(
+      _HeaderSlot.search,
+      BoxConstraints.tightFor(
+        width: collapsed + (expanded - collapsed) * expansion,
+        height: size.height,
+      ),
+    );
+    positionChild(_HeaderSlot.search, Offset(start + offset * expansion, 0));
+  }
+
+  @override
+  bool shouldRelayout(_SearchHeaderLayout oldDelegate) =>
+      centerX != oldDelegate.centerX ||
+      preferredWidth != oldDelegate.preferredWidth ||
+      integrated != oldDelegate.integrated ||
+      expansion != oldDelegate.expansion;
 }
 
 final class _SearchFieldScrollBoundary extends SingleChildRenderObjectWidget {

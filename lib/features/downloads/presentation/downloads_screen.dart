@@ -300,6 +300,42 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                 icon: const Icon(Icons.settings_outlined),
               ),
             ];
+            final tabs = ScrollConfiguration(
+              behavior: const SmoothScrollBehavior(horizontalMouseWheel: true),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: PagingTabStrip<bool>(
+                  tabs: const [false, true],
+                  value: _completed,
+                  onSelected: (value) => setState(() => _completed = value),
+                  filledSelection: integrated,
+                  spacing: integrated ? 1 : 3,
+                  unselectedColor: integrated
+                      ? theme.colorScheme.onSurfaceVariant
+                      : null,
+                  buttonStyle: integrated
+                      ? PageTabStyle.integratedButtonStyle(context)
+                      : PageTabStyle.buttonStyle(context),
+                  labelBuilder: (context, completedTab) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PageTabStyle.label(
+                        completedTab ? '已完成' : '队列',
+                        icon: completedTab
+                            ? Icons.download_done_rounded
+                            : Icons.downloading_rounded,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${completedTab ? structure.completed.length : structure.queued.length}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -322,45 +358,14 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: ScrollConfiguration(
-                          behavior: const SmoothScrollBehavior(
-                            horizontalMouseWheel: true,
-                          ),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: PagingTabStrip<bool>(
-                              tabs: const [false, true],
-                              value: _completed,
-                              onSelected: (value) =>
-                                  setState(() => _completed = value),
-                              filledSelection: integrated,
-                              spacing: integrated ? 1 : 3,
-                              unselectedColor: integrated
-                                  ? theme.colorScheme.onSurfaceVariant
-                                  : null,
-                              buttonStyle: integrated
-                                  ? PageTabStyle.integratedButtonStyle(context)
-                                  : PageTabStyle.buttonStyle(context),
-                              labelBuilder: (context, completedTab) => Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  PageTabStyle.label(
-                                    completedTab ? '已完成' : '队列',
-                                    icon: completedTab
-                                        ? Icons.download_done_rounded
-                                        : Icons.downloading_rounded,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${completedTab ? structure.completed.length : structure.queued.length}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
+                        child: integrated
+                            ? CustomSingleChildLayout(
+                                delegate: ToolbarCenter(
+                                  constraints.maxWidth / 2,
+                                ),
+                                child: tabs,
+                              )
+                            : tabs,
                       ),
                       if (tv) ...[
                         ConstrainedBox(

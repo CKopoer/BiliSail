@@ -578,12 +578,16 @@ class _MessageSections extends ConsumerWidget {
       ),
     );
     if (!integrated) return strip;
-    return Row(
-      children: [
-        Expanded(child: strip),
-        ?actions,
-        const SizedBox(width: 12),
-      ],
+    return SizedBox(
+      height: PageTabStyle.integratedBarHeight,
+      child: NavigationToolbar(
+        middle: strip,
+        middleSpacing: 0,
+        trailing: Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: actions,
+        ),
+      ),
     );
   }
 }

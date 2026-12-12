@@ -2284,6 +2284,12 @@ void main() {
           tester.getCenter(find.byType(SearchCategoryBar)).dy,
           tester.getCenter(searchInput).dy,
         );
+        expect(
+          tester
+              .getCenter(find.byKey(const ValueKey('search-category-strip')))
+              .dx,
+          closeTo(720, .1),
+        );
         expect(find.text('99+'), findsOneWidget);
         expect(find.text('0'), findsOneWidget);
         expect(

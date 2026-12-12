@@ -995,6 +995,7 @@ void main() {
     final settings = find.byTooltip('下载设置');
     expect(title, findsNothing);
     expect(tester.widget<PagingTabStrip<bool>>(tabs).filledSelection, isTrue);
+    expect(tester.getCenter(tabs).dx, 550);
     for (final action in [refresh, settings]) {
       expect(action.hitTestable(), findsOneWidget);
       expect(tester.getCenter(action).dy, tester.getCenter(tabs).dy);

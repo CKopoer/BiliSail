@@ -1020,6 +1020,9 @@ void main() {
         find.byType(PagingTabStrip<SettingsCategory>),
       );
       expect(tabs.filledSelection, isTrue);
+      if (width == 1200) {
+        expect(tester.getCenter(strip).dx, width / 2);
+      }
       expect(
         tester.getRect(strip).right,
         lessThanOrEqualTo(tester.getRect(reset).left),

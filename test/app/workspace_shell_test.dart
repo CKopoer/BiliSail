@@ -753,6 +753,71 @@ void main() {
   );
 
   _workspaceTestWidgets(
+    'multiple tabs keep the sidebar toggle and page frame fixed during playback',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.display.size = const Size(1280, 820);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.resetSize);
+      final router = _router(
+        (_, tab) => SizedBox.expand(key: ValueKey('body-${tab.id}')),
+        navigationMode: WorkspaceNavigationMode.multipleTabs,
+        customCaption: true,
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      Finder key(String value) => find.byKey(ValueKey(value));
+      final toggle = key('workspace-sidebar-toggle');
+      final header = key('workspace-integrated-header');
+      final tabs = key('workspace-tab-strip');
+      final toggleRect = tester.getRect(toggle);
+      final headerRect = tester.getRect(header);
+      final top = tester.getTopLeft(key('body-home')).dy;
+      expect(tester.getCenter(tabs).dx, 640);
+      router.go('/video/BV1234567890');
+      await tester.pumpAndSettle();
+      final video = key('body-tab-1');
+      final page = tester.element(video);
+      expect(tester.getRect(toggle), toggleRect);
+      expect(tester.getRect(header), headerRect);
+      expect(tester.getTopLeft(video).dy, top);
+      expect(tester.getCenter(tabs).dx, 640);
+      expect(tester.getCenter(key('workspace-page-heading')).dx, 640);
+      expect(key('workspace-back'), findsNothing);
+      expect(key('workspace-playback-home'), findsNothing);
+      expect(key('workspace-sidebar-toolbar'), findsNothing);
+      expect(
+        tester.getBottomLeft(key('workspace-tabs-toolbar')).dy,
+        headerRect.top,
+      );
+      expect(
+        tester.widget<ClipRRect>(key('workspace-content-clip')).borderRadius,
+        BorderRadius.circular(18),
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.element(video), same(page));
+      expect(tester.getRect(toggle), toggleRect);
+      await tester.tap(key('workspace-tab-home'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(toggle), toggleRect);
+      await tester.tap(key('workspace-tab-tab-1'));
+      await tester.pumpAndSettle();
+      expect(tester.element(video), same(page));
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  _workspaceTestWidgets(
     'wide single-page roots and video share one rounded frame and draggable title',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -827,6 +892,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<Text>(title).data, longTitle);
       expect(tester.widget<Text>(title).overflow, TextOverflow.ellipsis);
+      expect(
+        tester
+            .getCenter(find.byKey(const ValueKey('workspace-page-heading')))
+            .dx,
+        closeTo(tester.getCenter(header).dx, .1),
+      );
       expect(
         find.byKey(const ValueKey('workspace-return-to-playback')),
         findsNothing,
@@ -923,7 +994,7 @@ void main() {
                 (location == '/' ||
                     location == '/settings' ||
                     location.startsWith('/search') ||
-                    (playback && (single || dual)));
+                    playback);
             expect(
               find.byKey(const ValueKey('workspace-integrated-header')),
               integrated ? findsOneWidget : findsNothing,
@@ -1021,7 +1092,7 @@ void main() {
                   : tester.getSize(sidebarToolbar).height;
               final captionHeight = switch (mode) {
                 WorkspaceNavigationMode.multipleTabs =>
-                  mobile && (width < 600 || playback) ? 42 : 44,
+                  mobile && (width < 600 || integrated) ? 42 : 44,
                 _
                     when !mobile ||
                         (playback && platform == TargetPlatform.iOS) =>
@@ -1031,7 +1102,10 @@ void main() {
               expect(
                 tester.getTopLeft(find.byKey(ValueKey('body-$location'))).dy,
                 integrated
-                    ? (mobile ? 52 : 54)
+                    ? (mobile ? 52 : 54) +
+                          (mode == WorkspaceNavigationMode.multipleTabs
+                              ? captionHeight
+                              : 0)
                     : captionHeight +
                           sidebarToolbarHeight +
                           (width >= 600 ? 12 : 0),
@@ -1189,8 +1263,13 @@ void main() {
                 .dx,
             width,
           );
-          await tester.drag(
-            find.byKey(const ValueKey('caption-drag-region')),
+          // The tabs occupy the center. The gap next to the window controls
+          // remains draggable even when they fill the whole strip.
+          await tester.dragFrom(
+            tester
+                    .getRect(find.byKey(const ValueKey('caption-controls')))
+                    .centerLeft -
+                const Offset(12, 0),
             const Offset(40, 0),
           );
           await tester.pumpAndSettle();

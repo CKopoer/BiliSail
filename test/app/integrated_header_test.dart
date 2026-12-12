@@ -2,6 +2,7 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/core/platform/macos_application_window.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,79 @@ void main() {
   final channel = _key('channel-recommended');
   final body = _key('header-test-body');
   final account = _key('header-test-account');
+  final heading = _key('workspace-page-heading');
+
+  testWidgets(
+    'wide navigation uses the window center and yields to controls on resize',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 850);
+      addTearDown(tester.view.reset);
+      final windows = _key('header-test-controls');
+      final mac = defaultTargetPlatform == TargetPlatform.macOS;
+      final footprint = ValueNotifier(const Size(90, 30));
+      addTearDown(footprint.dispose);
+      for (final (location, target) in [
+        ('/', _key('home-channel-strip')),
+        ('/?channel=live', _key('workspace-live-section-strip')),
+        ('/?channel=dynamic', _key('home-channel-strip')),
+        ('/me', _key('account-tab-strip')),
+        ('/featured', heading),
+        ('/messages', heading),
+        ('/downloads', heading),
+        ('/settings', heading),
+        ('/video/BV1234567890', heading),
+      ]) {
+        final app = MaterialApp(
+          theme: BiliTheme.light(),
+          home: BiliAppShell(
+            key: ValueKey(location),
+            location: location,
+            navigationMode: WorkspaceNavigationMode.singlePage,
+            windowControlsBuilder: mac
+                ? null
+                : (_) => const SizedBox(
+                    key: ValueKey('header-test-controls'),
+                    width: 138,
+                    height: 44,
+                  ),
+            dragRegionBuilder: mac ? null : (_, child) => child,
+            accountBuilder: (_) => const SizedBox.square(dimension: 44),
+            child: const SizedBox.expand(),
+          ),
+        );
+        await tester.pumpWidget(
+          mac ? MacOSMainCaption(notifier: footprint, child: app) : app,
+        );
+        for (final width in [1440.0, 600.0, 1280.0]) {
+          tester.view.physicalSize = Size(width, 850);
+          await tester.pumpAndSettle();
+          final rect = tester.getRect(target);
+          final left = search.evaluate().isEmpty
+              ? tester.getRect(toggle).right
+              : tester.getRect(search).right;
+          final right = mac ? width : tester.getRect(windows).left;
+          expect(rect.left, greaterThanOrEqualTo(left), reason: location);
+          expect(rect.right, lessThanOrEqualTo(right), reason: location);
+          if (width >= 1280) {
+            expect(rect.center.dx, closeTo(width / 2, .1), reason: location);
+          }
+          if (location == '/' && width == 600) {
+            final last = _key('channel-categories');
+            await tester.ensureVisible(last);
+            await tester.pumpAndSettle();
+            expect(last.hitTestable(), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull, reason: location);
+        }
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+    }),
+  );
 
   testWidgets(
     'wide tablet uses one row after the safe area across rotations',
@@ -321,7 +395,8 @@ void main() {
         expect(tester.getRect(first), initial);
         await notify({'viewId': 41, 'width': 0, 'height': 0});
         if (multi) {
-          expect(tester.getRect(first).left, lessThan(10));
+          expect(tester.getRect(first), initial);
+          expect(tester.getCenter(first).dx, tester.getCenter(bar).dx);
         } else {
           expect(
             tester.getCenter(toggle).dx,

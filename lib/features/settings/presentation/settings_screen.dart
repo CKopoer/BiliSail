@@ -193,7 +193,13 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   Expanded(
                     child: integrated
-                        ? _categoryStrip(context, integrated: true)
+                        ? SizedBox(
+                            height: PageTabStyle.integratedBarHeight,
+                            child: CustomSingleChildLayout(
+                              delegate: ToolbarCenter(constraints.maxWidth / 2),
+                              child: _categoryStrip(context, integrated: true),
+                            ),
+                          )
                         : Text(
                             '设置',
                             key: const ValueKey('settings-page-title'),

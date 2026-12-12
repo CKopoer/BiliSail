@@ -131,6 +131,15 @@ void main() {
                 );
               } else {
                 expect(tester.getCenter(strip).dy, tester.getCenter(fans).dy);
+                if (width == 900 && textScale == 1) {
+                  expect(
+                    tester.getCenter(strip).dx,
+                    closeTo(
+                      tester.getCenter(find.byType(MessagesScreen)).dx,
+                      .1,
+                    ),
+                  );
+                }
                 expect(
                   tester.getTopRight(strip).dx,
                   lessThanOrEqualTo(tester.getTopLeft(fans).dx),

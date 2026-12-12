@@ -2,6 +2,44 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+/// Aligns a title or a scrollable strip to the whole toolbar, within the slot
+/// left by its siblings. A following action (e.g. new tab) stays beside it.
+class ToolbarCenter extends SingleChildLayoutDelegate {
+  const ToolbarCenter(
+    this.centerX, {
+    this.followingWidth = 0,
+    this.ellipsize = false,
+  });
+
+  final double centerX, followingWidth;
+  final bool ellipsize;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final room = constraints.loosen();
+    if (!ellipsize) return room;
+    // Long media titles can truncate symmetrically. Scrollable tabs use the
+    // whole slot instead, keeping as many destinations visible as possible.
+    final width = 2.0 * math.min(centerX, room.maxWidth - centerX);
+    return width >= 120 ? room.copyWith(maxWidth: width) : room;
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    (centerX - (childSize.width - followingWidth) / 2).clamp(
+      0.0,
+      size.width - childSize.width,
+    ),
+    (size.height - childSize.height) / 2,
+  );
+
+  @override
+  bool shouldRelayout(ToolbarCenter oldDelegate) =>
+      centerX != oldDelegate.centerX ||
+      ellipsize != oldDelegate.ellipsize ||
+      followingWidth != oldDelegate.followingWidth;
+}
+
 /// Coordinates page titles and back actions with the workspace header.
 class PageToolbarLeading extends InheritedWidget {
   const PageToolbarLeading({

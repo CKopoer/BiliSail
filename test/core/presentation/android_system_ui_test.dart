@@ -107,7 +107,7 @@ void main() {
     (const Size(900, 600), true),
   ]) {
     testWidgets(
-      'Android gesture inset matches the surface at $size, dark=$dark',
+      'Android gesture inset matches the bottom bar or wide workspace at $size, dark=$dark',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = size;
@@ -163,7 +163,12 @@ void main() {
         }
 
         final bottom = size.height.toInt() - 1;
-        expect(pixel(1, bottom), theme.colorScheme.surface);
+        expect(
+          pixel(1, bottom),
+          size.width < 600
+              ? theme.colorScheme.surface
+              : theme.scaffoldBackgroundColor,
+        );
         expect(pixel(1, bottom), pixel(1, bottom - 24));
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
