@@ -1,14 +1,18 @@
 import 'dart:async';
 
 import 'package:bilisail/app/theme.dart';
+import 'package:bilisail/core/presentation/television_playback_scope.dart';
+import 'package:bilisail/shared/ui/television_playback_layout.dart';
 import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:bilisail/features/playback/presentation/casting_player_view.dart';
 import 'package:bilisail/shared/ui/playback_page_commands.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/casting_fakes.dart';
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
 
 void main() {
   const options = [
@@ -21,33 +25,208 @@ void main() {
     CastingHarness harness, {
     Size size = const Size(360, 202),
     double textScale = 1,
+    bool television = false,
   }) async {
     final commands = ValueNotifier<PlaybackPageCommands?>(null);
     addTearDown(commands.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: BiliTheme.dark(),
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox.fromSize(
-              size: size,
-              child: MediaQuery(
-                data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
-                child: CastingPlayerView(
-                  controller: harness.controller,
-                  pageCommands: commands,
-                  fullScreen: false,
-                  onFullScreen: () {},
-                  onDevices: () {},
+      withTelevisionScope(
+        MaterialApp(
+          theme: BiliTheme.dark(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox.fromSize(
+                size: size,
+                child: MediaQuery(
+                  data: MediaQueryData(
+                    textScaler: TextScaler.linear(textScale),
+                  ),
+                  child: CastingPlayerView(
+                    controller: harness.controller,
+                    pageCommands: commands,
+                    fullScreen: false,
+                    onFullScreen: () {},
+                    onDevices: () {},
+                  ),
                 ),
               ),
             ),
           ),
         ),
+        enabled: television,
       ),
     );
   }
+
+  Future<CastingHarness> readyTelevision(
+    WidgetTester tester, {
+    bool cloud = false,
+  }) async {
+    final h = CastingHarness();
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv', bilibili: cloud));
+    h.devices.status = CastRemoteStatus(
+      transport: CastTransportState.playing,
+      currentUri: h.devices.media.single.uri,
+      position: const Duration(seconds: 4),
+      duration: const Duration(seconds: 100),
+      canSeek: true,
+    );
+    await showRemote(tester, h, size: const Size(800, 450), television: true);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    return h;
+  }
+
+  testWidgets('TV details take focus and return to the same cast session', (
+    tester,
+  ) async {
+    final h = CastingHarness();
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv'));
+    h.devices.status = CastRemoteStatus(
+      transport: CastTransportState.playing,
+      currentUri: h.devices.media.single.uri,
+      position: const Duration(seconds: 20),
+      duration: const Duration(minutes: 5),
+      canSeek: true,
+    );
+    final details = ValueNotifier(false);
+    final commands = ValueNotifier<PlaybackPageCommands?>(null);
+    addTearDown(details.dispose);
+    addTearDown(commands.dispose);
+    await tester.pumpWidget(
+      withTelevisionScope(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: details,
+              builder: (_, visible, _) => TelevisionPlaybackScope(
+                showingDetails: visible,
+                openPanel: () {},
+                toggleDetails: () => details.value = !details.value,
+                child: Builder(
+                  builder: (context) => TelevisionPlaybackLayout(
+                    scope: TelevisionPlaybackScope.maybeOf(context)!,
+                    player: CastingPlayerView(
+                      controller: h.controller,
+                      pageCommands: commands,
+                      fullScreen: false,
+                      onDevices: () {},
+                      onFullScreen: () {},
+                      seekSeconds: 7,
+                    ),
+                    info: const Text('投屏详情'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        enabled: true,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(find.text('预览 00:13 · 松开跳转'), findsOneWidget);
+    details.value = true;
+    await tester.pumpAndSettle();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    expect(find.text('投屏详情'), findsOneWidget);
+    expect(h.devices.calls.where((call) => call.startsWith('seek:')), isEmpty);
+    await pressRemote(tester);
+    expect(details.value, isFalse);
+    expect(h.devices.media, hasLength(1));
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    expect(h.devices.calls.last, 'seek:tv:27000');
+    await h.controller.control(CastCommand.stop);
+  });
+
+  for (final cloud in [false, true]) {
+    testWidgets(
+      'TV D-pad previews repeated seek and submits once on release (cloud=$cloud)',
+      (tester) async {
+        final h = await readyTelevision(tester, cloud: cloud);
+        final seeks = h.devices.calls.where((call) => call.startsWith('seek:'));
+        expect(find.text('设备进度 00:04 / 01:40'), findsOneWidget);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(find.text('预览 00:10 · 松开跳转'), findsOneWidget);
+        expect(seeks, isEmpty);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(find.text('设备进度 00:04 / 01:40'), findsOneWidget);
+        expect(find.text('待确认 00:10'), findsOneWidget);
+        expect(seeks, ['seek:tv:10000']);
+        await h.controller.control(CastCommand.stop);
+      },
+    );
+  }
+
+  testWidgets('TV stale key release cannot seek a replacement receiver', (
+    tester,
+  ) async {
+    final h = await readyTelevision(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(find.text('预览 00:01 · 松开跳转'), findsOneWidget);
+    await h.controller.connect(castDevice('next'));
+    await tester.pump();
+    final calls = h.devices.calls.toList();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(h.devices.calls, calls);
+    expect(find.textContaining('松开跳转'), findsNothing);
+    await h.controller.control(CastCommand.stop);
+  });
+
+  testWidgets('TV unconfirmed stop exposes a separate local disconnect', (
+    tester,
+  ) async {
+    final h = await readyTelevision(tester);
+    h.devices.failCommand = CastCommand.stop;
+    Focus.of(tester.element(find.text('结束投屏'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    await pressRemote(tester);
+    expect(h.devices.calls.where((call) => call.startsWith('stop:')), isEmpty);
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(h.controller.isCasting, isTrue);
+    expect(find.text('接收设备状态未确认，可能仍在播放'), findsOneWidget);
+    Focus.of(tester.element(find.text('仅断开控制（电视可能继续播放）'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressRemote(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(h.controller.isCasting, isFalse);
+    expect(h.controller.message, contains('可能仍在播放'));
+    expect(h.devices.calls.where((call) => call.startsWith('stop:')), [
+      'stop:tv',
+    ]);
+  });
+
+  testWidgets('TV live remote has play controls and no positioning', (
+    tester,
+  ) async {
+    final h = CastingHarness(
+      request: const CastMediaRequest.live(roomId: '1', quality: 80),
+    );
+    addTearDown(h.dispose);
+    await h.controller.connect(castDevice('tv'));
+    await showRemote(tester, h, size: const Size(640, 360), television: true);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('设备进度'), findsNothing);
+    expect(find.byType(Slider), findsNothing);
+    await pressRemote(tester);
+    expect(h.devices.calls, contains('pause:tv'));
+    await h.controller.control(CastCommand.stop);
+  });
 
   for (final cloud in [false, true]) {
     testWidgets(

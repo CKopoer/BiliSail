@@ -1024,6 +1024,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             ? local!
             : CastingPlayerView(
                 controller: controller,
+                seekSeconds: widget.settings.shortcuts.seekSeconds,
                 pageCommands: _pageCommands,
                 fullScreen: fullScreen,
                 onDevices: () => unawaited(_openCasting(context)),

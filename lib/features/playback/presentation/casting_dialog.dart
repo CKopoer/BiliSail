@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../application/casting_controller.dart';
 import '../domain/casting.dart';
 
@@ -27,6 +29,7 @@ class CastingDialog extends StatelessWidget {
   final VoidCallback? onConnected;
 
   Future<void> _connect(CastDevice device) async {
+    if (controller.busy || controller.invalidated) return;
     await controller.connect(device);
     if (!controller.invalidated && controller.selected?.id == device.id) {
       onConnected?.call();
@@ -37,6 +40,7 @@ class CastingDialog extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
+      final television = TelevisionScope.active(context);
       final colors = Theme.of(context).colorScheme;
       final devices = controller.devices;
       final selected = controller.selected;
@@ -55,7 +59,9 @@ class CastingDialog extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        '投屏',
+                        television ? '选择接收设备' : '投屏',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
@@ -68,6 +74,7 @@ class CastingDialog extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: '关闭',
+                      autofocus: television,
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -76,6 +83,20 @@ class CastingDialog extends StatelessWidget {
               ),
               if (controller.searching || controller.busy)
                 const LinearProgressIndicator(minHeight: 2),
+              if (television && controller.busy) const Text('正在等待接收设备确认…'),
+              if (television && controller.message != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    controller.message ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.error),
+                  ),
+                ),
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -83,7 +104,9 @@ class CastingDialog extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        '请让电视与本机连接同一局域网，并打开电视的 DLNA 投屏功能。',
+                        television
+                            ? '请选择同一局域网内已开启 DLNA 的另一台设备。连接成功后本机暂停，遥控指令将发送给该设备。'
+                            : '请让电视与本机连接同一局域网，并打开电视的 DLNA 投屏功能。',
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                       const SizedBox(height: 16),
@@ -107,6 +130,7 @@ class CastingDialog extends StatelessWidget {
                         ),
                       for (final device in devices)
                         Card(
+                          key: ValueKey(device.id),
                           margin: const EdgeInsets.only(bottom: 8),
                           child: ListTile(
                             leading: Icon(
@@ -115,8 +139,16 @@ class CastingDialog extends StatelessWidget {
                                   ? colors.primary
                                   : colors.onSurfaceVariant,
                             ),
-                            title: Text(device.name),
-                            subtitle: Text(device.controlUri.host),
+                            title: Text(
+                              device.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              television && selected?.id == device.id
+                                  ? '已连接 · ${device.controlUri.host}'
+                                  : device.controlUri.host,
+                            ),
                             trailing: selected?.id == device.id
                                 ? Icon(
                                     Icons.check_circle_rounded,
@@ -124,11 +156,13 @@ class CastingDialog extends StatelessWidget {
                                   )
                                 : const Icon(Icons.chevron_right_rounded),
                             enabled:
-                                !controller.busy && !controller.invalidated,
+                                (television || !controller.busy) &&
+                                !controller.invalidated,
                             onTap: () => unawaited(_connect(device)),
                           ),
                         ),
-                      if (controller.message case final message?)
+                      if (controller.message case final message?
+                          when !television)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Text(
@@ -136,12 +170,13 @@ class CastingDialog extends StatelessWidget {
                             style: TextStyle(color: colors.error),
                           ),
                         ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '连接成功后，本机暂停，可在播放器内控制电视。',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: colors.onSurfaceVariant),
-                      ),
+                      if (!television) const SizedBox(height: 8),
+                      if (!television)
+                        Text(
+                          '连接成功后，本机暂停，可在播放器内控制电视。',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        ),
                     ],
                   ),
                 ),
@@ -166,7 +201,7 @@ class _CastAddressFieldState extends State<_CastAddressField> {
   final _address = TextEditingController();
 
   void _search() {
-    FocusScope.of(context).unfocus();
+    if (!TelevisionScope.active(context)) FocusScope.of(context).unfocus();
     unawaited(widget.controller.search(address: _address.text.trim()));
   }
 
@@ -179,6 +214,31 @@ class _CastAddressFieldState extends State<_CastAddressField> {
   @override
   Widget build(BuildContext context) {
     final enabled = !widget.controller.busy && !widget.controller.invalidated;
+    if (TelevisionScope.active(context)) {
+      final controller = widget.controller;
+      return Row(
+        children: [
+          Expanded(
+            child: TelevisionTextField(
+              controller: _address,
+              enabled: enabled,
+              label: '指定 IP 地址',
+              keyboardType: TextInputType.url,
+              maxLength: 64,
+              stillCurrent: () =>
+                  mounted &&
+                  widget.controller == controller &&
+                  !controller.invalidated,
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: enabled ? _search : null,
+            child: const Text('按 IP 查找'),
+          ),
+        ],
+      );
+    }
     return TextField(
       controller: _address,
       enabled: enabled,

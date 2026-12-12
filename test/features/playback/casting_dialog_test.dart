@@ -3,11 +3,54 @@ import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/features/playback/presentation/casting_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 
 import '../../support/casting_fakes.dart';
 import '../../support/material_tooltip_finder.dart';
+import '../../support/television_test_host.dart';
 
 void main() {
+  testWidgets(
+    'TV IP editing only searches after Save and explicit selection hands off',
+    (tester) async {
+      const channel = MethodChannel('dev.bilisail.bilisail/text_input');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => true);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final h = CastingHarness();
+      addTearDown(h.dispose);
+      h.devices.found = [castDevice('a'), castDevice('a'), castDevice('b')];
+      await tester.pumpWidget(
+        withTelevisionScope(
+          MaterialApp(
+            home: Scaffold(body: CastingDialog(controller: h.controller)),
+          ),
+          enabled: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('指定 IP 地址'))).requestFocus();
+      await tester.pumpAndSettle();
+      await pressRemote(tester);
+      await tester.enterText(find.byType(TextField), '192.168.1.2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await pressRemote(tester);
+      expect(h.devices.searchedAddress, isNull);
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      await pressRemote(tester);
+      expect(h.devices.searchedAddress, '192.168.1.2');
+      expect(find.text('客厅电视 a'), findsOneWidget);
+      expect(Focus.of(tester.element(find.text('按 IP 查找'))).hasFocus, isTrue);
+      expect(h.devices.media, isEmpty);
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      await pressRemote(tester);
+      expect(h.controller.selected?.id, 'a');
+      expect(h.localPauses, 1);
+      await h.controller.control(CastCommand.stop);
+    },
+  );
+
   testWidgets('an entered IP finds a device and uses the usual cast handoff', (
     tester,
   ) async {

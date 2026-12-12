@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_playback_scope.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/playback_page_commands.dart';
@@ -12,6 +14,7 @@ import '../application/casting_controller.dart';
 import '../domain/casting.dart';
 import 'playback_timeline_bar.dart' show formatPlaybackTime;
 import 'player_control_labels.dart';
+import 'television_cast_control.dart';
 
 /// Inline and fullscreen presentations use the same page-owned receiver.
 class CastingPlayerView extends StatefulWidget {
@@ -22,10 +25,12 @@ class CastingPlayerView extends StatefulWidget {
     required this.fullScreen,
     required this.onFullScreen,
     required this.onDevices,
+    this.seekSeconds = 3,
   });
   final CastingController controller;
   final ValueListenable<PlaybackPageCommands?> pageCommands;
   final bool fullScreen;
+  final int seekSeconds;
   final VoidCallback onFullScreen, onDevices;
 
   @override
@@ -128,8 +133,55 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
   CastingController get controller => widget.controller;
   bool get ready => !controller.busy && !controller.invalidated;
 
+  Future<void> _endCasting({bool disconnect = false}) async {
+    final remote = controller;
+    final device = remote.selected;
+    final generation = remote.generation;
+    if (!ready || device == null) return;
+    if (TelevisionScope.active(context)) {
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(disconnect ? '仅断开控制？' : '结束投屏？'),
+          scrollable: true,
+          content: Text(
+            disconnect
+                ? '“${device.name}”可能仍在播放。断开后请在接收设备上检查。'
+                : '将请求“${device.name}”停止播放。',
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(disconnect ? '仅断开' : '请求停止'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          controller != remote ||
+          remote.generation != generation ||
+          remote.selected?.id != device.id ||
+          !ready) {
+        return;
+      }
+    }
+    if (disconnect) {
+      if (remote.canDisconnectLocally) remote.disconnect();
+    } else {
+      await remote.control(CastCommand.stop);
+    }
+  }
+
   Widget _header(CastDevice device, bool compact) {
     final nav = PlaybackNavigation.maybeOf(context);
+    final television = TelevisionScope.active(context);
+    final scope = TelevisionPlaybackScope.maybeOf(context);
     return Row(
       children: [
         if (nav case PlaybackNavigation(showInPlayer: true, :final onBack)
@@ -160,34 +212,42 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
         if (compact)
           IconButton(
             tooltip: '结束投屏',
-            onPressed: ready
-                ? () => controller.control(CastCommand.stop)
-                : null,
+            onPressed: ready ? _endCasting : null,
             icon: const Icon(Icons.stop_circle_outlined),
           )
         else
           TextButton(
-            onPressed: ready
-                ? () => controller.control(CastCommand.stop)
-                : null,
+            onPressed: ready ? _endCasting : null,
             child: const Text('结束投屏'),
           ),
         const PlaybackSidebarToggle(),
-        IconButton(
-          tooltip: widget.fullScreen ? '退出全屏' : '全屏',
-          onPressed: widget.onFullScreen,
-          icon: Icon(
-            widget.fullScreen
-                ? Icons.fullscreen_exit_rounded
-                : Icons.fullscreen_rounded,
+        if (television && scope != null)
+          IconButton(
+            tooltip: '打开工作区',
+            onPressed: scope.openPanel,
+            icon: const Icon(Icons.apps_rounded),
           ),
-        ),
+        if (!television || widget.fullScreen)
+          IconButton(
+            tooltip: widget.fullScreen ? '退出全屏' : '全屏',
+            onPressed: widget.onFullScreen,
+            icon: Icon(
+              widget.fullScreen
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
+            ),
+          ),
       ],
     );
   }
 
   Widget _nowPlaying(ThemeData theme, {required bool expanded}) {
+    final television = TelevisionScope.active(context);
     final status = switch (controller.transport) {
+      _ when television && controller.canDisconnectLocally =>
+        '接收设备状态未确认，可能仍在播放',
+      _ when television && controller.isAwaitingTransport =>
+        controller.showsPauseControl ? '等待接收设备确认播放' : '等待接收设备确认暂停',
       CastingTransport.playing => controller.request.isLive ? '直播投屏中' : '正在投屏',
       CastingTransport.paused => '投屏已暂停',
       CastingTransport.ended => '播放完毕',
@@ -232,7 +292,7 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
           ),
         if (controller.canDisconnectLocally)
           TextButton(
-            onPressed: controller.disconnect,
+            onPressed: ready ? () => _endCasting(disconnect: true) : null,
             child: const Text('仅断开控制（电视可能继续播放）'),
           ),
       ],
@@ -318,11 +378,22 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
 
   Widget _controls(ThemeData theme, bool compact) {
     final playing = controller.showsPauseControl;
+    final television = TelevisionScope.active(context);
     final activeDanmaku = controller.receiverDanmakuEnabled == true;
     final danmakuAvailable = controller.canSetReceiverDanmaku;
     return Column(
       children: [
-        if (!controller.request.isLive)
+        if (television)
+          TelevisionCastControl(
+            key: ValueKey((
+              controller.selected?.id,
+              controller.request.cid,
+              controller.request.roomId,
+            )),
+            controller: controller,
+            seekSeconds: widget.seekSeconds,
+          )
+        else if (!controller.request.isLive)
           _RemoteTimeline(
             key: ValueKey((controller.selected?.id, controller.request.cid)),
             position: controller.position,
@@ -337,17 +408,18 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              IconButton.filled(
-                tooltip: playing ? '暂停投屏' : '继续投屏',
-                onPressed: ready
-                    ? () => controller.control(
-                        playing ? CastCommand.pause : CastCommand.play,
-                      )
-                    : null,
-                icon: Icon(
-                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              if (!television)
+                IconButton.filled(
+                  tooltip: playing ? '暂停投屏' : '继续投屏',
+                  onPressed: ready
+                      ? () => controller.control(
+                          playing ? CastCommand.pause : CastCommand.play,
+                        )
+                      : null,
+                  icon: Icon(
+                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  ),
                 ),
-              ),
               Tooltip(
                 message: danmakuAvailable
                     ? (activeDanmaku ? '关闭电视弹幕' : '开启电视弹幕')
