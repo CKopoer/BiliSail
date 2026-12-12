@@ -356,7 +356,14 @@ void main() {
               isNotNull,
             );
             expect(findMaterialTooltip('回到播放页'), findsOneWidget);
-            expect(tester.getTopLeft(returnToPlayback).dy, lessThan(44));
+            expect(
+              tester.getCenter(returnToPlayback).dy,
+              tester
+                  .getCenter(
+                    find.byKey(const ValueKey('workspace-integrated-header')),
+                  )
+                  .dy,
+            );
             expect(find.byType(FloatingActionButton), findsNothing);
             await tester.tap(returnToPlayback);
             await tester.pumpAndSettle();
@@ -809,11 +816,19 @@ void main() {
                   ? findsOneWidget
                   : findsNothing,
             );
+            final integrated =
+                width >= 600 &&
+                (location == '/' || location.startsWith('/search'));
+            expect(
+              find.byKey(const ValueKey('workspace-integrated-header')),
+              integrated ? findsOneWidget : findsNothing,
+            );
+            final separateCaption = (dual || single) && !mobile && !integrated;
             expect(
               find.byKey(const ValueKey('dual-window-caption')),
-              (dual || single) && !mobile ? findsOneWidget : findsNothing,
+              separateCaption ? findsOneWidget : findsNothing,
             );
-            if ((dual || single) && !mobile) {
+            if (separateCaption) {
               expect(
                 tester
                     .getSize(find.byKey(const ValueKey('dual-window-caption')))
@@ -1447,8 +1462,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('workspace-tab-strip')), findsOneWidget);
       expect(
-        tester.getTopLeft(find.byKey(const ValueKey('workspace-search'))).dy,
-        64,
+        tester.getCenter(find.byKey(const ValueKey('workspace-search'))).dy,
+        tester
+                .getBottomLeft(
+                  find.byKey(const ValueKey('workspace-tabs-toolbar')),
+                )
+                .dy +
+            27,
       );
       expect(find.byKey(const ValueKey('new-workspace-tab')), findsOneWidget);
       await tester.tap(find.text('count 0'));
@@ -1658,7 +1678,7 @@ void main() {
     },
   );
 
-  for (final width in [420.0, 1000.0]) {
+  for (final width in [420.0, 700.0]) {
     _workspaceTestWidgets(
       'home channel strip scrolls to its final tab using a mouse wheel at width $width',
       (tester) async {

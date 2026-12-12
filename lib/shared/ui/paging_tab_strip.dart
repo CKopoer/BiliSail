@@ -22,6 +22,7 @@ final class PagingTabStrip<T extends Object> extends StatefulWidget {
     this.focusNodeFor,
     this.spacing = 3,
     this.fullWidthIndicator = false,
+    this.filledSelection = false,
     this.indicatorHeight = 2,
     this.unselectedColor,
   });
@@ -39,6 +40,7 @@ final class PagingTabStrip<T extends Object> extends StatefulWidget {
   final FocusNode? Function(BuildContext, T)? focusNodeFor;
   final double spacing, indicatorHeight;
   final bool fullWidthIndicator;
+  final bool filledSelection;
   final Color? unselectedColor;
 
   @override
@@ -174,6 +176,8 @@ final class _PagingTabStripState<T extends Object>
       final colors = Theme.of(context).colorScheme;
       final position = _position;
       final inactive = widget.unselectedColor ?? colors.onSurface;
+      double weight(int index) =>
+          widget.value == null ? 0 : (1 - (position - index).abs()).clamp(0, 1);
       return CustomPaint(
         foregroundPainter: _PagingIndicatorPainter(
           rowKey: _rowKey,
@@ -185,7 +189,7 @@ final class _PagingTabStripState<T extends Object>
           color: colors.primary,
           height: widget.indicatorHeight,
           fullWidth: widget.fullWidthIndicator,
-          visible: widget.value != null,
+          visible: !widget.filledSelection && widget.value != null,
         ),
         child: Row(
           key: _rowKey,
@@ -204,17 +208,20 @@ final class _PagingTabStripState<T extends Object>
                       onPressed: () => widget.onSelected(tab),
                       style: widget.buttonStyle.copyWith(
                         animationDuration: Duration.zero,
+                        backgroundColor: widget.filledSelection
+                            ? WidgetStatePropertyAll(
+                                Color.lerp(
+                                  Colors.transparent,
+                                  colors.primaryContainer,
+                                  weight(index),
+                                ),
+                              )
+                            : null,
                         foregroundColor: WidgetStatePropertyAll(
-                          Color.lerp(
-                            inactive,
-                            colors.primary,
-                            widget.value == null
-                                ? 0
-                                : (1 - (position - index).abs()).clamp(0, 1),
-                          ),
+                          Color.lerp(inactive, colors.primary, weight(index)),
                         ),
                       ),
-                      child: widget.fullWidthIndicator
+                      child: widget.fullWidthIndicator || widget.filledSelection
                           ? widget.labelBuilder(context, tab)
                           : Column(
                               mainAxisAlignment: MainAxisAlignment.center,

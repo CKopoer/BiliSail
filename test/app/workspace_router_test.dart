@@ -2263,6 +2263,17 @@ void main() {
         expect(root.read(searchControllerProvider).query, isEmpty);
         expect(find.byKey(const ValueKey('home-channel-strip')), findsNothing);
         expect(find.byType(SearchCategoryBar), findsOneWidget);
+        expect(
+          ProviderScope.containerOf(
+            tester.element(find.byType(SearchCategoryBar)),
+            listen: false,
+          ),
+          same(catScope),
+        );
+        expect(
+          tester.getCenter(find.byType(SearchCategoryBar)).dy,
+          tester.getCenter(searchInput).dy,
+        );
         expect(find.text('99+'), findsOneWidget);
         expect(find.text('0'), findsOneWidget);
         expect(
@@ -2986,16 +2997,29 @@ void main() {
               final button = find.byKey(ValueKey('channel-${channel.name}'));
               final color = channel == selected
                   ? colors.primary
+                  : width >= 600
+                  ? colors.onSurfaceVariant
                   : colors.onSurface;
-              expect(
-                IconTheme.of(
-                  tester.element(
-                    find.descendant(of: button, matching: find.byType(Icon)),
-                  ),
-                ).color,
-                color,
-                reason: '${channel.name} icon with ${selected.name} selected',
+              final icon = find.descendant(
+                of: button,
+                matching: find.byType(Icon),
               );
+              if (width >= 600) {
+                expect(icon, findsNothing);
+                final style = tester.widget<TextButton>(button).style!;
+                expect(
+                  style.backgroundColor?.resolve({}),
+                  channel == selected
+                      ? colors.primaryContainer
+                      : Colors.transparent,
+                );
+              } else {
+                expect(
+                  IconTheme.of(tester.element(icon)).color,
+                  color,
+                  reason: '${channel.name} icon with ${selected.name} selected',
+                );
+              }
               expect(
                 DefaultTextStyle.of(
                   tester.element(

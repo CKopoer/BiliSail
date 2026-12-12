@@ -29,11 +29,15 @@ final class SearchEntryHeader extends StatefulWidget {
     this.trailing,
     this.navigation,
     this.inlineNavigation = false,
+    this.integrated = false,
   });
   final TextEditingController controller;
   final ValueChanged<String> onSearch;
   final Widget? leading, trailing, navigation;
   final bool inlineNavigation;
+
+  /// The window has already reserved space for its native buttons and account.
+  final bool integrated;
   @override
   State<SearchEntryHeader> createState() => _SearchEntryHeaderState();
 }
@@ -148,21 +152,44 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       final useSearchPage = _useSearchPage =
           television ||
           WindowSizePolicy.isMobile(Theme.of(context).platform) ||
-          constraints.maxWidth < WindowSizePolicy.expandedWidth;
+          (!widget.integrated &&
+              constraints.maxWidth < WindowSizePolicy.expandedWidth);
       if (useSearchPage && _open) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _useSearchPage) _close();
         });
       }
       if (television) return _televisionHeader(context, constraints.maxWidth);
-      final inline = widget.inlineNavigation;
+      final inline = widget.inlineNavigation || widget.integrated;
       final duration = shouldReduceMotion(context)
           ? Duration.zero
           : const Duration(milliseconds: 260);
-      final toolWidth = inline
+      final toolWidth = widget.integrated
+          ? (constraints.maxWidth * .33).clamp(140.0, 310.0)
+          : inline
           ? (constraints.maxWidth >= 1300 ? 470.0 : 380.0)
           : constraints.maxWidth;
       final expandedWidth = math.min(480.0, constraints.maxWidth - 20);
+      final hint = !widget.integrated || _open || toolWidth >= 240
+          ? '搜索视频、UP 主、番剧'
+          : toolWidth >= 180
+          ? '搜索视频、UP 主'
+          : '搜索';
+      final searchButton = IconButton(
+        tooltip: '搜索',
+        onPressed: useSearchPage
+            ? _openSearchPage
+            : () => widget.controller.text.trim().isEmpty
+                  ? _show()
+                  : _submit(widget.controller.text),
+        icon: const Icon(BiliIcons.search, size: 18),
+      );
+      final pill = widget.integrated
+          ? const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(20)),
+              borderSide: BorderSide.none,
+            )
+          : null;
       final tools = Row(
         children: [
           Expanded(
@@ -193,39 +220,46 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                           style: const TextStyle(fontSize: 13),
                           onSubmitted: _submit,
                           decoration: InputDecoration(
-                            hintText: '搜索视频、UP 主、番剧',
+                            hintText: hint,
+                            prefixIcon: widget.integrated ? searchButton : null,
+                            fillColor: widget.integrated
+                                ? Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerLow
+                                : null,
+                            filled: widget.integrated ? true : null,
+                            enabledBorder: pill,
+                            focusedBorder: pill?.copyWith(
+                              borderSide: BorderSide(
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
                             ),
-                            suffixIcon: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (value.text.isNotEmpty)
-                                  IconButton(
-                                    tooltip: '清空输入',
-                                    onPressed: () {
-                                      widget.controller.clear();
-                                      if (!useSearchPage) {
-                                        _focus.requestFocus();
-                                      }
-                                    },
-                                    icon: const Icon(Icons.close, size: 18),
+                            suffixIcon: widget.integrated && value.text.isEmpty
+                                ? null
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (value.text.isNotEmpty)
+                                        IconButton(
+                                          tooltip: '清空输入',
+                                          onPressed: () {
+                                            widget.controller.clear();
+                                            if (!useSearchPage) {
+                                              _focus.requestFocus();
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.close,
+                                            size: 18,
+                                          ),
+                                        ),
+                                      if (!widget.integrated) searchButton,
+                                    ],
                                   ),
-                                IconButton(
-                                  tooltip: '搜索',
-                                  onPressed: useSearchPage
-                                      ? _openSearchPage
-                                      : () =>
-                                            widget.controller.text
-                                                .trim()
-                                                .isEmpty
-                                            ? _show()
-                                            : _submit(widget.controller.text),
-                                  icon: const Icon(BiliIcons.search, size: 18),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                       ),
@@ -265,7 +299,9 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                             child: child,
                           ),
                         ),
-                        child: widget.navigation,
+                        child: widget.integrated
+                            ? Center(child: widget.navigation)
+                            : widget.navigation,
                       ),
                     ),
                   ),

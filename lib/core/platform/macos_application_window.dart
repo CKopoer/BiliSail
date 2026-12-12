@@ -17,6 +17,7 @@ class MacOSApplicationWindow {
 
   static const _channel = MethodChannel('bilisail/application_window');
   final DetachedPlaybackWindow window;
+  final _caption = ValueNotifier(Size.zero);
 
   // Native code replays activation without a window only in explicit smoke.
   // Confirm the real engine disabled frames before testing main-window recovery.
@@ -75,25 +76,72 @@ class MacOSApplicationWindow {
 
   WindowService get service => window.windowService;
 
+  void _updateCaption(Object? message) {
+    if (message
+        case {
+          'viewId': final int id,
+          'width': final num width,
+          'height': final num height,
+        }
+        when id == window.viewId &&
+            window.isOpen &&
+            width.isFinite &&
+            height.isFinite &&
+            width >= 0 &&
+            height >= 0) {
+      _caption.value = Size(width.toDouble(), height.toDouble());
+    }
+  }
+
   Future<void> prepare() async {
-    await _channel
-        .invokeMethod<void>('attachMainWindow', {
+    // This channel belongs to the application window for the engine lifetime.
+    // The green button changes system fullscreen independently of video.
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'mainCaptionChanged') _updateCaption(call.arguments);
+    });
+    final metrics = await _channel
+        .invokeMethod<Object?>('attachMainWindow', {
           'viewId': window.viewId,
           'windowHandle': service.nativeWindowHandle,
         })
         .timeout(const Duration(seconds: 5));
+    _updateCaption(metrics);
     await WindowInputFocus.instance.synchronizeNativeFocusIfSupported();
   }
 
   Widget wrap(Widget app, {Widget? additionalView}) => window.buildView(
     WindowServiceScope(
       service: service,
-      child: ViewAnchor(view: additionalView, child: app),
+      child: ViewAnchor(
+        view: additionalView,
+        child: MacOSMainCaption(notifier: _caption, child: app),
+      ),
     ),
   );
 
   void present(Widget app, {Widget? additionalView}) {
     runWidget(wrap(app, additionalView: additionalView));
     WidgetsBinding.instance.platformDispatcher.scheduleFrame();
+  }
+}
+
+/// Native window controls in AppKit points. Zero means system fullscreen.
+class MacOSMainCaption extends InheritedNotifier<ValueNotifier<Size>> {
+  const MacOSMainCaption({
+    super.key,
+    required super.notifier,
+    required super.child,
+  });
+
+  static Size? of(BuildContext context) {
+    final size = context
+        .dependOnInheritedWidgetOfExactType<MacOSMainCaption>()
+        ?.notifier
+        ?.value;
+    if (size == null) return null;
+    // InterfaceScale can change Flutter layout units independently of AppKit.
+    return size *
+        (View.of(context).devicePixelRatio /
+            MediaQuery.devicePixelRatioOf(context));
   }
 }

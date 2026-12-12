@@ -13,6 +13,7 @@ final class MacOSApplication {
   private var appIconChannel: FlutterMethodChannel?
   private var desktopWindows: DesktopWindowController?
   private var mainGeometry: PersistentWindowGeometry?
+  private var mainCaptionObservers: [NSObjectProtocol] = []
   private var focusObservers: [NSObjectProtocol] = []
   private var workspaceObservers: [NSObjectProtocol] = []
   private var focusRevision: Int64 = 0
@@ -114,6 +115,12 @@ final class MacOSApplication {
       }
       (NSApp.delegate as? FlutterAppDelegate)?.mainFlutterWindow = window
       self.mainGeometry?.detach()
+      // Keep AppKit's buttons, tab grouping and fullscreen delegate. Only the
+      // browser draws into the titlebar; playback windows own their captions.
+      window.styleMask.insert(.fullSizeContentView)
+      window.titleVisibility = .hidden
+      window.titlebarAppearsTransparent = true
+      if #available(macOS 11.0, *) { window.titlebarSeparatorStyle = .none }
       window.contentMinSize = NSSize(width: 420, height: 560)
       window.center()
       self.mainGeometry = PersistentWindowGeometry(window: window, role: "main")
@@ -122,7 +129,7 @@ final class MacOSApplication {
       // existed, leaving Flutter hidden. Refresh the engine's own visibility
       // and activity state; the app's input-focus snapshot cannot enable frames.
       synchronizeApplicationLifecycle(self.engine, isActive: NSApp.isActive)
-      result(nil)
+      result(self.observeMainCaption(window, viewID: viewID))
     }
 
     // Observe independently of FlutterWindowOwner: the pinned SDK installs that
@@ -241,7 +248,35 @@ final class MacOSApplication {
     return result
   }
 
+  private func observeMainCaption(_ window: NSWindow, viewID: Int64) -> [String: Any] {
+    let center = NotificationCenter.default
+    for observer in mainCaptionObservers { center.removeObserver(observer) }
+    mainCaptionObservers.removeAll()
+    // Remember the windowed footprint before AppKit moves its buttons into
+    // the temporarily revealed fullscreen menu bar.
+    let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+      .compactMap { window.standardWindowButton($0) }
+    let right = buttons.map { $0.convert($0.bounds, to: nil).maxX }.max() ?? 0
+    let width = max(82, right + 12)
+    let height = max(28, window.frame.height - window.contentLayoutRect.maxY)
+    func metrics(_ fullscreen: Bool) -> [String: Any] {
+      return ["viewId": viewID, "width": fullscreen ? 0 : Double(width),
+              "height": fullscreen ? 0 : Double(height)]
+    }
+    for (name, fullscreen) in [(NSWindow.didEnterFullScreenNotification, true),
+                               (NSWindow.willExitFullScreenNotification, false),
+                               (NSWindow.didExitFullScreenNotification, false)] {
+      mainCaptionObservers.append(center.addObserver(
+        forName: name, object: window, queue: .main
+      ) { [weak self] _ in
+        self?.applicationWindowChannel.invokeMethod("mainCaptionChanged", arguments: metrics(fullscreen))
+      })
+    }
+    return metrics(window.styleMask.contains(.fullScreen))
+  }
+
   deinit {
+    for observer in mainCaptionObservers { NotificationCenter.default.removeObserver(observer) }
     imagePickerChannel?.shutDown()
     mainGeometry?.detach()
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }

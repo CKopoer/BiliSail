@@ -335,9 +335,9 @@ void main() {
       expect(find.byKey(const ValueKey('workspace-tab-strip')), findsNothing);
       expect(
         tester
-            .getSize(find.byKey(const ValueKey('dual-window-caption')))
+            .getSize(find.byKey(const ValueKey('workspace-integrated-header')))
             .height,
-        44,
+        54,
       );
       expect(find.byType(View), findsOneWidget);
 
@@ -521,7 +521,7 @@ void main() {
             findsNothing,
           );
           expect(
-            find.byKey(const ValueKey('dual-window-caption')),
+            find.byKey(const ValueKey('workspace-integrated-header')),
             findsOneWidget,
           );
         } else {

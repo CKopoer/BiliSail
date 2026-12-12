@@ -150,10 +150,7 @@ void main() {
               ? 164.0
               : 76.0;
           expect(tester.getSize(_region).width, expectedWidth);
-          expect(
-            _toggle,
-            width < 600 || width > 900 ? findsNothing : findsOneWidget,
-          );
+          expect(_toggle, width < 600 ? findsNothing : findsOneWidget);
           if (width >= 600) {
             final home = find.byKey(const ValueKey('workspace-nav-home'));
             final icon = tester.getRect(

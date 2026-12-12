@@ -11,7 +11,8 @@ import '../domain/search_result.dart';
 
 /// The workspace header and result page share the enclosing tab's controller.
 final class SearchCategoryBar extends ConsumerWidget {
-  const SearchCategoryBar({super.key});
+  const SearchCategoryBar({super.key, this.integrated = false});
+  final bool integrated;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -62,10 +63,16 @@ final class SearchCategoryBar extends ConsumerWidget {
                 .read(searchControllerProvider.notifier)
                 .selectCategory,
             buttonStyle: TextButton.styleFrom(
-              minimumSize: const Size(48, 48),
+              minimumSize: Size(48, integrated ? 36 : 48),
+              shape: integrated
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    )
+                  : null,
               padding: const EdgeInsets.symmetric(horizontal: 9),
               textStyle: theme.textTheme.labelLarge,
             ),
+            filledSelection: integrated,
             unselectedColor: colors.onSurfaceVariant,
             labelBuilder: (context, category) => Row(
               spacing: 5,

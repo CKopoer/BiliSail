@@ -16,7 +16,7 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets(
-      'main and playback captions match at desktop widths, dark=$dark',
+      'integrated and standalone captions keep matching window controls, dark=$dark',
       (tester) async {
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           channel,
@@ -68,16 +68,31 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
-            final main = find.byKey(const ValueKey('dual-window-caption'));
+            final main = find.byKey(
+              ValueKey(
+                width >= 600
+                    ? 'workspace-integrated-header'
+                    : 'dual-window-caption',
+              ),
+            );
             final playback = find.byKey(
               const ValueKey('playback-window-caption'),
             );
-            expect(tester.getSize(main).height, 44);
-            expect(tester.getSize(main), tester.getSize(playback));
-            expect(
-              tester.widget<Text>(find.text('哔帆')).style,
-              tester.widget<Text>(find.text('哔帆 · 播放')).style,
-            );
+            expect(tester.getSize(main).height, width >= 600 ? 54 : 44);
+            expect(tester.getSize(playback).height, 44);
+            if (width < 600) {
+              expect(tester.getSize(main), tester.getSize(playback));
+              expect(
+                tester.widget<Text>(find.text('哔帆')).style,
+                tester.widget<Text>(find.text('哔帆 · 播放')).style,
+              );
+            } else {
+              expect(find.text('哔帆'), findsNothing);
+              expect(
+                find.byKey(const ValueKey('workspace-search')).hitTestable(),
+                findsOneWidget,
+              );
+            }
             for (final (mainTooltip, playbackTooltip) in [
               ('返回上一页', '返回上一视频'),
               ('最小化', '最小化'),

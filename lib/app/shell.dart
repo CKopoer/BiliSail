@@ -7,9 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderContainer, ProviderScope, UncontrolledProviderScope;
 import 'package:go_router/go_router.dart';
 
 import '../domain/course_address.dart';
+import '../core/platform/macos_application_window.dart';
 import '../core/platform/window_caption.dart';
 import '../core/platform/window_service.dart';
 import '../core/platform/window_size_policy.dart';
@@ -234,6 +237,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   final _workspace = WorkspaceTabs();
   final _searchControllers = <String, TextEditingController>{};
+  final _categoryScopes = <String, ValueNotifier<ProviderContainer?>>{};
   final _tabKeys = <(String, String, String), GlobalKey>{};
   final _pageKeys = <String, GlobalKey>{};
   final _viewStorage = <(String, String), PageStorageBucket>{};
@@ -307,6 +311,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
       NavigationBarMode.sidebar => false,
     };
   }
+
+  bool _usesIntegratedHeader(WorkspaceTab tab, double width) =>
+      !_television &&
+      width >= WindowSizePolicy.expandedWidth &&
+      !_usesBottomNavigation(width) &&
+      (tab.isBrowse || tab.location.path == '/search');
 
   bool get _canReturnFromMessages =>
       _mobile && _workspace.canReturnFromMessages;
@@ -436,6 +446,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
       _lastChannels.remove(WorkspaceSection.dynamic);
     }
     if (widget.accountIdentity != oldWidget.accountIdentity) {
+      for (final scope in _categoryScopes.values) {
+        scope.dispose();
+      }
+      _categoryScopes.clear();
       _tabKeys.clear();
       _viewStorage.clear();
       _viewIds.clear();
@@ -514,6 +528,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _pageKeys.removeWhere((id, _) => !liveIds.contains(id));
     _viewIds.removeWhere((location, _) => !liveIds.contains(location.$1));
     _searchDrafts.removeWhere((id, _) => !liveIds.contains(id));
+    _categoryScopes.removeWhere((id, scope) {
+      if (liveIds.contains(id)) return false;
+      scope.dispose();
+      return true;
+    });
     _searchControllers.removeWhere((id, controller) {
       if (liveIds.contains(id)) return false;
       controller.dispose();
@@ -554,6 +573,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
     WidgetsBinding.instance.removeObserver(this);
     _featuredSelection.dispose();
     _miniPlayer.dispose();
+    for (final scope in _categoryScopes.values) {
+      scope.dispose();
+    }
     for (final controller in _searchControllers.values) {
       controller.dispose();
     }
@@ -1127,6 +1149,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       SidebarStyle.compact => false,
                     };
               final playback = _workspace.latestPlayback;
+              final nativeCaption = MacOSMainCaption.of(context);
+              final integrated = _usesIntegratedHeader(tab, availableWidth);
               final captionTools = workspaceHeaderVisibleForPlatform(
                 Theme.of(context).platform,
               );
@@ -1134,10 +1158,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   _mobile &&
                   MediaQuery.orientationOf(context) == Orientation.landscape;
               final showSidebarToggle =
+                  !integrated &&
                   !_television &&
                   !compact &&
                   (!mobileLandscape || _sidebarCollapsed);
               final showPlaybackReturn =
+                  !integrated &&
                   !compact &&
                   !tab.isPlayback &&
                   (!mobileLandscape || playback != null);
@@ -1158,22 +1184,54 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   : null;
               final colors = Theme.of(context).colorScheme;
               final header = [
-                if (_dualTabs || _singlePage) ...[
+                if (integrated) ...[
+                  if (_multipleTabs)
+                    _tabStrip(context, nativeCaption: nativeCaption),
+                  _integratedHeader(
+                    context,
+                    tab,
+                    nativeCaption: nativeCaption,
+                    hasPlayback: playback != null,
+                  ),
+                ] else if (_dualTabs || _singlePage) ...[
                   if (!_android && widget.windowControlsBuilder != null)
                     _dualWindowCaption(
                       context,
                       navigationTools: navigationTools,
                     )
                   else if (!_android && !_desktopDual && tab.isPlayback)
-                    _playbackHeader(context, navigationTools: navigationTools)
+                    Padding(
+                      padding: EdgeInsets.only(left: nativeCaption?.width ?? 0),
+                      child: _playbackHeader(
+                        context,
+                        navigationTools: navigationTools,
+                      ),
+                    )
                   else if (navigationTools != null)
                     SizedBox(
                       key: const ValueKey('workspace-sidebar-toolbar'),
                       height: captionTools ? desktopCaptionHeight : 40,
-                      child: Row(children: [navigationTools]),
+                      child: Row(
+                        children: [
+                          if (nativeCaption != null)
+                            SizedBox(width: nativeCaption.width),
+                          navigationTools,
+                          if (nativeCaption != null)
+                            Expanded(child: _dragArea(context)),
+                        ],
+                      ),
+                    )
+                  else if (nativeCaption != null && !nativeCaption.isEmpty)
+                    SizedBox(
+                      height: nativeCaption.height,
+                      child: _dragArea(context),
                     ),
                 ] else
-                  _tabStrip(context, navigationTools: navigationTools),
+                  _tabStrip(
+                    context,
+                    navigationTools: navigationTools,
+                    nativeCaption: nativeCaption,
+                  ),
               ];
               return BottomNavigationScrollRegion(
                 destination: (tab.id, tab.location),
@@ -1236,14 +1294,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
                             ? EdgeInsets.zero
                             : EdgeInsets.fromLTRB(
                                 _sidebarCollapsed ? 16 : 0,
-                                tvBrowse ? 0 : 12,
+                                tvBrowse || integrated ? 0 : 12,
                                 16,
                                 tvBrowse ? 0 : 16,
                               ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            compact || immersive ? 0 : 18,
-                          ),
+                          borderRadius: compact || immersive
+                              ? BorderRadius.zero
+                              : integrated
+                              ? const BorderRadius.vertical(
+                                  bottom: Radius.circular(18),
+                                )
+                              : BorderRadius.circular(18),
                           child: ColoredBox(
                             color: colors.surface,
                             // Switching a retained root restores dense image
@@ -1270,7 +1332,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                       ? _tools(context)
                                       : const SizedBox.shrink(),
                                   child: WorkspacePageHeader._withHeader(
-                                    tab.location.path != '/search' &&
+                                    !integrated &&
+                                            tab.location.path != '/search' &&
                                             !tab.isPlayback &&
                                             !tab.isProfile &&
                                             !tab.hasOwnNavigation &&
@@ -1328,6 +1391,92 @@ final class _BiliAppShellState extends State<BiliAppShell>
       ),
     ),
   );
+
+  Widget _dragArea(BuildContext context) {
+    const area = SizedBox.expand();
+    final caption = MacOSMainCaption.of(context);
+    if (caption == null) {
+      return widget.dragRegionBuilder?.call(context, area) ?? area;
+    }
+    final window = WindowServiceScope.maybeOf(context);
+    if (caption.isEmpty || window == null) return area;
+    return GestureDetector(
+      key: const ValueKey('macos-main-drag'),
+      behavior: HitTestBehavior.opaque,
+      onPanStart: (_) => window.startDraggingPlaybackWindow(),
+      child: area,
+    );
+  }
+
+  Widget _integratedHeader(
+    BuildContext context,
+    WorkspaceTab tab, {
+    required Size? nativeCaption,
+    required bool hasPlayback,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final search = tab.location.path == '/search';
+    final showTools =
+        search || _navigationToolsVisible(context, compact: false);
+    final navigation = search
+        ? _searchCategories(tab)
+        : _channelBar(context, compact: false, integrated: true);
+    final controls = _multipleTabs ? null : widget.windowControlsBuilder;
+    final leading = _multipleTabs ? 0.0 : nativeCaption?.width ?? 0;
+    final draggable =
+        !_multipleTabs && (widget.dragRegionBuilder != null || leading > 0);
+    return Material(
+      key: const ValueKey('workspace-integrated-header'),
+      color: colors.surface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+        ),
+        child: SizedBox(
+          height: _mobile ? 52 : 54,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (draggable) _dragArea(context),
+              Row(
+                children: [
+                  SizedBox(width: leading > 0 ? leading : 6),
+                  _sidebarToggle(context, caption: true),
+                  if (_frameShowsBack(context)) _backButton(caption: true),
+                  Expanded(
+                    child: showTools
+                        ? SizedBox(
+                            key: const ValueKey('workspace-common-tools'),
+                            child: SearchEntryHeader(
+                              key: ValueKey(('search-entry', tab.id)),
+                              controller: _searchFor(tab),
+                              onSearch: _search,
+                              navigation: navigation,
+                              integrated: true,
+                            ),
+                          )
+                        : Center(child: navigation),
+                  ),
+                  // A real drag target even when the channel strip overflows.
+                  if (draggable) const SizedBox(width: 36),
+                  if (!_mobile || hasPlayback)
+                    _returnToPlaybackButton(
+                      context,
+                      enabled: hasPlayback,
+                      caption: true,
+                    ),
+                  if (widget.accountBuilder case final builder? when showTools)
+                    builder(context),
+                  const SizedBox(width: 10),
+                  if (controls != null) controls(context),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _dualWindowCaption(BuildContext context, {Widget? navigationTools}) =>
       SizedBox(
@@ -1590,7 +1739,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       PageStorageBucket.new,
                     ),
                     child: WorkspacePageHeader(
-                      builder: _searchHeader,
+                      builder: (context) => _searchHeader(context, view),
                       child: WorkspacePageNavigation(
                         location: view.location,
                         navigate: (location) =>
@@ -2039,10 +2188,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
             Expanded(
               child: ListView(
                 key: const ValueKey('workspace-primary-navigation'),
-                padding: const EdgeInsets.only(top: 20),
+                padding: const EdgeInsets.only(top: 8),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -2271,7 +2420,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _tabStrip(BuildContext context, {Widget? navigationTools}) {
+  Widget _tabStrip(
+    BuildContext context, {
+    Widget? navigationTools,
+    Size? nativeCaption,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return ColoredBox(
       color: colors.surfaceContainerLow,
@@ -2282,6 +2435,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
             : 42,
         child: Row(
           children: [
+            if (nativeCaption != null) SizedBox(width: nativeCaption.width),
             ?navigationTools,
             Expanded(
               child: LayoutBuilder(
@@ -2319,14 +2473,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                           icon: const Icon(Icons.add, size: 18),
                         ),
                       ),
-                    Expanded(
-                      child:
-                          widget.dragRegionBuilder?.call(
-                            context,
-                            const SizedBox.expand(),
-                          ) ??
-                          const SizedBox.expand(),
-                    ),
+                    Expanded(child: _dragArea(context)),
                   ],
                 ),
               ),
@@ -2480,7 +2627,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
           : BiliIcons.home,
   };
 
-  Widget? _channelBar(BuildContext context, {required bool compact}) {
+  Widget? _channelBar(
+    BuildContext context, {
+    required bool compact,
+    bool integrated = false,
+  }) {
     final active = _frameTab(context);
     if (active.location.path == '/history' ||
         active.location.path == '/downloads' ||
@@ -2491,7 +2642,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     }
     if (!_compactChannels &&
         active.location.queryParameters['channel'] == 'live') {
-      return _liveSectionBar(context);
+      return _liveSectionBar(context, integrated: integrated);
     }
     final selected = active.isBrowse
         ? HomeChannel.primaryValues
@@ -2515,7 +2666,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
       height: PageTabStyle.barHeight,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final buttonStyle = PageTabStyle.buttonStyle(context, fontSize: 14);
+          final buttonStyle = integrated
+              ? _integratedTabStyle(context)
+              : PageTabStyle.buttonStyle(context, fontSize: 14);
           return _horizontalTabs(
             key: const ValueKey('home-channel-strip'),
             padding: equalWidthTabs
@@ -2527,7 +2680,15 @@ final class _BiliAppShellState extends State<BiliAppShell>
               progress: _pagingFor(active),
               onSelected: _selectChannel,
               itemKey: (channel) => ValueKey('channel-${channel.name}'),
-              spacing: equalWidthTabs ? 0 : 3,
+              spacing: integrated
+                  ? 1
+                  : equalWidthTabs
+                  ? 0
+                  : 3,
+              filledSelection: integrated,
+              unselectedColor: integrated
+                  ? Theme.of(context).colorScheme.onSurfaceVariant
+                  : null,
               buttonStyle: buttonStyle.copyWith(
                 fixedSize: equalWidthTabs
                     ? WidgetStatePropertyAll(
@@ -2537,7 +2698,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
               ),
               labelBuilder: (context, channel) => PageTabStyle.label(
                 channel.label,
-                icon: _channelIcon(channel),
+                icon: integrated ? null : _channelIcon(channel),
               ),
             ),
           );
@@ -2546,7 +2707,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _liveSectionBar(BuildContext context) {
+  ButtonStyle _integratedTabStyle(BuildContext context) =>
+      PageTabStyle.buttonStyle(context, fontSize: 14).copyWith(
+        minimumSize: WidgetStatePropertyAll(Size(48, _mobile ? 44 : 34)),
+        padding: WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: _navigationWidth < 900 ? 9 : 15),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+      );
+
+  Widget _liveSectionBar(BuildContext context, {required bool integrated}) {
     final sections = HomeChannel.live.sections;
     final requested = _frameTab(context).location.queryParameters['section'];
     final selected = sections.contains(requested) ? requested : sections.first;
@@ -2560,28 +2732,70 @@ final class _BiliAppShellState extends State<BiliAppShell>
           value: selected,
           onSelected: _selectLiveSection,
           itemKey: (section) => ValueKey('workspace-live-section-$section'),
-          buttonStyle: PageTabStyle.buttonStyle(context, fontSize: 14),
+          buttonStyle: integrated
+              ? _integratedTabStyle(context)
+              : PageTabStyle.buttonStyle(context, fontSize: 14),
+          filledSelection: integrated,
+          unselectedColor: integrated
+              ? Theme.of(context).colorScheme.onSurfaceVariant
+              : null,
           labelBuilder: (context, section) => PageTabStyle.label(
             section,
-            icon: switch (section) {
-              '我的关注' => Icons.favorite_border_rounded,
-              '观看记录' => Icons.history_rounded,
-              _ => Icons.live_tv_outlined,
-            },
+            icon: integrated
+                ? null
+                : switch (section) {
+                    '我的关注' => Icons.favorite_border_rounded,
+                    '观看记录' => Icons.history_rounded,
+                    _ => Icons.live_tv_outlined,
+                  },
           ),
         ),
       ),
     );
   }
 
-  Widget _searchHeader(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => _navigationHeader(
-      context,
-      constraints,
-      const SearchCategoryBar(),
-      showTools: true,
-    ),
-  );
+  ValueNotifier<ProviderContainer?> _categoryScope(String id) =>
+      _categoryScopes.putIfAbsent(id, () => ValueNotifier(null));
+
+  Widget _searchCategories(WorkspaceTab tab) {
+    const categories = SearchCategoryBar(integrated: true);
+    // Mobile frames already live in the page's provider scope. On desktop
+    // only the active header sits outside the retained stack of pages.
+    if (_mobile) return categories;
+    return ValueListenableBuilder(
+      valueListenable: _categoryScope(tab.id),
+      builder: (_, container, _) => container == null
+          ? const SizedBox.shrink()
+          : UncontrolledProviderScope(container: container, child: categories),
+    );
+  }
+
+  Widget _searchHeader(BuildContext context, WorkspaceTab tab) {
+    if (_usesIntegratedHeader(tab, _navigationWidth)) {
+      if (!_mobile) {
+        final scope = _categoryScope(tab.id);
+        final container = ProviderScope.containerOf(context);
+        if (!identical(scope.value, container)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                context.mounted &&
+                identical(_categoryScopes[tab.id], scope)) {
+              scope.value = container;
+            }
+          });
+        }
+      }
+      return const SizedBox.shrink();
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => _navigationHeader(
+        context,
+        constraints,
+        const SearchCategoryBar(),
+        showTools: true,
+      ),
+    );
+  }
 
   bool _navigationToolsVisible(BuildContext context, {required bool compact}) =>
       switch (sectionForLocation(_frameTab(context).location, compact: false)) {

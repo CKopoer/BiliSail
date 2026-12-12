@@ -1,0 +1,278 @@
+import 'package:bilisail/app/shell.dart';
+import 'package:bilisail/app/theme.dart';
+import 'package:bilisail/core/platform/macos_application_window.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/detached_window_fake.dart';
+
+Finder _key(String key) => find.byKey(ValueKey(key));
+
+void main() {
+  final bar = _key('workspace-integrated-header');
+  final toggle = _key('workspace-sidebar-toggle');
+  final search = _key('workspace-search');
+  final channel = _key('channel-recommended');
+  final body = _key('header-test-body');
+  final account = _key('header-test-account');
+
+  testWidgets(
+    'wide tablet uses one row after the safe area across rotations',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.display.size = const Size(1280, 800);
+      tester.view.padding = const FakeViewPadding(top: 24);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.resetSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BiliTheme.light(),
+          home: BiliAppShell(
+            location: '/',
+            accountBuilder: (_) => const SizedBox.square(
+              key: ValueKey('header-test-account'),
+              dimension: 44,
+            ),
+            child: const SizedBox.expand(key: ValueKey('header-test-body')),
+          ),
+        ),
+      );
+      final page = tester.element(body);
+      for (final size in [
+        const Size(800, 1280),
+        const Size(1024, 768),
+        const Size(600, 960),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.element(body), same(page));
+        expect(tester.getRect(bar), Rect.fromLTWH(0, 24, size.width, 52));
+        expect(tester.getTopLeft(body).dy, 76);
+        expect(tester.widget<TextField>(search).readOnly, isTrue);
+        expect(_key('workspace-sidebar-toolbar'), findsNothing);
+        for (final target in [toggle, search, channel, account]) {
+          expect(tester.getCenter(target).dy, 50);
+        }
+        expect(
+          tester.getRect(toggle).right,
+          lessThan(tester.getRect(search).left),
+        );
+        expect(
+          tester.getRect(search).right,
+          lessThan(tester.getRect(channel).left),
+        );
+        expect(
+          tester.getRect(channel).right,
+          lessThan(tester.getRect(account).left),
+        );
+        expect(channel.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'Windows reserves a draggable gap and keeps input and window actions separate',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
+      var drags = 0, accounts = 0, controls = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: BiliTheme.dark(),
+            home: BiliAppShell(
+              location: '/',
+              dragRegionBuilder: (_, child) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (_) => drags++,
+                child: child,
+              ),
+              windowControlsBuilder: (_) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => controls++,
+                child: const SizedBox(
+                  key: ValueKey('header-test-controls'),
+                  width: 138,
+                  height: 44,
+                ),
+              ),
+              accountBuilder: (_) => IconButton(
+                key: const ValueKey('header-test-account'),
+                onPressed: () => accounts++,
+                icon: const Icon(Icons.person),
+              ),
+              child: const SizedBox.expand(key: ValueKey('header-test-body')),
+            ),
+          ),
+        ),
+      );
+      final windows = _key('header-test-controls');
+      for (final width in [1280.0, 600.0]) {
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(body).dy, 54);
+        expect(tester.getRect(windows).right, width);
+        expect(_key('dual-window-caption'), findsNothing);
+        final playback = _key('workspace-return-to-playback');
+        for (final target in [
+          toggle,
+          search,
+          channel,
+          account,
+          playback,
+          windows,
+        ]) {
+          expect(tester.getCenter(target).dy, 27);
+        }
+        final before = drags;
+        await tester.dragFrom(
+          tester.getRect(playback).centerLeft - const Offset(18, 0),
+          const Offset(-60, 10),
+        );
+        expect(drags, before + 1);
+        await tester.tap(search);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(search).focusNode?.hasFocus, isTrue);
+        expect(
+          tester.getRect(search).right,
+          lessThan(tester.getRect(playback).left),
+        );
+        await tester.tap(account);
+        await tester.pumpAndSettle();
+        await tester.tap(windows);
+        expect(drags, before + 1);
+        expect(controls, drags);
+        expect(accounts, drags);
+        expect(tester.takeException(), isNull);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  for (final mode in WorkspaceNavigationMode.values) {
+    testWidgets(
+      'Mac system fullscreen changes only the main caption in $mode',
+      (tester) async {
+        const channel = MethodChannel('bilisail/application_window');
+        const footprint = {'viewId': 41, 'width': 90.0, 'height': 28.0};
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => switch (call.method) {
+            'attachMainWindow' => footprint,
+            'getWindowFocus' => {'revision': 1, 'viewId': 41},
+            _ => null,
+          },
+        );
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          channel.setMethodCallHandler(null);
+        });
+        final native = FakeDetachedWindow(
+          mainView: tester.view,
+          viewId: 41,
+          size: const Size(1120, 800),
+          title: 'Main',
+          onCloseRequested: () {},
+        );
+        addTearDown(native.dispose);
+        final main = MacOSApplicationWindow(native);
+        await main.prepare();
+        await tester.pumpWidget(
+          main.wrap(
+            MaterialApp(
+              theme: BiliTheme.light(),
+              home: BiliAppShell(
+                location: '/',
+                navigationMode: mode,
+                child: const SizedBox.expand(key: ValueKey('header-test-body')),
+              ),
+            ),
+          ),
+          wrapWithView: false,
+        );
+        await tester.pumpAndSettle();
+        final page = tester.element(body);
+        final multi = mode == WorkspaceNavigationMode.multipleTabs;
+        final first = multi ? _key('workspace-tab-strip') : toggle;
+        final field = tester.widget<TextField>(search).controller!;
+        field.text = '保留草稿';
+        final initial = tester.getRect(first);
+        expect(initial.left, greaterThanOrEqualTo(90));
+        expect(tester.getRect(body).top, multi ? 98 : 54);
+        Future<void> notify(Map<String, Object> metrics) async {
+          await messenger.handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(
+              MethodCall('mainCaptionChanged', metrics),
+            ),
+            (_) {},
+          );
+          await tester.pumpAndSettle();
+          expect(tester.element(body), same(page));
+          expect(tester.getRect(body).top, multi ? 98 : 54);
+          expect(tester.widget<TextField>(search).controller, same(field));
+          expect(field.text, '保留草稿');
+          expect(main.service.isFullScreen, isFalse);
+          expect(tester.takeException(), isNull);
+        }
+
+        expect(_key('macos-main-drag'), findsOneWidget);
+        await notify({'viewId': 42, 'width': 0, 'height': 0});
+        expect(tester.getRect(first), initial);
+        await notify({'viewId': 41, 'width': 0, 'height': 0});
+        expect(tester.getRect(first).left, lessThan(10));
+        expect(_key('macos-main-drag'), findsNothing);
+        await notify(footprint);
+        expect(tester.getRect(first), initial);
+        expect(_key('macos-main-drag'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  }
+
+  testWidgets(
+    'Mac caption respects interface scale and releases the narrow window inset in fullscreen',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 800);
+      addTearDown(tester.view.reset);
+      final footprint = ValueNotifier(const Size(90, 30));
+      addTearDown(footprint.dispose);
+      await tester.pumpWidget(
+        MacOSMainCaption(
+          notifier: footprint,
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(devicePixelRatio: 1.5),
+              child: child!,
+            ),
+            home: const BiliAppShell(location: '/', child: SizedBox.expand()),
+          ),
+        ),
+      );
+      expect(tester.getRect(toggle).left, 60);
+      tester.view.physicalSize = const Size(500, 800);
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      final windowed = tester.getRect(search);
+      footprint.value = Size.zero;
+      await tester.pumpAndSettle();
+      expect(tester.getRect(search).top, windowed.top - 20);
+      footprint.value = const Size(90, 30);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(search), windowed);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+}
