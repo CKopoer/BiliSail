@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+import 'television_grid_focus.dart';
+
 /// Draw outside clips, including those around scrolling rows and dialogs.
-/// Scroll notifications only invalidate the foreground paint layer.
+/// Route transitions and asynchronous layout changes also move controls.
 class TelevisionFocusOutline extends StatefulWidget {
   const TelevisionFocusOutline({
     super.key,
@@ -19,6 +21,38 @@ class _OutlineState extends State<TelevisionFocusOutline> {
   final _repaint = ValueNotifier(0);
   final _canvas = GlobalKey();
   RenderBox? _target;
+  Rect? _painted;
+  bool _tracking = false;
+
+  void _track(Duration _) {
+    _tracking = false;
+    final box = _target;
+    if (!mounted || !widget.enabled || box == null || !box.attached) return;
+    // Observe frames requested by the page. Do not start an animation or
+    // schedule another frame when the control has not moved.
+    if (_rect() != _painted) _repaint.value++;
+    _tracking = true;
+    WidgetsBinding.instance.addPostFrameCallback(_track);
+  }
+
+  Rect? _rect() {
+    final box = _target;
+    final root = _canvas.currentContext?.findRenderObject();
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        root is! RenderBox ||
+        !root.attached ||
+        box.owner != root.owner) {
+      return null;
+    }
+    final local = root.globalToLocal(box.localToGlobal(Offset.zero));
+    final end = root.globalToLocal(
+      box.localToGlobal(box.size.bottomRight(Offset.zero)),
+    );
+    final rect = Rect.fromPoints(local, end);
+    return rect.isFinite && !rect.isEmpty ? rect : null;
+  }
 
   @override
   void initState() {
@@ -61,6 +95,11 @@ class _OutlineState extends State<TelevisionFocusOutline> {
       final object = target.findRenderObject();
       if (object is RenderBox && object.attached && object.hasSize) {
         _target = object;
+        if (!_tracking) _track(Duration.zero);
+        if (target.findAncestorWidgetOfExactType<TelevisionGridCell>() !=
+            null) {
+          return;
+        }
         Scrollable.ensureVisible(
           target,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -112,23 +151,8 @@ class _FocusPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final box = owner._target;
-    final root = owner._canvas.currentContext?.findRenderObject();
-    if (box == null ||
-        !box.attached ||
-        !box.hasSize ||
-        root is! RenderBox ||
-        !root.attached ||
-        box.owner != root.owner) {
-      return;
-    }
-    final local = root.globalToLocal(box.localToGlobal(Offset.zero));
-    final end = root.globalToLocal(
-      box.localToGlobal(box.size.bottomRight(Offset.zero)),
-    );
-    final rect = Rect.fromPoints(local, end);
-    if (!rect.isFinite ||
-        rect.isEmpty ||
+    final rect = owner._painted = owner._rect();
+    if (rect == null ||
         rect.size == size ||
         !(Offset.zero & size).overlaps(rect)) {
       return;

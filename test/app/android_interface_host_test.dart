@@ -175,6 +175,9 @@ void main() {
         profile: _device(television: true),
         shell: true,
       );
+      await app.press(LogicalKeyboardKey.arrowRight);
+      await app.press(LogicalKeyboardKey.arrowUp);
+      await app.press(LogicalKeyboardKey.arrowRight);
       await app.press(LogicalKeyboardKey.select);
       await app.press(LogicalKeyboardKey.arrowUp);
       await app.press(LogicalKeyboardKey.select);

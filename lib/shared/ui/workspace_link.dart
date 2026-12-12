@@ -47,16 +47,24 @@ class WorkspaceLinkScope extends InheritedWidget {
 
   static bool get openingInBackground => Zone.current[_backgroundKey] != null;
 
-  static GestureTapUpCallback? middleClick(
+  static VoidCallback? backgroundOpen(
     BuildContext context,
     VoidCallback? open,
   ) {
     final background = _backgroundOpener(context);
     if (background == null || open == null) return null;
+    // Reuse the link's route builder, including asynchronous queue capture.
+    return () => runZoned(open, zoneValues: {_backgroundKey: background});
+  }
+
+  static GestureTapUpCallback? middleClick(
+    BuildContext context,
+    VoidCallback? open,
+  ) {
+    final background = backgroundOpen(context, open);
+    if (background == null) return null;
     return (details) {
-      if (details.kind != PointerDeviceKind.mouse) return;
-      // Reuse the link's route builder, including asynchronous queue capture.
-      runZoned(open, zoneValues: {_backgroundKey: background});
+      if (details.kind == PointerDeviceKind.mouse) background();
     };
   }
 

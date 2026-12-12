@@ -20,6 +20,7 @@ class MainActivity : AudioServiceActivity() {
     private var systemMediaVolume: SystemMediaVolumeHandler? = null
     private var mobileWindow: MobileWindowHandler? = null
     private var appIcon: AppIconHandler? = null
+    private var textInputSettings: TextInputSettingsHandler? = null
     private var pictureInPicture: PictureInPictureHandler? = null
     private var appRequestDevice: AppRequestDeviceHandler? = null
 
@@ -49,6 +50,7 @@ class MainActivity : AudioServiceActivity() {
         }
         updateDisplayMetrics(flutterEngine)
         appIcon = AppIconHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        textInputSettings = TextInputSettingsHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         appRequestDevice = AppRequestDeviceHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         downloadStorage = DownloadStorageHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         imageExport = ImageExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -133,6 +135,8 @@ class MainActivity : AudioServiceActivity() {
         pictureInPicture = null
         appIcon?.close()
         appIcon = null
+        textInputSettings?.close()
+        textInputSettings = null
         mobileWindow?.close()
         mobileWindow = null
         windowBrightness?.close()

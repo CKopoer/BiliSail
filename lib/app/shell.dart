@@ -25,6 +25,7 @@ import '../core/presentation/page_back_scope.dart';
 import '../core/presentation/predictive_back_region.dart';
 import '../core/presentation/history_back_region.dart';
 import 'workspace_tabs.dart';
+import 'television_workspace.dart';
 import 'workspace_navigation.dart';
 import 'workspace_back_presentation.dart';
 import 'platform_defaults.dart';
@@ -310,6 +311,13 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool get _canReturnHome {
     final tab = _displayTab;
+    if (_television) {
+      return tab.pinned &&
+          tab.isRoot &&
+          !_canReturnFromMessages &&
+          sectionForLocation(tab.location, compact: false) !=
+              WorkspaceSection.home;
+    }
     if (!tab.pinned ||
         !tab.isRoot ||
         !_usesBottomNavigation(_navigationWidth)) {
@@ -688,6 +696,13 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool _goBack({bool closeSeparateTab = false}) {
     if (_goBackWithinPage()) return true;
+    if (_television &&
+        TelevisionWorkspace.focused?.back(
+              home: _displayTab.pinned && _displayTab.isBrowse && !_canGoBack,
+            ) ==
+            true) {
+      return true;
+    }
     if (_canReturnHome) {
       _selectSection(WorkspaceSection.home, compact: true);
       return true;
@@ -713,27 +728,27 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _exitConfirmationOpen = true;
     final location = widget.location;
     try {
-      final exit = await showAppDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('退出哔帆？'),
-          content: const Text('确定要退出应用吗？'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('退出'),
-            ),
-          ],
-        ),
-      );
-      if (exit == true &&
-          mounted &&
-          widget.location == location &&
-          !_canGoBack) {
+      final exit =
+          _television ||
+          (await showAppDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('退出哔帆？'),
+                  content: const Text('确定要退出应用吗？'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: const Text('退出'),
+                    ),
+                  ],
+                ),
+              ) ??
+              false);
+      if (exit && mounted && widget.location == location && !_canGoBack) {
         try {
           await widget.onExitRequested?.call();
         } finally {
@@ -751,6 +766,34 @@ final class _BiliAppShellState extends State<BiliAppShell>
     if (id == null) return;
     _closeTab(id);
     widget.onActivateBrowser?.call();
+  }
+
+  Future<void> _openTelevisionPanel() async {
+    final active = _displayTab;
+    final account = widget.accountIdentity;
+    final choice = await chooseTelevisionTab(
+      context,
+      tabs: List.unmodifiable(_workspace.tabs),
+      current: active.id,
+      multiple: _multipleTabs,
+      dual: _dualTabs,
+    );
+    if (!mounted ||
+        choice == null ||
+        widget.accountIdentity != account ||
+        _displayTab.id != active.id) {
+      return;
+    }
+    if (choice.id.isEmpty) {
+      _newTab();
+      return;
+    }
+    if (!_workspace.tabs.any((t) => t.id == choice.id)) return;
+    if (choice.close) {
+      _closeTab(choice.id);
+    } else if (choice.id != active.id) {
+      _selectTab(choice.id);
+    }
   }
 
   void _playbackWindowBack() {
@@ -1015,199 +1058,223 @@ final class _BiliAppShellState extends State<BiliAppShell>
     Widget pages,
   ) => WorkspaceFrameTab(
     tab: tab,
-    child: Builder(
-      builder: (context) => Scaffold(
-        backgroundColor: _android || _compactChannels
-            ? Theme.of(context).colorScheme.surface
-            : null,
-        floatingActionButton:
-            _usesBottomNavigation(_navigationWidth) &&
-                _dualTabs &&
-                !_desktopDual &&
-                !tab.isPlayback &&
-                !tab.hasOwnNavigation &&
-                _workspace.playbackId != null &&
-                !(_gestureDestination?.id == tab.id &&
-                    (_gestureSource?.isPlayback ?? false) &&
-                    !_workspace.hasPlaybackHistory)
-            ? FloatingActionButton.small(
-                tooltip: '返回播放',
-                onPressed: () => _selectTab(_workspace.playbackId!),
-                child: const Icon(Icons.play_arrow_rounded),
-              )
-            : null,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final availableWidth = constraints
-                .deflate(MediaQuery.paddingOf(context))
-                .maxWidth;
-            final compact = _usesBottomNavigation(availableWidth);
-            final bottomNavigation =
-                compact &&
-                !tab.isPlayback &&
-                !tab.isProfile &&
-                !tab.hasOwnNavigation &&
-                !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
-            final extended = _television
-                ? availableWidth >= 900
-                : switch (widget.sidebarStyle) {
-                    SidebarStyle.automatic =>
-                      availableWidth >= widget.sidebarExpandedWidth,
-                    SidebarStyle.expanded => true,
-                    SidebarStyle.compact => false,
-                  };
-            final playback = _workspace.latestPlayback;
-            final captionTools = workspaceHeaderVisibleForPlatform(
-              Theme.of(context).platform,
-            );
-            final mobileLandscape =
-                _mobile &&
-                MediaQuery.orientationOf(context) == Orientation.landscape;
-            final showSidebarToggle =
-                !_television &&
-                !compact &&
-                (!mobileLandscape || _sidebarCollapsed);
-            final showPlaybackReturn =
-                !compact &&
-                !tab.isPlayback &&
-                (!mobileLandscape || playback != null);
-            final navigationTools = showSidebarToggle || showPlaybackReturn
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (showSidebarToggle)
-                        _sidebarToggle(context, caption: captionTools),
-                      if (showPlaybackReturn)
-                        _returnToPlaybackButton(
-                          context,
-                          enabled: playback != null,
-                          caption: captionTools,
-                        ),
-                    ],
-                  )
-                : null;
-            final colors = Theme.of(context).colorScheme;
-            final header = [
-              if (_dualTabs || _singlePage) ...[
-                if (!_android && widget.windowControlsBuilder != null)
-                  _dualWindowCaption(context, navigationTools: navigationTools)
-                else if (!_android && !_desktopDual && tab.isPlayback)
-                  _playbackHeader(context, navigationTools: navigationTools)
-                else if (navigationTools != null)
-                  SizedBox(
-                    key: const ValueKey('workspace-sidebar-toolbar'),
-                    height: captionTools ? desktopCaptionHeight : 40,
-                    child: Row(children: [navigationTools]),
-                  ),
-              ] else
-                _tabStrip(context, navigationTools: navigationTools),
-            ];
-            return BottomNavigationScrollRegion(
-              destination: (tab.id, tab.location),
-              navigation: bottomNavigation ? _bottomNavigation(context) : null,
-              navigationHeight: _bottomNavigationHeight,
-              // Scaffold removes the keyboard insets from its body's MediaQuery.
-              keyboardOpen: View.of(context).viewInsets.bottom > 0,
-              manualToggle: tab.isFeatured,
-              featuredSidebarNavigation:
-                  !compact && (tab.isFeatured || tab.isStory)
-                  ? (
-                      placement: FeaturedNavigationPlacement.sidebar,
-                      visible: !_sidebarCollapsed,
-                      onToggle: _toggleSidebar,
+    child: TelevisionWorkspace(
+      tab: tab,
+      openPanel: _openTelevisionPanel,
+      child: Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: _android || _compactChannels
+              ? Theme.of(context).colorScheme.surface
+              : null,
+          floatingActionButton:
+              _usesBottomNavigation(_navigationWidth) &&
+                  _dualTabs &&
+                  !_desktopDual &&
+                  !tab.isPlayback &&
+                  !tab.hasOwnNavigation &&
+                  _workspace.playbackId != null &&
+                  !(_gestureDestination?.id == tab.id &&
+                      (_gestureSource?.isPlayback ?? false) &&
+                      !_workspace.hasPlaybackHistory)
+              ? FloatingActionButton.small(
+                  tooltip: '返回播放',
+                  onPressed: () => _selectTab(_workspace.playbackId!),
+                  child: const Icon(Icons.play_arrow_rounded),
+                )
+              : null,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final availableWidth = constraints
+                  .deflate(MediaQuery.paddingOf(context))
+                  .maxWidth;
+              final compact = _usesBottomNavigation(availableWidth);
+              final tv = TelevisionWorkspace.of(context);
+              final bottomNavigation =
+                  compact &&
+                  !tab.isPlayback &&
+                  !tab.isProfile &&
+                  !tab.hasOwnNavigation &&
+                  !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
+              final extended = _television
+                  ? availableWidth >= 900
+                  : switch (widget.sidebarStyle) {
+                      SidebarStyle.automatic =>
+                        availableWidth >= widget.sidebarExpandedWidth,
+                      SidebarStyle.expanded => true,
+                      SidebarStyle.compact => false,
+                    };
+              final playback = _workspace.latestPlayback;
+              final captionTools = workspaceHeaderVisibleForPlatform(
+                Theme.of(context).platform,
+              );
+              final mobileLandscape =
+                  _mobile &&
+                  MediaQuery.orientationOf(context) == Orientation.landscape;
+              final showSidebarToggle =
+                  !_television &&
+                  !compact &&
+                  (!mobileLandscape || _sidebarCollapsed);
+              final showPlaybackReturn =
+                  !compact &&
+                  !tab.isPlayback &&
+                  (!mobileLandscape || playback != null);
+              final navigationTools = showSidebarToggle || showPlaybackReturn
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (showSidebarToggle)
+                          _sidebarToggle(context, caption: captionTools),
+                        if (showPlaybackReturn)
+                          _returnToPlaybackButton(
+                            context,
+                            enabled: playback != null,
+                            caption: captionTools,
+                          ),
+                      ],
                     )
-                  : null,
-              // Paint behind the top inset while keeping the workspace inside it.
-              frameBuilder: (_, body, featuredBottomCollapsed) =>
-                  MobilePlaybackStatusBar(
-                    enabled: tab.isPlayback || featuredBottomCollapsed,
-                    compactDisplayOnly: !featuredBottomCollapsed,
-                    builder: (_) => SafeArea(
-                      minimum: TelevisionScope.safeInsets(context),
-                      child: Column(
-                        children: [
-                          ...header,
-                          Expanded(child: body),
-                        ],
+                  : null;
+              final colors = Theme.of(context).colorScheme;
+              final header = [
+                if (_dualTabs || _singlePage) ...[
+                  if (!_android && widget.windowControlsBuilder != null)
+                    _dualWindowCaption(
+                      context,
+                      navigationTools: navigationTools,
+                    )
+                  else if (!_android && !_desktopDual && tab.isPlayback)
+                    _playbackHeader(context, navigationTools: navigationTools)
+                  else if (navigationTools != null)
+                    SizedBox(
+                      key: const ValueKey('workspace-sidebar-toolbar'),
+                      height: captionTools ? desktopCaptionHeight : 40,
+                      child: Row(children: [navigationTools]),
+                    ),
+                ] else
+                  _tabStrip(context, navigationTools: navigationTools),
+              ];
+              return BottomNavigationScrollRegion(
+                destination: (tab.id, tab.location),
+                navigation: bottomNavigation
+                    ? _bottomNavigation(context)
+                    : null,
+                navigationHeight: _bottomNavigationHeight,
+                // Scaffold removes the keyboard insets from its body's MediaQuery.
+                keyboardOpen: View.of(context).viewInsets.bottom > 0,
+                manualToggle: tab.isFeatured,
+                featuredSidebarNavigation:
+                    !compact && (tab.isFeatured || tab.isStory)
+                    ? (
+                        placement: FeaturedNavigationPlacement.sidebar,
+                        visible: !_sidebarCollapsed,
+                        onToggle: _toggleSidebar,
+                      )
+                    : null,
+                // Paint behind the top inset while keeping the workspace inside it.
+                frameBuilder: (_, body, featuredBottomCollapsed) =>
+                    MobilePlaybackStatusBar(
+                      enabled: tab.isPlayback || featuredBottomCollapsed,
+                      compactDisplayOnly: !featuredBottomCollapsed,
+                      builder: (_) => SafeArea(
+                        minimum: TelevisionScope.safeInsets(context),
+                        child: Column(
+                          children: [
+                            if (!_television) ...header,
+                            Expanded(child: body),
+                            if (_television) tv.prompt(),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              child: Row(
-                key: const ValueKey('workspace-body'),
-                children: [
-                  _sidebarRegion(context, compact: compact, extended: extended),
-                  Expanded(
-                    child: AnimatedPadding(
-                      duration: compact || shouldReduceMotion(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      curve: Curves.easeInOutCubic,
-                      padding: compact
-                          ? EdgeInsets.zero
-                          : EdgeInsets.fromLTRB(
-                              _sidebarCollapsed ? 16 : 0,
-                              12,
-                              16,
-                              16,
-                            ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(compact ? 0 : 18),
-                        child: ColoredBox(
-                          color: colors.surface,
-                          // Switching a retained root restores dense image
-                          // lists. Keep that content stationary while the
-                          // bottom bar animates its selected destination.
-                          child: RepaintBoundary(
-                            key: const ValueKey('workspace-primary-content'),
-                            child: ScrollHeaderRegion(
-                              enabled: compact,
-                              child: ScrollHeaderLayout(
+                child: Row(
+                  key: const ValueKey('workspace-body'),
+                  children: [
+                    _sidebarRegion(
+                      context,
+                      compact: compact,
+                      extended: extended,
+                    ),
+                    Expanded(
+                      child: AnimatedPadding(
+                        duration: compact || shouldReduceMotion(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        curve: Curves.easeInOutCubic,
+                        padding: compact
+                            ? EdgeInsets.zero
+                            : EdgeInsets.fromLTRB(
+                                _sidebarCollapsed ? 16 : 0,
+                                12,
+                                16,
+                                16,
+                              ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(compact ? 0 : 18),
+                          child: ColoredBox(
+                            color: colors.surface,
+                            // Switching a retained root restores dense image
+                            // lists. Keep that content stationary while the
+                            // bottom bar animates its selected destination.
+                            child: RepaintBoundary(
+                              key: const ValueKey('workspace-primary-content'),
+                              child: ScrollHeaderRegion(
                                 enabled: compact,
-                                header:
-                                    compact &&
-                                        tab.location.path != '/search' &&
-                                        !tab.isPlayback &&
-                                        !tab.isProfile &&
-                                        !tab.hasOwnNavigation &&
-                                        !tab.isMessages &&
-                                        sectionForLocation(
-                                              tab.location,
-                                              compact: _compactChannels,
-                                            ) ==
-                                            WorkspaceSection.home
-                                    ? _tools(context)
-                                    : const SizedBox.shrink(),
-                                child: WorkspacePageHeader._withHeader(
-                                  tab.location.path != '/search' &&
+                                child: ScrollHeaderLayout(
+                                  enabled: compact,
+                                  header:
+                                      compact &&
+                                          tab.location.path != '/search' &&
                                           !tab.isPlayback &&
                                           !tab.isProfile &&
                                           !tab.hasOwnNavigation &&
                                           !tab.isMessages &&
-                                          !tab.isFeatured
-                                      ? LayoutBuilder(
-                                          builder: (context, bounds) =>
-                                              _navigationHeader(
-                                                context,
-                                                bounds,
-                                                _channelBar(
+                                          sectionForLocation(
+                                                tab.location,
+                                                compact: _compactChannels,
+                                              ) ==
+                                              WorkspaceSection.home
+                                      ? _tools(context)
+                                      : const SizedBox.shrink(),
+                                  child: WorkspacePageHeader._withHeader(
+                                    tab.location.path != '/search' &&
+                                            !tab.isPlayback &&
+                                            !tab.isProfile &&
+                                            !tab.hasOwnNavigation &&
+                                            !tab.isMessages &&
+                                            !tab.isFeatured
+                                        ? LayoutBuilder(
+                                            builder: (context, bounds) =>
+                                                _navigationHeader(
                                                   context,
+                                                  bounds,
+                                                  _television
+                                                      ? tv.channels(
+                                                          _channelBar(
+                                                                context,
+                                                                compact: false,
+                                                              ) ??
+                                                              const SizedBox.shrink(),
+                                                        )
+                                                      : _channelBar(
+                                                          context,
+                                                          compact: compact,
+                                                        ),
+                                                  showTools: compact
+                                                      ? false
+                                                      : null,
                                                   compact: compact,
                                                 ),
-                                                showTools: compact
-                                                    ? false
-                                                    : null,
-                                                compact: compact,
-                                              ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                  PageToolbarLeading(
-                                    leading:
-                                        tab.isMessages &&
-                                            _frameShowsBack(context) &&
-                                            widget.windowControlsBuilder == null
-                                        ? _backButton()
-                                        : null,
-                                    child: pages,
+                                          )
+                                        : const SizedBox.shrink(),
+                                    PageToolbarLeading(
+                                      leading:
+                                          tab.isMessages &&
+                                              _frameShowsBack(context) &&
+                                              widget.windowControlsBuilder ==
+                                                  null
+                                          ? _backButton()
+                                          : null,
+                                      child: tv.content(pages),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1216,11 +1283,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
+                    if (_television) tv.tools(),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     ),
@@ -1763,6 +1831,72 @@ final class _BiliAppShellState extends State<BiliAppShell>
       _frameTab(context).location,
       compact: _compactChannels,
     );
+    if (_television) {
+      final tv = TelevisionWorkspace.of(context);
+      return SingleChildScrollView(
+        key: const ValueKey('workspace-side-navigation'),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Image.asset(
+                widget.appIcon.asset,
+                width: 36,
+                height: 36,
+                semanticLabel: '哔帆',
+              ),
+            ),
+            for (final item in [
+              ..._primarySections,
+              WorkspaceSection.messages,
+              WorkspaceSection.downloads,
+              WorkspaceSection.settings,
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                child: Material(
+                  color: section == item && !_frameTab(context).isPlayback
+                      ? colors.primaryContainer
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    key: ValueKey('workspace-nav-${item.name}'),
+                    focusNode: tv.link(item),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => _selectSection(item, compact: false),
+                    child: Semantics(
+                      selected:
+                          section == item && !_frameTab(context).isPlayback,
+                      button: true,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (extended) ...[
+                              Icon(
+                                _sectionIcon(item, selected: item == section),
+                                size: 21,
+                              ),
+                              const SizedBox(width: 10),
+                            ],
+                            Flexible(
+                              child: Text(
+                                item.label,
+                                style: const TextStyle(fontSize: 18),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     Widget entry(
       String label,
       IconData icon,
@@ -2500,7 +2634,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
             IconButton(
               key: const ValueKey('interface-mode-shortcut'),
               tooltip: '界面模式',
-              autofocus: ModalRoute.isCurrentOf(context) != false,
+              autofocus:
+                  !scope.enabled && ModalRoute.isCurrentOf(context) != false,
               onPressed: scope.chooseMode,
               icon: const Icon(Icons.devices),
             ),

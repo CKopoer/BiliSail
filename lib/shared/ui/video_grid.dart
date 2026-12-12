@@ -59,8 +59,11 @@ final class VideoGrid extends StatelessWidget {
   final VideoCardMenu? Function(int index)? menuAt;
   final VideoCardFeedback? Function(VideoSummary)? feedbackFor;
 
+  Object _identityAt(int index) => videoCardIdentity(items[index]);
+
   @override
   Widget build(BuildContext context) => ResponsiveCardGrid(
+    identityAt: _identityAt,
     children: [
       for (var index = 0; index < items.length; index++)
         _cardAt(context, index),
@@ -117,6 +120,9 @@ final class SliverVideoGrid extends VideoGrid {
   }) : super.indexed();
 
   @override
-  Widget build(BuildContext context) =>
-      SliverResponsiveCardGrid(itemCount: items.length, itemBuilder: _cardAt);
+  Widget build(BuildContext context) => SliverResponsiveCardGrid(
+    itemCount: items.length,
+    identityAt: _identityAt,
+    itemBuilder: _cardAt,
+  );
 }

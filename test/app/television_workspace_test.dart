@@ -1,0 +1,287 @@
+import 'package:bilisail/app/android_interface_host.dart';
+import 'package:bilisail/app/shell.dart';
+import 'package:bilisail/app/shortcut_coordinator.dart';
+import 'package:bilisail/core/platform/android_device.dart';
+import 'package:bilisail/core/presentation/app_input_host.dart';
+import 'package:bilisail/domain/video.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/shared/ui/video_card.dart';
+import 'package:bilisail/shared/ui/video_grid.dart';
+import 'package:bilisail/shared/ui/workspace_link.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _left = LogicalKeyboardKey.arrowLeft;
+const _right = LogicalKeyboardKey.arrowRight;
+const _up = LogicalKeyboardKey.arrowUp;
+const _down = LogicalKeyboardKey.arrowDown;
+const _ok = LogicalKeyboardKey.select;
+const _enter = LogicalKeyboardKey.enter;
+
+String? get _title => FocusManager.instance.primaryFocus?.context
+    ?.findAncestorWidgetOfExactType<VideoCard>()
+    ?.video
+    .title;
+
+Future<void> _keys(WidgetTester tester, List<LogicalKeyboardKey> keys) async {
+  for (final key in keys) {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
+Future<GoRouter> _open(
+  WidgetTester tester,
+  WorkspaceNavigationMode mode, {
+  VoidCallback? play,
+  VoidCallback? exit,
+  ValueNotifier<bool>? loaded,
+}) async {
+  tester.view.devicePixelRatio = 2;
+  tester.view.physicalSize = const Size(1920, 1080);
+  addTearDown(tester.view.reset);
+  final messenger = tester.binding.defaultBinaryMessenger;
+  const ime = MethodChannel('dev.bilisail.bilisail/text_input');
+  messenger.setMockMethodCallHandler(ime, (call) async => false);
+  addTearDown(() => messenger.setMockMethodCallHandler(ime, null));
+  final device = ValueNotifier<AndroidCapabilities?>((
+    leanback: true,
+    television: true,
+    touchscreen: true,
+    lowRam: false,
+    api: 36,
+    abis: const ['x86_64'],
+  ));
+  final input = ShortcutCoordinator();
+  final navigator = GlobalKey<NavigatorState>();
+  final router = GoRouter(
+    navigatorKey: navigator,
+    observers: [input.routes],
+    routes: [
+      ShellRoute(
+        observers: [input.routes.child()],
+        builder: (context, state, child) => BiliAppShell(
+          navigationMode: mode,
+          location: state.uri.toString(),
+          onExitRequested: () async {
+            exit?.call();
+          },
+          pageBuilder: (context, tab) {
+            if (tab.isPlayback) {
+              return Center(
+                child: FilledButton(onPressed: play, child: const Text('播放控件')),
+              );
+            }
+            final query = tab.location.queryParameters['q'] ?? '推荐';
+            final grid = CustomScrollView(
+              slivers: [
+                SliverVideoGrid(
+                  items: [
+                    for (var index = 0; index < 40; index++)
+                      VideoSummary(
+                        id: VideoId('BV${index.toString().padLeft(10, '0')}'),
+                        title: '$query-$index',
+                        coverUrl: '',
+                        author: '作者',
+                        duration: const Duration(minutes: 1),
+                      ),
+                  ],
+                  onOpen: (id) =>
+                      context.openWorkspaceLink('/video/${id.value}'),
+                  onOpenUser: (_) {},
+                  menuFor: (_) => VideoCardMenu(
+                    actions: const [VideoCardMenuAction.removeHistory],
+                    onSelected: (_) {},
+                  ),
+                ),
+              ],
+            );
+            if (loaded == null) return grid;
+            return ValueListenableBuilder(
+              valueListenable: loaded,
+              builder: (_, ready, _) =>
+                  ready ? grid : const Center(child: Text('加载中')),
+            );
+          },
+          child: child,
+        ),
+        routes: [
+          for (final route in [
+            '/',
+            '/search',
+            '/video/:id',
+            '/settings',
+            '/me',
+            '/featured',
+          ])
+            GoRoute(path: route, builder: (_, _) => const SizedBox.shrink()),
+        ],
+      ),
+    ],
+  );
+  addTearDown(() {
+    router.dispose();
+    input.dispose();
+    device.dispose();
+  });
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp.router(
+        routerConfig: router,
+        builder: (context, child) => AndroidInterfaceHost(
+          navigatorKey: navigator,
+          device: device,
+          isRoot: () => true,
+          settings: AppSettings.defaults(navigationMode: mode),
+          save: (_) async {},
+          child: AppInputHost<Object>(
+            dispatcher: input,
+            routes: input.routes,
+            child: child!,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return router;
+}
+
+void main() {
+  testWidgets(
+    'root Back goes to sidebar and finishes once without a phone prompt',
+    (tester) async {
+      const channel = MethodChannel('bilisail/application_exit');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final events = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        events.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _open(
+        tester,
+        WorkspaceNavigationMode.singlePage,
+        exit: () => events.add('release'),
+      );
+      await _back(tester);
+      expect(events, isEmpty);
+      expect(_title, isNull);
+      await _back(tester);
+      expect(find.text('退出哔帆？'), findsNothing);
+      expect(events, ['release', 'finishTask']);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('background tab stays unmounted until selected in workspace', (
+    tester,
+  ) async {
+    var plays = 0;
+    await _open(
+      tester,
+      WorkspaceNavigationMode.multipleTabs,
+      play: () => plays++,
+    );
+    await _keys(tester, [_right, _right, _right, _down, _ok, _ok]);
+    expect(find.text('后台打开'), findsOneWidget);
+    await _keys(tester, [_down, _ok]);
+    expect(find.text('播放控件', skipOffstage: false), findsNothing);
+    expect(_title, '推荐-2');
+    await _keys(tester, [_right, _ok]);
+    expect(find.text('BV0000000002'), findsOneWidget);
+    await _keys(tester, [_down, _ok]);
+    expect(find.text('播放控件'), findsOneWidget);
+    expect(plays, 0);
+    await _back(tester);
+    expect(_title, '推荐-2');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  for (final mode in WorkspaceNavigationMode.values) {
+    testWidgets(
+      'TV grid, navigation, workspace, playback and return in $mode',
+      (tester) async {
+        var plays = 0;
+        final router = await _open(tester, mode, play: () => plays++);
+        expect(_title, '推荐-0');
+        await _keys(tester, [_left, _down]);
+        expect(router.routeInformationProvider.value.uri.path, '/');
+        expect(_title, isNull);
+        await _keys(tester, [_right]);
+        expect(_title, '推荐-0');
+        await _keys(tester, [_right, _right, _right]);
+        expect(_title, isNull);
+        await _keys(tester, [_ok]);
+        expect(find.text('工作区'), findsWidgets);
+        expect(find.byTooltip('关闭 首页'), findsNothing);
+        await _back(tester);
+        await _keys(tester, [_down, _ok]);
+        expect(find.textContaining('选择卡片后'), findsOneWidget);
+        await _back(tester);
+        expect(find.textContaining('选择卡片后'), findsNothing);
+        await _keys(tester, [_left, _enter]);
+        expect(find.text('播放控件'), findsOneWidget);
+        await _keys(tester, [_ok]);
+        expect(plays, 1);
+        await _back(tester);
+        expect(_title, '推荐-1');
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+  testWidgets('TV first data does not steal focus from navigation', (
+    tester,
+  ) async {
+    final loaded = ValueNotifier(false);
+    addTearDown(loaded.dispose);
+    await _open(tester, WorkspaceNavigationMode.singlePage, loaded: loaded);
+    await _keys(tester, [_down]);
+    final userFocus = FocusManager.instance.primaryFocus;
+    loaded.value = true;
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(userFocus));
+    await _keys(tester, [_right]);
+    expect(_title, '推荐-0');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('remote search, fallback editor and back from result playback', (
+    tester,
+  ) async {
+    var plays = 0;
+    final router = await _open(
+      tester,
+      WorkspaceNavigationMode.singlePage,
+      play: () => plays++,
+    );
+    await _keys(tester, [_up, _up, _ok]);
+    expect(find.text('搜索历史'), findsOneWidget);
+    await _keys(tester, [
+      _enter,
+      _ok,
+      _right,
+      _enter,
+      _up,
+      _ok,
+      _right,
+      _enter,
+    ]);
+    expect(
+      router.routeInformationProvider.value.uri.queryParameters['q'],
+      'ab',
+    );
+    expect(_title, 'ab-0');
+    await _keys(tester, [_right, _ok, _enter]);
+    expect(plays, 1);
+    await _back(tester);
+    expect(_title, 'ab-1');
+    await _back(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+}

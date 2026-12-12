@@ -6,8 +6,10 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../core/input/input_stroke.dart';
 import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/presentation/input_scope.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/ui/television_step_slider.dart';
 
 import '../domain/shortcut_settings.dart';
 import '../../../core/presentation/keyboard_shortcuts.dart';
@@ -186,25 +188,38 @@ class _ShortcutSlider extends StatefulWidget {
 class _ShortcutSliderState extends State<_ShortcutSlider> {
   double? _drag;
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        '${widget.label}：${(_drag ?? widget.value).toStringAsFixed(widget.max <= 3 ? 2 : 0)}',
-      ),
-      Slider(
-        value: _drag ?? widget.value,
+  Widget build(BuildContext context) {
+    if (TelevisionScope.active(context)) {
+      return TelevisionStepSlider(
+        label: widget.label,
+        value: widget.value,
         min: widget.min,
         max: widget.max,
         divisions: widget.divisions,
-        onChanged: (value) => setState(() => _drag = value),
-        onChangeEnd: (value) {
-          setState(() => _drag = null);
-          widget.save(value);
-        },
-      ),
-    ],
-  );
+        fractionDigits: widget.max <= 3 ? 2 : 0,
+        save: widget.save,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${widget.label}：${(_drag ?? widget.value).toStringAsFixed(widget.max <= 3 ? 2 : 0)}',
+        ),
+        Slider(
+          value: _drag ?? widget.value,
+          min: widget.min,
+          max: widget.max,
+          divisions: widget.divisions,
+          onChanged: (value) => setState(() => _drag = value),
+          onChangeEnd: (value) {
+            setState(() => _drag = null);
+            widget.save(value);
+          },
+        ),
+      ],
+    );
+  }
 }
 
 class _ShortcutEditor extends StatefulWidget {

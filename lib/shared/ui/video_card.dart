@@ -20,6 +20,9 @@ import 'workspace_link.dart';
 export 'video_card_feedback.dart' show VideoCardFeedback;
 import '../../features/video/domain/video_card_interactions.dart';
 import '../../core/presentation/workspace_activity.dart';
+import '../../core/presentation/motion_preferences.dart';
+import '../../core/presentation/television_scope.dart';
+import 'television_card_focus.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -49,6 +52,16 @@ String durationLabel(Duration duration) {
   final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
   return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
 }
+
+Object videoCardIdentity(VideoSummary video) => (
+  video.id,
+  video.previewCid,
+  video.recommendationTarget?.kind,
+  video.recommendationTarget?.id,
+  video.recommendationTarget?.url,
+);
+
+enum _OpenAction { current, background, author }
 
 enum VideoCardMenuAction {
   notInterested,
@@ -268,28 +281,58 @@ final class _VideoCardState extends State<VideoCard> {
         !listEquals(widget.menu?.actions, oldWidget.menu?.actions)) {
       _card = null;
     }
-    if (widget.video.id != oldWidget.video.id) {
+    if (videoCardIdentity(widget.video) != videoCardIdentity(oldWidget.video)) {
+      _card = null;
       _addGeneration++;
       _addingWatchLater = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) => _card ??= LayoutBuilder(
-    builder: (context, constraints) =>
-        _buildCard(context, constraints.maxWidth),
-  );
+  Widget build(BuildContext context) {
+    final card = _card ??= LayoutBuilder(
+      builder: (context, constraints) =>
+          _buildCard(context, constraints.maxWidth),
+    );
+    if (!TelevisionScope.active(context)) return card;
+    final feedback = widget.feedback;
+    return TelevisionCardFocus(
+      identity: (
+        videoCardIdentity(widget.video),
+        feedback?.target,
+        _interactions,
+      ),
+      label: [
+        widget.video.title,
+        widget.video.author,
+        if (feedback != null) VideoCardFeedback.messageFor(feedback.target),
+      ].join('，'),
+      onOpen: feedback == null
+          ? () => widget.onTap()
+          : feedback.busy
+          ? null
+          : feedback.onUndo,
+      onMenu: feedback == null ? _showMenu : null,
+      onFocusChange: (value) {
+        if (mounted && value != _focused) _update(() => _focused = value);
+      },
+      child: card,
+    );
+  }
 
   Widget _buildCard(BuildContext context, double cardWidth) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final video = widget.video;
     final menu = _menu;
+    final tv = TelevisionScope.active(context);
+    final titleSize = tv ? 18.0 : _titleFontSize;
+    final lineHeight = tv ? 24.0 : _titleLineHeight;
     final coverRatio = CardCoverScope.ratioOf(context);
     final standardCover = coverRatio == CardCoverRatio.standard;
     final coverImage = _buildCoverImage(context, standardCover: standardCover);
     final menuButton =
-        menu != null && (standardCover || widget.feedback == null)
+        !tv && menu != null && (standardCover || widget.feedback == null)
         ? _menuButton(menu, cardWidth)
         : null;
     final playLabel = compactCountLabel(video.playCount, widget.playCountText);
@@ -299,25 +342,31 @@ final class _VideoCardState extends State<VideoCard> {
     );
     final textScaler = MediaQuery.textScalerOf(context);
     final titleStyle = theme.textTheme.bodyMedium?.copyWith(
-      fontSize: _titleFontSize,
+      fontSize: titleSize,
       fontWeight: FontWeight.w500,
       letterSpacing: 0,
-      height: _titleLineHeight / _titleFontSize,
+      height: lineHeight / titleSize,
     );
     final highlighted = (_hovered || _focused) && !_authorHovered;
     final progress = widget.progress;
     return ScrollAwareHoverRegion(
       onHover: (hovered) => _update(() => _hovered = hovered),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration:
+            tv &&
+                (shouldReduceMotion(context) ||
+                    TelevisionScope.maybeOf(context)?.economy == true)
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
+            width: tv ? 3 : 1,
             color: _focused ? scheme.primary : Colors.transparent,
           ),
         ),
         child: Material(
-          color: Colors.transparent,
+          color: tv && _focused ? scheme.primaryContainer : Colors.transparent,
           borderRadius: BorderRadius.circular(7),
           clipBehavior: Clip.none,
           child: InkWell(
@@ -329,7 +378,9 @@ final class _VideoCardState extends State<VideoCard> {
             onLongPress: widget.feedback == null ? _showMenu : null,
             hoverColor: Colors.transparent,
             hoverDuration: Duration.zero,
-            onFocusChange: (value) => _update(() => _focused = value),
+            onFocusChange: tv
+                ? null
+                : (value) => _update(() => _focused = value),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -349,9 +400,9 @@ final class _VideoCardState extends State<VideoCard> {
                     null => VideoCardCover(
                       video: video,
                       progress: progress,
-                      showWatchLaterButton: widget.showWatchLaterButton,
-                      focused: _focused,
-                      hovered: _hovered,
+                      showWatchLaterButton: !tv && widget.showWatchLaterButton,
+                      focused: !tv && _focused,
+                      hovered: !tv && _hovered,
                       // VideoCardCover clips the complete cover and overlays.
                       child: Stack(
                         fit: StackFit.expand,
@@ -413,8 +464,8 @@ final class _VideoCardState extends State<VideoCard> {
                       SizedBox(
                         width: double.infinity,
                         height:
-                            textScaler.scale(_titleFontSize) *
-                                (_titleLineHeight / _titleFontSize) *
+                            textScaler.scale(titleSize) *
+                                (lineHeight / titleSize) *
                                 2 +
                             2,
                         child: Row(
@@ -429,7 +480,7 @@ final class _VideoCardState extends State<VideoCard> {
                                 // Hover still reveals the full title. Cards
                                 // with actions reserve touch long-press for
                                 // their menu instead of the nested tooltip.
-                                tooltipTriggerMode: menu == null
+                                tooltipTriggerMode: !tv && menu == null
                                     ? TooltipTriggerMode.longPress
                                     : TooltipTriggerMode.manual,
                                 style: titleStyle?.copyWith(
@@ -499,17 +550,22 @@ final class _VideoCardState extends State<VideoCard> {
   }
 
   Future<void> _showMenu() async {
-    if (!_canShowMenu || _menuOpen || !WorkspaceActivity.isActive(context)) {
+    final tv = TelevisionScope.active(context);
+    if ((!tv && !_canShowMenu) ||
+        widget.feedback != null ||
+        _menuOpen ||
+        !WorkspaceActivity.isActive(context)) {
       return;
     }
     final id = widget.video.id;
     final generation = _addGeneration;
     final interactions = _interactions;
     _update(() => _menuOpen = true);
-    VideoCardMenuAction? selected;
+    Object? selected;
     try {
       if (interactions is VideoCardWatchLaterToggle &&
           widget.showWatchLaterButton &&
+          widget.video.id.isValid &&
           widget.menu?.actions.contains(VideoCardMenuAction.removeWatchLater) !=
               true) {
         final loaded = await interactions.refreshWatchLater();
@@ -527,15 +583,28 @@ final class _VideoCardState extends State<VideoCard> {
         }
       }
       final menu = _menu;
-      if (menu == null || !_canShowMenu) return;
-      selected = await showCardMenu<VideoCardMenuAction>(
-        context,
-        anchorKey: _menuAnchor,
-        actions: [
-          for (final action in menu.actions)
-            (value: action, icon: _menuIcon(action), label: _menuLabel(action)),
-        ],
-      );
+      if (tv) {
+        if (!TelevisionScope.active(context) ||
+            ModalRoute.isCurrentOf(context) == false ||
+            !_focused) {
+          return;
+        }
+        selected = await _showTelevisionMenu(menu);
+      } else {
+        if (menu == null || !_canShowMenu) return;
+        selected = await showCardMenu<VideoCardMenuAction>(
+          context,
+          anchorKey: _menuAnchor,
+          actions: [
+            for (final action in menu.actions)
+              (
+                value: action,
+                icon: _menuIcon(action),
+                label: _menuLabel(action),
+              ),
+          ],
+        );
+      }
     } finally {
       if (mounted) _update(() => _menuOpen = false);
     }
@@ -545,8 +614,25 @@ final class _VideoCardState extends State<VideoCard> {
         widget.video.id != id ||
         generation != _addGeneration ||
         interactions != _interactions ||
-        !_canShowMenu ||
         !WorkspaceActivity.isActive(context) ||
+        widget.feedback != null ||
+        tv != TelevisionScope.active(context)) {
+      return;
+    }
+    if (selected is _OpenAction) {
+      switch (selected) {
+        case _OpenAction.current:
+          widget.onTap();
+        case _OpenAction.background:
+          WorkspaceLinkScope.backgroundOpen(context, widget.onTap)?.call();
+        case _OpenAction.author:
+          final author = widget.video.authorId;
+          if (author != null && author.isValid) widget.onOpenUser?.call(author);
+      }
+      return;
+    }
+    if (selected is! VideoCardMenuAction ||
+        !_canShowMenu ||
         _menu?.actions.contains(selected) != true) {
       return;
     }
@@ -557,6 +643,47 @@ final class _VideoCardState extends State<VideoCard> {
     } else {
       widget.menu?.onSelected?.call(selected);
     }
+  }
+
+  Future<Object?> _showTelevisionMenu(VideoCardMenu? menu) {
+    final actions = <({Object value, IconData icon, String label})>[
+      (value: _OpenAction.current, icon: Icons.open_in_new, label: '打开'),
+      if (WorkspaceLinkScope.backgroundOpen(context, widget.onTap) != null)
+        (value: _OpenAction.background, icon: Icons.tab, label: '后台打开'),
+      if (widget.onOpenUser != null && widget.video.authorId?.isValid == true)
+        (
+          value: _OpenAction.author,
+          icon: Icons.person_outline,
+          label: '查看 UP 主',
+        ),
+      if (menu != null && _canShowMenu)
+        for (final action in menu.actions)
+          (value: action, icon: _menuIcon(action), label: _menuLabel(action)),
+    ];
+    return showDialog<Object>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(
+          widget.video.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        children: [
+          for (final (i, action) in actions.indexed)
+            ListTile(
+              autofocus: i == 0,
+              minTileHeight: 48,
+              leading: Icon(action.icon),
+              title: Text(action.label),
+              onTap: () {
+                if (ModalRoute.isCurrentOf(context) == true) {
+                  Navigator.of(context).pop(action.value);
+                }
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   static IconData _menuIcon(VideoCardMenuAction action) => switch (action) {
@@ -862,9 +989,10 @@ final class _AuthorMetadata extends StatelessWidget {
         ? commentTimeLabel(video.publishedAt ?? publishedAt)
         : '';
     final dateText = timeLabel.isEmpty ? publishText : timeLabel;
+    final tv = TelevisionScope.active(context);
     final metadataStyle = theme.textTheme.bodySmall?.copyWith(
-      fontSize: 13,
-      height: 16 / 13,
+      fontSize: tv ? 16 : 13,
+      height: tv ? 20 / 16 : 16 / 13,
     );
     final reasonText = reason?.trim() ?? '';
     final labels = [

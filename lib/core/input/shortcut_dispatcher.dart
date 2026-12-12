@@ -6,6 +6,8 @@ enum CommandScope { application, workspace, page, playback, local }
 
 enum CommandOutcome { completed, failed, stale, noOp, busy }
 
+enum TelevisionKey { direction, activation }
+
 enum DispatchReason {
   unbound,
   disabled,
@@ -23,6 +25,9 @@ enum DispatchReason {
   failed,
   staleOwner,
   busy,
+  televisionDirection,
+  televisionActivation,
+  repeatSuppressed,
 }
 
 typedef InputCommand = FutureOr<CommandOutcome> Function(InputStroke stroke);
@@ -76,9 +81,14 @@ final class ShortcutContext {
     this.modal = false,
     this.presentation = false,
     this.topRoute,
+    this.televisionKey,
+    this.layerHasFocus = true,
+    this.movementAvailable = true,
   });
   final bool activeWindow, editing, reserveActivation, modal, presentation;
   final Object? topRoute;
+  final TelevisionKey? televisionKey;
+  final bool layerHasFocus, movementAvailable;
 }
 
 final class CommandRegistration<C> {
@@ -138,6 +148,34 @@ class ShortcutDispatcher<C> {
   final _targets = <CommandRegistration<C>>[];
   int _registrationGeneration = 0;
   final _presses = <String, _Press<C>>{};
+  // Cancelled keys retain only a marker until Up or a new physical Down.
+  // A layout switch may disable TV handling while the button is still held.
+  final _televisionKeys = <String, TelevisionKey?>{};
+  void Function()? _cancelActivation;
+
+  /// A local Focus handler owns activation. Cancel its hold even if a dialog
+  /// takes over input without moving focus, or if the platform loses KeyUp.
+  void Function() watchTelevisionActivation(void Function() onCancel) {
+    _cancelTelevisionActivation();
+    _cancelActivation = onCancel;
+    return () {
+      if (identical(_cancelActivation, onCancel)) _cancelActivation = null;
+    };
+  }
+
+  void _cancelTelevisionActivation() {
+    final cancel = _cancelActivation;
+    _cancelActivation = null;
+    cancel?.call();
+  }
+
+  void _cancelTelevisionKeys({bool keepDirections = false}) {
+    _cancelTelevisionActivation();
+    _televisionKeys.updateAll(
+      (_, key) => keepDirections && key == TelevisionKey.direction ? key : null,
+    );
+  }
+
   InputCommand? recording;
   final diagnostics = <InputTrace<C>>[];
   InputStroke? _currentStroke;
@@ -198,7 +236,8 @@ class ShortcutDispatcher<C> {
     }
   }
 
-  void cancel({bool keepWorkspace = false}) {
+  void cancel({bool keepWorkspace = false, bool keepDirections = false}) {
+    _cancelTelevisionKeys(keepDirections: keepDirections);
     for (final target in _targets.toList()) {
       if (keepWorkspace && target.scope == CommandScope.workspace) continue;
       _cancelTarget(target);
@@ -219,6 +258,7 @@ class ShortcutDispatcher<C> {
   }
 
   void resetDevice(InputDevice device) {
+    if (device == InputDevice.keyboard) _cancelTelevisionKeys();
     _presses.removeWhere((_, press) => press.stroke.device == device);
   }
 
@@ -226,6 +266,7 @@ class ShortcutDispatcher<C> {
     cancel();
     _targets.clear();
     _presses.clear();
+    _televisionKeys.clear();
     diagnostics.clear();
     recording = null;
   }
@@ -311,6 +352,71 @@ class ShortcutDispatcher<C> {
     );
   }
 
+  DispatchResult<C> _television(
+    InputStroke stroke,
+    ShortcutContext context,
+    TelevisionKey key,
+  ) {
+    final identity = stroke.identity;
+    final down = stroke.phase == InputPhase.down;
+    final held = _televisionKeys[identity];
+    if (stroke.synthesized ||
+        stroke.phase == InputPhase.cancel ||
+        !context.layerHasFocus ||
+        !context.activeWindow) {
+      _televisionKeys.remove(identity);
+      if (held == TelevisionKey.activation) _cancelTelevisionActivation();
+      return _result(
+        DispatchResult(
+          stroke.synthesized
+              ? DispatchReason.synthesized
+              : DispatchReason.modalBlocked,
+          claimed: true,
+        ),
+      );
+    }
+    if (!down && held == null) {
+      return _result(
+        const DispatchResult(DispatchReason.sequenceTail, claimed: true),
+      );
+    }
+    if (key == TelevisionKey.direction &&
+        !context.movementAvailable &&
+        stroke.phase != InputPhase.up) {
+      // A suppressed Down must not leave an orphaned release for a control.
+      return _result(
+        const DispatchResult(DispatchReason.repeatSuppressed, claimed: true),
+      );
+    }
+    if (down) {
+      if (key == TelevisionKey.activation &&
+          _televisionKeys.containsValue(key)) {
+        return _result(
+          const DispatchResult(DispatchReason.repeatSuppressed, claimed: true),
+        );
+      }
+      _televisionKeys[identity] = key;
+    } else if (stroke.phase == InputPhase.up) {
+      _televisionKeys.remove(identity);
+      if (key == TelevisionKey.activation) _cancelActivation = null;
+    }
+    if (key == TelevisionKey.activation && stroke.phase == InputPhase.repeat) {
+      return _result(
+        const DispatchResult(DispatchReason.repeatSuppressed, claimed: true),
+      );
+    }
+    return _result(
+      DispatchResult(
+        context.editing
+            ? DispatchReason.editorReserved
+            : key == TelevisionKey.direction
+            ? DispatchReason.televisionDirection
+            : DispatchReason.televisionActivation,
+        scope: CommandScope.local,
+      ),
+    );
+  }
+
   DispatchResult<C> dispatch(InputStroke stroke, ShortcutContext context) {
     _currentStroke = stroke;
     _redacted = recording == null && (context.editing || context.modal);
@@ -338,6 +444,7 @@ class ShortcutDispatcher<C> {
       if (valid &&
           (stroke.phase == InputPhase.up ||
               (stroke.phase == InputPhase.repeat &&
+                  context.movementAvailable &&
                   old.command != null &&
                   repeats(old.command as C)))) {
         _execute(old, stroke);
@@ -353,6 +460,27 @@ class ShortcutDispatcher<C> {
         ),
       );
     }
+    final held = _televisionKeys[stroke.identity];
+    if (stroke.phase == InputPhase.down && !stroke.synthesized) {
+      // A fresh Down can arrive after a release was lost in another window.
+      if (_televisionKeys.remove(stroke.identity) == TelevisionKey.activation) {
+        _cancelTelevisionActivation();
+      }
+    } else if (held == null && _televisionKeys.containsKey(stroke.identity)) {
+      if (stroke.phase == InputPhase.up || stroke.phase == InputPhase.cancel) {
+        _televisionKeys.remove(stroke.identity);
+      }
+      return _result(
+        const DispatchResult(DispatchReason.sequenceTail, claimed: true),
+      );
+    }
+    final remote = stroke.phase == InputPhase.down
+        ? context.televisionKey
+        : held ?? context.televisionKey;
+    if (remote != null &&
+        (stroke.synthesized || stroke.phase != InputPhase.down)) {
+      return _television(stroke, context, remote);
+    }
     if (stroke.synthesized) {
       return _result(const DispatchResult(DispatchReason.synthesized));
     }
@@ -362,7 +490,10 @@ class ShortcutDispatcher<C> {
     if (!context.activeWindow) {
       return _result(const DispatchResult(DispatchReason.inactiveWindow));
     }
-    if (_presses.length >= 64) {
+    if (_presses.length + _televisionKeys.length >= 64) {
+      _televisionKeys.removeWhere((_, key) => key == null);
+    }
+    if (_presses.length + _televisionKeys.length >= 64) {
       return _result(const DispatchResult(DispatchReason.busy, claimed: true));
     }
     final recorder = recording;
@@ -379,6 +510,21 @@ class ShortcutDispatcher<C> {
       );
     }
     final chord = stroke.chord;
+    final local = context.modal ? localBindings[chord] : null;
+    if (remote != null) {
+      // Only an actual top-layer command (e.g. image navigation) outranks
+      // local focus traversal. Never fall through to global or player keys.
+      if (context.editing ||
+          local == null ||
+          _activeTargets(local, CommandScope.local, context).isEmpty) {
+        return _television(stroke, context, remote);
+      }
+      if (!context.movementAvailable) {
+        return _result(
+          const DispatchResult(DispatchReason.repeatSuppressed, claimed: true),
+        );
+      }
+    }
     final configured = _bindings[chord];
     final pageCommand = context.modal || context.editing || context.presentation
         ? null
@@ -389,7 +535,6 @@ class ShortcutDispatcher<C> {
     final pageBound = pageTargets.isNotEmpty;
     final applicationCommand =
         configured != null && scopeFor(configured) == CommandScope.application;
-    final local = context.modal ? localBindings[chord] : null;
     final command = context.modal
         ? local ??
               (applicationCommand && editorException(configured, chord!)

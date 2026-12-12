@@ -13,7 +13,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/window_size_policy.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/bili_icons.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../application/search_discovery_controller.dart';
 import 'search_discovery_panel.dart';
 
@@ -90,24 +93,40 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
   Future<void> _openSearchPage() async {
     if (_searchPageOpen) return;
     _searchPageOpen = true;
-    _focus.unfocus();
+    final television = TelevisionScope.active(context);
+    if (!television) _focus.unfocus();
     final container = ProviderScope.containerOf(context, listen: false);
+    final owner = widget.controller;
+    final scope = container.read(searchHistoryScopeProvider);
+    bool current() =>
+        mounted &&
+        identical(widget.controller, owner) &&
+        (context.getInheritedWidgetOfExactType<WorkspaceActivity>()?.active ??
+            true) &&
+        container.read(searchHistoryScopeProvider) == scope;
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: Theme.of(context).platform != TargetPlatform.iOS,
         builder: (context) => UncontrolledProviderScope(
           container: container,
           child: _SearchPage(
+            television: television,
+            current: current,
             initialQuery: widget.controller.text,
             onChanged: (value) {
-              if (mounted) widget.controller.text = value;
+              if (current()) owner.text = value;
             },
           ),
         ),
       ),
     );
     _searchPageOpen = false;
-    if (mounted && result != null) _submit(result);
+    if (!mounted || !current()) return;
+    if (result != null) {
+      _submit(result);
+    } else if (television && ModalRoute.isCurrentOf(context) != false) {
+      _focus.requestFocus();
+    }
   }
 
   @override
@@ -125,7 +144,9 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final television = TelevisionScope.active(context);
       final useSearchPage = _useSearchPage =
+          television ||
           WindowSizePolicy.isMobile(Theme.of(context).platform) ||
           constraints.maxWidth < WindowSizePolicy.expandedWidth;
       if (useSearchPage && _open) {
@@ -144,72 +165,98 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       final tools = Row(
         children: [
           Expanded(
-            child: OverlayPortal.overlayChildLayoutBuilder(
-              controller: _overlay,
-              overlayChildBuilder: _buildOverlay,
-              child: TapRegion(
-                groupId: _tapGroup,
-                onTapOutside: (_) => _close(),
-                child: SizedBox(
-                  height: 36,
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.escape): _close,
-                    },
-                    child: _SearchFieldScrollBoundary(
-                      child: ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: widget.controller,
-                        builder: (context, value, child) => TextField(
-                          key: const ValueKey('workspace-search'),
-                          controller: widget.controller,
-                          focusNode: _focus,
-                          contextMenuBuilder: _buildContextMenu,
-                          readOnly: useSearchPage,
-                          enableInteractiveSelection: !useSearchPage,
-                          onTap: useSearchPage ? _openSearchPage : _show,
-                          textInputAction: TextInputAction.search,
-                          style: const TextStyle(fontSize: 13),
-                          onSubmitted: _submit,
-                          decoration: InputDecoration(
-                            hintText: '搜索视频、UP 主、番剧',
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                            ),
-                            suffixIcon: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (value.text.isNotEmpty)
-                                  IconButton(
-                                    tooltip: '清空输入',
-                                    onPressed: () {
-                                      widget.controller.clear();
-                                      if (!useSearchPage) _focus.requestFocus();
-                                    },
-                                    icon: const Icon(Icons.close, size: 18),
+            child: television
+                ? OutlinedButton.icon(
+                    key: const ValueKey('workspace-search'),
+                    focusNode: _focus,
+                    onPressed: _openSearchPage,
+                    icon: const Icon(BiliIcons.search),
+                    label: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: widget.controller,
+                      builder: (_, value, _) => Text(
+                        value.text.isEmpty ? '搜索' : value.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                : OverlayPortal.overlayChildLayoutBuilder(
+                    controller: _overlay,
+                    overlayChildBuilder: _buildOverlay,
+                    child: TapRegion(
+                      groupId: _tapGroup,
+                      onTapOutside: (_) => _close(),
+                      child: SizedBox(
+                        height: 36,
+                        child: CallbackShortcuts(
+                          bindings: {
+                            const SingleActivator(LogicalKeyboardKey.escape):
+                                _close,
+                          },
+                          child: _SearchFieldScrollBoundary(
+                            child: ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: widget.controller,
+                              builder: (context, value, child) => TextField(
+                                key: const ValueKey('workspace-search'),
+                                controller: widget.controller,
+                                focusNode: _focus,
+                                contextMenuBuilder: _buildContextMenu,
+                                readOnly: useSearchPage,
+                                enableInteractiveSelection: !useSearchPage,
+                                onTap: useSearchPage ? _openSearchPage : _show,
+                                textInputAction: TextInputAction.search,
+                                style: const TextStyle(fontSize: 13),
+                                onSubmitted: _submit,
+                                decoration: InputDecoration(
+                                  hintText: '搜索视频、UP 主、番剧',
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
                                   ),
-                                IconButton(
-                                  tooltip: '搜索',
-                                  onPressed: useSearchPage
-                                      ? _openSearchPage
-                                      : () =>
-                                            widget.controller.text
-                                                .trim()
-                                                .isEmpty
-                                            ? _show()
-                                            : _submit(widget.controller.text),
-                                  icon: const Icon(BiliIcons.search, size: 18),
+                                  suffixIcon: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (value.text.isNotEmpty)
+                                        IconButton(
+                                          tooltip: '清空输入',
+                                          onPressed: () {
+                                            widget.controller.clear();
+                                            if (!useSearchPage) {
+                                              _focus.requestFocus();
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.close,
+                                            size: 18,
+                                          ),
+                                        ),
+                                      IconButton(
+                                        tooltip: '搜索',
+                                        onPressed: useSearchPage
+                                            ? _openSearchPage
+                                            : () =>
+                                                  widget.controller.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? _show()
+                                                  : _submit(
+                                                      widget.controller.text,
+                                                    ),
+                                        icon: const Icon(
+                                          BiliIcons.search,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
           if (widget.trailing case final trailing?)
             _collapsingTool(trailing, inline: inline, duration: duration),
@@ -409,9 +456,16 @@ final class _RenderSearchFieldScrollBoundary extends RenderProxyBox {
 }
 
 final class _SearchPage extends StatefulWidget {
-  const _SearchPage({required this.initialQuery, required this.onChanged});
+  const _SearchPage({
+    required this.initialQuery,
+    required this.onChanged,
+    required this.television,
+    required this.current,
+  });
   final String initialQuery;
   final ValueChanged<String> onChanged;
+  final bool television;
+  final bool Function() current;
   @override
   State<_SearchPage> createState() => _SearchPageState();
 }
@@ -454,7 +508,12 @@ final class _SearchPageState extends State<_SearchPage> {
           bottom: media.viewPadding.bottom,
         ),
       ),
-      child: _buildScaffold(context),
+      child: widget.television
+          ? SafeArea(
+              minimum: TelevisionScope.safeInsets(context),
+              child: _buildScaffold(context),
+            )
+          : _buildScaffold(context),
     );
   }
 
@@ -463,26 +522,35 @@ final class _SearchPageState extends State<_SearchPage> {
     appBar: AppBar(
       leading: BackButton(onPressed: () => Navigator.of(context).pop()),
       titleSpacing: 0,
-      title: ValueListenableBuilder<TextEditingValue>(
-        valueListenable: _text,
-        builder: (context, value, child) => TextField(
-          key: const ValueKey('search-page-input'),
-          controller: _text,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          onSubmitted: _submit,
-          decoration: InputDecoration(
-            hintText: '搜索视频、UP 主、番剧',
-            suffixIcon: value.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: '清空输入',
-                    onPressed: _text.clear,
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
-          ),
-        ),
-      ),
+      title: widget.television
+          ? TelevisionTextField(
+              key: const ValueKey('search-page-input'),
+              controller: _text,
+              label: '搜索视频、UP 主、番剧',
+              autofocus: true,
+              fallbackHint: '清空后可选择历史或热搜，输入后可选择联想词。',
+              stillCurrent: widget.current,
+            )
+          : ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _text,
+              builder: (context, value, child) => TextField(
+                key: const ValueKey('search-page-input'),
+                controller: _text,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: _submit,
+                decoration: InputDecoration(
+                  hintText: '搜索视频、UP 主、番剧',
+                  suffixIcon: value.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空输入',
+                          onPressed: _text.clear,
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                ),
+              ),
+            ),
       actions: [
         TextButton(
           onPressed: () => _submit(_text.text),
