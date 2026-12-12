@@ -47,6 +47,22 @@ void main() {
     },
   );
 
+  test('consecutive half-open slices cover a dense segment exactly once', () {
+    final segment = CommentSegment([
+      for (var i = 0; i <= 12000; i++) _comment('$i', i),
+    ]);
+    final ids = [
+      for (var second = 0; second <= 12; second += 2)
+        ...mergeCommentWindow(
+          [segment],
+          Duration(seconds: second),
+          Duration(seconds: second + 2),
+          includeEnd: false,
+        ).map((comment) => comment.id),
+    ];
+    expect(ids, [for (var i = 0; i <= 12000; i++) '$i']);
+  });
+
   test('three dense segments retain the complete authoritative window', () {
     final segments = [
       for (var segment = 0; segment < 3; segment++)

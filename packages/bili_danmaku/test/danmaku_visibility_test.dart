@@ -2,7 +2,7 @@ import 'package:bili_danmaku/bili_danmaku.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('dense window trimming preserves visible progress until expiry', () {
+  test('dense window replacement preserves visible progress until expiry', () {
     var now = Duration.zero;
     final controller = DanmakuController(monotonicNow: () => now);
     addTearDown(controller.dispose);
@@ -39,12 +39,12 @@ void main() {
     ];
     for (var refresh = 0; refresh < 3; refresh++) {
       controller.replaceEvents(dense);
+      if (refresh == 0) expect(controller.pendingCount, 600);
       final frame = controller.frame();
       final retained = frame.where((p) => p.event.id == visible.id).toList();
       expect(retained, hasLength(1));
       expect(retained.single.x, halfway.x);
       expect(retained.single.y, halfway.y);
-      expect(controller.pendingCount, lessThanOrEqualTo(500));
       expect(controller.visibleCount, lessThanOrEqualTo(120));
     }
     // Re-entering the pending window keeps the same active instance, not a
@@ -60,6 +60,137 @@ void main() {
         tick < 16 ? hasLength(1) : isEmpty,
       );
     }
+  });
+
+  test(
+    'time slices retain all future events and retire old IDs without replay',
+    () {
+      var now = Duration.zero;
+      final vod = DanmakuController(monotonicNow: () => now)
+        ..setViewport(width: 800, height: 450);
+      addTearDown(vod.dispose);
+      void sync() => vod.sync(
+        confirmedPosition: now,
+        playing: true,
+        buffering: false,
+        seeking: false,
+        rate: 1,
+      );
+      DanmakuEvent event(int i) => DanmakuEvent(
+        id: '$i',
+        at: Duration(milliseconds: i * 5),
+        text: 'test',
+      );
+      sync();
+      vod.replaceEvents(List.generate(800, event), sorted: true);
+      expect(vod.pendingCount, 800);
+      expect(vod.dropped, 0);
+      expect(vod.textLayoutBuildCount, 0);
+      final first = vod.frame().single;
+      vod.appendEvents([
+        event(0),
+        for (var i = 800; i <= 1000; i++) event(i),
+      ], retainFrom: Duration.zero);
+      expect(vod.pendingCount, 1000);
+      expect(vod.frame().single.x, first.x);
+      for (var i = 1; i <= 500; i++) {
+        now = Duration(milliseconds: i * 10);
+        sync();
+        vod.frame();
+      }
+      expect(vod.pendingCount, 0);
+      expect(
+        vod.frame().last.event.at,
+        greaterThan(const Duration(seconds: 4)),
+      );
+      final before = vod.frame().map((p) => p.event.id).toList();
+      vod.appendEvents(const [], retainFrom: Duration.zero);
+      expect(vod.frame().map((p) => p.event.id), before);
+      vod.replaceEvents(List.generate(1001, event), sorted: true);
+      expect(vod.pendingCount, 0);
+      expect(vod.frame().map((p) => p.event.id), before);
+      vod.seekConfirmed(const Duration(seconds: 15));
+      vod.appendEvents(const [], retainFrom: const Duration(seconds: 7));
+      expect(vod.retainedEventCount, 0);
+      expect(vod.frame(), isEmpty);
+    },
+  );
+
+  test(
+    'expired items do not pin history while the surface is not painting',
+    () {
+      var now = Duration.zero;
+      final vod = DanmakuController(monotonicNow: () => now)
+        ..setViewport(width: 800, height: 450);
+      addTearDown(vod.dispose);
+      void sync() => vod.sync(
+        confirmedPosition: now,
+        playing: true,
+        buffering: false,
+        seeking: false,
+        rate: 1,
+      );
+      sync();
+      vod.replaceEvents(const [
+        DanmakuEvent(id: 'first', at: Duration.zero, text: 'first'),
+      ]);
+      expect(vod.frame(), hasLength(1));
+      vod.setViewport(width: 0, height: 0);
+      for (var tick = 1; tick <= 40; tick++) {
+        now = Duration(milliseconds: tick * 500);
+        sync();
+        vod.appendEvents([
+          DanmakuEvent(id: '$tick', at: now, text: 'item'),
+        ], retainFrom: now - vod.requiredHistory);
+      }
+      expect(vod.requiredHistory, vod.scrollDuration);
+      expect(vod.retainedEventCount, 17);
+      vod.setViewport(width: 800, height: 450);
+      expect(
+        vod.frame().map((item) => item.event.id),
+        isNot(contains('first')),
+      );
+    },
+  );
+
+  test('a simultaneous burst cannot delay or consume later timestamps', () {
+    var now = Duration.zero;
+    final vod = DanmakuController(monotonicNow: () => now)
+      ..setViewport(width: 800, height: 450);
+    addTearDown(vod.dispose);
+    final events = [
+      for (var i = 0; i < 5900; i++)
+        DanmakuEvent(id: '$i', at: Duration.zero, text: 'line $i'),
+      const DanmakuEvent(
+        id: 'later',
+        at: Duration(milliseconds: 100),
+        text: 'later',
+        mode: DanmakuMode.top,
+      ),
+    ];
+    vod.replaceEvents(events, sorted: true);
+    expect(vod.pendingCount, 5901);
+    for (var frame = 0; frame < 4; frame++) {
+      final builds = vod.textLayoutBuildCount;
+      vod.frame();
+      expect(vod.textLayoutBuildCount - builds, lessThanOrEqualTo(32));
+    }
+    expect(vod.pendingCount, 1);
+    expect(vod.dropped + vod.visibleCount, 5900);
+    vod.replaceEvents(events, sorted: true);
+    expect(vod.pendingCount, 1);
+    now = const Duration(milliseconds: 100);
+    vod.sync(
+      confirmedPosition: now,
+      playing: true,
+      buffering: false,
+      seeking: false,
+      rate: 1,
+    );
+    expect(vod.frame().last.event.id, 'later');
+    expect(vod.pendingCount, 0);
+    vod.seekConfirmed(Duration.zero);
+    expect(vod.pendingCount, 5901);
   });
 
   test(

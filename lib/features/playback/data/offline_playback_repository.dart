@@ -213,7 +213,6 @@ final class OfflinePlaybackRepository
     final end = start + const Duration(seconds: 360);
     return extras.comments
         .where((comment) => comment.position >= start && comment.position < end)
-        .take(6000)
         .toList(growable: false);
   }
 

@@ -6616,7 +6616,121 @@ void main() {
   );
 
   test(
-    'dense window trimming still authoritatively retains active comments',
+    'dense VOD keeps admitting new comments between 15s boundaries',
+    () async {
+      var now = Duration.zero;
+      final engine = _FakeEngine();
+      final repository = _FakeRepository(autoResolve: true);
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        danmakuNow: () => now,
+      );
+      addTearDown(session.close);
+      session.configureSettings(
+        AppSettings(danmakuMaxPerSecond: 0, danmakuMaxOnScreen: 0),
+      );
+      await session.open(_detail('one'), _part('one'));
+      // 80 per media second. The old 500-item queue stopped at 19.68s
+      // after its 15s refresh, despite having the whole segment in memory.
+      repository.pendingComments['one:1']!.complete([
+        for (var i = 0; i < 80 * 40; i++)
+          TimedComment(
+            id: '$i',
+            text: 'message',
+            position: Duration(microseconds: 12500 * i),
+            mode: 1,
+            color: 0xffffff,
+            fontSize: 24,
+          ),
+      ]);
+      await _flush();
+      final dm = session.danmaku..setViewport(width: 800, height: 450);
+      for (var tick = 0; tick < 350; tick++) {
+        now = Duration(milliseconds: tick * 100);
+        engine.emit(engine.currentSnapshot.copyWith(position: now));
+        final frame = dm.frame();
+        expect(frame, isNotEmpty, reason: 'empty at $now');
+        expect(
+          now - frame.last.event.at,
+          lessThan(const Duration(seconds: 2)),
+          reason: 'no recent arrivals at $now',
+        );
+        expect(frame.map((p) => p.event.id).toSet(), hasLength(frame.length));
+      }
+      expect(engine.seekTargets, isEmpty);
+      expect(repository.pendingComments.keys, ['one:1']);
+      // Only an animation lifetime and the short look-ahead remain.
+      expect(dm.retainedEventCount, lessThanOrEqualTo(13 * 80));
+    },
+  );
+
+  test(
+    'empty slices, fractional rate and offset preserve whole-second limits',
+    () async {
+      var now = Duration.zero;
+      final engine = _FakeEngine();
+      final repository = _FakeRepository(autoResolve: true);
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        danmakuNow: () => now,
+      );
+      addTearDown(session.close);
+      session.configureSettings(
+        AppSettings(
+          danmakuMaxPerSecond: 1,
+          danmakuOffset: const Duration(milliseconds: 500),
+        ),
+      );
+      await session.open(_detail('one'), _part('one'));
+      await session.setRate(1.25);
+      repository.pendingComments['one:1']!.complete([
+        for (final ms in [10000, 10999, 11000, 60000])
+          TimedComment(
+            id: '$ms',
+            position: Duration(milliseconds: ms),
+            text: '$ms',
+            mode: 1,
+            color: 0xffffff,
+            fontSize: 24,
+          ),
+      ]);
+      await _flush();
+      final dm = session.danmaku..setViewport(width: 800, height: 450);
+      expect(dm.pendingCount, 0);
+      for (var i = 1; i <= 23; i++) {
+        now = Duration(milliseconds: i * 400);
+        engine.emit(
+          engine.currentSnapshot.copyWith(
+            position: Duration(milliseconds: i * 500),
+          ),
+        );
+        expect(dm.frame().map((p) => p.event.id), [
+          if (i >= 21) '10000',
+          if (i >= 23) '11000',
+        ]);
+      }
+      // A large unsolicited clock movement and a confirmed backwards seek
+      // both need a fresh slice, even though the segment itself is cached.
+      engine.emit(
+        engine.currentSnapshot.copyWith(
+          position: const Duration(milliseconds: 60500),
+        ),
+      );
+      expect(dm.frame().single.event.id, '60000');
+      await session.seek(const Duration(milliseconds: 10500));
+      expect(dm.frame().single.event.id, '10000');
+      expect(repository.pendingComments.keys, ['one:1']);
+    },
+  );
+
+  test(
+    'dense timeline still authoritatively retains active comments',
     () async {
       var now = Duration.zero;
       final engine = _FakeEngine();
@@ -6633,11 +6747,12 @@ void main() {
       await session.open(_detail('one'), _part('one'));
       repository.pendingComments['one:1']!.complete([
         _comment('ongoing', 0),
-        for (var i = 0; i < 5999; i++) _comment('dense-$i', 1),
+        for (var i = 0; i < 10000; i++) _comment('dense-$i', 1),
       ]);
       await _flush();
       session.danmaku.setViewport(width: 800, height: 450);
       await session.setRate(3);
+      expect(session.danmaku.pendingCount, 10001);
       expect(session.danmaku.frame().single.event.id, 'ongoing');
       for (var step = 1; step <= 10; step++) {
         now = Duration(milliseconds: step * 500);
@@ -6652,7 +6767,7 @@ void main() {
         session.danmaku.frame().map((item) => item.event.id),
         contains('ongoing'),
       );
-      expect(session.danmaku.pendingCount, lessThanOrEqualTo(500));
+      expect(session.danmaku.pendingCount, 0);
       session.configureSettings(
         AppSettings(danmakuMaxPerSecond: 0, danmakuBlockedWords: ['ongoing']),
       );

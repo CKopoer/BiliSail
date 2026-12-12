@@ -4221,39 +4221,68 @@ final class _DecodeWaiter {
 }
 
 // Dense signed-in pools can exceed 3 MiB even with ordinary-sized elements.
-// Keep the reply byte budget separate from item and per-field limits.
+// The wire budget also applies before decoding, including streamed responses.
 const _maxDanmakuSegmentBytes = 8 * 1024 * 1024;
+
+// Tiny protobuf messages can expand into many objects. Budget retained data
+// separately from the wire size. The per-item estimate allows for the model,
+// Duration, string headers and indexing, plus up to two bytes per code unit.
+const _maxDecodedDanmakuBytes = 8 * 1024 * 1024;
+
+int _danmakuItemBytes(ApiDanmakuItem item) =>
+    256 + 2 * (item.id.length + item.content.length);
+
+final class _DanmakuSegmentBuffer {
+  final _items = <ApiDanmakuItem>[];
+  int _bytes = 0;
+  int _stride = 1;
+  int _seen = 0;
+  ApiDanmakuItem? _last;
+
+  void add(ApiDanmakuItem item) {
+    _last = item;
+    if (_seen++ % _stride != 0) return;
+    _items.add(item);
+    _bytes += _danmakuItemBytes(item);
+    if (_bytes <= _maxDecodedDanmakuBytes) return;
+
+    // Only under memory pressure, thin both past and future entries evenly.
+    // Compact in place so that the rest of the reply can still be validated
+    // and represented without holding a second full list.
+    _stride *= 2;
+    _bytes = 0;
+    var write = 0;
+    for (var read = 0; read < _items.length; read += 2) {
+      final retained = _items[read];
+      _items[write++] = retained;
+      _bytes += _danmakuItemBytes(retained);
+    }
+    _items.length = write;
+  }
+
+  List<ApiDanmakuItem> finish() {
+    final last = _last;
+    if (last != null && !identical(_items.last, last)) {
+      _bytes += _danmakuItemBytes(last);
+      while (_bytes > _maxDecodedDanmakuBytes) {
+        _bytes -= _danmakuItemBytes(_items.removeLast());
+      }
+      _items.add(last);
+    }
+    return List.unmodifiable(_items);
+  }
+}
 
 /// Small bounded decoder for only the fields used by ordinary video comments.
 List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
   if (bytes.length > _maxDanmakuSegmentBytes) {
     throw const ApiFailure(ApiFailureCategory.protocol, 'danmaku_segment');
   }
-  const maxItems = 6000;
-  // Signed-in pools can contain more than 6000 valid elements. Count framing
-  // first, then sample across the entire reply while still validating every
-  // element. The byte budget bounds both passes; retained objects stay bounded.
-  final framing = _ProtoReader(bytes);
-  var elementCount = 0;
-  while (!framing.done) {
-    final tag = framing.varint();
-    if (tag >> 3 == 1 && tag & 7 == 2) elementCount++;
-    framing.skip(tag & 7);
-  }
   final reader = _ProtoReader(bytes);
-  final items = <ApiDanmakuItem>[];
-  var elementIndex = 0, previousBucket = -1;
+  final items = _DanmakuSegmentBuffer();
   while (!reader.done) {
     final tag = reader.varint();
     if (tag >> 3 == 1 && tag & 7 == 2) {
-      // Include the reply's first and last elements as well as evenly spaced
-      // entries between them, so dense pools retain coverage across the reply.
-      final bucket = elementCount > maxItems
-          ? elementIndex * (maxItems - 1) ~/ (elementCount - 1)
-          : elementIndex;
-      elementIndex++;
-      final retain = bucket != previousBucket;
-      previousBucket = bucket;
       final element = _ProtoReader(reader.bytes(4096));
       String id = '';
       var progress = 0, mode = 1, fontSize = 25, color = 0xffffff;
@@ -4297,9 +4326,7 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
           element.skip(wire);
         }
       }
-      if (retain &&
-          content.isNotEmpty &&
-          (mode == 1 || mode == 4 || mode == 5)) {
+      if (content.isNotEmpty && (mode == 1 || mode == 4 || mode == 5)) {
         items.add(
           ApiDanmakuItem(
             id: id,
@@ -4317,7 +4344,7 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
       reader.skip(tag & 7);
     }
   }
-  return List.unmodifiable(items);
+  return items.finish();
 }
 
 final class _ProtoReader {

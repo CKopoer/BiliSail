@@ -110,6 +110,30 @@ void main() {
     },
   );
 
+  test('offline playback keeps dense segments up to the file budget', () async {
+    await _writeExtras(directory, {
+      'version': 1,
+      'comments': [
+        for (var i = 0; i < 7000; i++) _comment('dm-$i', i),
+        _comment('next', 360000),
+      ],
+      'subtitles': [],
+    });
+    await repository.content.resolve(
+      const OfflinePlaybackTarget('task-1'),
+      quality: 80,
+      cancellation: RequestCancellation(),
+    );
+    final first = await repository.comments(
+      '123',
+      1,
+      cancellation: RequestCancellation(),
+    );
+    expect(first, hasLength(7000));
+    expect(first.last.id, 'dm-6999');
+    expect(network.calls, isEmpty);
+  });
+
   test(
     'offline extras serve segmented comments and subtitle cues locally',
     () async {

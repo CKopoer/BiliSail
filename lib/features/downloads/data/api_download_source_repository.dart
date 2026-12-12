@@ -360,11 +360,8 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
               scope,
               epoch,
             );
-            if (entries.length > 6000) {
-              warnings.add('第 $segment 段弹幕超过 6000 条，仅保存前 6000 条');
-            }
             var skippedLongComment = false;
-            for (final entry in entries.take(6000)) {
+            for (final entry in entries) {
               if (comments.length >= 60000) break;
               if (!const [1, 4, 5].contains(entry.mode)) continue;
               if (entry.content.length > 512) {

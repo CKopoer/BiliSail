@@ -236,6 +236,33 @@ void main() {
   });
 
   test(
+    'download extras preserve a dense segment within the file budget',
+    () async {
+      // Repeated DanmakuElem with a two-byte varint id and one-byte text.
+      transport.danmaku = Uint8List.fromList([
+        for (var id = 128; id < 7128; id++) ...[
+          10,
+          6,
+          8,
+          (id & 127) | 128,
+          id >> 7,
+          58,
+          1,
+          65,
+        ],
+      ]);
+      final extras = await repository.extras(
+        _item(),
+        const DownloadSelection(),
+        cancellation: RequestCancellation(),
+      );
+      expect(extras.comments, hasLength(7000));
+      expect(extras.comments.last.id, '7127');
+      expect(extras.warnings.where((w) => w.contains('弹幕')), isEmpty);
+    },
+  );
+
+  test(
     'optional extras enforce track and cue limits and report failures',
     () async {
       transport.subtitleTracks = 17;
@@ -306,6 +333,7 @@ final class _Transport implements ApiTransport {
   int playRequestCount = 0;
   int videoDetailRequestCount = 0;
   int subtitleTracks = 0;
+  Uint8List danmaku = Uint8List.fromList([255]);
   Completer<void>? blockPlay;
   final playStarted = Completer<void>();
 
@@ -317,7 +345,7 @@ final class _Transport implements ApiTransport {
     ApiCancellation? cancellation,
   }) async {
     if (uri.path == '/x/v2/dm/web/seg.so') {
-      return ApiHttpResponse(200, Uint8List.fromList([255]), const {});
+      return ApiHttpResponse(200, danmaku, const {});
     }
     if (uri.path.contains('/playurl')) {
       playRequestCount++;

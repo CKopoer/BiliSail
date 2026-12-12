@@ -35,6 +35,8 @@ SQLite 版本由 2 增至 3，保留设置与历史，增加下载索引；任�
 
 封面、字幕和普通弹幕各自限量并允许降级，缺失显示警告而不使已完整音视频失效。离线附属文件只保存正文，不保存远端媒体/字幕地址或会话信息。后台/休眠/系统服务能力不从前台 HTTP 实现推导，Android/macOS 设备验证单独记录。
 
+下载时的在线解码沿用[点播分段预算](playback-and-danmaku.md#数据管线)，保存和离线读取时都不再截取每段前 6000 条。整项下载仍最多保存 120 段、60000 条弹幕，附属数据采集预算 30 MiB，附属 JSON 文件最多 32 MiB。此前下载时已省略的弹幕无法从旧文件恢复。
+
 ## 参考来源与采用范围
 
 只读参考 `biliuwp-lite` 的 `Controls/Dialogs/DownloadDialog.xaml.cs`、`ViewModels/Download/DownloadDialogViewModel.cs`、`Services/BackgroundDownloadService.cs`、`Services/DownloadService.cs` 与 `Models/Download/*` 的选集、轨道、附属文件和队列职责；参考 `bili-kernel/src/Services/Services.Media/Core/PlayerClient.cs` 的 UGC/PGC DASH 解析与公开模型。参考仓库提交及许可限制沿用 [参考文档](references.md)。独立编写 Dart/Flutter，不复制 C#/XAML、资源或引入相邻仓库运行时依赖；界面按本项目主题设计。

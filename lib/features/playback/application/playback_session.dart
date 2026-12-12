@@ -536,7 +536,7 @@ class PlaybackSession extends ChangeNotifier {
   bool _playbackAllowed = true;
   Future<void>? _playbackCommands;
   Duration _lastSaved = const Duration(seconds: -10);
-  int? _lastCommentWindow;
+  Duration? _commentWindowEnd;
   String _scope = 'guest';
   VideoDetail? detail;
   VideoPart? part;
@@ -618,7 +618,7 @@ class PlaybackSession extends ChangeNotifier {
         return;
       }
       danmaku.seekConfirmed(engine.currentSnapshot.position);
-      _lastCommentWindow = null;
+      _commentWindowEnd = null;
       _ensureComments(engine.currentSnapshot.position);
       await _syncPlayback(forcePlay: true);
       if (!_disposed && generation == _generation) await _saveProgress();
@@ -1115,7 +1115,7 @@ class PlaybackSession extends ChangeNotifier {
     }
     _segmentRequests.clear();
     _commentRefreshRequest = null;
-    _lastCommentWindow = null;
+    _commentWindowEnd = null;
     final snapshot = snapshots.value;
     danmaku.sync(
       confirmedPosition: snapshot.position,
@@ -1134,18 +1134,19 @@ class PlaybackSession extends ChangeNotifier {
     // window so comments seen before hiding cannot resume with a stale age.
     danmaku.seekConfirmed(snapshot.position);
     _syncDanmaku(snapshot);
-    _lastCommentWindow = null;
+    _commentWindowEnd = null;
     _ensureComments(snapshot.position);
   }
 
   void _syncDanmaku(PlaybackSnapshot snapshot) {
-    danmaku.sync(
+    final discontinuity = danmaku.sync(
       confirmedPosition: snapshot.position,
       playing: !_audioOnly && snapshot.phase == PlaybackPhase.playing,
       buffering: snapshot.isBuffering,
       seeking: snapshot.isSeeking,
       rate: snapshot.rate,
     );
+    if (discontinuity) _commentWindowEnd = null;
   }
 
   Future<void> open(
@@ -1300,7 +1301,7 @@ class PlaybackSession extends ChangeNotifier {
     _commentRefreshRequest = null;
     _failedSegments.clear();
     _prefetchFailedSegments.clear();
-    _lastCommentWindow = null;
+    _commentWindowEnd = null;
     final savedProgress = startupDiagnostics.measure(
       generation,
       PlaybackStartupStage.saveProgress,
@@ -2259,7 +2260,7 @@ class PlaybackSession extends ChangeNotifier {
       await engine.seek(remote);
       if (!current()) return;
       danmaku.seekConfirmed(engine.currentSnapshot.position);
-      _lastCommentWindow = null;
+      _commentWindowEnd = null;
       _ensureComments(engine.currentSnapshot.position);
     } on AppFailure catch (failure) {
       if (current() && failure.kind != AppFailureKind.cancelled) {
@@ -2432,7 +2433,7 @@ class PlaybackSession extends ChangeNotifier {
         ),
       );
     }
-    if (windowChanged) _lastCommentWindow = null;
+    if (windowChanged) _commentWindowEnd = null;
     configureComments(
       enabled: _settings.danmakuEnabled,
       fontScale: _settings.danmakuFontScale,
@@ -2638,7 +2639,7 @@ class PlaybackSession extends ChangeNotifier {
       await engine.seek(segment.end);
       if (_disposed || generation != _generation) return;
       danmaku.seekConfirmed(engine.currentSnapshot.position);
-      _lastCommentWindow = null;
+      _commentWindowEnd = null;
       _ensureComments(engine.currentSnapshot.position);
       sponsorMessage = '已跳过${sponsorCategoryLabel(segment.category)}';
       _notify();
@@ -2658,7 +2659,7 @@ class PlaybackSession extends ChangeNotifier {
     commentsEnabled = enabled;
     commentFontScale = fontScale;
     if (changed) {
-      _lastCommentWindow = null;
+      _commentWindowEnd = null;
       if (!enabled) {
         _cancelFeaturedComments();
         _suspendCommentPresentation();
@@ -2718,10 +2719,12 @@ class PlaybackSession extends ChangeNotifier {
         unawaited(_loadComments(_generation, cid, segment));
       }
     }
-    final window = displayPosition.inSeconds ~/ 15;
-    if (window != _lastCommentWindow) {
-      _lastCommentWindow = window;
+    final end = _commentWindowEnd;
+    if (end == null || displayPosition >= end) {
       _refreshCommentWindow(position);
+    } else if (end - displayPosition <=
+        const Duration(seconds: 2) * danmaku.playbackRate) {
+      _refreshCommentWindow(position, appendFrom: end);
     }
   }
 
@@ -2824,70 +2827,87 @@ class PlaybackSession extends ChangeNotifier {
     _refreshCommentWindow(snapshots.value.position);
   }
 
-  void _refreshCommentWindow(Duration position) {
+  void _refreshCommentWindow(Duration position, {Duration? appendFrom}) {
     if (_disposed || !_ownerVisible || !commentsEnabled) return;
     final displayPosition = position - _settings.danmakuOffset;
-    final requiredHistory = danmaku.requiredHistory;
-    final history = requiredHistory > const Duration(seconds: 16)
-        ? requiredHistory
-        : const Duration(seconds: 16);
+    // Track scanned time, not the last accepted event. Even an empty or fully
+    // filtered interval is covered until a segment or filter changes.
+    final ahead =
+        displayPosition + const Duration(seconds: 4) * danmaku.playbackRate;
+    final end = Duration(
+      seconds: (ahead.inMicroseconds / Duration.microsecondsPerSecond).ceil(),
+    );
+    final retainFrom = Duration(
+      seconds: (displayPosition - danmaku.requiredHistory).inSeconds,
+    );
     final events = mergeCommentWindow(
       [
         if (_sentComments.isNotEmpty) CommentSegment(_sentComments),
         ..._segments.values,
       ],
-      displayPosition - history,
-      displayPosition + const Duration(seconds: 60),
+      appendFrom ?? retainFrom,
+      end,
+      includeEnd: false,
     );
-    final density = <int, int>{};
+    _commentWindowEnd = end;
+    final filtered = _filterComments(events);
+    if (appendFrom == null) {
+      danmaku.replaceEvents(filtered, sorted: true);
+    } else {
+      danmaku.appendEvents(filtered, retainFrom: retainFrom);
+    }
+  }
+
+  Iterable<DanmakuEvent> _filterComments(Iterable<TimedComment> events) {
+    final limit = _settings.danmakuMaxPerSecond;
+    int? currentSecond;
+    var count = 0;
     final ids = <String>{};
     final sentIds = {for (final event in _sentComments) event.id};
-    danmaku.replaceEvents(
-      events
-          .where((event) {
-            if (!ids.add(event.id)) return false;
-            final modeEnabled = switch (event.mode) {
-              4 => _settings.danmakuBottomEnabled,
-              5 => _settings.danmakuTopEnabled,
-              _ => _settings.danmakuScrollEnabled,
-            };
-            if (!modeEnabled ||
-                (_settings.danmakuBlockColored &&
-                    (event.colorful || (event.color & 0xffffff) != 0xffffff)) ||
-                (!sentIds.contains(event.id) &&
-                    _settings.danmakuMinimumWeight > 0 &&
-                    event.weight < _settings.danmakuMinimumWeight) ||
-                _settings.danmakuBlockedWords.any(
-                  (word) => word.isNotEmpty && event.text.contains(word),
-                )) {
-              return false;
-            }
-            // Locally acknowledged sends have already passed the explicit
-            // write path; a dense remote second must not hide their feedback.
-            if (sentIds.contains(event.id)) return true;
-            final second = event.position.inSeconds;
-            final count = (density[second] ?? 0) + 1;
-            density[second] = count;
-            return _settings.danmakuMaxPerSecond == 0 ||
-                count <= _settings.danmakuMaxPerSecond;
-          })
-          .map(
-            (event) => DanmakuEvent(
-              id: event.id,
-              at: event.position,
-              text: event.text,
-              mode: switch (event.mode) {
-                4 => DanmakuMode.bottom,
-                5 => DanmakuMode.top,
-                _ => DanmakuMode.scroll,
-              },
-              color: Color(0xff000000 | event.color),
-              isColorful: event.colorful && _settings.danmakuShowVip,
-              fontSize: event.fontSize.clamp(12, 36) * commentFontScale,
-            ),
+    return events
+        .where((event) {
+          if (!ids.add(event.id)) return false;
+          final modeEnabled = switch (event.mode) {
+            4 => _settings.danmakuBottomEnabled,
+            5 => _settings.danmakuTopEnabled,
+            _ => _settings.danmakuScrollEnabled,
+          };
+          if (!modeEnabled ||
+              (_settings.danmakuBlockColored &&
+                  (event.colorful || (event.color & 0xffffff) != 0xffffff)) ||
+              (!sentIds.contains(event.id) &&
+                  _settings.danmakuMinimumWeight > 0 &&
+                  event.weight < _settings.danmakuMinimumWeight) ||
+              _settings.danmakuBlockedWords.any(
+                (word) => word.isNotEmpty && event.text.contains(word),
+              )) {
+            return false;
+          }
+          // Locally acknowledged sends have already passed the explicit
+          // write path; a dense remote second must not hide their feedback.
+          if (limit == 0 || sentIds.contains(event.id)) return true;
+          final second = event.position.inSeconds;
+          if (second != currentSecond) {
+            currentSecond = second;
+            count = 0;
+          }
+          return ++count <= limit;
+        })
+        .map(
+          (event) => DanmakuEvent(
+            id: event.id,
+            at: event.position,
+            text: event.text,
+            mode: switch (event.mode) {
+              4 => DanmakuMode.bottom,
+              5 => DanmakuMode.top,
+              _ => DanmakuMode.scroll,
+            },
+            color: Color(0xff000000 | event.color),
+            isColorful: event.colorful && _settings.danmakuShowVip,
+            fontSize: event.fontSize.clamp(12, 36) * commentFontScale,
           ),
-      sorted: true,
-    );
+        );
   }
 
   int _commentSegmentAt(Duration playerPosition) {
@@ -3114,7 +3134,7 @@ class PlaybackSession extends ChangeNotifier {
         await engine.seek(Duration.zero);
         if (_disposed || generation != _generation) return;
         danmaku.seekConfirmed(engine.currentSnapshot.position);
-        _lastCommentWindow = null;
+        _commentWindowEnd = null;
         _ensureComments(engine.currentSnapshot.position);
         await _syncPlayback(forcePlay: true);
         if (_disposed || generation != _generation) return;
@@ -3329,7 +3349,7 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     danmaku.seekConfirmed(engine.currentSnapshot.position);
-    _lastCommentWindow = null;
+    _commentWindowEnd = null;
     _ensureComments(engine.currentSnapshot.position);
     await _saveProgress();
   }
