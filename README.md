@@ -93,6 +93,8 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供原生
 
 感谢 [biliuwp-lite](https://github.com/xiaoyaocz/biliuwp-lite)、[bili-kernel](https://github.com/Richasy/bili-kernel)、[PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 及所有[贡献者](https://github.com/CKopoer/BiliSail/graphs/contributors)。
 
+感谢 [LINUX DO](https://linux.do/) 社区为开发者提供分享开源项目、交流技术的平台。
+
 ## Star 趋势
 
 如果 BiliSail 对你有帮助，欢迎点亮 Star，支持项目持续完善。
