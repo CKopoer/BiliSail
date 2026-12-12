@@ -891,9 +891,12 @@ class AppDependencies {
           const NativeSystemFontCatalog(),
         ),
         authRepositoryProvider.overrideWithValue(session),
-        originalImageRepositoryProvider.overrideWithValue(
-          NetworkOriginalImageRepository(),
-        ),
+        originalImageRepositoryProvider.overrideWith((ref) {
+          ref.watch(imageViewerSessionProvider);
+          final transport = PublicImageTransport();
+          ref.onDispose(transport.close);
+          return NetworkOriginalImageRepository(loader: transport.load);
+        }),
         if (Platform.isIOS || Platform.isLinux)
           commentImageSaverProvider.overrideWithValue(saveCommentImageFile),
         imageExportServiceProvider.overrideWithValue(
@@ -901,7 +904,9 @@ class AppDependencies {
         ),
         imageViewerSessionProvider.overrideWith(
           (ref) => ref.watch(
-            authControllerProvider.select((state) => (state.status, state.mid)),
+            authControllerProvider.select(
+              (state) => (state.status, state.mid, requests.sessionEpoch),
+            ),
           ),
         ),
         playbackManagerProvider.overrideWithValue(playback),

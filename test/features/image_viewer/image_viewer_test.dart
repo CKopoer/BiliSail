@@ -7,12 +7,15 @@ import 'package:bilisail/core/presentation/television_scope.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:bilisail/core/presentation/app_image_provider.dart';
 import 'package:bilisail/core/presentation/public_image_variant.dart';
+import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/image_export_service.dart';
 import 'package:bilisail/features/image_viewer/application/image_viewer_controller.dart';
 import 'package:bilisail/features/image_viewer/data/network_original_image_repository.dart';
 import 'package:bilisail/features/image_viewer/domain/original_image.dart';
+import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/shared/ui/image_viewer.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -613,6 +616,244 @@ void main() {
     expect(loading, findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'one page ahead is decoded before dragging and reused on the first frame after reopening',
+    (tester) async {
+      final repository = _AutomaticRepository();
+      final cache = AppImageCache(
+        ImageByteCache(
+          directory: () async => throw StateError('no disk access'),
+        ),
+      );
+      final sources = List.generate(
+        4,
+        (i) => Uri.https('i0.hdslb.com', '/$i.jpg'),
+      );
+      final images = [
+        for (var i = 0; i < 2; i++) (await _swipeRepository(tester)).image,
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            originalImageRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: AppImageCacheScope(
+            cache: cache,
+            child: InputTestApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: TextButton(
+                    onPressed: () => showImageViewer(context, sources, 1),
+                    child: const Text('打开'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(repository.autoReads.single.source, sources[1]);
+      repository.autoReads.first.result.complete(images.first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(repository.autoReads.map((r) => r.source), [
+        sources[1],
+        sources[2],
+      ]);
+      repository.autoReads.last.result.complete(images.last);
+      await tester.pump();
+      for (final image in images) {
+        final provider = viewerImageProvider(image);
+        for (var i = 0; i < 40; i++) {
+          final status = await provider.obtainCacheStatus(
+            configuration: ImageConfiguration.empty,
+          );
+          if (status?.keepAlive == true) break;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        expect(
+          (await provider.obtainCacheStatus(
+            configuration: ImageConfiguration.empty,
+          ))?.keepAlive,
+          isTrue,
+        );
+      }
+      Finder picture(int page) => find.byWidgetPredicate(
+        (widget) => widget is Image && widget.semanticLabel == '原图 $page',
+      );
+      ui.Image? frame(int page) => tester
+          .widget<RawImage>(
+            find.descendant(of: picture(page), matching: find.byType(RawImage)),
+          )
+          .image;
+      final viewport = find.byType(InteractiveViewer);
+      final drag = await tester.startGesture(tester.getCenter(viewport));
+      await drag.moveBy(const Offset(-230, 0));
+      await tester.pump();
+      expect(frame(3), isNotNull);
+      expect(find.text('2 / 4'), findsOneWidget);
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(frame(3), isNotNull);
+      expect(find.text('3 / 4'), findsOneWidget);
+      expect(repository.autoReads, hasLength(2));
+      await tester.tap(findMaterialTooltip('关闭图片'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开'));
+      await tester.pump();
+      expect(frame(2), isNotNull);
+      expect(
+        tester.getCenter(picture(2)).dx,
+        closeTo(tester.getCenter(viewport).dx, 1),
+      );
+      expect(find.textContaining('正在加载'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(repository.autoReads, hasLength(2));
+      expect(repository.sources, isEmpty);
+      await tester.tap(findMaterialTooltip('关闭图片'));
+      await tester.pumpAndSettle();
+      cache.enabled = false;
+      expect(cache.viewerImages, isNull);
+      expect(
+        (await viewerImageProvider(images.first)
+                .obtainCacheStatus(configuration: ImageConfiguration.empty))
+            ?.keepAlive,
+        isFalse,
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pump();
+      expect(repository.autoReads, hasLength(3));
+      await tester.pumpWidget(const SizedBox());
+      expect(repository.autoReads.last.cancellation.isCancelled, isTrue);
+      await cache.close();
+    },
+  );
+
+  testWidgets(
+    'a pending drag upgrades in place before release and keeps its decoded frame',
+    (tester) async {
+      final thumbnail = (await _swipeRepository(tester)).image;
+      final full = (await _swipeRepository(tester)).image;
+      final repository = _AutomaticRepository();
+      final sources = List.generate(
+        2,
+        (i) => Uri.https('i0.hdslb.com', '/$i.png'),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            originalImageRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: InputTestApp(
+            home: ImageViewer(
+              request: ImageViewerRequest(
+                sources,
+                0,
+                findPreview: (_) => (image: thumbnail, isOriginal: false),
+              ),
+            ),
+          ),
+        ),
+      );
+      final viewport = find.byType(InteractiveViewer);
+      final drag = await tester.startGesture(tester.getCenter(viewport));
+      await drag.moveBy(const Offset(-200, 0));
+      await tester.pump();
+      expect(repository.autoReads.map((r) => r.source), sources);
+      repository.autoReads.last.result.complete(full);
+      await tester.idle();
+      await tester.pump();
+      final original = find.byWidgetPredicate(
+        (widget) => widget is Image && widget.semanticLabel == '原图 2',
+      );
+      expect(original, findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
+      final raw = find.descendant(
+        of: original,
+        matching: find.byType(RawImage),
+      );
+      for (
+        var i = 0;
+        i < 40 && tester.widget<RawImage>(raw).image == null;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(tester.widget<RawImage>(raw).image, isNotNull);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(tester.widget<RawImage>(raw).image, isNotNull);
+      expect(repository.autoReads, hasLength(2));
+      expect(repository.autoReads.first.cancellation.isCancelled, isTrue);
+    },
+  );
+
+  testWidgets(
+    'a tile fits the viewport and the original keeps the zoom and focal point',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repository = _AutomaticRepository();
+      final tile = OriginalImage(
+        bytes: (await _swipeRepository(tester)).image.bytes,
+        width: 180,
+        height: 120,
+      );
+      final full = (await _swipeRepository(tester)).image;
+      final request = ImageViewerRequest(
+        [Uri.https('i0.hdslb.com', '/picture.jpg')],
+        0,
+        findPreview: (_) => (image: tile, isOriginal: false),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            originalImageRepositoryProvider.overrideWithValue(repository),
+            imageExportServiceProvider.overrideWithValue(_ExportService()),
+          ],
+          child: InputTestApp(home: ImageViewer(request: request)),
+        ),
+      );
+      await tester.pump();
+      final viewer = find.byType(InteractiveViewer);
+      final transform = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!;
+      final viewport = tester.getRect(viewer);
+      expect(
+        tile.width * transform.value.getMaxScaleOnAxis(),
+        closeTo(viewport.width, .01),
+      );
+      await tester.tap(findMaterialTooltip('放大'));
+      await tester.pump();
+      await tester.drag(viewer, const Offset(-22, -30));
+      await tester.pump();
+      final before = transform.value.clone();
+      repository.autoReads.single.result.complete(full);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('原图 1'), findsOneWidget);
+      expect(tester.getRect(viewer), viewport);
+      expect(
+        transform.value.getMaxScaleOnAxis() * full.width,
+        closeTo(before.getMaxScaleOnAxis() * tile.width, .01),
+      );
+      expect(transform.value.storage[12], closeTo(before.storage[12], .01));
+      expect(transform.value.storage[13], closeTo(before.storage[13], .01));
+    },
+  );
 
   testWidgets('cached pictures stay visible while automatic originals load', (
     tester,

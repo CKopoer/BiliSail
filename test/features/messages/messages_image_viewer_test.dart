@@ -3,6 +3,8 @@ import '../../support/material_tooltip_finder.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:bilisail/core/presentation/app_image_provider.dart';
+import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
@@ -11,6 +13,7 @@ import 'package:bilisail/features/image_viewer/domain/original_image.dart';
 import 'package:bilisail/features/messages/application/messages_controller.dart';
 import 'package:bilisail/features/messages/domain/message_repository.dart';
 import 'package:bilisail/features/messages/presentation/messages_screen.dart';
+import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:bilisail/shared/ui/image_viewer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,11 +45,16 @@ void main() {
   });
   tearDown(() async => auth.stream.close());
 
-  Future<void> openConversation(WidgetTester tester, double width) async {
+  Future<void> openConversation(
+    WidgetTester tester,
+    double width, {
+    AppImageCache? cache,
+  }) async {
     tester.view.physicalSize = Size(width, 850);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    const app = InputTestApp(home: Scaffold(body: MessagesScreen()));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -54,7 +62,9 @@ void main() {
           messageRepositoryProvider.overrideWithValue(messages),
           originalImageRepositoryProvider.overrideWithValue(originals),
         ],
-        child: const InputTestApp(home: Scaffold(body: MessagesScreen())),
+        child: cache == null
+            ? app
+            : AppImageCacheScope(cache: cache, child: app),
       ),
     );
     await tester.pumpAndSettle();
@@ -88,6 +98,37 @@ void main() {
     expect(messages.marks, 1);
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets(
+    'private messages bypass shared images even on a public CDN host',
+    (tester) async {
+      final cache = AppImageCache(
+        ImageByteCache(
+          directory: () async => throw StateError('no disk access'),
+          loader: (_, _) async => throw const ImageLoadCancelled(),
+        ),
+      );
+      try {
+        final image = await tester.runAsync(_originalImage);
+        if (image == null) throw StateError('Original image missing');
+        cache.viewerImages!.put(source, (image: image, isOriginal: true));
+        await openConversation(tester, 390, cache: cache);
+        await openImage(tester);
+        final request = tester
+            .widget<ImageViewer>(find.byType(ImageViewer))
+            .request;
+        expect(request.cache, isNull);
+        expect(request.findPreview, isNull);
+        expect(find.text('正在加载预览图…'), findsOneWidget);
+        await tester.tap(findMaterialTooltip('关闭图片'));
+        await tester.pumpAndSettle();
+        expectConversation(tester);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await cache.close();
+      }
+    },
+  );
 
   for (final width in [390.0, 1280.0]) {
     testWidgets('private image opens shared original viewer at $width', (

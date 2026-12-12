@@ -29,9 +29,14 @@ final class ImageLoadCancelled implements Exception {
 /// Cancellation and limits apply to public image transport, independently of
 /// the API client and its account credentials.
 final class ImageLoadRequest {
-  ImageLoadRequest({required this.maxBytes, required this.timeout});
+  ImageLoadRequest({
+    required this.maxBytes,
+    required this.timeout,
+    this.requireKnownLength = false,
+  });
   final int maxBytes;
   final Duration timeout;
+  final bool requireKnownLength;
   bool _cancelled = false;
   void Function()? _abort;
   bool get cancelled => _cancelled;
@@ -81,16 +86,12 @@ final class PublicImageTransport {
   final _active = <HttpClient>{};
   bool _closed = false;
 
-  Future<int?> contentLength(Uri uri, ImageLoadRequest limits) =>
-      _request(uri, limits, 'HEAD', (response) async {
-        final length = response.contentLength;
-        await response.drain<void>();
-        return length > 0 ? length : null;
-      });
-
   Future<Uint8List> load(Uri uri, ImageLoadRequest limits) =>
-      _request(uri, limits, 'GET', (response) async {
-        if (response.contentLength > limits.maxBytes) {
+      _request(uri, limits, (response) async {
+        // Inspect the actual GET before subscribing to its body. A rejected
+        // response retires this client's socket in _request.
+        if ((limits.requireKnownLength && response.contentLength <= 0) ||
+            response.contentLength > limits.maxBytes) {
           throw const ImageResponseTooLarge();
         }
         final bytes = BytesBuilder(copy: false);
@@ -108,7 +109,6 @@ final class PublicImageTransport {
   Future<T> _request<T>(
     Uri uri,
     ImageLoadRequest limits,
-    String method,
     Future<T> Function(HttpClientResponse) read,
   ) async {
     limits.check();
@@ -144,7 +144,7 @@ final class PublicImageTransport {
         var target = uri;
         for (var redirect = 0; redirect <= 3; redirect++) {
           limits.check();
-          final request = await client.openUrl(method, target);
+          final request = await client.getUrl(target);
           limits.check();
           request.followRedirects = false;
           request.headers.set(

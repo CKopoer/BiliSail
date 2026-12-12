@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/image_viewer/data/network_original_image_repository.dart';
 import 'package:bilisail/features/image_viewer/domain/original_image.dart';
@@ -13,86 +14,74 @@ import '../../core/storage/public_image_test_server.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final source = Uri.parse('https://i0.hdslb.com/long.png');
-  test('auto only downloads a confirmed small original and manual load still works', () async {
-    final server = await PublicImageTestServer.start();
-    addTearDown(server.close);
-    final png = _png(4, 6);
-    final oversizedLength =
-        NetworkOriginalImageRepository.automaticMaxBytes + 1;
-    final largePng = Uint8List(oversizedLength)..setAll(0, png);
-    server.onRequest = (request) {
-      final response = request.response;
-      if (request.method == 'HEAD') {
-        switch (request.uri.path) {
-          case '/large':
-            response.contentLength = oversizedLength;
-          case '/no-head':
-            response.statusCode = HttpStatus.methodNotAllowed;
-          case '/small':
-          case '/changed':
-            response.contentLength = png.length;
+  test(
+    'one GET admits only known small originals before reading the body',
+    () async {
+      final server = await PublicImageTestServer.start();
+      addTearDown(server.close);
+      final png = _png(4, 6);
+      final largePng = Uint8List(
+        NetworkOriginalImageRepository.automaticMaxBytes + 1,
+      )..setAll(0, png);
+      server.onRequest = (request) {
+        final response = request.response;
+        final bytes = request.uri.path == '/large' ? largePng : png;
+        if (request.uri.path != '/unknown') {
+          response.contentLength = bytes.length;
         }
-      } else if (['/large', '/changed'].contains(request.uri.path)) {
-        response.contentLength = largePng.length;
-        response.add(largePng);
-      } else {
-        response.add(png);
-      }
-      unawaited(response.close());
-    };
-    await HttpOverrides.runWithHttpOverrides(() async {
-      final repository = NetworkOriginalImageRepository();
-      final loaded = await repository.loadAutomatically(
-        server.uri('/small'),
-        RequestCancellation(),
-      );
-      expect(loaded?.bytes, png);
-      expect(server.connections, 1);
-      for (final path in ['/large', '/unknown', '/no-head']) {
+        response.add(bytes);
+        // Rejected GETs close their socket as soon as the headers arrive.
+        unawaited(response.close().onError<SocketException>((_, _) {}));
+      };
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final transport = PublicImageTransport(maxConnections: 1);
+        addTearDown(transport.close);
+        final repository = NetworkOriginalImageRepository(
+          loader: transport.load,
+        );
+        final loaded = await repository.loadAutomatically(
+          server.uri('/small'),
+          RequestCancellation(),
+        );
+        expect(loaded?.bytes, png);
+        await repository.loadAutomatically(
+          server.uri('/adjacent'),
+          RequestCancellation(),
+        );
+        expect(server.connections, 1);
+        for (final path in ['/large', '/unknown']) {
+          expect(
+            await repository.loadAutomatically(
+              server.uri(path),
+              RequestCancellation(),
+            ),
+            isNull,
+          );
+        }
         expect(
-          await repository.loadAutomatically(
+          server.requests.map((request) => (request.method, request.uri.path)),
+          [
+            ('GET', '/small'),
+            ('GET', '/adjacent'),
+            ('GET', '/large'),
+            ('GET', '/unknown'),
+          ],
+        );
+        for (final path in ['/unknown', '/large']) {
+          final manual = await repository.load(
             server.uri(path),
             RequestCancellation(),
-          ),
-          isNull,
-        );
-      }
-      expect(
-        await repository.loadAutomatically(
-          server.uri('/changed'),
-          RequestCancellation(),
-        ),
-        isNull,
-      );
-      expect(
-        server.requests.map((request) => (request.method, request.uri.path)),
-        [
-          ('HEAD', '/small'),
-          ('GET', '/small'),
-          ('HEAD', '/large'),
-          ('HEAD', '/unknown'),
-          ('HEAD', '/no-head'),
-          ('HEAD', '/changed'),
-          ('GET', '/changed'),
-        ],
-      );
-      expect(
-        (await repository.load(
-          server.uri('/no-head'),
-          RequestCancellation(),
-        )).bytes,
-        png,
-      );
-      expect(server.requests.last.method, 'GET');
-      final large = await repository.load(
-        server.uri('/large'),
-        RequestCancellation(),
-      );
-      expect(large.bytes.length, oversizedLength);
-    }, server);
-  });
+          );
+          expect(
+            manual.bytes.length,
+            path == '/large' ? largePng.length : png.length,
+          );
+        }
+      }, server);
+    },
+  );
 
-  test('cancelling the size probe prevents a late original download', () async {
+  test('cancelling before GET headers prevents a late original', () async {
     final server = await PublicImageTestServer.start();
     addTearDown(server.close);
     final received = Completer<HttpRequest>();
@@ -104,12 +93,11 @@ void main() {
         cancellation,
       );
       final failure = expectLater(result, throwsException);
-      final head = await received.future;
+      final get = await received.future;
       cancellation.cancel();
-      head.response.contentLength = 42;
-      await head.response.close();
+      await get.response.close();
       await failure;
-      expect(server.requests.map((request) => request.method), ['HEAD']);
+      expect(server.requests.map((request) => request.method), ['GET']);
     }, server);
   });
   test(

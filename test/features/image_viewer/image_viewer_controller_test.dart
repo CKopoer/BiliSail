@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/image_export_service.dart';
+import 'package:bilisail/domain/viewer_image_cache.dart';
 import 'package:bilisail/features/image_viewer/application/image_viewer_controller.dart';
 import 'package:bilisail/features/image_viewer/domain/original_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,6 +53,157 @@ void main() {
     );
   });
   tearDown(() => container.dispose());
+
+  group('automatic gallery', () {
+    late _AutomaticRepository automatic;
+    late ViewerImageCache cache;
+    late List<Uri> pages;
+    late ProviderContainer scope;
+    late ImageViewerController viewer;
+
+    ImageViewerController open(int index) {
+      final request = ImageViewerRequest(
+        pages,
+        index,
+        cache: cache,
+        findPreview: (_) => (image: image, isOriginal: false),
+      );
+      final provider = imageViewerControllerProvider(request);
+      scope.listen(provider, (_, _) {});
+      return scope.read(provider.notifier);
+    }
+
+    setUp(() {
+      automatic = _AutomaticRepository();
+      cache = ViewerImageCache(maxBytes: 1024);
+      pages = [...sources, Uri.https('i0.hdslb.com', '/c.png')];
+      scope = ProviderContainer(
+        overrides: [
+          originalImageRepositoryProvider.overrideWithValue(automatic),
+          imageViewerSessionProvider.overrideWith(
+            (ref) => ref.watch(sessionProvider),
+          ),
+        ],
+      );
+      viewer = open(1);
+    });
+    tearDown(() => scope.dispose());
+
+    test(
+      'selection adopts a pending neighbor and cancels the old page',
+      () async {
+        final current = viewer.load();
+        final neighbor = viewer.prepareAdjacent(2);
+        final again = viewer.prepareAdjacent(2);
+        final selected = viewer.load(2);
+        expect(automatic.calls.map((read) => read.source), [
+          pages[1],
+          pages[2],
+        ]);
+        expect(automatic.calls.first.cancel.isCancelled, isTrue);
+        expect(automatic.calls.last.cancel.isCancelled, isFalse);
+        automatic.calls.first.result.complete(image);
+        automatic.calls.last.result.complete(image);
+        await Future.wait([current, selected, neighbor, again]);
+        expect(cache.lookup(pages[1]), isNull);
+        expect(cache.lookup(pages[2])?.isOriginal, isTrue);
+        expect(viewer.state.index, 2);
+        expect(viewer.state.isOriginal, isTrue);
+        expect(automatic.sources, isEmpty);
+      },
+    );
+
+    test(
+      'reversal and a late error cannot cancel the newer same-URL read',
+      () async {
+        final right = viewer.prepareAdjacent(2);
+        final left = viewer.prepareAdjacent(0);
+        final back = viewer.prepareAdjacent(2);
+        expect(
+          automatic.calls.take(2).every((r) => r.cancel.isCancelled),
+          isTrue,
+        );
+        automatic.calls.first.result.completeError(TimeoutException('old'));
+        automatic.calls[1].result.complete(image);
+        await Future.wait([right, left]);
+        expect(cache.lookup(pages[0]), isNull);
+        final selected = viewer.load(2);
+        expect(automatic.calls, hasLength(3));
+        automatic.calls.last.result.complete(image);
+        await Future.wait([back, selected]);
+        expect(viewer.state.isOriginal, isTrue);
+        expect(viewer.state.message, isNull);
+      },
+    );
+
+    test(
+      'a deferred neighbor upgrades the tile to a reusable fitted preview',
+      () async {
+        final neighbor = viewer.prepareAdjacent(2);
+        automatic.calls.single.result.complete(null);
+        await neighbor;
+        expect(automatic.sources, isEmpty);
+        final selected = viewer.load(2);
+        await scope.pump();
+        expect(automatic.calls, hasLength(1));
+        expect(automatic.sources, [viewer.request.previewSource(2)]);
+        expect(viewer.state.image, same(image));
+        final fitted = OriginalImage(
+          bytes: Uint8List(8),
+          width: 1280,
+          height: 720,
+        );
+        automatic.pending.single.complete(fitted);
+        await selected;
+        final reopened = open(2);
+        expect(reopened.state.image, same(fitted));
+        expect(reopened.state.isOriginal, isFalse);
+        expect(reopened.state.loading, isFalse);
+        final manual = reopened.loadOriginal();
+        automatic.pending.last.complete(image);
+        await manual;
+        expect(open(2).state.isOriginal, isTrue);
+        expect(automatic.calls, hasLength(1));
+      },
+    );
+
+    test('session change and disposal reject late prefetch results', () async {
+      final neighbor = viewer.prepareAdjacent(2);
+      scope.read(sessionProvider.notifier).change();
+      scope.read(imageViewerSessionProvider);
+      expect(automatic.calls.single.cancel.isCancelled, isTrue);
+      automatic.calls.single.result.complete(image);
+      await neighbor;
+      expect(viewer.state.image, isNull);
+      expect(cache.lookup(pages[2]), isNull);
+      final closing = open(1).prepareAdjacent(0);
+      scope.dispose();
+      expect(automatic.calls.last.cancel.isCancelled, isTrue);
+      automatic.calls.last.result.complete(image);
+      await closing;
+      expect(cache.lookup(pages[0]), isNull);
+    });
+
+    test(
+      'private messages and signed URLs do not enter the shared cache',
+      () async {
+        pages = [
+          Uri.https('message.biliimg.com', '/image.jpg'),
+          Uri.https('i0.hdslb.com', '/a.jpg', {'signed': 'yes'}),
+        ];
+        final private = open(0);
+        await private.prepareAdjacent(1);
+        expect(automatic.calls, isEmpty);
+        for (var index = 0; index < pages.length; index++) {
+          final load = private.load(index);
+          automatic.calls.last.result.complete(image);
+          await load;
+          expect(private.state.isOriginal, isTrue);
+          expect(cache.lookup(pages[index]), isNull);
+        }
+      },
+    );
+  });
 
   Future<void> load() async {
     final pending = controller.load();
@@ -413,6 +565,28 @@ class _Repository implements OriginalImageRepository {
     reads.add(cancellation);
     final result = Completer<OriginalImage>();
     pending.add(result);
+    return result.future;
+  }
+}
+
+class _AutomaticRepository extends _Repository
+    implements AutomaticOriginalImageRepository {
+  final calls =
+      <
+        ({
+          Uri source,
+          RequestCancellation cancel,
+          Completer<OriginalImage?> result,
+        })
+      >[];
+
+  @override
+  Future<OriginalImage?> loadAutomatically(
+    Uri source,
+    RequestCancellation cancellation,
+  ) {
+    final result = Completer<OriginalImage?>();
+    calls.add((source: source, cancel: cancellation, result: result));
     return result.future;
   }
 }

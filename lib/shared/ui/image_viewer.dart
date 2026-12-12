@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/input/input_stroke.dart';
 import '../../core/input/shortcut_dispatcher.dart';
+import '../../core/presentation/app_image_provider.dart';
 import '../../core/presentation/input_scope.dart';
 import '../../core/presentation/television_scope.dart';
 import '../../domain/shortcut_command.dart';
@@ -19,17 +20,20 @@ import 'app_network_image.dart';
 Future<void> showImageViewer(
   BuildContext context,
   List<Uri> images,
-  int index,
-) {
+  int index, {
+  bool privateMedia = false,
+}) {
   if (images.isEmpty) return Future.value();
   final navigator = Navigator.of(context);
-  final cache = AppImageCacheScope.maybeOf(context);
+  // Private messages can use the same CDN host as public posts.
+  final cache = privateMedia ? null : AppImageCacheScope.maybeOf(context);
   final generation = cache?.bytes.generation;
   // The request identifies the controller for this preview. Route rebuilds
   // must keep it stable because the viewer starts loading only in initState.
   final request = ImageViewerRequest(
     images,
     index,
+    cache: cache?.viewerImages,
     findPreview: cache == null
         ? null
         : (source) {
@@ -84,8 +88,11 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   final _focus = FocusNode();
   late final AnimationController _slideOffset;
   bool _panning = false;
+  bool _showingTile = false;
   OriginalImage? _shown;
   int? _shownIndex;
+  Timer? _prefetchTimer;
+  int _direction = 1;
   Size _viewport = Size.zero;
   final _pointers = <int>{};
   ({int pointer, int index, Offset position})? _swipeStart;
@@ -95,31 +102,79 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   void initState() {
     super.initState();
     _slideOffset = AnimationController.unbounded(vsync: this);
+    final initial = ref.read(imageViewerControllerProvider(widget.request));
+    _shown = initial.image;
+    _shownIndex = initial.index;
+    _showingTile = initial.loading && initial.image != null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (!mounted) return;
+      // The toolbar can subscribe once the first layout has determined fit.
+      setState(() {});
+      if (initial.loading) {
         ref.read(imageViewerControllerProvider(widget.request).notifier).load();
+      } else {
+        _scheduleAdjacent(initial);
       }
     });
   }
 
+  bool _keepFrame(OriginalImage image) =>
+      viewerFrameCost(image) > 0 &&
+      widget.request.cache?.contains(image) == true;
+
   void _evict(OriginalImage? image) {
     if (image == null) return;
-    _imageProvider(image).evict();
-    _imageProvider(image, background: true).evict();
+    if (!_keepFrame(image)) viewerImageProvider(image).evict();
+    viewerImageProvider(image, background: true).evict();
   }
 
-  ImageProvider<Object> _imageProvider(
-    OriginalImage image, {
-    bool background = false,
-  }) => ResizeImage(
-    MemoryImage(image.bytes),
-    width: background ? 256 : image.previewWidth,
-    height: background ? 256 : image.previewHeight,
-    policy: ResizeImagePolicy.fit,
-  );
+  void _scheduleAdjacent(ImageViewerState page) {
+    _prefetchTimer?.cancel();
+    final count = widget.request.images.length;
+    if (page.loading ||
+        page.image == null ||
+        count < 2 ||
+        widget.request.cache?.isClosed != false) {
+      return;
+    }
+    final next = page.index + _direction;
+    final target = next < 0 || next >= count ? page.index - _direction : next;
+    // Brief visits during a rapid sequence of key presses should not cause a
+    // chain of unused downloads. A real drag skips this delay.
+    _prefetchTimer = Timer(const Duration(milliseconds: 150), () {
+      if (mounted &&
+          _neighbor == null &&
+          ModalRoute.isCurrentOf(context) != false &&
+          widget.request.cache?.isClosed == false) {
+        unawaited(_prepareAdjacent(target));
+      }
+    });
+  }
+
+  Future<void> _prepareAdjacent(int index) async {
+    final controller = ref.read(
+      imageViewerControllerProvider(widget.request).notifier,
+    );
+    final image = await controller.prepareAdjacent(index);
+    if (!mounted || image == null) return;
+    if (_neighbor?.index == index) {
+      if (identical(_neighbor?.preview?.image, image)) return;
+      _evict(_neighbor?.preview?.image);
+      setState(() {
+        _neighbor = (index: index, preview: controller.cachedPreview(index));
+      });
+    } else if (_keepFrame(image)) {
+      await precacheImage(
+        viewerImageProvider(image),
+        context,
+        onError: (_, _) {},
+      );
+    }
+  }
 
   @override
   void dispose() {
+    _prefetchTimer?.cancel();
     _evict(_shown);
     _evict(_neighbor?.preview?.image);
     _slideOffset.dispose();
@@ -148,7 +203,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     if (image == null || _viewport.isEmpty) return 1;
     final width = _viewport.width / image.width;
     final height = _viewport.height / image.height;
-    return (width < height ? width : height).clamp(.0001, 1);
+    return (width < height ? width : height).clamp(.0001, _showingTile ? 8 : 1);
   }
 
   void _fit() => _scale(_fitScale);
@@ -191,6 +246,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       return;
     }
     if (_neighbor?.index != next) {
+      _prefetchTimer?.cancel();
       _evict(_neighbor?.preview?.image);
       final controller = ref.read(
         imageViewerControllerProvider(widget.request).notifier,
@@ -198,6 +254,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       setState(() {
         _neighbor = (index: next, preview: controller.cachedPreview(next));
       });
+      unawaited(_prepareAdjacent(next));
     }
     _slideOffset.value = delta.dx.clamp(-_viewport.width, _viewport.width);
   }
@@ -259,7 +316,12 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   void _resetSwipe({bool evictNeighbor = true}) {
     _swipeStart = null;
     _slideOffset.value = 0;
-    if (evictNeighbor) _evict(_neighbor?.preview?.image);
+    if (evictNeighbor && _neighbor != null) {
+      ref
+          .read(imageViewerControllerProvider(widget.request).notifier)
+          .cancelAdjacent();
+      _evict(_neighbor?.preview?.image);
+    }
     if (_neighbor != null) setState(() => _neighbor = null);
   }
 
@@ -374,12 +436,16 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       builder: (context, constraints) {
         final size = constraints.biggest;
         if (_viewport != size) {
+          final initial = _viewport.isEmpty;
           final widthChanged = _viewport.width != size.width;
+          final wasFitted =
+              _transform.value.getMaxScaleOnAxis() <= _fitScale * 1.001;
           _viewport = size;
+          if (initial && _shown != null) _fit();
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             if (widthChanged) _resetSwipe();
-            _fit();
+            if (widthChanged || wasFitted) _fit();
           });
         }
         final current = _buildCurrentPage(state);
@@ -434,7 +500,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     }
     return Center(
       child: FittedBox(
-        fit: BoxFit.scaleDown,
+        fit: preview.isOriginal ? BoxFit.scaleDown : BoxFit.contain,
         child: _buildPicture(
           preview.image,
           index: index,
@@ -512,7 +578,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     required bool isOriginal,
   }) => Image(
     key: ValueKey(index),
-    image: _imageProvider(image),
+    image: viewerImageProvider(image),
     width: image.width.toDouble(),
     height: image.height.toDouble(),
     fit: BoxFit.fill,
@@ -525,13 +591,46 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   Widget build(BuildContext context) {
     final provider = imageViewerControllerProvider(widget.request);
     final state = ref.watch(provider);
-    ref.listen(provider, (_, next) {
+    ref.listen(provider, (previous, next) {
+      if (previous != null && previous.index != next.index) {
+        _direction = (next.index - previous.index).sign;
+      }
+      if (previous?.index != next.index ||
+          previous?.loading != next.loading ||
+          previous?.image != next.image) {
+        _scheduleAdjacent(next);
+      }
       if (identical(next.image, _shown) && next.index == _shownIndex) return;
-      _evict(_shown);
-      _panning = false;
+      final old = _shown;
+      final image = next.image;
+      final scale = _transform.value.getMaxScaleOnAxis();
+      final upgrading =
+          old != null && next.index == _shownIndex && image != null;
+      final zoom = scale / _fitScale;
+      if (!identical(old?.bytes, image?.bytes)) _evict(old);
+      if (!upgrading) _panning = false;
       _shown = next.image;
+      _showingTile = next.loading && image != null;
       _shownIndex = next.index;
-      _fit();
+      if (upgrading && zoom > 1.001) {
+        // Preserve the point under the viewport center during a resolution
+        // change, even if the viewer is being panned while the GET finishes.
+        final matrix = _transform.value;
+        final center = _viewport.center(Offset.zero);
+        final x = (center.dx - matrix.storage[12]) / (old.width * scale);
+        final y = (center.dy - matrix.storage[13]) / (old.height * scale);
+        final target = (zoom * _fitScale).clamp(.0001, 8.0);
+        _transform.value = Matrix4.identity()
+          ..translateByDouble(
+            center.dx - x * image.width * target,
+            center.dy - y * image.height * target,
+            0,
+            1,
+          )
+          ..scaleByDouble(target, target, target, 1);
+      } else {
+        _fit();
+      }
     });
     ref.listen(imageViewerSessionProvider, (previous, next) {
       if (previous != next) _resetSwipe();
@@ -540,6 +639,13 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     final tv = TelevisionScope.active(context);
     final safePadding = MediaQuery.paddingOf(context);
     final image = state.image;
+    final loadingOriginal = state.loading && state.originalRequested;
+    final canRequestOriginal =
+        !state.isOriginal &&
+        !loadingOriginal &&
+        (image != null || !state.originalRequested) &&
+        widget.request.previewSource(state.index) !=
+            widget.request.images[state.index];
     return CommandTargetScope<Object>(
       scope: CommandScope.local,
       commands: {
@@ -585,7 +691,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
                             sigmaY: 28,
                           ),
                           child: Image(
-                            image: _imageProvider(image, background: true),
+                            image: viewerImageProvider(image, background: true),
                             fit: BoxFit.cover,
                             gaplessPlayback: true,
                             excludeFromSemantics: true,
@@ -614,44 +720,14 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
                                   spacing: 10,
                                   runSpacing: 8,
                                   children: [
-                                    if (!state.isOriginal &&
-                                        (image != null ||
-                                            !state.originalRequested) &&
-                                        widget.request.previewSource(
-                                              state.index,
-                                            ) !=
-                                            widget.request.images[state.index])
+                                    if (canRequestOriginal)
                                       _group([
                                         TextButton.icon(
-                                          onPressed:
-                                              state.loading &&
-                                                  state.originalRequested
-                                              ? null
-                                              : () => ref
-                                                    .read(
-                                                      imageViewerControllerProvider(
-                                                        widget.request,
-                                                      ).notifier,
-                                                    )
-                                                    .loadOriginal(),
-                                          icon:
-                                              state.loading &&
-                                                  state.originalRequested
-                                              ? const SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                      ),
-                                                )
-                                              : const Icon(Icons.hd_outlined),
-                                          label: Text(
-                                            state.loading &&
-                                                    state.originalRequested
-                                                ? '正在加载原图…'
-                                                : '查看原图',
-                                          ),
+                                          onPressed: () => ref
+                                              .read(provider.notifier)
+                                              .loadOriginal(),
+                                          icon: const Icon(Icons.hd_outlined),
+                                          label: const Text('查看原图'),
                                           style: TextButton.styleFrom(
                                             foregroundColor: Colors.white,
                                           ),
@@ -733,19 +809,22 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
                                         Icons.remove_circle_outline,
                                         image == null ? null : () => _zoom(.8),
                                       ),
-                                      ValueListenableBuilder<Matrix4>(
-                                        valueListenable: _transform,
-                                        builder: (_, matrix, _) => SizedBox(
-                                          width: 54,
-                                          child: Text(
-                                            '${(matrix.getMaxScaleOnAxis() * 100).round()}%',
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              color: Colors.white,
+                                      if (_viewport.isEmpty)
+                                        const SizedBox(width: 54)
+                                      else
+                                        ValueListenableBuilder<Matrix4>(
+                                          valueListenable: _transform,
+                                          builder: (_, matrix, _) => SizedBox(
+                                            width: 54,
+                                            child: Text(
+                                              '${(matrix.getMaxScaleOnAxis() * 100).round()}%',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
                                       _button(
                                         '放大',
                                         Icons.add_circle_outline,
@@ -796,7 +875,15 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
                       icon: const Icon(Icons.close),
                     ),
                   ),
-                  if (state.exportMessage != null ||
+                  // Keep the toolbar and viewport stationary during an
+                  // automatic upgrade, particularly on narrow screens.
+                  if (image != null && loadingOriginal)
+                    Positioned(
+                      top: safePadding.top + 16,
+                      left: safePadding.left + 16,
+                      child: const Text('正在加载原图…'),
+                    )
+                  else if (state.exportMessage != null ||
                       (image != null && state.message != null) ||
                       image?.scaledPreview == true)
                     Positioned(

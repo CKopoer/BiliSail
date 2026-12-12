@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../../domain/original_image.dart';
+import '../../domain/viewer_image_cache.dart';
 import '../storage/image_byte_cache.dart';
 
 typedef CachedImagePreview = ({
@@ -11,6 +13,23 @@ typedef CachedImagePreview = ({
   int height,
   bool isOriginal,
 });
+
+// Identical keys let a dragged page, the selected page and the next opening
+// use the same Flutter image stream, including animated images.
+ImageProvider<Object> viewerImageProvider(
+  OriginalImage image, {
+  bool background = false,
+}) => ResizeImage(
+  MemoryImage(image.bytes),
+  width: background ? 256 : image.previewWidth,
+  height: background ? 256 : image.previewHeight,
+  policy: ResizeImagePolicy.fit,
+);
+
+int viewerFrameCost(OriginalImage image) {
+  final bytes = image.previewWidth * image.previewHeight * 4;
+  return bytes <= 16 * 1024 * 1024 ? bytes : 0;
+}
 
 /// Flutter's decoded LRU cache is shared across tabs while the byte cache can
 /// survive process restarts. The app composition root owns both lifetimes.
@@ -26,7 +45,18 @@ final class AppImageCache extends ChangeNotifier {
   final _viewerPreviews = <Uri, CachedImagePreview>{};
   int _viewerPreviewBudget = 8 * 1024 * 1024;
   int _viewerPreviewBytes = 0;
+  ViewerImageCache? _viewerImages;
+  bool _economy = false;
   bool get enabled => bytes.enabled;
+
+  ViewerImageCache? get viewerImages {
+    if (!enabled || _economy) return null;
+    return _viewerImages ??= ViewerImageCache(
+      maxBytes: 48 * 1024 * 1024,
+      frameCost: viewerFrameCost,
+      onEvict: (image) => viewerImageProvider(image).evict(),
+    );
+  }
 
   void setDisplayBudget({required bool television, required bool economy}) {
     const mib = 1024 * 1024;
@@ -43,7 +73,9 @@ final class AppImageCache extends ChangeNotifier {
         ? 96
         : 160;
     decoded.maximumSizeBytes = target * mib;
+    _economy = limited;
     _viewerPreviewBudget = (limited ? 2 : 8) * mib;
+    if (limited) _clearViewerImages();
     if (_viewerPreviewBytes > _viewerPreviewBudget) _clearPreviews();
   }
 
@@ -93,8 +125,14 @@ final class AppImageCache extends ChangeNotifier {
   }
 
   void _clearPreviews() {
+    _clearViewerImages();
     _viewerPreviews.clear();
     _viewerPreviewBytes = 0;
+  }
+
+  void _clearViewerImages() {
+    _viewerImages?.close();
+    _viewerImages = null;
   }
 
   AppImageConsumer _acquireConsumer(

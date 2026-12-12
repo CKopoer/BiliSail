@@ -1,5 +1,16 @@
 # 首页刷新、自动分页与图片缓存
 
+## 2026-12-13 查看器首帧、相邻页和原图复用
+
+原来的查看器关闭后释放整本相册，下一次打开只剩列表缩略图。拖动开始时相邻页只读一次缓存，落位后才串行请求 HEAD 和 GET。对照 [PiliPlus](../../../PiliPlus/lib/common/widgets/image_viewer/gallery_viewer.dart) 的 `217fb54f` 和 [Kazumi](../../../Kazumi/lib/bean/widget/image_preview.dart) 的 `635cd58d`，前者以目标画质为主、首帧未到时复用列表缩略图，后者按页用同一个地址解析缓存图片。两者都按需创建相册页。BiliSail 保留已有窗口归属、缩放、拖动与导出，自行实现以下策略，无新增依赖。
+
+- [查看器](../../lib/shared/ui/image_viewer.dart)在首帧布局前先找原图和已加载的大预览。未命中才用列表图片按窗口比例过渡。清晰图就绪时保持放大倍数和中心焦点，加载提示放在顶部，避免工具栏换行改变可用高度。
+- [原图仓储](../../lib/features/image_viewer/data/network_original_image_repository.dart)用一次 GET 检查实际响应头，仅自动读取已知正长度且不超过 8 MiB 的原图，逐块复核累计大小。同一会话可复用同源连接。长度未知或超限时中止读取，若只有小缩略图则补齐最大边 1280 的 CDN 预览。手动查看仍限 32 MiB，保存和复制使用当前画质的编码字节。
+- [控制器](../../lib/features/image_viewer/application/image_viewer_controller.dart)在当前图就绪后等待 150 毫秒，沿翻页方向最多预取相邻一张。到达边界时看另一侧。横拖达到方向阈值则立即开始读取目标，拖动中可升级画质，落位复用同一请求。反向、取消、关闭与账号变化撤销无用请求，旧结果不能更新新页。关闭图片缓存和电视省内存模式下跳过空闲预取。
+- 每个查看器保留最多 64 项、128 MiB 编码图片。[会话缓存](../../lib/domain/viewer_image_cache.dart)仅复用可安全变换的公开 CDN 图片，最多 64 项、48 MiB，按最近使用淘汰。额度计入编码字节和可预解码主图的像素估算，单帧超过 16 MiB 时只复用编码字节。实际帧还可能被 Flutter 提前回收。私信、带签名和已有变换的地址不跨查看器共享。原图不写磁盘。关闭缓存、内存清理、退出或换账号后旧缓存句柄失效，原有列表缩略图与磁盘配额不变。
+
+[传输测试](../../test/features/image_viewer/original_image_repository_test.dart)使用本地 TLS 服务。[控制器](../../test/features/image_viewer/image_viewer_controller_test.dart)、[缓存](../../test/domain/viewer_image_cache_test.dart)与[组件回归](../../test/features/image_viewer/image_viewer_test.dart)覆盖相邻请求接管、快速反向、迟到结果、缓存清理、首帧实际解码和缩放位置。[私信入口](../../test/features/messages/messages_image_viewer_test.dart)即使与公开图片使用相同的 CDN 地址，也跳过共享缓存。269 项定向测试通过。未构建应用或做实机、真实 CDN 和网络耗时验收。
+
 ## 2026-11-21 查看器内复用已加载的原图
 
 同一次打开查看器期间，自动加载、手动查看和直接打开的原图都按来源地址复用。滑回已看过的图片时，拖动中的相邻页和松手后的当前页都使用缓存原图，跳过大小探测与下载。首次查看仍可用列表缩略图垫底。关闭查看器或切换账号会话时释放缓存。[查看器控制器](../../lib/features/image_viewer/application/image_viewer_controller.dart) · [查看器组件](../../lib/shared/ui/image_viewer.dart)
