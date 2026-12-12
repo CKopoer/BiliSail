@@ -1392,7 +1392,9 @@ void main() {
           } else {
             router.go('/video/BV0987654321');
             await tester.pumpAndSettle();
-            expect(sessions, hasLength(2));
+            expect(sessions.single, same(session));
+            expect(engines.single.disposals, 0);
+            expect(find.text('原播放分 P 1'), findsOneWidget);
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
             expect(find.byType(ProfileScreen), findsOneWidget);
@@ -3488,6 +3490,64 @@ void main() {
       HomeChannel.recommended,
     );
   });
+
+  _workspaceTestWidgets(
+    'changing the playback tab limit blocks new videos without closing existing ones',
+    (tester) async {
+      final settings = _SettingsRepository(
+        navigationMode: WorkspaceNavigationMode.multipleTabs,
+      );
+      final router = createBiliRouter(
+        initialLocation: '/video/BV1abc123456',
+        playerBuilder: (_, detail, part) => Text(detail.summary.id.value),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(settings),
+            feedRepositoryProvider.overrideWithValue(_FeedRepository()),
+            homeRepositoryProvider.overrideWithValue(_HomeRepository()),
+            videoRepositoryProvider.overrideWithValue(_VideoRepository()),
+          ],
+          child: InputTestApp.router(
+            builder: AppNoticeHost.builder,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = tester.state(find.byType(VideoScreen));
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(VideoScreen)),
+        listen: false,
+      ).read(settingsControllerProvider.notifier);
+      await controller.setPlaybackTabLimit(1);
+      await tester.pumpAndSettle();
+      router.go('/video/BV2abc123456');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('最多打开 1 个播放标签页'), findsOneWidget);
+      expect(tester.state(find.byType(VideoScreen)), same(first));
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/video/BV1abc123456',
+      );
+      await controller.setPlaybackTabLimit(2);
+      await tester.pumpAndSettle();
+      router.go('/video/BV2abc123456');
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/video/BV2abc123456',
+      );
+      await controller.setPlaybackTabLimit(1);
+      await tester.pumpAndSettle();
+      expect(find.byType(VideoScreen, skipOffstage: false), findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('workspace-tab-tab-1')));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(VideoScreen)), same(first));
+    },
+  );
 
   _workspaceTestWidgets(
     'at capacity new navigation preserves all existing tabs',

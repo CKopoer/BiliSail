@@ -174,6 +174,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(defaultDynamicTab: value));
   Future<void> setAllowConcurrentPlayback(bool value) =>
       update((current) => current.copyWith(allowConcurrentPlayback: value));
+
+  Future<void> setPlaybackTabLimit(int value) =>
+      update((current) => current.copyWith(playbackTabLimit: value));
   Future<void> setFont(AppFontPreference value) =>
       update((current) => current.copyWith(font: value));
   Future<void> setInterfaceScale(InterfaceScalePreference value) =>

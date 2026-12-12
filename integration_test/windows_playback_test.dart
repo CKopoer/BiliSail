@@ -1749,6 +1749,58 @@ void main() {
           'NATIVE_DUAL_WINDOWS oneSession=true twoViews=true reusedWindow=true restoredPosition=true restoredPause=true restoredRate=true preservesResize=true preservesMaximize=true nativeBack=true closeReturnsToBrowse=true maximizedReopenTwice=true',
         );
         expect(tester.takeException(), isNull);
+
+        navigationMode.value = WorkspaceNavigationMode.singlePage;
+        await tester.pump();
+        router.go('/video/BV1abc111111');
+        await _until(
+          tester,
+          () =>
+              session.detail?.summary.id.value == 'BV1abc111111' &&
+              engine.currentSnapshot.phase == PlaybackPhase.playing,
+        );
+        await session.setVolume(0);
+        await session.pause();
+        await session.seek(const Duration(milliseconds: 2700));
+        await session.setRate(1.5);
+        final firstGeneration = session.sourceGeneration;
+        router.go('/video/BV1abc222222');
+        await _until(
+          tester,
+          () =>
+              session.detail?.summary.id.value == 'BV1abc222222' &&
+              !session.isResolving &&
+              engine.inspectDiagnostics().hasDecodedVideo,
+        );
+        expect(session.sourceGeneration, greaterThan(firstGeneration));
+        expect(find.byType(PlaybackPanel, skipOffstage: false), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _until(
+          tester,
+          () =>
+              session.detail?.summary.id.value == 'BV1abc111111' &&
+              !session.isResolving &&
+              !engine.currentSnapshot.desiredPlaying &&
+              engine.inspectDiagnostics().hasDecodedVideo &&
+              engine.inspectDiagnostics().hasDecodedAudio,
+        );
+        expect(
+          engine.currentSnapshot.position.inMilliseconds,
+          closeTo(2700, 150),
+        );
+        expect(engine.currentSnapshot.rate, 1.5);
+        expect(find.byType(VideoSurface, skipOffstage: false), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _until(
+          tester,
+          () => engine.currentSnapshot.phase == PlaybackPhase.idle,
+        );
+        expect(find.byType(PlaybackPanel, skipOffstage: false), findsNothing);
+        expect(find.text('本地工作区首页'), findsOneWidget);
+        debugPrint(
+          'NATIVE_SINGLE_WORKSPACE restoredPosition=true restoredPause=true restoredRate=true',
+        );
+        expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await session.close();

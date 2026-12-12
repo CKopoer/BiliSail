@@ -264,7 +264,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 74);
+        expect(snapshot['schemaVersion'], 75);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1450,6 +1450,31 @@ void main() {
     expect(reloaded.navigationMode, WorkspaceNavigationMode.dualTabs);
     expect(reloaded.theme, AppThemePreference.dark);
   });
+  test('playback tab limit defaults old or invalid values and survives mode changes', () async {
+    for (final value in [null, '8', 2.5, 0, -1, 65, 1, 24, 64]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 74,
+          'playbackTabLimit': ?value,
+          'allowConcurrentPlayback': true,
+        }),
+      );
+      final loaded = await repository.load();
+      final expected = value is int && value >= 1 && value <= 64 ? value : 16;
+      expect(loaded.playbackTabLimit, expected);
+      expect(loaded.allowConcurrentPlayback, isTrue);
+      await repository.save(
+        loaded.copyWith(navigationMode: WorkspaceNavigationMode.multipleTabs),
+      );
+      expect((await repository.load()).playbackTabLimit, expected);
+      final snapshot = jsonDecode(
+        (await database.readSetting('preferences.v1'))!,
+      );
+      expect(snapshot['schemaVersion'], 75);
+      expect(snapshot['playbackTabLimit'], expected);
+    }
+  });
   test('concurrent playback migrates with compatible defaults and retains its preference', () async {
     expect((await repository.load()).allowConcurrentPlayback, isFalse);
     for (final oldValue in [null, 'false', 0, false, true]) {
@@ -1504,7 +1529,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 74,
+        'schemaVersion': 75,
         'font': 'douyinSans',
       });
 

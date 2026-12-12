@@ -452,8 +452,9 @@ class PlaybackSession extends ChangeNotifier {
   final _subscriptions = <StreamSubscription<Object?>>[];
   final _owners = <Object>{};
   final _checkpoints = <Object, _PlaybackCheckpoint>{};
-  // Only media identity and local playback preferences are retained, never
-  // resolved URLs. Closing the session or changing accounts clears this cache.
+  // Keep lightweight checkpoints across mode changes for the slot's full
+  // history. They contain no resolved URLs, engines or widget owners.
+  // Multi-tab playback ignores them. Closing or changing accounts clears them.
   final _navigationCheckpoints =
       <
         (VideoId?, (String, String?)?, ContentPlaybackTarget?),
@@ -884,12 +885,7 @@ class PlaybackSession extends ChangeNotifier {
         _featuredPlaying == null &&
         !_isFeaturedClip(video, selected)) {
       final key = (video?.summary.id, selected?.playbackKey, contentTarget);
-      _navigationCheckpoints.remove(key);
       _navigationCheckpoints[key] = checkpoint;
-      // Sixteen back entries plus the current source while capturing a pop.
-      while (_navigationCheckpoints.length > 17) {
-        _navigationCheckpoints.remove(_navigationCheckpoints.keys.first);
-      }
     }
   }
 
@@ -961,7 +957,8 @@ class PlaybackSession extends ChangeNotifier {
             owned?.partKey == selected?.playbackKey &&
             owned?.target == target
         ? owned
-        : openingFeatured
+        : openingFeatured ||
+              _settings.navigationMode == WorkspaceNavigationMode.multipleTabs
         ? null
         : _navigationCheckpoints[(
             video?.summary.id,
@@ -2369,9 +2366,6 @@ class PlaybackSession extends ChangeNotifier {
       enabled: _settings.rememberVolumeGlobally,
       defaultVolume: _settings.defaultVolume,
     );
-    if (_settings.navigationMode == WorkspaceNavigationMode.multipleTabs) {
-      _navigationCheckpoints.clear();
-    }
     if (!_settings.highEnergyProgressEnabled) {
       _cancelHighEnergy();
       highEnergy.value = null;

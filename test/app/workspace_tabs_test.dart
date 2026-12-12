@@ -35,6 +35,7 @@ void main() {
     workspace.setDualMode(false);
     workspace.setSingleMode(true);
     expect(workspace.addBackgroundTab(link), isFalse);
+    expect(workspace.addBrowseTab().id, 'home');
     workspace.setSingleMode(false);
     for (var i = 1; i < WorkspaceTabs.maximumTabs; i++) {
       expect(workspace.addBackgroundTab(link), isTrue);
@@ -69,7 +70,7 @@ void main() {
   );
 
   for (final single in [true, false]) {
-    test('media history traverses retained playback tabs, single=$single', () {
+    test('media history traverses playback visits, single=$single', () {
       final workspace = WorkspaceTabs()..setSingleMode(single);
       for (final media in ['A', 'B', 'C']) {
         workspace.acceptRoute(Uri.parse('/video/$media'));
@@ -91,9 +92,98 @@ void main() {
         workspace.movePlaybackHistory(workspace.activeId, backwards: false),
         isFalse,
       );
-      expect(workspace.tabs, hasLength(4));
+      expect(workspace.tabs, hasLength(single ? 2 : 4));
     });
   }
+
+  for (final single in [true, false]) {
+    test(
+      'one playback slot restores deep history in both directions, single=$single',
+      () {
+        final workspace = WorkspaceTabs()
+          ..setSingleMode(single)
+          ..setDualMode(!single);
+        for (var i = 0; i < 100; i++) {
+          expect(workspace.acceptRoute(Uri.parse('/video/$i?cid=$i')), isTrue);
+        }
+        final slot = workspace.activeId;
+        expect(workspace.tabs, hasLength(2));
+        for (var i = 98; i >= 0; i--) {
+          final uri = Uri.parse('/video/$i?cid=$i');
+          expect(workspace.backDestination()?.location, uri);
+          expect(workspace.goBack(), isTrue);
+          expect(workspace.activeId, slot);
+          expect(workspace.active.location, uri);
+          workspace.acceptRoute(workspace.active.route);
+        }
+        for (var i = 1; i < 100; i++) {
+          expect(workspace.movePlaybackHistory(slot, backwards: false), isTrue);
+          expect(workspace.active.location.path, '/video/$i');
+        }
+        expect(workspace.tabs, hasLength(2));
+      },
+    );
+  }
+
+  test(
+    'multi-tab playback limit counts pending tabs separately from browsing',
+    () {
+      final workspace = WorkspaceTabs();
+      for (var i = 0; i < 16; i++) {
+        expect(workspace.acceptRoute(Uri.parse('/video/$i')), isTrue);
+      }
+      expect(workspace.acceptRoute(Uri.parse('/video/16')), isFalse);
+      expect(workspace.acceptRoute(Uri.parse('/user/42')), isTrue);
+      final profile = workspace.active;
+      expect(
+        workspace.acceptRoute(Uri.parse('/video/16?tab=${profile.id}')),
+        isFalse,
+      );
+      expect(workspace.active, same(profile));
+      expect(workspace.addBackgroundTab(Uri.parse('/live/42')), isFalse);
+      workspace.playbackTabLimit = 17;
+      expect(workspace.addBackgroundTab(Uri.parse('/live/42')), isTrue);
+      final pending = workspace.tabs.last;
+      expect(workspace.shouldMount(pending.id), isFalse);
+      expect(workspace.acceptRoute(Uri.parse('/pgc/episode/1')), isFalse);
+      workspace.playbackTabLimit = 1;
+      expect(workspace.acceptRoute(Uri.parse('/video/0')), isTrue);
+      expect(workspace.tabs.where((t) => t.isPlayback), hasLength(17));
+      expect(workspace.addBackgroundTab(Uri.parse('/user/43')), isTrue);
+      for (final tab in workspace.tabs.where((t) => t.isPlayback)) {
+        expect(workspace.close(tab.id), isTrue);
+      }
+      expect(workspace.acceptRoute(Uri.parse('/offline/item')), isTrue);
+      expect(workspace.acceptRoute(Uri.parse('/video/1')), isFalse);
+    },
+  );
+
+  test('single page revisiting the current video returns to the newer profile first', () {
+    final workspace = WorkspaceTabs()..setSingleMode(true);
+    for (final path in [
+      '/video/A',
+      '/user/1',
+      '/video/B',
+      '/user/2',
+      '/video/B',
+      '/video/C',
+    ]) {
+      workspace.acceptRoute(Uri.parse(path));
+    }
+    for (final path in [
+      '/video/B',
+      '/user/2',
+      '/video/B',
+      '/user/1',
+      '/video/A',
+      '/',
+    ]) {
+      expect(workspace.backDestination()?.location.path, path);
+      expect(workspace.goBack(), isTrue);
+      expect(workspace.active.location.path, path);
+    }
+    expect(workspace.tabs, hasLength(1));
+  });
   test(
     'video titles survive route commits, part changes and tab selection',
     () {
@@ -187,8 +277,8 @@ void main() {
     expect(workspace.latestPlayback, isNull);
   });
 
-  test('latest playback survives root navigation and bounded Back history', () {
-    final workspace = WorkspaceTabs()..setSingleMode(true);
+  test('multi-tab latest playback survives root navigation and bounded Back history', () {
+    final workspace = WorkspaceTabs();
     workspace.acceptRoute(Uri.parse('/video/A'));
     final first = workspace.active;
     workspace.acceptRoute(Uri.parse('/video/B'));
@@ -201,7 +291,6 @@ void main() {
     expect(workspace.latestPlayback?.id, first.id);
     expect(workspace.close(first.id), isTrue);
     expect(workspace.latestPlayback?.id, second.id);
-    workspace.setSingleMode(false);
     workspace.setDualMode(true);
     expect(workspace.playbackId, second.id);
     expect(workspace.latestPlayback?.id, second.id);
@@ -282,7 +371,7 @@ void main() {
     expect(workspace.tabs, containsAll(media));
   });
 
-  test('single page can always return home after bounded repeated visits', () {
+  test('single page retains repeated visits past the multi-tab limit', () {
     final workspace = WorkspaceTabs()..setSingleMode(true);
     workspace.acceptRoute(Uri.parse('/video/A'));
     for (var index = 0; index < 100; index++) {
@@ -294,8 +383,9 @@ void main() {
       expect(workspace.goBack(), isTrue);
       expect(workspace.active.id, destination?.id);
       count++;
-      expect(count, lessThanOrEqualTo(WorkspaceTabs.maximumHistory + 1));
+      expect(count, lessThanOrEqualTo(101));
     }
+    expect(count, 101);
     expect(workspace.activeId, 'home');
     expect(workspace.tabs, hasLength(1));
   });
@@ -356,7 +446,8 @@ void main() {
     expect(workspace.tabs.map((tab) => tab.id), contains(profile.id));
     expect(workspace.goBack(), isTrue);
     expect(workspace.active.id, profile.id);
-    expect(workspace.tabs.map((tab) => tab.id), isNot(contains(second.id)));
+    expect(second.id, first.id);
+    expect(workspace.latestPlayback?.location, first.location);
     expect(workspace.goBack(), isTrue);
     expect(workspace.active.id, first.id);
     expect(workspace.active.location.queryParameters['cid'], '2');
@@ -375,7 +466,7 @@ void main() {
     while (!workspace.active.isPlayback && workspace.goBack()) {
       backs++;
     }
-    expect(backs, WorkspaceTabs.maximumTabs - 2);
+    expect(backs, 80);
     expect(workspace.activeId, playback);
     expect(workspace.goBack(), isTrue);
     expect(workspace.tabs, hasLength(1));
@@ -638,7 +729,7 @@ void main() {
   );
 
   test(
-    'mode changes retain old tabs and dual history and browsing are bounded',
+    'mode changes retain old tabs and dual history outlives mounted views',
     () {
       final workspace = WorkspaceTabs();
       workspace.acceptRoute(Uri.parse('/video/old'));
@@ -657,7 +748,7 @@ void main() {
         workspace.goBack();
         count++;
       }
-      expect(count, WorkspaceTabs.maximumTabs + 1);
+      expect(count, 41);
       // Capacity eviction is permitted; mode changes themselves never discard.
       workspace.setDualMode(false);
       expect(workspace.visibleTabs, workspace.tabs);
@@ -811,6 +902,22 @@ void main() {
     expect(workspace.canGoBack, isFalse);
   });
 
+  test('dual Back restores an evicted browsing origin behind the player', () {
+    final workspace = WorkspaceTabs()..setDualMode(true);
+    workspace.acceptRoute(Uri.parse('/search?q=cat'));
+    workspace.acceptRoute(Uri.parse('/video/A'));
+    for (var i = 0; i < 30; i++) {
+      workspace.acceptRoute(Uri.parse('/user/$i'));
+    }
+    for (var i = 0; i < 30; i++) {
+      expect(workspace.goBack(includePlayback: true), isTrue);
+    }
+    expect(workspace.active.location.path, '/video/A');
+    expect(workspace.visibleTabs.first.location, Uri.parse('/search?q=cat'));
+    expect(workspace.goBack(), isTrue);
+    expect(workspace.active.location, Uri.parse('/search?q=cat'));
+  });
+
   test('dual browsing evicts old pages and remains bounded past 16', () {
     final workspace = WorkspaceTabs()..setDualMode(true);
     for (var i = 0; i < 40; i++) {
@@ -823,7 +930,7 @@ void main() {
     while (workspace.goBack()) {
       backCount++;
     }
-    expect(backCount, WorkspaceTabs.maximumTabs - 1);
+    expect(backCount, 40);
     expect(workspace.activeId, 'home');
     expect(workspace.tabs, hasLength(1));
   });

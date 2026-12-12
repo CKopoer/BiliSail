@@ -10,8 +10,8 @@ import 'playback_system_media_controller.dart';
 
 final playbackManagerProvider = Provider<PlaybackManager?>((ref) => null);
 
-/// Owns one independent session per open playback page. Single-page navigation
-/// suspends other sessions without replacing their source or user intent.
+/// Owns one session per playback tab. Single and dual navigation reuse a tab
+/// for source changes, while multi-tab playback can keep independent sessions.
 final class PlaybackManager extends ChangeNotifier {
   PlaybackManager({
     required this._createSession,

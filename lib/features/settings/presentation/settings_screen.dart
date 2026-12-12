@@ -887,6 +887,25 @@ final class _SettingsCategoryPageState
                                 : null,
                             '仅在多标签页模式下生效；关闭后切换播放标签会暂停其他标签',
                           ),
+                          _SettingSlider(
+                            title: '多标签页播放容量',
+                            value: s.playbackTabLimit.toDouble(),
+                            min: 1,
+                            max: AppSettings.maxPlaybackTabLimit.toDouble(),
+                            suffix: ' 个',
+                            fractionDigits: 0,
+                            enabled:
+                                s.navigationMode ==
+                                WorkspaceNavigationMode.multipleTabs,
+                            save: (value) => _save(
+                              () =>
+                                  controller.setPlaybackTabLimit(value.round()),
+                            ),
+                          ),
+                          const Text(
+                            '仅统计播放标签页，包含后台打开的视频、影视和直播。调低上限会保留已打开的标签页。',
+                            style: TextStyle(fontSize: 12),
+                          ),
                           _toggle(
                             '记住播放进度',
                             s.resumePlayback,

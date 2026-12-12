@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 74;
+  static const _snapshotVersion = 75;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -127,6 +127,10 @@ class SqliteSettingsRepository implements SettingsRepository {
               .firstOrNull ??
           DynamicPageTab.dynamic,
       allowConcurrentPlayback: boolean('allowConcurrentPlayback', false),
+      playbackTabLimit: integer(
+        'playbackTabLimit',
+        AppSettings.defaultPlaybackTabLimit,
+      ),
       closeTabOnMiddleClick: boolean('closeTabOnMiddleClick', false),
       closeTabOnRightClick: boolean('closeTabOnRightClick', false),
       closeTabOnDoubleClick: boolean('closeTabOnDoubleClick', false),
@@ -430,6 +434,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'closeTabOnRightClick': value.closeTabOnRightClick,
         'closeTabOnDoubleClick': value.closeTabOnDoubleClick,
         'allowConcurrentPlayback': value.allowConcurrentPlayback,
+        'playbackTabLimit': value.playbackTabLimit,
         'cacheImages': value.cacheImages,
         'recordSearchHistory': value.recordSearchHistory,
         'checkPrereleaseUpdates': value.checkPrereleaseUpdates,

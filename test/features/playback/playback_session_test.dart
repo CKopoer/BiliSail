@@ -7838,6 +7838,48 @@ void main() {
     },
   );
 
+  for (final mode in [
+    WorkspaceNavigationMode.singlePage,
+    WorkspaceNavigationMode.dualTabs,
+  ]) {
+    test(
+      'restores the first source after many detached owners in $mode',
+      () async {
+        final engine = _FakeEngine();
+        final session = PlaybackSession(
+          engine: engine,
+          repository: _FakeRepository(autoResolve: true),
+          progress: _FakeProgress(),
+          accountScope: () => 'guest',
+        )..configureSettings(AppSettings.defaults(navigationMode: mode));
+        addTearDown(session.close);
+        final original = Object();
+        session.attach(original);
+        await session.activate(original, _detail('00'), _part('00'));
+        await session.seek(const Duration(milliseconds: 1700));
+        await session.setRate(1.5);
+        await session.pause();
+        var previous = original;
+        for (var index = 1; index <= 80; index++) {
+          final next = Object();
+          session.attach(next);
+          await session.activate(next, _detail('$index'), _part('$index'));
+          session.detach(previous);
+          previous = next;
+        }
+        final restored = Object();
+        session.attach(restored);
+        await session.activate(restored, _detail('00'), _part('00'));
+        expect(
+          engine.currentSnapshot.position,
+          const Duration(milliseconds: 1700),
+        );
+        expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
+        expect(engine.currentSnapshot.rate, 1.5);
+      },
+    );
+  }
+
   test('closing suspended owner retains unclosed owner checkpoints', () async {
     final engine = _FakeEngine();
     final session = PlaybackSession(

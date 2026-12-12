@@ -144,6 +144,7 @@ GoRouter createBiliRouter({
                     ),
                   ),
             navigationMode: settings.navigationMode,
+            playbackTabLimit: settings.playbackTabLimit,
             closeTabOnMiddleClick: settings.closeTabOnMiddleClick,
             closeTabOnRightClick: settings.closeTabOnRightClick,
             closeTabOnDoubleClick: settings.closeTabOnDoubleClick,

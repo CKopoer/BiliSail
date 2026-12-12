@@ -117,6 +117,8 @@ typedef PlaybackCacheSettings = ({
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
   static const defaultSidebarStyle = SidebarStyle.compact;
+  static const defaultPlaybackTabLimit = 16;
+  static const maxPlaybackTabLimit = 64;
   static const defaultFeaturedOverlayBackgroundOpacity = 54.0;
 
   static const defaultPlaybackCache = (
@@ -143,6 +145,7 @@ final class AppSettings {
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
     this.allowConcurrentPlayback = false,
+    this.playbackTabLimit = defaultPlaybackTabLimit,
     this.font = defaultFont,
     this.interfaceScale = InterfaceScalePreference.automatic,
     this.systemFontFamily = '',
@@ -254,6 +257,7 @@ final class AppSettings {
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
     this.allowConcurrentPlayback = false,
+    this.playbackTabLimit = defaultPlaybackTabLimit,
     this.videoCardHoverPlayback = true,
     this.highEnergyProgressEnabled = false,
     this.danmakuArea = 0.75,
@@ -357,6 +361,7 @@ final class AppSettings {
   final ResponsiveLayoutSettings responsiveLayout;
   final DynamicPageTab defaultDynamicTab;
   final bool allowConcurrentPlayback;
+  final int playbackTabLimit;
   bool get concurrentPlaybackEnabled =>
       navigationMode == WorkspaceNavigationMode.multipleTabs &&
       allowConcurrentPlayback;
@@ -491,6 +496,7 @@ final class AppSettings {
     ResponsiveLayoutSettings? responsiveLayout,
     DynamicPageTab? defaultDynamicTab,
     bool? allowConcurrentPlayback,
+    int? playbackTabLimit,
     AppFontPreference? font,
     InterfaceScalePreference? interfaceScale,
     String? systemFontFamily,
@@ -593,6 +599,7 @@ final class AppSettings {
     defaultDynamicTab: defaultDynamicTab ?? this.defaultDynamicTab,
     allowConcurrentPlayback:
         allowConcurrentPlayback ?? this.allowConcurrentPlayback,
+    playbackTabLimit: playbackTabLimit ?? this.playbackTabLimit,
     font: font ?? this.font,
     interfaceScale: interfaceScale ?? this.interfaceScale,
     systemFontFamily: systemFontFamily ?? this.systemFontFamily,
@@ -753,6 +760,10 @@ final class AppSettings {
         value >= min && value <= maximumPlaybackCacheMiB ? value : fallback;
     final subtitleFamily = family(subtitleSystemFontFamily);
     return copyWith(
+      playbackTabLimit:
+          playbackTabLimit >= 1 && playbackTabLimit <= maxPlaybackTabLimit
+          ? playbackTabLimit
+          : defaultPlaybackTabLimit,
       playbackCache: (
         videoForwardMiB: cacheMiB(
           playbackCache.videoForwardMiB,

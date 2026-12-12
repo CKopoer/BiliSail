@@ -77,6 +77,7 @@ void main() {
           closeTabOnRightClick: true,
           closeTabOnDoubleClick: true,
           allowConcurrentPlayback: true,
+          playbackTabLimit: 4,
           font: AppFontPreference.installed,
           systemFontFamily: 'Custom font',
           cacheImages: false,
@@ -169,6 +170,7 @@ void main() {
         expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.checkPrereleaseUpdates, isFalse);
         expect(settings.navigationMode, defaults.navigationMode);
+        expect(settings.playbackTabLimit, 16);
         expect(
           settings.recommendations.source,
           defaults.recommendations.source,

@@ -375,7 +375,7 @@ void main() {
           isA<Map<String, Object?>>().having(
             (map) => map['schemaVersion'],
             'schema version',
-            74,
+            75,
           ),
         );
         expect(database.schemaVersion, 4);

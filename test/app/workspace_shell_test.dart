@@ -505,7 +505,7 @@ void main() {
           mode == WorkspaceNavigationMode.multipleTabs ? '/' : '/search',
         );
         if (mode == WorkspaceNavigationMode.singlePage) {
-          expect(disposed, containsAll(['tab-2', 'tab-3']));
+          expect(disposed, ['tab-2']);
           expect(find.text('player Home', skipOffstage: false), findsNothing);
           expect(find.text('count 1'), findsOneWidget);
         } else {

@@ -170,6 +170,7 @@ final class BiliAppShell extends StatefulWidget {
     this.shortcuts = const ShortcutSettings.defaults(),
     this.appIcon = AppIconPreference.bilisail,
     this.navigationMode,
+    this.playbackTabLimit = AppSettings.defaultPlaybackTabLimit,
     this.predictiveBackEnabled = true,
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
@@ -190,6 +191,7 @@ final class BiliAppShell extends StatefulWidget {
   final ShortcutSettings shortcuts;
   final AppIconPreference appIcon;
   final WorkspaceNavigationMode? navigationMode;
+  final int playbackTabLimit;
   final bool predictiveBackEnabled;
   final bool closeTabOnMiddleClick;
   final bool closeTabOnRightClick;
@@ -402,6 +404,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _workspace.playbackTabLimit = widget.playbackTabLimit;
     _workspace.setDualMode(_dualTabs);
     _workspace.setSingleMode(_singlePage);
     final uri = Uri.parse(widget.location);
@@ -426,6 +429,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     if (widget.navigationMode != oldWidget.navigationMode) {
       _windowFailed = false;
     }
+    _workspace.playbackTabLimit = widget.playbackTabLimit;
     _workspace.setDualMode(_dualTabs);
     _workspace.setSingleMode(_singlePage);
     if (widget.navigationMode != oldWidget.navigationMode) {
@@ -443,7 +447,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       )) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          showAppNotice(context, '最多打开 16 个标签页，请先关闭不用的标签');
+          _showCapacityNotice(WorkspaceTab(id: '', location: uri).isPlayback);
           context.go(_workspace.active.route.toString());
         });
         return;
@@ -564,10 +568,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _revealActiveTab();
   }
 
+  void _showCapacityNotice(bool playback) {
+    final limit = playback
+        ? _workspace.playbackTabLimit
+        : WorkspaceTabs.maximumTabs;
+    final kind = playback ? '播放标签页' : '浏览标签页';
+    showAppNotice(context, '最多打开 $limit 个$kind，请先关闭不用的标签');
+  }
+
   void _newTab() {
     if (_dualTabs || _singlePage) return;
-    if (_workspace.tabs.length >= WorkspaceTabs.maximumTabs) {
-      showAppNotice(context, '最多打开 16 个标签页，请先关闭不用的标签');
+    if (_workspace.atCapacity(playback: false)) {
+      _showCapacityNotice(false);
       return;
     }
     setState(_workspace.addBrowseTab);
@@ -589,8 +601,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   void _openBackgroundTab(Uri location) {
     if (!mounted || _dualTabs || _singlePage) return;
-    if (_workspace.tabs.length >= WorkspaceTabs.maximumTabs) {
-      showAppNotice(context, '最多打开 16 个标签页，请先关闭不用的标签');
+    final playback = WorkspaceTab(id: '', location: location).isPlayback;
+    if (_workspace.atCapacity(playback: playback)) {
+      _showCapacityNotice(playback);
       return;
     }
     if (_workspace.addBackgroundTab(location)) setState(() {});
@@ -931,9 +944,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
         widget.pageBuilder != null &&
         destination != null &&
         _workspace.shouldMount(destination.id) &&
-        _viewsForTab(
-          _workspace.tabs.firstWhere((tab) => tab.id == destination.id),
-        ).any((view) => view.location == destination.location);
+        _workspace.tabs
+            .where((tab) => tab.id == destination.id)
+            .expand(_viewsForTab)
+            .any((view) => view.location == destination.location);
     final presented = HistoryBackRegion(
       enabled: _canGestureBack,
       identity: (
@@ -1008,7 +1022,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 _workspace.playbackId != null &&
                 !(_gestureDestination?.id == tab.id &&
                     (_gestureSource?.isPlayback ?? false) &&
-                    _workspace.playbackHistory.isEmpty)
+                    !_workspace.hasPlaybackHistory)
             ? FloatingActionButton.small(
                 tooltip: '返回播放',
                 onPressed: () => _selectTab(_workspace.playbackId!),
@@ -1332,8 +1346,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final views = <WorkspaceTab>[tab];
     final paths = {tab.location.path};
     final budget = WorkspaceTabs.maximumTabs - _workspace.tabs.length;
-    for (final location in _workspace.playbackHistory.reversed) {
-      if (views.length > budget) break;
+    if (budget <= 0) return views;
+    for (final location in _workspace.recentPlaybackLocations.take(budget)) {
       if (paths.add(location.path)) {
         views.add(WorkspaceTab(id: tab.id, location: location));
       }
