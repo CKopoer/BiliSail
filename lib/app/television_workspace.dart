@@ -53,6 +53,7 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
   bool _visited = false;
   bool _enabled = false;
   bool _details = false;
+  bool _focusPending = false;
 
   bool get immersive =>
       _enabled && (widget.tab.isPlayback || widget.tab.isFeatured);
@@ -87,10 +88,23 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
     _active = active;
     _generation++;
     if (!active) {
+      FocusManager.instance.removeListener(_recoverFocus);
       _grid.cancelCardActions();
     } else {
+      FocusManager.instance.addListener(_recoverFocus);
       _activate();
     }
+  }
+
+  // A platform permission activity or a closing route can drop the focused
+  // descendant after layout. Only fill an empty scope on the current page.
+  void _recoverFocus() {
+    if (_active && !_focusPending && _emptyScope) _activate(recover: true);
+  }
+
+  bool get _emptyScope {
+    final node = FocusManager.instance.primaryFocus;
+    return node == null || node is FocusScopeNode;
   }
 
   @override
@@ -99,17 +113,22 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
     if (widget.tab.location != oldWidget.tab.location) {
       _grid.cancelCardActions();
       _generation++;
-      if (_active && !_root.hasFocus) _activate();
+      // A section change can detach the focused sidebar or content node.
+      // Recheck focus after layout, when the new descendants are attached.
+      if (_active) _activate();
     }
   }
 
   bool get _visible =>
       mounted && _active && ModalRoute.isCurrentOf(context) != false;
 
-  void _activate() {
+  void _activate({bool recover = false}) {
     final generation = _generation;
+    _focusPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusPending = false;
       if (!_visible || generation != _generation) return;
+      if (recover && !_emptyScope) return;
       _updateTools();
       final restored = _visited;
       _visited = true;
@@ -118,6 +137,7 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
       if (!widget.tab.isBrowse && _first(_content)) return;
       _sidebar();
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _loaded() {
@@ -264,6 +284,7 @@ class TelevisionWorkspaceState extends State<TelevisionWorkspace> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_recoverFocus);
     for (final node in [
       ..._links.values,
       _root,

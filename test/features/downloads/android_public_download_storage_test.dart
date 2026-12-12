@@ -9,6 +9,54 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'folder pages keep their trusted path and request only the selected window',
+    () async {
+      const storage = AndroidPublicDownloadStorage();
+      const channel = MethodChannel('dev.bilisail/download_storage');
+      final calls = <MethodCall>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call);
+        return {
+          'folders': [
+            {'path': '/test/b', 'name': 'b'},
+          ],
+          'truncated': true,
+        };
+      });
+      addTearDown(
+        () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final page = await storage.listDirectoryPage(
+        '/test',
+        offset: 2016,
+        limit: 24,
+      );
+      expect(calls.single.method, 'listDirectories');
+      expect(calls.single.arguments, {
+        'directory': '/test',
+        'offset': 2016,
+        'limit': 24,
+      });
+      expect(page.truncated, isTrue);
+      expect(page.folders.single.name, 'b');
+      await expectLater(
+        storage.listDirectoryPage('/test', offset: -1, limit: 24),
+        throwsA(anything),
+      );
+      await expectLater(
+        storage.listDirectoryPage('/test', offset: 0, limit: 2001),
+        throwsA(anything),
+      );
+      expect(calls.length, 1);
+    },
+  );
+
   test('media scan results reach the core log with safe fields only', () async {
     final directory = await Directory.systemTemp.createTemp('scan_logs_');
     addTearDown(() => directory.delete(recursive: true));

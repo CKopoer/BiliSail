@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../shared/ui/workspace_link.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
@@ -200,6 +202,7 @@ class _OfflinePlaylistState extends State<OfflinePlaylist> {
   Widget build(BuildContext context) {
     _scroll.configure(context, active: WorkspaceActivity.isActive(context));
     final current = widget.current;
+    final tv = TelevisionPlaybackScope.maybeOf(context);
     final location = current == null ? null : widget.library.find(current.id);
     final group = location?.group;
     final showCurrent = group?.showCurrent ?? false;
@@ -237,6 +240,24 @@ class _OfflinePlaylistState extends State<OfflinePlaylist> {
             key: _header,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (tv != null && tv.showingDetails && current != null)
+                Wrap(
+                  children: [
+                    TextButton.icon(
+                      autofocus: true,
+                      onPressed: tv.toggleDetails,
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      label: const Text('返回画面'),
+                    ),
+                    if (current.item.onlineLocation case final location?)
+                      TextButton.icon(
+                        onPressed: () =>
+                            context.openWorkspaceLink(location.toString()),
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        label: const Text('在线观看'),
+                      ),
+                  ],
+                ),
               if (widget.onBack != null)
                 Align(
                   alignment: Alignment.centerLeft,

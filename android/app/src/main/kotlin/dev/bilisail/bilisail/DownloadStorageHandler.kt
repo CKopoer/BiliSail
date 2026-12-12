@@ -70,7 +70,11 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
         worker.execute {
             try {
                 val value: Any? = when (call.method) {
-                    "listDirectories" -> listDirectories(call.argument<String>("directory"))
+                    "listDirectories" -> listDirectories(
+                        call.argument<String>("directory"),
+                        call.argument<Int>("offset") ?: 0,
+                        call.argument<Int>("limit") ?: 2000,
+                    )
                     "choose" -> {
                         val folder = externalDirectory(call.argument<String>("directory") ?: throw IllegalArgumentException())
                         val probe = File.createTempFile(".bilisail-access-", ".tmp", folder)
@@ -183,7 +187,8 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
 
     private fun folderInfo(folder: File): Map<String, String> = mapOf("path" to folder.path, "name" to folder.name)
 
-    private fun listDirectories(path: String?): Map<String, Any?> {
+    private fun listDirectories(path: String?, offset: Int, limit: Int): Map<String, Any?> {
+        require(offset >= 0 && limit in 1..2000)
         if (!hasStorageAccess()) throw SecurityException()
         if (path == null) return mapOf("directory" to null, "parent" to null,
             "folders" to storageRoots().mapIndexed { index, folder ->
@@ -191,13 +196,16 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
             })
         val folder = externalDirectory(path)
         val children = folder.listFiles() ?: throw IOException("无法读取此文件夹")
+        // File.listFiles has no stable order. Sort before slicing to prevent
+        // pages from repeating or omitting entries in an unchanged folder.
+        children.sortWith(compareBy<File, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.name })
         val directories = children.asSequence().filter {
             it.isDirectory && it.name != "Android" && !it.name.startsWith(".") &&
                 !OsConstants.S_ISLNK(Os.lstat(it.path).st_mode)
-        }.take(2001).toList().sortedBy { it.name.lowercase() }
+        }.drop(offset).take(limit + 1).toList()
         return mapOf("directory" to folderInfo(folder),
             "parent" to if (storageRoots().any { it == folder }) null else folder.parent,
-            "folders" to directories.take(2000).map(::folderInfo), "truncated" to (directories.size > 2000))
+            "folders" to directories.take(limit).map(::folderInfo), "truncated" to (directories.size > limit))
     }
 
     private fun key(call: MethodCall): String {

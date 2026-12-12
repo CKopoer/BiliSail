@@ -20,6 +20,17 @@ final class DownloadFolderListing {
   final bool truncated;
 }
 
+/// Separate capability so existing storage providers can continue returning
+/// their complete directory lists without fabricating a continuation token.
+abstract interface class PagedDownloadDirectories
+    implements PublicDownloadStorage {
+  Future<DownloadFolderListing> listDirectoryPage(
+    String? directory, {
+    required int offset,
+    required int limit,
+  });
+}
+
 /// Selected shared folders and legacy provider URIs retain private staging.
 abstract interface class PublicDownloadStorage {
   Future<bool> hasDestination();

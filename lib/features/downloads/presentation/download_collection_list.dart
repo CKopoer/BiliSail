@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/episode_list.dart';
 import '../domain/download_models.dart';
@@ -89,7 +90,13 @@ class _DownloadCollectionListState extends State<DownloadCollectionList> {
                 dimension: 18,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : Text(widget.failed.contains(group.id) ? '点击重试' : '加载分 P'),
+            : Text(
+                widget.failed.contains(group.id)
+                    ? TelevisionScope.active(context)
+                          ? '确认重试'
+                          : '点击重试'
+                    : '加载分 P',
+              ),
         onTap: widget.enabled && widget.loading == null
             ? () {
                 _expanded.add(group.id);
@@ -146,6 +153,12 @@ class _DownloadCollectionListState extends State<DownloadCollectionList> {
           )
         : null;
     return CheckboxListTile(
+      autofocus:
+          TelevisionScope.active(context) &&
+          current &&
+          (nested ||
+              items.length == 1 ||
+              !_expanded.contains(items.first.video.id)),
       dense: true,
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: nested ? 24 : 0, right: 4),

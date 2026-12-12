@@ -76,6 +76,19 @@ Future<GoRouter> _open(
             exit?.call();
           },
           pageBuilder: (context, tab) {
+            if (tab.isDownloads) {
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      TextButton(onPressed: () {}, child: const Text('刷新下载')),
+                      TextButton(onPressed: () {}, child: const Text('下载设置')),
+                    ],
+                  ),
+                  const Expanded(child: Center(child: Text('还没有下载任务'))),
+                ],
+              );
+            }
             if (tab.isPlayback) {
               return Center(
                 child: FilledButton(onPressed: play, child: const Text('播放控件')),
@@ -120,6 +133,7 @@ Future<GoRouter> _open(
             '/search',
             '/video/:id',
             '/settings',
+            '/downloads',
             '/me',
             '/featured',
           ])
@@ -157,6 +171,29 @@ Future<GoRouter> _open(
 }
 
 void main() {
+  testWidgets(
+    'TV enters the empty downloads page and keeps focus on its actions',
+    (tester) async {
+      await _open(tester, WorkspaceNavigationMode.singlePage);
+      for (var visit = 0; visit < 2; visit++) {
+        await _keys(tester, [_left, ...List.filled(6, _down), _ok]);
+        expect(find.text('还没有下载任务'), findsOneWidget);
+        expect(
+          Focus.of(tester.element(find.text('刷新下载'))).hasFocus,
+          isTrue,
+          reason: FocusManager.instance.primaryFocus.toString(),
+        );
+        await _keys(tester, [_right]);
+        expect(Focus.of(tester.element(find.text('下载设置'))).hasFocus, isTrue);
+        await _back(tester);
+        expect(_title, '推荐-0');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        expect(_title, '推荐-0');
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
   testWidgets(
     'root Back goes to sidebar and finishes once without a phone prompt',
     (tester) async {

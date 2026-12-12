@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../domain/app_failure.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../application/download_controller.dart';
@@ -36,7 +37,30 @@ final class _DownloadDestinationDialogState
   DownloadFolderListing? _listing;
   bool _busy = false;
   bool _needsAccess = true;
+  static const _pageSize = 24;
+  int _offset = 0;
+  final _target = FocusNode();
   String? _error;
+
+  @override
+  void dispose() {
+    _target.dispose();
+    super.dispose();
+  }
+
+  void _finish() {
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!TelevisionScope.active(context)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          ModalRoute.isCurrentOf(context) == true &&
+          !_busy &&
+          _target.context != null) {
+        _target.requestFocus();
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -46,8 +70,9 @@ final class _DownloadDestinationDialogState
     });
   }
 
-  Future<void> _load(String? path) async {
+  Future<void> _load(String? path, {int offset = 0}) async {
     if (_busy) return;
+    final tv = TelevisionScope.active(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -63,8 +88,17 @@ final class _DownloadDestinationDialogState
         }
         _needsAccess = false;
       }
-      final listing = await controller.listDirectories(path);
-      if (mounted) setState(() => _listing = listing);
+      final listing = await controller.listDirectories(
+        path,
+        offset: offset,
+        limit: tv ? _pageSize : 2000,
+      );
+      if (mounted) {
+        setState(() {
+          _listing = listing;
+          _offset = offset;
+        });
+      }
     } on AppFailure catch (error) {
       if (mounted) {
         setState(() {
@@ -75,7 +109,7 @@ final class _DownloadDestinationDialogState
     } catch (_) {
       if (mounted) setState(() => _error = '无法读取文件夹，请重试');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finish();
     }
   }
 
@@ -101,7 +135,7 @@ final class _DownloadDestinationDialogState
     } catch (_) {
       if (mounted) setState(() => _error = '无法保存到此文件夹，请重试');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finish();
     }
   }
 
@@ -111,8 +145,16 @@ final class _DownloadDestinationDialogState
     final colors = theme.colorScheme;
     final listing = _listing;
     final directory = listing?.directory;
+    final tv = TelevisionScope.active(context);
+    final retry = !_busy && (_error != null || _needsAccess);
+    final focusListing = tv && !retry && !_busy;
     return PopScope(
-      canPop: !_busy,
+      canPop: !_busy && (!tv || directory == null || _error != null),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && tv && !_busy && directory != null) {
+          _load(listing?.parent);
+        }
+      },
       child: AlertDialog(
         icon: Icon(Icons.folder_open_rounded, color: colors.primary),
         title: const Text('选择下载文件夹'),
@@ -168,11 +210,12 @@ final class _DownloadDestinationDialogState
                     ),
                   ),
                 ),
-              if (!_busy && (_error != null || _needsAccess))
+              if (retry)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
-                    onPressed: () => _load(directory?.path),
+                    focusNode: tv ? _target : null,
+                    onPressed: () => _load(directory?.path, offset: _offset),
                     icon: Icon(
                       _needsAccess
                           ? Icons.security_rounded
@@ -195,10 +238,14 @@ final class _DownloadDestinationDialogState
                         ),
                       )
                     : ListView.builder(
+                        key: ValueKey((directory?.path, _offset)),
                         itemCount: listing.folders.length,
                         itemBuilder: (context, index) {
                           final folder = listing.folders[index];
                           return ListTile(
+                            focusNode: focusListing && index == 0
+                                ? _target
+                                : null,
                             enabled: !_busy,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -207,14 +254,44 @@ final class _DownloadDestinationDialogState
                               Icons.folder_rounded,
                               color: colors.primary,
                             ),
-                            title: Text(folder.name),
+                            title: Text(
+                              folder.name,
+                              maxLines: tv ? 2 : null,
+                              overflow: tv ? TextOverflow.ellipsis : null,
+                            ),
                             trailing: const Icon(Icons.chevron_right_rounded),
                             onTap: () => _load(folder.path),
                           );
                         },
                       ),
               ),
-              if (listing?.truncated == true) const Text('子文件夹过多，仅显示前 2000 项。'),
+              if (tv && (_offset != 0 || listing?.truncated == true))
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      onPressed: _busy || _offset == 0
+                          ? null
+                          : () => _load(
+                              directory?.path,
+                              offset: _offset - _pageSize,
+                            ),
+                      child: const Text('上一页'),
+                    ),
+                    Text('第 ${_offset ~/ _pageSize + 1} 页'),
+                    TextButton(
+                      onPressed: _busy || listing?.truncated != true
+                          ? null
+                          : () => _load(
+                              directory?.path,
+                              offset: _offset + _pageSize,
+                            ),
+                      child: const Text('下一页'),
+                    ),
+                  ],
+                )
+              else if (!tv && listing?.truncated == true)
+                const Text('子文件夹过多，仅显示前 2000 项。'),
               const SizedBox(height: 8),
               Text(
                 '仅影响之后新增的任务。',
@@ -231,6 +308,9 @@ final class _DownloadDestinationDialogState
             child: const Text('取消'),
           ),
           FilledButton(
+            focusNode: focusListing && listing?.folders.isEmpty == true
+                ? _target
+                : null,
             onPressed: _busy || directory == null || _needsAccess
                 ? null
                 : _choose,

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/page_back_scope.dart';
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/workspace_link.dart';
@@ -207,6 +208,7 @@ class _DownloadGroupDetailsState extends State<DownloadGroupDetails> {
             child: Row(
               children: [
                 IconButton(
+                  autofocus: TelevisionScope.active(context),
                   tooltip: '返回已完成',
                   icon: const Icon(Icons.arrow_back_rounded),
                   onPressed: widget.onBack,
@@ -339,7 +341,7 @@ class CompletedDownloadCard extends StatelessWidget {
                   )
                 : null,
             icon: const Icon(Icons.play_arrow_rounded, size: 18),
-            label: const Text('播放'),
+            label: Text(TelevisionScope.active(context) ? '离线播放' : '播放'),
           ),
         if (task.item.onlineLocation case final location?)
           TextButton.icon(

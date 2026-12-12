@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/core/presentation/page_back_scope.dart';
+import 'package:bilisail/core/presentation/television_playback_scope.dart';
+import 'package:bilisail/core/presentation/television_scope.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/audio_quality.dart';
@@ -108,6 +110,7 @@ Future<void> _pump(
   GlobalKey? captureKey,
   PublicDownloadStorage? storage,
   VideoRepository? videos,
+  bool television = false,
 }) async {
   tester.view.physicalSize = size * pixelRatio;
   tester.view.devicePixelRatio = pixelRatio;
@@ -123,6 +126,14 @@ Future<void> _pump(
       ],
       child: MaterialApp(
         theme: BiliTheme.light(),
+        builder: (context, child) => TelevisionScope(
+          enabled: television,
+          safeInsetPercent: 0,
+          economy: false,
+          chooseMode: null,
+          offerMode: null,
+          child: child!,
+        ),
         home: MediaQuery(
           data: MediaQueryData(
             size: size,
@@ -142,6 +153,152 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets(
+    'TV multi-select keeps the current part, summary and ordered submission',
+    (tester) async {
+      final repository = _DownloadRepository(canMerge: true);
+      addTearDown(repository.close);
+      final source = _SourceRepository();
+      final items = [for (var i = 1; i <= 42; i++) _item(i)];
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            autofocus: true,
+            onPressed: () => showDownloadDialog(
+              context,
+              items: items,
+              initialKey: items.last.key,
+            ),
+            child: const Text('下载'),
+          ),
+        ),
+        repository,
+        source,
+        television: true,
+        size: const Size(960, 540),
+      );
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await key(LogicalKeyboardKey.enter);
+      expect(find.text('第 42 集'), findsOneWidget);
+      await key(LogicalKeyboardKey.arrowUp);
+      await key(LogicalKeyboardKey.enter);
+      expect(find.textContaining('已选 2 / 42'), findsOneWidget);
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      expect(find.text('画质'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已选 2 / 42'), findsOneWidget);
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      expect(find.textContaining('共 2 项'), findsOneWidget);
+      expect(find.text('保存到 应用离线目录'), findsOneWidget);
+      expect(repository.enqueued, isEmpty);
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      expect(repository.enqueued.single.map((item) => item.part.cid), [
+        '41',
+        '42',
+      ]);
+      expect(repository.selection?.output, DownloadOutput.mp4);
+      expect(source.optionCids, ['42']);
+    },
+  );
+
+  testWidgets(
+    'TV queue keeps the paused task focused and cancellation is the safe delete default',
+    (tester) async {
+      final repository = _DownloadRepository(
+        tasks: [_task(1, DownloadStatus.paused)],
+      );
+      addTearDown(repository.close);
+      final source = _SourceRepository();
+      await _pump(
+        tester,
+        const DownloadsScreen(),
+        repository,
+        source,
+        television: true,
+        size: const Size(960, 540),
+      );
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await key(LogicalKeyboardKey.arrowDown);
+      await key(LogicalKeyboardKey.enter);
+      expect(repository.resumed, ['1']);
+      repository.setTasks([_task(1, DownloadStatus.downloading)]);
+      await tester.pump();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(repository.paused, ['1']);
+      repository.setTasks([_task(1, DownloadStatus.paused)]);
+      await tester.pumpAndSettle();
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      expect(find.text('删除下载任务'), findsOneWidget);
+      await key(LogicalKeyboardKey.enter);
+      expect(find.text('删除下载任务'), findsNothing);
+      expect(repository.removed, isEmpty);
+      await key(LogicalKeyboardKey.enter);
+      source.epoch++;
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      expect(repository.removed, isEmpty);
+      await key(LogicalKeyboardKey.enter);
+      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.enter);
+      expect(repository.removed, [('1', false)]);
+    },
+  );
+  testWidgets(
+    'TV offline details return to the same local player without fetching tracks',
+    (tester) async {
+      final repository = _DownloadRepository(
+        tasks: [_task(1, DownloadStatus.completed)],
+      );
+      addTearDown(repository.close);
+      final source = _SourceRepository();
+      var details = true;
+      await _pump(
+        tester,
+        StatefulBuilder(
+          builder: (context, update) => TelevisionPlaybackScope(
+            showingDetails: details,
+            toggleDetails: () => update(() => details = !details),
+            openPanel: () {},
+            child: OfflineScreen(
+              taskId: '1',
+              playerBuilder: (_, task) => Text('本地播放器 ${task.id}'),
+            ),
+          ),
+        ),
+        repository,
+        source,
+        television: true,
+        size: const Size(960, 540),
+      );
+      await tester.pumpAndSettle();
+      final player = tester.element(find.text('本地播放器 1'));
+      expect(find.text('返回画面'), findsOneWidget);
+      expect(find.text('在线观看'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(details, isFalse);
+      expect(tester.element(find.text('本地播放器 1')), same(player));
+      expect(source.optionCids, isEmpty);
+    },
+  );
   final previewDirectory = Platform.environment['DOWNLOAD_PREVIEW_DIR'];
   if (previewDirectory != null && previewDirectory.isNotEmpty) {
     for (final width in [390.0, 1000.0]) {

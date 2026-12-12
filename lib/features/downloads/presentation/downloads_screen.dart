@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/app_failure.dart';
 import '../../../shared/ui/app_cover_image.dart';
@@ -11,6 +12,7 @@ import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../../../shared/ui/state_view.dart';
+import '../../../shared/ui/television_text_field.dart';
 import '../application/download_controller.dart';
 import '../domain/download_models.dart';
 import '../domain/offline_library.dart';
@@ -56,6 +58,8 @@ typedef _DownloadRow = ({String id, OfflineGroup? folder});
 
 final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
   final _searchController = TextEditingController();
+  final _returnAnchor = FocusNode(canRequestFocus: false);
+  int? _folderIndex;
   final _scrollController = HeaderScrollController();
   final _coverLoader = DownloadCoverLoader();
   bool _completed = false;
@@ -116,7 +120,21 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
       ref.read(downloadQueueIndexProvider).tasksById[id];
 
   @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() {
+      final text = _searchController.text;
+      if (_query == text) return;
+      setState(() {
+        _query = text;
+        _normalizedQuery = text.trim().toLowerCase();
+      });
+    });
+  }
+
+  @override
   void dispose() {
+    _returnAnchor.dispose();
     _coverLoader.dispose();
     _searchController.dispose();
     _scrollController.dispose();
@@ -137,11 +155,18 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _remove(DownloadTask task) async {
+    final source = ref.read(downloadSourceRepositoryProvider);
+    final epoch = source.sessionEpoch;
     final deleteFiles = await showAppDialog<bool>(
       context: context,
       builder: (_) => _DeleteTaskDialog(task: task),
     );
-    if (deleteFiles == null || !mounted) return;
+    if (deleteFiles == null ||
+        !mounted ||
+        _task(task.id)?.scope != task.scope ||
+        ref.read(downloadSourceRepositoryProvider).sessionEpoch != epoch) {
+      return;
+    }
     await _run(
       () => ref
           .read(downloadControllerProvider.notifier)
@@ -188,6 +213,9 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
   @override
   Widget build(BuildContext context) {
     final screen = widget.screen;
+    final tv = TelevisionScope.active(context);
+    final source = tv ? ref.watch(downloadSourceRepositoryProvider) : null;
+    final epoch = source?.sessionEpoch;
     _scrollController.configure(
       context,
       active: WorkspaceActivity.isActive(context),
@@ -224,6 +252,21 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
       _openFolder = null;
     }
     final shown = _shownEntries(structure, library);
+    final restore = tv && shown.isNotEmpty
+        ? _folderIndex?.clamp(0, shown.length - 1)
+        : null;
+    _folderIndex = null;
+    if (restore != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            _openFolder != null ||
+            !WorkspaceActivity.isActive(context) ||
+            ModalRoute.isCurrentOf(context) == false) {
+          return;
+        }
+        _returnAnchor.traversalDescendants.firstOrNull?.requestFocus();
+      });
+    }
     final activeCount = structure.activeCount;
     final resumableCount = structure.resumableCount;
 
@@ -357,20 +400,32 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                       builder: (context, constraints) {
                         final search = ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 360),
-                          child: TextField(
-                            controller: _searchController,
-                            onChanged: (text) => setState(() {
-                              _query = text;
-                              _normalizedQuery = text.trim().toLowerCase();
-                            }),
-                            decoration: InputDecoration(
-                              prefixIcon: const Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                              ),
-                              hintText: _completed ? '搜索合集、标题或分集' : '搜索标题或分集',
-                            ),
-                          ),
+                          child: tv
+                              ? TelevisionTextField(
+                                  controller: _searchController,
+                                  label: _completed ? '搜索合集、标题或分集' : '搜索标题或分集',
+                                  autofocus: restore == null,
+                                  stillCurrent: () =>
+                                      mounted &&
+                                      ref
+                                              .read(
+                                                downloadSourceRepositoryProvider,
+                                              )
+                                              .sessionEpoch ==
+                                          epoch,
+                                )
+                              : TextField(
+                                  controller: _searchController,
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(
+                                      Icons.search_rounded,
+                                      size: 20,
+                                    ),
+                                    hintText: _completed
+                                        ? '搜索合集、标题或分集'
+                                        : '搜索标题或分集',
+                                  ),
+                                ),
                         );
                         final actions = Wrap(
                           spacing: 8,
@@ -473,7 +528,15 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                   Widget padded(Widget child) => Padding(
                     key: ValueKey(id),
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: child,
+                    child: tv
+                        ? Focus(
+                            canRequestFocus: false,
+                            focusNode: index - 3 == restore
+                                ? _returnAnchor
+                                : null,
+                            child: child,
+                          )
+                        : child,
                   );
                   if (row.folder case final folder? when library != null) {
                     return padded(
@@ -484,6 +547,7 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                         coverLoader: _coverLoader,
                         coverProvider: screen.coverProvider,
                         onOpen: () {
+                          if (tv) _folderIndex = index - 3;
                           FocusScope.of(context).unfocus();
                           setState(
                             () => _openFolder = (
@@ -936,6 +1000,7 @@ final class _DeleteTaskDialogState extends State<_DeleteTaskDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('删除下载任务'),
+    scrollable: TelevisionScope.active(context),
     content: SizedBox(
       width: 400,
       child: Column(
@@ -946,6 +1011,8 @@ final class _DeleteTaskDialogState extends State<_DeleteTaskDialog> {
             '${widget.task.item.video.title} · ${widget.task.item.part.title}',
           ),
           const SizedBox(height: 12),
+          if (TelevisionScope.active(context))
+            Text(_deleteFiles ? '将移除记录并删除对应文件，无法撤销' : '仅移除任务记录，保留下载文件'),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
@@ -958,6 +1025,7 @@ final class _DeleteTaskDialogState extends State<_DeleteTaskDialog> {
     ),
     actions: [
       TextButton(
+        autofocus: TelevisionScope.active(context),
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
       ),
@@ -1080,13 +1148,16 @@ final class _DownloadSettingsDialogState
             const Text('默认保存在应用文档目录的离线文件夹。目录变更只影响之后新增的任务。'),
           if (widget.allowCustomDirectory) ...[
             const SizedBox(height: 12),
-            TextField(
-              controller: _directory,
-              decoration: const InputDecoration(
-                labelText: '自定义下载目录',
-                hintText: '留空使用默认目录',
+            if (TelevisionScope.active(context))
+              TelevisionTextField(controller: _directory, label: '自定义下载目录')
+            else
+              TextField(
+                controller: _directory,
+                decoration: const InputDecoration(
+                  labelText: '自定义下载目录',
+                  hintText: '留空使用默认目录',
+                ),
               ),
-            ),
           ],
           if (_error case final error?) ...[
             const SizedBox(height: 12),
@@ -1100,6 +1171,7 @@ final class _DownloadSettingsDialogState
     ),
     actions: [
       TextButton(
+        autofocus: TelevisionScope.active(context),
         onPressed: _saving ? null : () => Navigator.pop(context),
         child: const Text('取消'),
       ),

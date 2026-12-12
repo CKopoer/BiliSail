@@ -1,7 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/episode_list.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/audio_quality.dart';
 import '../../../domain/request_cancellation.dart';
@@ -47,7 +50,13 @@ final class DownloadDialog extends ConsumerStatefulWidget {
   ConsumerState<DownloadDialog> createState() => _DownloadDialogState();
 }
 
+enum _Step { items, options, review }
+
 final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
+  _Step _step = _Step.items;
+  String? _destination;
+  final _next = FocusNode();
+  final _summary = FocusNode();
   late final DownloadItem? _currentItem =
       widget.items
           .where((item) => item.isValid && item.key == widget.initialKey)
@@ -107,6 +116,8 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
 
   @override
   void dispose() {
+    _next.dispose();
+    _summary.dispose();
     _cancellation?.cancel();
     _partsRequest?.cancel();
     super.dispose();
@@ -192,6 +203,47 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
     }
   }
 
+  void _back() {
+    if (_submitting) return;
+    if (_step == _Step.items) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _step = _step == _Step.options ? _Step.items : _Step.options;
+        if (_options != null) _error = null;
+      });
+    }
+  }
+
+  Future<void> _review({bool force = false}) async {
+    if (_submitting || _accountChanged) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      if (!await chooseDownloadDestination(context, ref, force: force) ||
+          !mounted ||
+          _accountChanged) {
+        return;
+      }
+      final destination = await ref
+          .read(downloadControllerProvider.notifier)
+          .destinationLabel();
+      if (!mounted || _accountChanged) return;
+      setState(() {
+        _destination = destination;
+        _step = _Step.review;
+      });
+    } on AppFailure catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = '无法读取下载位置，请重新选择');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   Future<void> _submit(DownloadSelection selection) async {
     final option = (quality: selection.quality, codec: selection.codec);
     if (_loading ||
@@ -214,7 +266,20 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
       _error = null;
     });
     try {
-      if (!await chooseDownloadDestination(context, ref)) {
+      if (TelevisionScope.active(context)) {
+        if (_step != _Step.review) return;
+        final controller = ref.read(downloadControllerProvider.notifier);
+        if (!await controller.hasDestination() ||
+            await controller.destinationLabel() != _destination) {
+          if (mounted) {
+            setState(() {
+              _step = _Step.options;
+              _error = '下载目录或权限已变化，请重新确认';
+            });
+          }
+          return;
+        }
+      } else if (!await chooseDownloadDestination(context, ref)) {
         return;
       }
       if (!mounted || _accountChanged) return;
@@ -282,8 +347,18 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
         .where(audioOptions.contains)
         .firstOrNull;
     final output = canMerge ? _output : DownloadOutput.separate;
-    return AlertDialog(
-      title: const Text('下载视频'),
+    final tv = TelevisionScope.active(context);
+    final dialog = AlertDialog(
+      key: tv ? ValueKey(_step) : null,
+      title: Text(
+        !tv
+            ? '下载视频'
+            : switch (_step) {
+                _Step.items => '选择下载内容',
+                _Step.options => '下载参数',
+                _Step.review => '确认摘要',
+              },
+      ),
       content: SizedBox(
         width: 540,
         child: ConstrainedBox(
@@ -295,188 +370,260 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_hasCollection)
+                if (!tv || _step == _Step.items) ...[
+                  if (_hasCollection)
+                    Text(
+                      widget.collection?.title ?? '',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
                   Text(
-                    widget.collection?.title ?? '',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall,
+                    '${_hasCollection ? '选择视频或分 P' : '选择分 P 或剧集'} · 已选 ${_selected.length} / $validCount',
                   ),
-                Text(
-                  '${_hasCollection ? '选择视频或分 P' : '选择分 P 或剧集'} · 已选 ${_selected.length} / $validCount',
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    TextButton(
-                      onPressed: _submitting || accountChanged
-                          ? null
-                          : () => _select(_items, true),
-                      child: Text(hasUnloadedParts ? '全选已加载' : '全选'),
-                    ),
-                    TextButton(
-                      onPressed: _submitting || accountChanged
-                          ? null
-                          : () => setState(_selected.clear),
-                      child: const Text('清空'),
-                    ),
-                  ],
-                ),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 225),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      TextButton(
+                        onPressed: _submitting || accountChanged
+                            ? null
+                            : () => _select(_items, true),
+                        child: Text(hasUnloadedParts ? '全选已加载' : '全选'),
+                      ),
+                      TextButton(
+                        onPressed: _submitting || accountChanged
+                            ? null
+                            : () => setState(_selected.clear),
+                        child: const Text('清空'),
+                      ),
+                    ],
                   ),
-                  child: _hasCollection
-                      ? DownloadCollectionList(
-                          groups: _groups,
-                          current: _currentItem,
-                          selected: _selected,
-                          enabled: !_submitting && !accountChanged,
-                          onSelect: _select,
-                          loading: _loadingParts,
-                          failed: _partsFailed,
-                          onLoad: _loadParts,
-                        )
-                      : ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: widget.items.length,
-                          itemBuilder: (context, index) {
-                            final item = widget.items[index];
-                            return CheckboxListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              title: Text(
-                                item.part.title,
-                                maxLines: 2,
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 225),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: _hasCollection
+                        ? DownloadCollectionList(
+                            groups: _groups,
+                            current: _currentItem,
+                            selected: _selected,
+                            enabled: !_submitting && !accountChanged,
+                            onSelect: _select,
+                            loading: _loadingParts,
+                            failed: _partsFailed,
+                            onLoad: _loadParts,
+                          )
+                        : tv
+                        ? Focus(
+                            canRequestFocus: false,
+                            onKeyEvent: (_, event) {
+                              if (event.logicalKey !=
+                                      LogicalKeyboardKey.arrowRight ||
+                                  !_next.canRequestFocus ||
+                                  _selected.isEmpty) {
+                                return KeyEventResult.ignored;
+                              }
+                              if (event is KeyDownEvent) _next.requestFocus();
+                              return KeyEventResult.handled;
+                            },
+                            child: EpisodeList(
+                              current: _currentItem?.key,
+                              rows: [
+                                for (final item in widget.items)
+                                  (
+                                    id: item.key,
+                                    height: MediaQuery.textScalerOf(context)
+                                        .scale(64)
+                                        .clamp(64, double.infinity),
+                                    build: (_) => CheckboxListTile(
+                                      autofocus: item.key == _currentItem?.key,
+                                      title: Text(
+                                        '${item.part.title}${item.isValid ? '' : ' · 不可下载'}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      value: _selected.contains(item.key),
+                                      onChanged:
+                                          !item.isValid ||
+                                              accountChanged ||
+                                              _submitting
+                                          ? null
+                                          : (value) =>
+                                                _select([item], value ?? false),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          )
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: widget.items.length,
+                            itemBuilder: (context, index) {
+                              final item = widget.items[index];
+                              return CheckboxListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                title: Text(
+                                  item.part.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: item.isValid
+                                    ? Text('第 ${item.part.page} 集')
+                                    : const Text('不可下载'),
+                                value: _selected.contains(item.key),
+                                onChanged:
+                                    item.isValid &&
+                                        !_submitting &&
+                                        !accountChanged
+                                    ? (value) => _select([item], value ?? false)
+                                    : null,
+                              );
+                            },
+                          ),
+                  ),
+                  if (tv && !_hasCollection) const Text('按确认切换勾选，按右键设置下载参数'),
+                ],
+                if (!tv || _step == _Step.options) ...[
+                  if (!tv) const SizedBox(height: 14),
+                  if (_loading && !accountChanged) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                    const Text('正在读取可用画质和音质…'),
+                  ] else ...[
+                    DropdownButtonFormField<int>(
+                      autofocus: tv,
+                      initialValue: quality,
+                      decoration: const InputDecoration(labelText: '画质'),
+                      items: [
+                        for (final quality in qualities)
+                          DropdownMenuItem(
+                            value: quality,
+                            child: Text(downloadQualityText(quality)),
+                          ),
+                      ],
+                      onChanged: _submitting
+                          ? null
+                          : (value) =>
+                                setState(() => _preferredQuality = value),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<VideoCodecPreference>(
+                      initialValue: codec,
+                      decoration: const InputDecoration(labelText: '视频编码'),
+                      items: [
+                        for (final codec in codecs)
+                          DropdownMenuItem(
+                            value: codec,
+                            child: Text(downloadCodecText(codec)),
+                          ),
+                      ],
+                      onChanged: _submitting
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _preferredCodec = value);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<AudioQualityPreference>(
+                      initialValue: audioQuality,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: '音质'),
+                      items: [
+                        for (final option in AudioQualityPreference.values)
+                          if (audioOptions.contains(option))
+                            DropdownMenuItem(
+                              value: option,
+                              child: Text(
+                                option.displayLabel,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              subtitle: item.isValid
-                                  ? Text('第 ${item.part.page} 集')
-                                  : const Text('不可下载'),
-                              value: _selected.contains(item.key),
-                              onChanged: item.isValid && !_submitting
-                                  ? (value) => _select([item], value ?? false)
-                                  : null,
-                            );
-                          },
-                        ),
-                ),
-                const SizedBox(height: 14),
-                if (_loading && !accountChanged) ...[
-                  const LinearProgressIndicator(),
-                  const SizedBox(height: 8),
-                  const Text('正在读取可用画质和音质…'),
-                ] else ...[
-                  DropdownButtonFormField<int>(
-                    initialValue: quality,
-                    decoration: const InputDecoration(labelText: '画质'),
-                    items: [
-                      for (final quality in qualities)
-                        DropdownMenuItem(
-                          value: quality,
-                          child: Text(downloadQualityText(quality)),
-                        ),
-                    ],
-                    onChanged: _submitting
-                        ? null
-                        : (value) => setState(() => _preferredQuality = value),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<VideoCodecPreference>(
-                    initialValue: codec,
-                    decoration: const InputDecoration(labelText: '视频编码'),
-                    items: [
-                      for (final codec in codecs)
-                        DropdownMenuItem(
-                          value: codec,
-                          child: Text(downloadCodecText(codec)),
-                        ),
-                    ],
-                    onChanged: _submitting
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => _preferredCodec = value);
-                            }
-                          },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<AudioQualityPreference>(
-                    initialValue: audioQuality,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: '音质'),
-                    items: [
-                      for (final option in AudioQualityPreference.values)
-                        if (audioOptions.contains(option))
-                          DropdownMenuItem(
-                            value: option,
-                            child: Text(
-                              option.displayLabel,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                    ],
-                    onChanged: _submitting || accountChanged
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => _preferredAudioQuality = value);
-                            }
-                          },
-                  ),
-                  if (_selected.any((key) => key != _currentItem?.key))
-                    Text(
-                      '其他分集缺少所选音质时会自动选择可用档位',
-                      style: Theme.of(context).textTheme.bodySmall,
+                      ],
+                      onChanged: _submitting || accountChanged
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _preferredAudioQuality = value);
+                              }
+                            },
                     ),
-                ],
-                const SizedBox(height: 12),
-                DropdownButtonFormField<DownloadOutput>(
-                  initialValue: output,
-                  decoration: const InputDecoration(labelText: '保存格式'),
-                  items: [
-                    for (final output in DownloadOutput.values)
-                      DropdownMenuItem(
-                        value: output,
-                        enabled: !output.isMerged || canMerge,
-                        child: Text(output.label),
+                    if (_selected.any((key) => key != _currentItem?.key))
+                      Text(
+                        '其他分集缺少所选音质时会自动选择可用档位',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                   ],
-                  onChanged: _submitting
-                      ? null
-                      : (value) {
-                          if (value != null) setState(() => _output = value);
-                        },
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  canMerge ? '保留原画质，字幕和弹幕单独保存' : '当前无法合并，可分轨保存',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('保存弹幕'),
-                  value: _danmaku,
-                  onChanged: _submitting
-                      ? null
-                      : (value) => setState(() => _danmaku = value ?? false),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('保存字幕'),
-                  value: _subtitles,
-                  onChanged: _submitting
-                      ? null
-                      : (value) => setState(() => _subtitles = value ?? false),
-                ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<DownloadOutput>(
+                    initialValue: output,
+                    decoration: const InputDecoration(labelText: '保存格式'),
+                    items: [
+                      for (final output in DownloadOutput.values)
+                        DropdownMenuItem(
+                          value: output,
+                          enabled: !output.isMerged || canMerge,
+                          child: Text(output.label),
+                        ),
+                    ],
+                    onChanged: _submitting
+                        ? null
+                        : (value) {
+                            if (value != null) setState(() => _output = value);
+                          },
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    canMerge ? '保留原画质，字幕和弹幕单独保存' : '当前无法合并，可分轨保存',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('保存弹幕'),
+                    value: _danmaku,
+                    onChanged: _submitting
+                        ? null
+                        : (value) => setState(() => _danmaku = value ?? false),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('保存字幕'),
+                    value: _subtitles,
+                    onChanged: _submitting
+                        ? null
+                        : (value) =>
+                              setState(() => _subtitles = value ?? false),
+                  ),
+                ],
+                if (tv && _step == _Step.review) ...[
+                  Text('共 ${_selected.length} 项 · ${output.label}'),
+                  if (quality != null && codec != null && audioQuality != null)
+                    Text(
+                      '${downloadQualityText(quality)} · ${downloadCodecText(codec)} · ${audioQuality.displayLabel}',
+                    ),
+                  Text(
+                    '${_danmaku ? '保存弹幕' : '不保存弹幕'} · ${_subtitles ? '保存字幕' : '不保存字幕'}',
+                  ),
+                  const SizedBox(height: 12),
+                  Text('保存到 ${_destination ?? ''}'),
+                  if (ref.watch(publicDownloadStorageProvider) != null)
+                    TextButton(
+                      onPressed: _submitting || accountChanged
+                          ? null
+                          : () => _review(force: true),
+                      child: const Text('更换下载目录'),
+                    ),
+                ],
                 if (accountChanged) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -506,32 +653,86 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _submitting ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
+          autofocus:
+              tv &&
+              (_step == _Step.review || accountChanged || validCount == 0),
+          onPressed: _submitting
+              ? null
+              : tv
+              ? _back
+              : () => Navigator.pop(context),
+          child: Text(tv && _step != _Step.items ? '上一步' : '取消'),
         ),
-        FilledButton(
-          onPressed:
-              !accountChanged &&
-                  !_loading &&
-                  !_submitting &&
-                  _selected.isNotEmpty &&
-                  quality != null &&
-                  codec != null &&
-                  audioQuality != null
-              ? () => _submit(
-                  DownloadSelection(
-                    quality: quality,
-                    codec: codec,
-                    audioQuality: audioQuality,
-                    includeDanmaku: _danmaku,
-                    includeSubtitles: _subtitles,
-                    output: output,
-                  ),
-                )
-              : null,
-          child: Text(_submitting ? '添加中…' : '开始下载'),
-        ),
+        if (tv && _step == _Step.items)
+          FilledButton(
+            focusNode: _next,
+            onPressed:
+                accountChanged ||
+                    _submitting ||
+                    _selected.isEmpty ||
+                    _loadingParts != null
+                ? null
+                : () => setState(() => _step = _Step.options),
+            child: const Text('下载参数'),
+          )
+        else if (tv && _step == _Step.options)
+          FilledButton(
+            focusNode: _summary,
+            onPressed:
+                accountChanged ||
+                    _submitting ||
+                    _loading ||
+                    quality == null ||
+                    codec == null ||
+                    audioQuality == null
+                ? null
+                : _review,
+            child: const Text('确认摘要'),
+          )
+        else
+          FilledButton(
+            onPressed:
+                !accountChanged &&
+                    !_loading &&
+                    !_submitting &&
+                    _selected.isNotEmpty &&
+                    quality != null &&
+                    codec != null &&
+                    audioQuality != null
+                ? () => _submit(
+                    DownloadSelection(
+                      quality: quality,
+                      codec: codec,
+                      audioQuality: audioQuality,
+                      includeDanmaku: _danmaku,
+                      includeSubtitles: _subtitles,
+                      output: output,
+                    ),
+                  )
+                : null,
+            child: Text(_submitting ? '添加中…' : '开始下载'),
+          ),
       ],
+    );
+    if (!tv) return dialog;
+    return PopScope(
+      canPop: !_submitting && _step == _Step.items,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_submitting) _back();
+      },
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (_step != _Step.options ||
+              event.logicalKey != LogicalKeyboardKey.arrowRight ||
+              !_summary.canRequestFocus) {
+            return KeyEventResult.ignored;
+          }
+          if (event is KeyDownEvent) _summary.requestFocus();
+          return KeyEventResult.handled;
+        },
+        child: dialog,
+      ),
     );
   }
 }
