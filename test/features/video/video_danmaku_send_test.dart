@@ -214,9 +214,11 @@ final class _SendTransport implements ApiTransport, ApiFormTransport {
     required Duration timeout,
     ApiCancellation? cancellation,
   }) async => _response(switch (uri.path) {
-    '/x/web-interface/archive/has/like' => 0,
-    '/x/web-interface/archive/coins' => {'multiply': 0},
-    '/x/v2/fav/video/favoured' => {'favoured': false},
+    '/x/web-interface/archive/relation' => {
+      'like': false,
+      'coin': 0,
+      'favorite': false,
+    },
     _ => throw StateError('Unexpected read'),
   });
 

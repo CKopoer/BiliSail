@@ -631,6 +631,43 @@ void main() {
     await flush();
     expect(repo.unreadReads, 1);
   });
+  for (final timeout in [false, true]) {
+    test(
+      'older system pages never replay the newest receipt (timeout=$timeout)',
+      () async {
+        repo.entries = const [systemNotification];
+        controller.selectSection(InboxSection.system);
+        await flush();
+        if (timeout) {
+          repo.writeFailure = const AppFailure(
+            AppFailureKind.timeout,
+            'timeout',
+          );
+        }
+        expect(await controller.markSystemNotificationsRead(), !timeout);
+        repo.writeFailure = null;
+        repo.entries = const [
+          InboxEntry(
+            id: '9',
+            title: '旧通知',
+            text: '',
+            system: true,
+            readCursor: '1705288500000000000',
+          ),
+        ];
+        repo.cursor = '9';
+        await controller.loadInbox();
+        expect(state().inbox.items, hasLength(2));
+        expect(await controller.markSystemNotificationsRead(), isFalse);
+        expect(repo.systemMarks, 1);
+        repo.entries = const [systemNotification];
+        await controller.refresh();
+        expect(await controller.markSystemNotificationsRead(), isTrue);
+        expect(repo.systemMarks, 2);
+      },
+    );
+  }
+
   test('failed system acknowledgement is not replayed by rebuilds', () async {
     repo.entries = const [systemNotification];
     repo.counts = {InboxSection.system: 2};

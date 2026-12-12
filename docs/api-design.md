@@ -68,7 +68,8 @@
 
 ```text
 lib/src/
-├── transport/          # Dio HTTP、可选 gRPC、WebSocket 传输
+├── grpc/               # App 消息的 HTTP/2 传输、元数据与 Protobuf 编解码
+├── transport/          # Dio HTTP、WebSocket 传输
 ├── endpoints/          # host、path、method、auth、响应格式、重试/能力策略
 ├── auth/               # SessionProvider、Cookie、CSRF、WBI、设备上下文
 ├── clients/            # AuthClient、CatalogClient、PlayerClient、LiveClient 等
@@ -97,14 +98,14 @@ lib/src/
 
 MVP 优先 **Web REST + Web Cookie + 按端点配置 WBI/CSRF**，视频弹幕使用 HTTP 返回的 Protobuf，直播消息使用 WebSocket。收到 Protobuf 字节并不意味着必须使用 gRPC。
 
-App/TV token 按功能独立接入，gRPC 仍延后。App 推荐可使用游客身份；个性化推荐和反馈只使用正常登录取得的 App token。参考项目的 App/TV 参数不能直接与 Web Cookie 登录拼接，缺少 token 不允许提交 App 反馈。
+App/TV token 按功能独立接入。App 推荐可使用游客身份，个性化推荐、反馈与消息 gRPC 只使用正常登录取得的 App token。仅有 Web Cookie 时消息沿用 Web 端点，缺少 token 不允许提交 App 反馈。
 
 | 通道 | MVP 策略 | 原因 |
 | --- | --- | --- |
 | Web REST / JSON | 主通道 | 先完成 Cookie 登录、搜索、详情、播放链路 |
 | HTTP / Protobuf | 点播弹幕必需 | 元信息和分段解码，生成最小 schema |
 | WebSocket / 二进制包 | M3 直播必需，M0 提前验证 | 分离聊天室连接与媒体播放 |
-| gRPC | 延后，缺少 Web 能力时评估 | 多一套 metadata、token、压缩与 schema 维护 |
+| gRPC | App 未读数、私信与部分会话管理 | 固定服务和方法，按账号选择身份，见[接入记录](validation/grpc-messages-and-favorites.md) |
 | App/TV REST | App 推荐及其扫码授权已接入，独立 profile | 游客只读烟测与登录/反馈实测分别记录；其他 App 能力继续按需评估 |
 
 ## 3. 请求契约与流水线
@@ -171,7 +172,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | 直播 SC M3 | `/av/v1/SuperChat/getMessageList` | U `LiveRoomAPI.RoomSuperChat` | Web GET、Cookie 可选、无签名；LiveRepository 读取快照，20 秒有界刷新与本地过期清理 |
 | 直播在看人数 M3 | `/xlive/general-interface/v1/rank/getOnlineGoldRank` | GitHub qydysky/biliApi + 本机游客响应 | Web GET、Cookie 可选、无签名；独立精确 `onlineNum` 快照、20 秒可见页面刷新；不从人气或累计看过补值，见 [人数精度](validation/live-viewer-precision.md) |
 | UP 空间直播入口 M3 | `/room/v1/Room/getRoomInfoOld` | U `LiveRoomAPI` / `UserInfoPage` | Web GET、Cookie 可选、无签名；以 `mid` 独立查询 `roomStatus`／`roomid`／`liveStatus`，见 [入口验证](validation/profile-live-entry.md) |
-| 收藏/稍后再看 M3 | `/x/v3/fav/resource/list`、`/x/v2/history/toview` | K `Services/Services.User/FavoriteService.cs`、Core/MyClient、Core/ViewLaterClient | LibraryRepository；账号隔离、分页、删除操作反馈 |
+| 收藏/稍后再看 M3 | `/x/v3/fav/folder/*`、`/x/v3/fav/resource/list`、`/x/v2/history/toview` | PiliPlus FavHttp、K FavoriteService | Web Cookie，账号隔离、分页、删除操作反馈，见[收藏夹登记](validation/favorites-tabs.md) |
 | 稍后再看批量清理 | `api.bilibili.com/x/v2/history/toview/clear` | PiliPlus `lib/http/user.dart` 的 `toViewClear`，见[稍后再看队列](validation/watch-later-queue.md) | Web POST 表单，Cookie 和 CSRF，无 WBI、无分页。清空全部省略 `clean_type`，仅清理已看完传 `clean_type=2`。确认后单次提交，JSON 的 `code=0` 表示成功，结果不明不自动重试。 |
 | 历史/进度 M2/M3 | `/x/v2/history/report`、`/x/click-interface/web/heartbeat` | K `Services/Services.User/Core/ViewHistoryClient.cs`、PlayerClient；[客户端观看历史](#客户端观看历史与播放心跳) | 本地优先续播，按设置选择云端写入接口 |
 | 评论 M3 | CommentClient 中的读取及写入方法 | K `Services/Services.Comment/Core/CommentClient.cs` | CommentRepository；root/rpid、游标，先读后写 |
@@ -181,7 +182,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | 应用内话题页 | Web `/x/topic/web/details/top`、`/x/polymer/web-dynamic/v1/feed/topic`、`/x/topic/web/details/fold` | PiliPlus 同一固定提交的话题页、HTTP 端点与模型 | 简介使用 `app.bilibili.com` 的单路径白名单，动态／折叠使用 `api.bilibili.com`；Cookie JSON 只读、服务端排序／游标、500 条上限及会话隔离，见[话题协议登记](validation/dynamic-topics-and-text-2026-11-09.md) |
 | 动态发布与话题操作 | Web `topic/pub/search`、`upload_bfs`、`create/dyn`、`topic/fav/sub/*`、`topic/report` | PiliPlus 同一固定提交的发布／话题页面及官方 H5 举报脚本 | 具体 host/path 白名单；文字／图片／话题草稿、显式单次写、结果不明锁定与账号隔离，见[协议和验证](validation/dynamic-publishing-and-topic-page-2026-11-10.md) |
 | 动态分享/评论/点赞（提前实现） | Web `/x/dynamic/feed/dyn/thumb`、`/x/dynamic/feed/create/dyn`，复用 `/x/v2/reply/*` | U DynamicAPI / 动态详情；K MomentAdapter / CommentTargetType；官网动态 Web 脚本 | 独立 DynamicRepository、共用 CommentsRepository；按 basic 评论身份隔离，JSON query CSRF 单次写，见 [动态交互登记](validation/dynamic-interactions.md) |
-| 账号摘要与消息（提前实现） | `/x/web-interface/nav/stat`、`/x/msgfeed/*`、VC 会话/私信、`/x/sys-msg/query_user_notify` | U HomePage、MessageApi；K MessageService、MyClient | AccountClient/MessageClient；Web Cookie、十进制游标、CSRF 单次写、账号隔离；见 [实测登记](validation/account-messages.md) |
+| 账号摘要与消息（提前实现） | `/x/web-interface/nav/stat`、`/x/msgfeed/*`、App IM 或 Web VC、`/x/sys-msg/query_notify_list` | PiliPlus ImGrpc、MsgHttp，U HomePage、MessageApi | 分协议游标、单次写、账号隔离，见[消息端点登记](validation/grpc-messages-and-favorites.md) |
 | PGC M4 | GetPgcPageDetailAsync / GetPgcPlayDetailAsync | K PlayerClient、PgcClient | PgcRepository；season/episode、权益和区域结果 |
 
 每个实际接入的端点必须记录：host/method、参数、profile、鉴权/签名、脱敏响应 fixture、最后验证期期、失败码、降级策略。文件名中出现 Web 或 BiliApis 常量存在都不足以证明某种登录态能使用它。
@@ -323,7 +324,7 @@ JSON 解析容忍新增可选字段；关键 ID、枚举和格式缺失时形成
 
 Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版本、生成命令；生成物不得手改。Schema 或映射修改应带来自脱敏真实响应的回归 fixture。
 
-未来 gRPC 应使用经过验证的客户端/编解码实现，校验完整的 5 字节消息前缀、32 位长度、压缩标志、状态和 trailers；测试超过 255 字节、分段和损坏消息。参考 `BiliHttpClient.CreateRequest` 的单字节长度写法不能直接迁移。
+消息 gRPC 使用 `http2` 和独立的 Protobuf 字段编解码，校验完整的 5 字节消息前缀、32 位长度、压缩标志、状态和 trailers。超过 255 字节、分段和损坏消息的测试及限制见[消息传输验证](validation/grpc-messages-and-favorites.md)。
 
 直播包解析必须限制单包长度、解压后体积、递归层级和队列大小；使用 WebSocket 库的完整 message 语义并在其内按协议长度继续拆包，不将一个回调等同于一个 Bilibili 消息。详见 [直播设计](playback-and-danmaku.md#6-直播媒体与消息)。
 

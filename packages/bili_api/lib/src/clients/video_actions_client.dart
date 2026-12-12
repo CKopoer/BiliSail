@@ -50,41 +50,31 @@ final class VideoActionsClient {
   }) async {
     _target(bvid, aid);
     const endpoint = 'video_action_state';
-    final values = await Future.wait([
-      api.requestValue(
-        Uri.https('api.bilibili.com', '/x/web-interface/archive/has/like', {
-          'bvid': bvid,
-        }),
-        endpoint,
-        context: context,
-      ),
-      api.requestJson(
-        Uri.https('api.bilibili.com', '/x/web-interface/archive/coins', {
-          'bvid': bvid,
-        }),
-        endpoint,
-        context: context,
-      ),
-      api.requestJson(
-        Uri.https('api.bilibili.com', '/x/v2/fav/video/favoured', {'aid': aid}),
-        endpoint,
-        context: context,
-      ),
-    ]);
-    final like = values[0];
-    final coins = values[1];
-    final fav = values[2];
-    if (like is! int ||
-        coins is! Map<String, Object?> ||
-        fav is! Map<String, Object?> ||
-        coins['multiply'] is! int ||
-        fav['favoured'] is! bool) {
+    final relation = await api.requestJson(
+      Uri.https('api.bilibili.com', '/x/web-interface/archive/relation', {
+        'bvid': bvid,
+        'aid': aid,
+      }),
+      endpoint,
+      context: context,
+    );
+    final like = relation['like'];
+    final coins = relation['coin'];
+    final favorite = relation['favorite'];
+    // This read also reconciles uncertain coin writes. Never guess a count
+    // from an incomplete response or silently truncate a fractional value.
+    if (like is! bool ||
+        favorite is! bool ||
+        coins is! num ||
+        !coins.isFinite ||
+        coins < 0 ||
+        coins != coins.toInt()) {
       throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
     return ApiVideoActionState(
-      liked: like == 1,
-      coins: coins['multiply'] as int,
-      favorited: fav['favoured'] as bool,
+      liked: like,
+      coins: coins.toInt(),
+      favorited: favorite,
     );
   }
 

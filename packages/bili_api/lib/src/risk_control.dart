@@ -148,6 +148,11 @@ final class ApiRiskControl {
   ) {
     final failure = riskControlFailure(response, endpoint, now);
     if (failure == null) return;
+    record(uri, epoch, now, failure);
+    throw failure;
+  }
+
+  void record(Uri uri, int? epoch, DateTime now, ApiFailure failure) {
     if (_epoch != epoch) {
       _epoch = epoch;
       _cooldowns.clear();
@@ -157,6 +162,5 @@ final class ApiRiskControl {
       until: now.add(failure.retryAfter!),
       failure: failure,
     );
-    throw failure;
   }
 }

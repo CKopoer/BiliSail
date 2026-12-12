@@ -79,8 +79,11 @@ final class ApiFavoriteFolderInfo {
   final bool isPrivate;
 }
 
-/// Folder metadata uses the existing Web resource read; mutations are single
-/// Cookie/CSRF form submissions. Text stays raw until the transport encodes it.
+// Folder flags differ from the availability flags on individual media.
+bool isPrivateFavoriteFolder(int attr) => (attr & 1) != 0;
+
+/// Metadata and ownership checks do not require loading any media.
+/// Mutations are single Cookie/CSRF form submissions.
 final class FavoriteFolderClient {
   const FavoriteFolderClient(this.api);
   final BiliApiClient api;
@@ -91,27 +94,20 @@ final class FavoriteFolderClient {
   }) async {
     _validateId(id);
     const endpoint = 'favorite_folder_info';
-    final data = await api.requestJson(
-      Uri.https('api.bilibili.com', '/x/v3/fav/resource/list', {
-        'media_id': id,
-        'pn': '1',
-        'ps': '1',
-        'platform': 'web',
-      }),
+    final info = await api.requestJson(
+      Uri.https('api.bilibili.com', '/x/v3/fav/folder/info', {'media_id': id}),
       endpoint,
       context: context,
     );
-    final info = data['info'];
-    if (info is! Map<String, Object?>) {
-      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
-    }
     final upper = info['upper'];
+    final upperMid = upper is Map<String, Object?> ? upper['mid'] : null;
+    final owner = _id(info['mid'] ?? upperMid);
     final title = info['title'];
     final intro = info['intro'];
     final attr = info['attr'];
     if (_id(info['id']) != id ||
-        upper is! Map<String, Object?> ||
-        _id(upper['mid']) == null ||
+        owner == null ||
+        (upperMid != null && _id(upperMid) != owner) ||
         title is! String ||
         title.trim().isEmpty ||
         intro is! String ||
@@ -121,12 +117,10 @@ final class FavoriteFolderClient {
     }
     return ApiFavoriteFolderInfo(
       id: id,
-      ownerMid:
-          _id(upper['mid']) ??
-          (throw const ApiFailure(ApiFailureCategory.protocol, endpoint)),
+      ownerMid: owner,
       title: title,
       intro: intro,
-      isPrivate: (attr & 2) != 0,
+      isPrivate: isPrivateFavoriteFolder(attr),
     );
   }
 

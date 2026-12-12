@@ -1,15 +1,18 @@
 import 'dart:convert';
 
 import '../api_client.dart';
+import '../grpc/proto.dart';
 import '../models.dart';
 import '../models/message_models.dart';
 import '../video_identifiers.dart';
+import 'grpc_sessions.dart';
 
-/// Web Cookie inbox. IDs, sequences and microsecond cursors stay decimal strings.
+/// IDs, sequences and microsecond cursors stay decimal strings.
 final class MessageClient {
   const MessageClient(this.api);
   final BiliApiClient api;
   static const _vc = 'api.vc.bilibili.com';
+  static const _im = '/bilibili.im.interface.v1.ImInterface';
 
   Future<Map<String, Object?>> _get(
     String host,
@@ -32,27 +35,66 @@ final class MessageClient {
 
   Future<Map<ApiInboxSection, int>> unread({ApiRequestContext? context}) async {
     const e = 'message_unread';
-    final data = await _get(
-      'api.bilibili.com',
-      '/x/msgfeed/unread',
-      e,
-      {},
-      context,
-    );
-    return Map.unmodifiable({
-      ApiInboxSection.private: _count(data['chat']),
-      ApiInboxSection.replies: _count(data['reply']),
-      ApiInboxSection.mentions: _count(data['at']),
-      ApiInboxSection.likes: _count(data['like']),
-      ApiInboxSection.system: _count(data['sys_msg']),
-    });
+    if (api.hasGrpcIdentity) {
+      final response = await api.requestGrpc(
+        '$_im/GetTotalUnread',
+        e,
+        ProtoWriter()
+          ..integer(1, 2)
+          ..integer(2, 1),
+        context: context,
+      );
+      if (response != null) {
+        try {
+          final feed = response.message(2);
+          final sessions = response.message(1);
+          if (feed == null && sessions == null && !response.has(4)) _fail(e);
+          final counts = <String, int>{
+            if (feed != null)
+              for (final entry in feed.messages(1))
+                entry.string(1): _count(entry.integer(2)),
+          };
+          if (sessions != null) {
+            // Followed, unfollowed, push, business and custom inboxes. Do
+            // not include dustbin counters or add the aggregate a second time.
+            counts['chat'] = const [1, 2, 3, 6, 7, 9].fold<int>(
+              0,
+              (sum, field) =>
+                  sum + _count(sessions.integer(field).clamp(0, 0x7fffffff)),
+            );
+          }
+          return _unreadCounts(counts);
+        } on FormatException {
+          _fail(e);
+        }
+      }
+    }
+    final data = await _get('api.bilibili.com', '/x/msgfeed/unread', e, {
+      'build': '0',
+      'mobi_app': 'web',
+      'web_location': '333.1365',
+    }, context);
+    return _unreadCounts(data);
   }
+
+  Map<ApiInboxSection, int> _unreadCounts(Map<String, Object?> data) =>
+      Map.unmodifiable({
+        ApiInboxSection.private: _count(data['chat']),
+        ApiInboxSection.replies: _count(data['reply']),
+        ApiInboxSection.mentions: _count(data['at']),
+        ApiInboxSection.likes: _count(data['like']),
+        ApiInboxSection.system: _count(data['sys_msg']),
+      });
 
   Future<ApiPage<ApiInboxEntry>> sessions({
     String? cursor,
     ApiRequestContext? context,
   }) async {
     const e = 'message_sessions';
+    if (api.hasGrpcIdentity || cursor?.startsWith('im:') == true) {
+      final page = await grpcSessions(api, cursor: cursor, context: context);
+      if (page != null) return page;
+    }
     if (cursor != null) _decimal(cursor, e);
     final data =
         await _get(_vc, '/session_svr/v1/session_svr/get_sessions', e, {
@@ -157,6 +199,26 @@ final class MessageClient {
     _decimal(mid, e);
     if (type != 1 && type != 2) throw ArgumentError('Invalid session type');
     if (cursor != null) _decimal(cursor, e, zero: true);
+    final active = api.boundedReadContext(context);
+    if (api.hasGrpcIdentity) {
+      final request = ProtoWriter()
+        ..integer(1, int.tryParse(mid) ?? _fail(e))
+        ..integer(2, type)
+        ..integer(5, 20)
+        ..string(7, '1');
+      if (cursor != null) {
+        request
+          ..integer(3, int.tryParse(cursor) ?? _fail(e))
+          ..integer(4, 0);
+      }
+      final reply = await api.requestGrpc(
+        '$_im/SyncFetchSessionMsgs',
+        e,
+        request,
+        context: active,
+      );
+      if (reply != null) return _grpcThreadPage(reply, e, cursor);
+    }
     final data =
         await _get(_vc, '/svr_sync/v1/svr_sync/fetch_session_msgs', e, {
           'talker_id': mid,
@@ -166,7 +228,7 @@ final class MessageClient {
           'build': '0',
           'mobi_app': 'web',
           'end_seqno': ?cursor,
-        }, context);
+        }, active);
     if (!data.containsKey('messages')) _fail(e);
     final emotes = _emotes(data);
     final messages = _list(
@@ -174,11 +236,56 @@ final class MessageClient {
       e,
       nullable: true,
     ).map((v) => _message(_map(v, e), e, emotes: emotes)).toList();
+    return _threadPage(messages, _yes(data['has_more']), cursor);
+  }
+
+  ApiPage<ApiPrivateMessage> _grpcThreadPage(
+    ProtoMessage reply,
+    String endpoint,
+    String? cursor,
+  ) {
+    try {
+      final emotes = _emotes([
+        for (final emote in reply.messages(5).take(100))
+          {
+            'text': emote.string(1),
+            'url': emote.string(2),
+            'gif_url': emote.string(4),
+          },
+      ]);
+      final messages = <ApiPrivateMessage>[];
+      for (final row in reply.messages(1)) {
+        if (messages.length >= 500 || !row.has(7) || !row.has(5)) {
+          _fail(endpoint);
+        }
+        // Msg.msg_key (11) can be zero or have the high bit set. The sequence
+        // identifies a row and advances pagination and read ACKs.
+        final fields = {
+          'sender_uid': row.integer(1),
+          'msg_type': row.integer(5),
+          'content': row.string(6),
+          'msg_seqno': row.integer(7),
+          'timestamp': row.integer(8),
+          'msg_status': row.integer(12),
+        };
+        messages.add(_message(fields, endpoint, emotes: emotes));
+      }
+      return _threadPage(messages, reply.integer(2) != 0, cursor);
+    } on FormatException {
+      _fail(endpoint);
+    }
+  }
+
+  ApiPage<ApiPrivateMessage> _threadPage(
+    List<ApiPrivateMessage> messages,
+    bool hasMore,
+    String? cursor,
+  ) {
     messages.sort(
       (a, b) => BigInt.parse(a.sequence).compareTo(BigInt.parse(b.sequence)),
     );
     final next = messages.isEmpty ? null : messages.first.sequence;
-    return _page(messages, _yes(data['has_more']), next, cursor);
+    return _page(messages, hasMore, next, cursor);
   }
 
   Future<ApiPage<ApiInboxEntry>> notifications(
@@ -195,15 +302,14 @@ final class MessageClient {
     };
     final e = 'message_$name';
     final query = <String, String>{
-      'platform': 'web',
+      if (section != ApiInboxSection.system) 'platform': 'web',
       'build': '0',
       'mobi_app': 'web',
+      'web_location': '333.40164',
     };
     if (section == ApiInboxSection.system) {
       query['page_size'] = '20';
-      if (cursor != null) {
-        throw ArgumentError('System notice pagination is unavailable');
-      }
+      if (cursor != null) query['cursor'] = _decimal(cursor, e);
     } else if (cursor != null) {
       final parts = cursor.split(':');
       if (parts.length != 2) throw ArgumentError('Invalid notification cursor');
@@ -215,7 +321,7 @@ final class MessageClient {
           ? 'message.bilibili.com'
           : 'api.bilibili.com',
       section == ApiInboxSection.system
-          ? '/x/sys-msg/query_user_notify'
+          ? '/x/sys-msg/query_notify_list'
           : '/x/msgfeed/$name',
       e,
       query,
@@ -235,21 +341,24 @@ final class MessageClient {
             nullable: true,
           ).map((value) {
             final row = _map(value, e);
+            final content = _payload(row['content'])['web'] ?? row['content'];
             return ApiInboxEntry(
               id: _decimal(row['id'], e),
               title: _text(row['title']).isEmpty ? '系统通知' : _text(row['title']),
-              text: _systemText(row['content']),
+              text: _systemText(content),
               time: _time(row['time_at']),
-              targetUrl:
-                  _targetUri(row['link']) ?? _markupTarget(row['content']),
+              targetUrl: _targetUri(row['link']) ?? _markupTarget(content),
               system: true,
               readCursor: row['cursor'] == null
                   ? null
                   : _decimal(row['cursor'], e),
             );
           }).toList();
-      // This endpoint exposes no usable cursor in the verified Web response.
-      return ApiPage(List.unmodifiable(entries), hasMore: false);
+      final next = entries.lastOrNull?.readCursor;
+      final advances =
+          next != null &&
+          (cursor == null || BigInt.parse(next) < BigInt.parse(cursor));
+      return _page(entries, entries.length >= 20 && advances, next, cursor);
     }
     final total = section == ApiInboxSection.likes
         ? _map(data['total'], e)
@@ -335,19 +444,55 @@ final class MessageClient {
     if (text.trim().isEmpty || text.runes.length > 1000) {
       throw ArgumentError('Invalid message');
     }
-    await api.submitMessageForm('/web_im/v1/web_im/send_msg', e, {
+    await _send(sender, receiver, e, 1, {'content': text}, context);
+  }
+
+  Future<void> _send(
+    String sender,
+    String receiver,
+    String endpoint,
+    int type,
+    Map<String, Object> payload,
+    ApiRequestContext? context,
+  ) async {
+    final active = api.boundedReadContext(context);
+    final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final content = jsonEncode(payload);
+    if (api.hasGrpcIdentity) {
+      final message = ProtoWriter()
+        ..integer(1, int.tryParse(sender) ?? _fail(endpoint))
+        ..integer(2, 1)
+        ..integer(3, int.tryParse(receiver) ?? _fail(endpoint))
+        ..integer(5, type)
+        ..string(6, content)
+        ..integer(8, timestamp)
+        ..integer(12, 0)
+        ..integer(16, 1);
+      final reply = await api.requestGrpc(
+        '$_im/SendMsg',
+        endpoint,
+        ProtoWriter()
+          ..message(1, message)
+          ..string(5, api.messageDeviceId),
+        context: active,
+        expectedMid: sender,
+      );
+      // Only a preflight miss can select Web. Never replay an attempted send.
+      if (reply != null) return;
+    }
+    await api.submitMessageForm('/web_im/v1/web_im/send_msg', endpoint, {
       'msg[sender_uid]': sender,
       'msg[receiver_id]': receiver,
       'msg[receiver_type]': '1',
-      'msg[msg_type]': '1',
+      'msg[msg_type]': '$type',
       'msg[msg_status]': '0',
-      'msg[content]': jsonEncode({'content': text}),
-      'msg[timestamp]': '${DateTime.now().millisecondsSinceEpoch ~/ 1000}',
+      'msg[content]': content,
+      'msg[timestamp]': '$timestamp',
       'msg[new_face_version]': '1',
       'from_firework': '0',
       'build': '0',
       'mobi_app': 'web',
-    }, context: context);
+    }, context: active);
   }
 
   Future<void> shareDynamic(
@@ -374,27 +519,15 @@ final class MessageClient {
       throw ArgumentError('Invalid dynamic share');
     }
     final caption = String.fromCharCodes(title.runes.take(1000));
-    await api.submitMessageForm('/web_im/v1/web_im/send_msg', endpoint, {
-      'msg[sender_uid]': sender,
-      'msg[receiver_id]': receiver,
-      'msg[receiver_type]': '1',
-      'msg[msg_type]': '7',
-      'msg[msg_status]': '0',
-      'msg[content]': jsonEncode({
-        'id': id,
-        'title': source == 6 ? '- 哔哩哔哩专栏' : caption,
-        'headline': source == 6 ? caption : '',
-        'source': source,
-        if (thumbnail != null) 'thumb': thumbnail.toString(),
-        'author': author,
-        'author_id': authorId,
-      }),
-      'msg[timestamp]': '${DateTime.now().millisecondsSinceEpoch ~/ 1000}',
-      'msg[new_face_version]': '1',
-      'from_firework': '0',
-      'build': '0',
-      'mobi_app': 'web',
-    }, context: context);
+    await _send(sender, receiver, endpoint, 7, {
+      'id': id,
+      'title': source == 6 ? '- 哔哩哔哩专栏' : caption,
+      'headline': source == 6 ? caption : '',
+      'source': source,
+      if (thumbnail != null) 'thumb': thumbnail.toString(),
+      'author': author,
+      'author_id': authorId,
+    }, context);
   }
 
   Future<List<ApiMessageEmotePackage>> emotes({
@@ -452,28 +585,16 @@ final class MessageClient {
         !{'image/jpeg', 'image/png', 'image/gif'}.contains(mimeType)) {
       throw ArgumentError('Invalid message picture');
     }
-    await api.submitMessageForm('/web_im/v1/web_im/send_msg', endpoint, {
-      'msg[sender_uid]': sender,
-      'msg[receiver_id]': receiver,
-      'msg[receiver_type]': '1',
-      'msg[msg_type]': '2',
-      'msg[msg_status]': '0',
-      'msg[content]': jsonEncode({
-        'url': picture.url.toString(),
-        'height': picture.height,
-        'width': picture.width,
-        'imageType': mimeType.substring('image/'.length) == 'jpeg'
-            ? 'jpg'
-            : mimeType.substring('image/'.length),
-        'original': 1,
-        'size': picture.sizeKiB,
-      }),
-      'msg[timestamp]': '${DateTime.now().millisecondsSinceEpoch ~/ 1000}',
-      'msg[new_face_version]': '1',
-      'from_firework': '0',
-      'build': '0',
-      'mobi_app': 'web',
-    }, context: context);
+    await _send(sender, receiver, endpoint, 2, {
+      'url': picture.url.toString(),
+      'height': picture.height,
+      'width': picture.width,
+      'imageType': mimeType.substring('image/'.length) == 'jpeg'
+          ? 'jpg'
+          : mimeType.substring('image/'.length),
+      'original': 1,
+      'size': picture.sizeKiB,
+    }, context);
   }
 
   Future<void> markRead(

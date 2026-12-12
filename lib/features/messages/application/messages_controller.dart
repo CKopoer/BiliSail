@@ -17,7 +17,7 @@ final unreadMessagesProvider =
     AsyncNotifierProvider.autoDispose<
       UnreadMessagesController,
       Map<InboxSection, int>
-    >(UnreadMessagesController.new);
+    >(UnreadMessagesController.new, retry: (_, _) => null);
 
 class UnreadMessagesController extends AsyncNotifier<Map<InboxSection, int>> {
   @override
@@ -125,7 +125,7 @@ class MessagesController extends Notifier<MessagesState> {
   int _generation = 0, _inboxVersion = 0, _threadVersion = 0;
   RequestCancellation? _inboxRead, _threadRead;
   final Set<RequestCancellation> _writes = {};
-  MessageListState<InboxEntry>? _systemReadAttempt;
+  BigInt? _systemReadCursor;
   MessageListState<PrivateMessage>? _threadReadAttempt;
   (String, int)? _inboxAccount;
   (String, int)? _threadAccount;
@@ -171,7 +171,7 @@ class MessagesController extends Notifier<MessagesState> {
     _emoteAccount = null;
     _emoteLookup.clear();
     ++_emoteVersion;
-    _systemReadAttempt = null;
+    _systemReadCursor = null;
     _threadReadAttempt = null;
     _inboxAccount = null;
     _threadAccount = null;
@@ -294,6 +294,9 @@ class MessagesController extends Notifier<MessagesState> {
     final scope = repository.accountScope,
         epoch = repository.sessionEpoch,
         section = state.section;
+    if (section == InboxSection.system && old.cursor == null) {
+      _systemReadCursor = null;
+    }
     _inboxRead?.cancel();
     final read = _inboxRead = RequestCancellation();
     final unreadBefore =
@@ -571,9 +574,6 @@ class MessagesController extends Notifier<MessagesState> {
         loading: thread.loading,
         error: thread.error,
       );
-      if (identical(_systemReadAttempt, inbox)) {
-        _systemReadAttempt = enrichedInbox;
-      }
       if (identical(_threadReadAttempt, thread)) {
         _threadReadAttempt = enrichedThread;
       }
@@ -713,7 +713,6 @@ class MessagesController extends Notifier<MessagesState> {
     if (state.section != InboxSection.system ||
         inbox.loading ||
         inbox.error != null ||
-        identical(inbox, _systemReadAttempt) ||
         state.sending ||
         state.markingRead ||
         _inboxAccount != (repository.accountScope, repository.sessionEpoch)) {
@@ -729,9 +728,11 @@ class MessagesController extends Notifier<MessagesState> {
       }
     }
     if (newest == null) return false;
-    // A failed/uncertain write may be tried again only after a new list load.
-    // Rebuilds and unread-count updates must not resubmit the same snapshot.
-    _systemReadAttempt = inbox;
+    // Older pages and emote enrichment replace the list object. Only a new
+    // first page can retry a failed or uncertain write for the same cursor.
+    final attempted = _systemReadCursor;
+    if (attempted != null && newest <= attempted) return false;
+    _systemReadCursor = newest;
     final generation = _generation,
         scope = repository.accountScope,
         epoch = repository.sessionEpoch;
@@ -807,9 +808,11 @@ class MessagesController extends Notifier<MessagesState> {
         time: entry.time,
         targetUrl: entry.targetUrl,
         sessionType: entry.sessionType,
+        folder: entry.folder,
         system: entry.system,
         unread: entry.unread,
         lastSequence: entry.lastSequence,
+        canClearSessionUnread: entry.canClearSessionUnread,
         readCursor: entry.readCursor,
         sourceText: entry.sourceText,
         sourceTitle: entry.sourceTitle,

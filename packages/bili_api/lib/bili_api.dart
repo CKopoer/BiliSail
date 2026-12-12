@@ -31,6 +31,8 @@ export 'src/cookies.dart';
 export 'src/models.dart';
 export 'src/models/home_models.dart';
 export 'src/transport.dart';
+export 'src/grpc/identity.dart' show ApiGrpcIdentity;
+export 'src/grpc/transport.dart' show ApiGrpcTransport;
 export 'src/wbi.dart' show WbiSigner;
 export 'src/clients/video_actions_client.dart';
 export 'src/clients/video_author_client.dart';

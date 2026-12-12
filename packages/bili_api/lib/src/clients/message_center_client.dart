@@ -1,14 +1,17 @@
 import 'dart:convert';
 
 import '../api_client.dart';
+import '../grpc/proto.dart';
 import '../models.dart';
 import '../models/message_center_models.dart';
 import '../models/message_models.dart';
+import 'grpc_sessions.dart';
 
 final class MessageCenterClient {
   const MessageCenterClient(this.api);
   final BiliApiClient api;
   static const _vc = 'api.vc.bilibili.com';
+  static const _im = '/bilibili.app.im.v1.im';
 
   Future<ApiMessageCenterSettings> settings({
     ApiRequestContext? context,
@@ -57,6 +60,30 @@ final class MessageCenterClient {
     ApiRequestContext? context,
   }) async {
     const endpoint = 'message_center_blocked_words';
+    if (api.hasGrpcIdentity) {
+      final reply = await api.requestGrpc(
+        '$_im/KeywordBlockingList',
+        endpoint,
+        ProtoWriter(),
+        context: context,
+      );
+      if (reply != null) {
+        try {
+          return ApiMessageBlockedWords(
+            List.unmodifiable({
+              for (final item in reply.messages(1).take(500))
+                if (item.string(1) case final word
+                    when word.isNotEmpty && word.length <= 400)
+                  word,
+            }),
+            limit: _limit(reply.integer(2), 200, 500),
+            wordLength: _limit(reply.integer(3), 20, 200),
+          );
+        } on FormatException {
+          _fail(endpoint);
+        }
+      }
+    }
     final data = await _get(
       _vc,
       '/x/im/link_setting/get_block_words',
@@ -87,9 +114,19 @@ final class MessageCenterClient {
     if (word.trim().isEmpty || word.runes.length > 200) {
       throw ArgumentError('Invalid blocked word');
     }
+    final endpoint = 'message_center_${add ? 'add' : 'remove'}_word';
+    if (api.hasGrpcIdentity) {
+      final reply = await api.requestGrpc(
+        add ? '$_im/KeywordBlockingAdd' : '$_im/KeywordBlockingDelete',
+        endpoint,
+        ProtoWriter()..string(1, word),
+        context: context,
+      );
+      if (reply != null) return;
+    }
     await api.submitMessageForm(
       '/x/im/link_setting/${add ? 'add' : 'del'}_block_word',
-      'message_center_${add ? 'add' : 'remove'}_word',
+      endpoint,
       {'content': word},
       context: context,
     );
@@ -184,12 +221,45 @@ final class MessageCenterClient {
     );
   }
 
+  Future<ApiPage<ApiInboxEntry>> foldedSessions(
+    ApiSessionFolder folder, {
+    String? cursor,
+    ApiRequestContext? context,
+  }) async {
+    final page = await grpcSessions(
+      api,
+      folder: folder,
+      cursor: cursor,
+      context: context,
+    );
+    if (page == null) {
+      throw const ApiFailure(
+        ApiFailureCategory.unavailable,
+        'message_center_assistants',
+      );
+    }
+    return page;
+  }
+
   Future<ApiPage<ApiInboxEntry>> assistantSessions({
     required bool fanGroups,
     String? cursor,
     ApiRequestContext? context,
   }) async {
     const endpoint = 'message_center_assistants';
+    if (fanGroups &&
+        (api.hasGrpcIdentity || cursor?.startsWith('im:') == true)) {
+      final page = await grpcSessions(
+        api,
+        folder: ApiSessionFolder.fanGroups,
+        cursor: cursor,
+        context: context,
+      );
+      if (page != null) return page;
+    } else if (!fanGroups && cursor == null && api.hasGrpcIdentity) {
+      final page = await grpcAssistants(api, context: context);
+      if (page != null) return page;
+    }
     if (cursor != null && !RegExp(r'^[0-9]+$').hasMatch(cursor)) {
       throw ArgumentError('Invalid session cursor');
     }

@@ -51,7 +51,8 @@ class MessageReadAllButton extends ConsumerWidget {
                               entry.sessionType == 1 &&
                               entry.userId != null &&
                               entry.unread > 0 &&
-                              entry.lastSequence != null,
+                              (entry.lastSequence != null ||
+                                  entry.canClearSessionUnread),
                         )
                         .toList(growable: false)
                   : <InboxEntry>[];
@@ -67,7 +68,9 @@ class MessageReadAllButton extends ConsumerWidget {
               if (!await _confirm(
                     context,
                     '将已加载的私信标为已读？',
-                    '将确认 ${entries.length} 个已加载会话的最后已知消息，尚未加载的新消息与其他消息分类不在此次范围内。',
+                    entries.any((entry) => entry.canClearSessionUnread)
+                        ? '将逐个清除 ${entries.length} 个已加载会话的未读标记。操作期间这些会话收到的新消息也可能被标为已读，其他会话不受影响。'
+                        : '将确认 ${entries.length} 个已加载会话的最后已知消息，尚未加载的新消息与其他消息分类不在此次范围内。',
                   ) ||
                   !context.mounted) {
                 return;
@@ -84,12 +87,17 @@ class MessageReadAllButton extends ConsumerWidget {
                 return;
               }
               final latest = ref.read(messagesControllerProvider);
-              final ids = entries.map((entry) => entry.id).toSet();
-              final current = latest.section == InboxSection.private
-                  ? latest.inbox.items
-                        .where((entry) => ids.contains(entry.id))
-                        .toList(growable: false)
-                  : <InboxEntry>[];
+              if (latest.section != InboxSection.private) return;
+              final unreadIds = {
+                for (final entry in latest.inbox.items)
+                  if (entry.unread > 0) entry.id,
+              };
+              // A refresh during confirmation must not widen a Web
+              // acknowledgement or switch it to a whole-session operation.
+              final current = entries
+                  .where((entry) => unreadIds.contains(entry.id))
+                  .toList();
+              if (current.isEmpty) return;
               final result = await ref
                   .read(messageCenterControllerProvider.notifier)
                   .markAllPrivateRead(current);
@@ -177,9 +185,13 @@ class MessageCenterMoreButton extends ConsumerWidget {
               onOpenUser,
             );
           case _CenterAction.up:
-            await _showAssistants(context, ref, MessageAssistantKind.up);
+            await showSessionFolder(context, ref, MessageAssistantKind.up);
           case _CenterAction.groups:
-            await _showAssistants(context, ref, MessageAssistantKind.fanGroups);
+            await showSessionFolder(
+              context,
+              ref,
+              MessageAssistantKind.fanGroups,
+            );
           case _CenterAction.refresh:
             await ref.read(messagesControllerProvider.notifier).refresh();
           case _CenterAction.clear:
@@ -643,7 +655,7 @@ class _People extends ConsumerWidget {
   }
 }
 
-Future<void> _showAssistants(
+Future<void> showSessionFolder(
   BuildContext context,
   WidgetRef ref,
   MessageAssistantKind kind,
@@ -657,7 +669,12 @@ Future<void> _showAssistants(
   );
   await _show(
     context,
-    kind == MessageAssistantKind.up ? 'UP 助手' : '粉丝团助手',
+    switch (kind) {
+      MessageAssistantKind.up => 'UP 助手',
+      MessageAssistantKind.fanGroups => '粉丝团助手',
+      MessageAssistantKind.unfollowed => '未关注人消息',
+      MessageAssistantKind.stranger => '陌生人消息',
+    },
     _Assistants(
       kind: kind,
       onOpenConversation: (entry) {
@@ -665,6 +682,10 @@ Future<void> _showAssistants(
         final current = ref.read(messageRepositoryProvider);
         if (!identical(current, repository) ||
             (current.accountScope, current.sessionEpoch) != account) {
+          return;
+        }
+        if (entry.folder case final folder?) {
+          unawaited(showSessionFolder(context, ref, folder));
           return;
         }
         // Dialogs are above the workspace page's ProviderScope. Resolve this
@@ -704,6 +725,9 @@ class _Assistants extends ConsumerWidget {
                         radius: 20,
                       ),
                       title: Text(entry.title),
+                      trailing: entry.folder == null
+                          ? null
+                          : const Icon(Icons.chevron_right_rounded),
                       subtitle: Text(
                         entry.text,
                         maxLines: 1,

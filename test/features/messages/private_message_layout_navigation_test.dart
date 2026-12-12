@@ -95,6 +95,48 @@ void main() {
     );
   }
 
+  for (final kind in [
+    MessageAssistantKind.unfollowed,
+    MessageAssistantKind.stranger,
+  ]) {
+    testWidgets(
+      'private folder $kind opens the actual talker, not the folder',
+      (tester) async {
+        final messages = ManagementMessageRepositoryFake()
+          ..entries = [
+            InboxEntry(
+              id: 'folder:${kind.name}',
+              title: '折叠的会话',
+              text: '摘要',
+              folder: kind,
+              system: true,
+              unread: 1,
+            ),
+          ];
+        final center = _AssistantRepository()
+          ..pending = Completer<MessagePage<InboxEntry>>()
+          ..pending!.complete(
+            const MessagePage([otherConversation], hasMore: false),
+          );
+        final page = await mount(tester, messages, width: 390, center: center);
+        await tester.tap(find.text('折叠的会话'));
+        await tester.pumpAndSettle();
+        expect(center.lastKind, kind);
+        expect(messages.lastThread, isNull);
+        expect(messages.marks, 0);
+        await tester.tap(
+          find.widgetWithText(ListTile, otherConversation.title),
+        );
+        await tester.pumpAndSettle();
+        final selected = page.read(messagesControllerProvider).selected;
+        expect(selected?.id, otherConversation.id);
+        expect(selected?.canSend, isTrue);
+        expect(messages.lastThread?.userId, otherConversation.userId);
+        expect(messages.sends + messages.marks, 0);
+      },
+    );
+  }
+
   for (final width in [390.0, 1280.0, 1800.0]) {
     testWidgets('chat avatars follow both viewport edges at $width', (
       tester,
@@ -290,10 +332,14 @@ class _AssistantRepository extends Fake implements MessageCenterRepository {
   @override
   int sessionEpoch = 1;
   Completer<MessagePage<InboxEntry>>? pending;
+  MessageAssistantKind? lastKind;
   @override
   Future<MessagePage<InboxEntry>> assistantSessions(
     MessageAssistantKind kind, {
     String? cursor,
     required RequestCancellation cancellation,
-  }) async => pending?.future ?? const MessagePage(_assistants, hasMore: false);
+  }) async {
+    lastKind = kind;
+    return pending?.future ?? const MessagePage(_assistants, hasMore: false);
+  }
 }

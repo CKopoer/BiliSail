@@ -12,6 +12,8 @@ enum InboxSection {
   final String label;
 }
 
+enum MessageAssistantKind { up, fanGroups, unfollowed, stranger }
+
 enum MessageContentKind {
   text,
   image,
@@ -76,9 +78,11 @@ final class InboxEntry {
     this.time,
     this.targetUrl,
     this.sessionType,
+    this.folder,
     this.system = false,
     this.unread = 0,
     this.lastSequence,
+    this.canClearSessionUnread = false,
     this.readCursor,
     this.sourceText = '',
     this.sourceTitle = '',
@@ -93,9 +97,11 @@ final class InboxEntry {
   final Uri? avatarUrl, targetUrl;
   final DateTime? time;
   final int? sessionType;
+  final MessageAssistantKind? folder;
   final bool system;
   final int unread;
   final String? lastSequence;
+  final bool canClearSessionUnread;
   final String? readCursor;
   final String sourceText, sourceTitle;
   final Uri? sourceImageUrl;
@@ -113,9 +119,11 @@ final class InboxEntry {
     time: time,
     targetUrl: targetUrl,
     sessionType: sessionType,
+    folder: folder,
     system: system,
     unread: unread,
     lastSequence: lastSequence,
+    canClearSessionUnread: canClearSessionUnread,
     readCursor: readCursor,
     sourceText: sourceText,
     sourceTitle: sourceTitle,

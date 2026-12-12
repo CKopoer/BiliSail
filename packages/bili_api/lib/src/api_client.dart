@@ -7,6 +7,10 @@ import 'dart:typed_data';
 
 import 'clients/recommendation_report_client.dart';
 import 'cookies.dart';
+import 'grpc/client.dart';
+import 'grpc/identity.dart';
+import 'grpc/proto.dart';
+import 'grpc/transport.dart';
 import 'decoding/pgc_season_decoder.dart';
 import 'decoding/web_channel_directory.dart';
 import 'models.dart';
@@ -44,6 +48,8 @@ abstract interface class ApiSessionProvider {
 final class BiliApiClient {
   BiliApiClient({
     ApiTransport? transport,
+    ApiGrpcTransport? grpcTransport,
+    ApiGrpcIdentity? Function()? grpcIdentity,
     ApiSessionProvider? sessionProvider,
     ApiCookieJar? cookieJar,
     this.onCookiesChanged,
@@ -61,7 +67,9 @@ final class BiliApiClient {
        cookieJar = cookieJar ?? ApiCookieJar(),
        _clock = clock ?? DateTime.now,
        _danmakuDecoder = danmakuDecoder ?? _decodeInIsolate,
-       _pgcSeasonDecoder = pgcSeasonDecoder ?? _decodePgcInIsolate;
+       _pgcSeasonDecoder = pgcSeasonDecoder ?? _decodePgcInIsolate {
+    _grpc = GrpcClient(grpcIdentity, grpcTransport, _clock, _riskControl);
+  }
 
   final ApiTransport _transport;
   late final recommendationReports = RecommendationReportClient(
@@ -77,6 +85,37 @@ final class BiliApiClient {
   final Future<Map<String, String>?> Function()? loadWebDevice;
   final Future<void> Function(Map<String, String>)? saveWebDevice;
   final _riskControl = ApiRiskControl();
+  late final GrpcClient _grpc;
+  bool get hasGrpcIdentity => _grpc.available;
+  String get messageDeviceId => _messageDeviceId;
+
+  Future<ProtoMessage?> requestGrpc(
+    String path,
+    String endpoint,
+    ProtoWriter request, {
+    ApiRequestContext? context,
+    String? expectedMid,
+  }) {
+    final active = boundedReadContext(context);
+    final epoch = _sessionProvider?.sessionEpoch;
+    return _grpc.request(
+      path,
+      endpoint,
+      request,
+      context: active,
+      expectedMid: expectedMid,
+      device: () => appDeviceInfo(context: active),
+      checkContext: () => _checkDecodeContext(
+        active,
+        epoch,
+        active.deadline!,
+        endpoint: endpoint,
+      ),
+      sessionId: _appSessionId,
+      traceId: '${_appRandomHex(16)}:${_appRandomHex(8)}:0:0',
+    );
+  }
+
   late final _webDevice = WebDeviceContext(
     transport: _transport,
     cookies: cookieJar,
@@ -265,6 +304,7 @@ final class BiliApiClient {
   }
 
   void close() {
+    _grpc.close();
     if (prepareWebRequests) _webDevice.close();
     _wbiInFlight?.cancellation.cancel();
     if (_ownsTransport && _transport is DioApiTransport) {
@@ -3553,6 +3593,11 @@ final class BiliApiClient {
         _ => ApiFailureCategory.unavailable,
       };
       throw ApiFailure(category, endpoint, businessCode: code);
+    }
+    // An explicit null ends the system notification list. A missing data
+    // field still indicates a malformed response.
+    if (endpoint == 'message_system' && root.containsKey('data')) {
+      return root['data'] ?? const <Object?>[];
     }
     return root['data'] ?? root['result'];
   }

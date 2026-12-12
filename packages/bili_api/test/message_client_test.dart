@@ -307,19 +307,69 @@ void main() {
     },
   );
   test(
-    'empty system response is a verified empty page, not an invented cursor',
+    'empty system response stops pagination and validates the cursor',
     () async {
       transport.handler = (_) => {};
       expect(
         (await client.notifications(ApiInboxSection.system)).items,
         isEmpty,
       );
-      await expectLater(
-        client.notifications(ApiInboxSection.system, cursor: '123'),
-        throwsArgumentError,
+      transport.handler = (_) => null;
+      final end = await client.notifications(
+        ApiInboxSection.system,
+        cursor: '123',
       );
+      expect(end.hasMore, isFalse);
+      expect(transport.uri?.queryParameters['cursor'], '123');
+      await expectLater(
+        client.notifications(ApiInboxSection.system, cursor: '1.5'),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(transport.gets, 2);
     },
   );
+  test('a missing system notification payload is a protocol error', () async {
+    transport.getResult = ApiHttpResponse(
+      200,
+      utf8.encode('{"code":0}'),
+      const {},
+    );
+    await expectLater(
+      client.notifications(ApiInboxSection.system),
+      throwsA(
+        isA<ApiFailure>().having(
+          (e) => e.category,
+          'category',
+          ApiFailureCategory.protocol,
+        ),
+      ),
+    );
+  });
+  test('system list uses the oldest exact cursor and Web markup', () async {
+    transport.handler = (uri) {
+      expect(uri.path, '/x/sys-msg/query_notify_list');
+      expect(uri.queryParameters['web_location'], '333.40164');
+      return List.generate(
+        20,
+        (i) => {
+          'id': i + 1,
+          'cursor': 1705288500000000020 - i,
+          'content': jsonEncode({'web': '<p>正文</p>', 'app': '详情'}),
+        },
+      );
+    };
+    final first = await client.notifications(ApiInboxSection.system);
+    expect(first.hasMore, isTrue);
+    expect(first.items.first.readCursor, '1705288500000000020');
+    expect(first.items.first.text, '正文');
+    expect(first.nextCursor, '1705288500000000001');
+    final next = await client.notifications(
+      ApiInboxSection.system,
+      cursor: first.nextCursor,
+    );
+    expect(transport.uri?.queryParameters['cursor'], first.nextCursor);
+    expect(next.hasMore, isFalse);
+  });
   test(
     'send preserves raw Unicode/form text and destination-scoped CSRF',
     () async {

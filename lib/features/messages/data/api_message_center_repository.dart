@@ -124,11 +124,20 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
     String? cursor,
     required RequestCancellation cancellation,
   }) => _run((context) async {
-    final result = await client.assistantSessions(
-      fanGroups: kind == MessageAssistantKind.fanGroups,
-      cursor: cursor,
-      context: context,
-    );
+    final result = switch (kind) {
+      MessageAssistantKind.up ||
+      MessageAssistantKind.fanGroups => await client.assistantSessions(
+        fanGroups: kind == MessageAssistantKind.fanGroups,
+        cursor: cursor,
+        context: context,
+      ),
+      MessageAssistantKind.unfollowed ||
+      MessageAssistantKind.stranger => await client.foldedSessions(
+        ApiSessionFolder.values.byName(kind.name),
+        cursor: cursor,
+        context: context,
+      ),
+    };
     return MessagePage(
       List.unmodifiable(
         result.items.map(
@@ -139,8 +148,17 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
             userId: UserId.tryParse(e.userMid),
             avatarUrl: e.avatarUrl,
             sessionType: e.sessionType,
-            system: true,
+            folder: switch (e.folder) {
+              final folder? => MessageAssistantKind.values.byName(folder.name),
+              null => null,
+            },
+            system: e.system,
+            time: e.time,
             unread: e.unread,
+            lastSequence: e.lastSequence,
+            canClearSessionUnread: e.canClearSessionUnread,
+            pinned: e.pinned,
+            muted: e.muted,
           ),
         ),
       ),
@@ -213,14 +231,15 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
   }) {
     if (entries.length > 500) throw ArgumentError('Too many conversations');
     final unique = {for (final entry in entries) entry.id: entry};
-    final targets = <({String mid, String sequence})>[];
+    final targets = <({String mid, String? sequence})>[];
     for (final entry in unique.values) {
       final mid = entry.userId, sequence = entry.lastSequence;
       if (entry.sessionType != 1 ||
           mid == null ||
           !mid.isValid ||
-          sequence == null ||
-          !RegExp(r'^[0-9]+$').hasMatch(sequence)) {
+          (sequence == null
+              ? !entry.canClearSessionUnread
+              : !RegExp(r'^[0-9]+$').hasMatch(sequence))) {
         throw ArgumentError('Invalid conversation acknowledgement');
       }
       targets.add((mid: mid.value, sequence: sequence));
@@ -229,8 +248,13 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
       var acknowledged = 0;
       for (final target in targets) {
         try {
-          await MessageClient(client.api)
-              .markRead(target.mid, 1, target.sequence, context: context);
+          if (target.sequence case final sequence?) {
+            await MessageClient(client.api)
+                .markRead(target.mid, 1, sequence, context: context);
+          } else {
+            await MessageManagementClient(client.api)
+                .clearPrivateUnread(target.mid, context: context);
+          }
           acknowledged++;
         } on ApiFailure catch (error) {
           if (error.category == ApiFailureCategory.cancelled) rethrow;
@@ -241,6 +265,9 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
             uncertain:
                 error.category == ApiFailureCategory.network ||
                 error.category == ApiFailureCategory.timeout ||
+                (target.sequence == null &&
+                    (error.category == ApiFailureCategory.protocol ||
+                        error.category == ApiFailureCategory.unavailable)) ||
                 (error.httpStatus ?? 0) >= 500,
           );
         }

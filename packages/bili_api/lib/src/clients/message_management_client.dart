@@ -1,9 +1,36 @@
 import '../api_client.dart';
+import '../grpc/proto.dart';
 import '../models.dart';
 
 final class MessageManagementClient {
   const MessageManagementClient(this.api);
   final BiliApiClient api;
+  static const _im = '/bilibili.app.im.v1.im';
+
+  ProtoWriter _privateId(String mid) {
+    final id = int.tryParse(mid, radix: 10);
+    if (id == null || id <= 0) throw ArgumentError('Invalid talker');
+    return ProtoWriter()..message(1, ProtoWriter()..integer(1, id));
+  }
+
+  /// Only for a confirmed, individually selected conversation. Omitting
+  /// page_type prevents a bulk acknowledgement of unloaded conversations.
+  Future<void> clearPrivateUnread(
+    String talkerMid, {
+    ApiRequestContext? context,
+  }) async {
+    _mid(talkerMid);
+    const endpoint = 'message_clear_private_unread';
+    final reply = await api.requestGrpc(
+      '$_im/ClearUnread',
+      endpoint,
+      ProtoWriter()..message(2, _privateId(talkerMid)),
+      context: context,
+    );
+    if (reply == null) {
+      throw const ApiFailure(ApiFailureCategory.authentication, endpoint);
+    }
+  }
 
   Future<void> setPinned(
     String talkerMid,
@@ -11,6 +38,15 @@ final class MessageManagementClient {
     ApiRequestContext? context,
   }) async {
     _mid(talkerMid);
+    if (api.hasGrpcIdentity) {
+      final reply = await api.requestGrpc(
+        pinned ? '$_im/PinSession' : '$_im/UnpinSession',
+        'message_set_pinned',
+        ProtoWriter()..message(1, _privateId(talkerMid)),
+        context: context,
+      );
+      if (reply != null) return;
+    }
     await api.submitMessageForm(
       '/session_svr/v1/session_svr/set_top',
       'message_set_pinned',

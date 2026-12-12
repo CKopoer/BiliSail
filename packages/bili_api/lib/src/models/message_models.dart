@@ -1,5 +1,7 @@
 enum ApiInboxSection { private, replies, mentions, likes, system }
 
+enum ApiSessionFolder { unfollowed, stranger, fanGroups }
+
 enum ApiMessageContentKind {
   text,
   image,
@@ -75,9 +77,11 @@ final class ApiInboxEntry {
     this.time,
     this.targetUrl,
     this.sessionType,
+    this.folder,
     this.system = false,
     this.unread = 0,
     this.lastSequence,
+    this.canClearSessionUnread = false,
     this.readCursor,
     this.sourceText = '',
     this.sourceTitle = '',
@@ -89,9 +93,11 @@ final class ApiInboxEntry {
   });
   final String id, title, text;
   final String? userMid, lastSequence, readCursor;
+  final bool canClearSessionUnread;
   final Uri? avatarUrl, targetUrl;
   final DateTime? time;
   final int? sessionType;
+  final ApiSessionFolder? folder;
   final bool system;
   final int unread;
   final String sourceText, sourceTitle;

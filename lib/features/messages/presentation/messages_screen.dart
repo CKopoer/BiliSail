@@ -710,7 +710,13 @@ class _InboxListState extends ConsumerState<_InboxList> {
                 return _ConversationRow(
                   entry: entry,
                   selected: entry.id == selected,
-                  onOpen: () => controller.selectConversation(entry),
+                  onOpen: () {
+                    if (entry.folder case final folder?) {
+                      showSessionFolder(context, ref, folder);
+                    } else {
+                      controller.selectConversation(entry);
+                    }
+                  },
                 );
               }
               return _NotificationRow(
@@ -1024,7 +1030,9 @@ class _ConversationRow extends ConsumerWidget {
               ),
             ],
           ),
-          trailing: !manageable
+          trailing: entry.folder != null
+              ? const Icon(Icons.chevron_right_rounded)
+              : !manageable
               ? null
               : PopupMenuButton<_ConversationAction>(
                   key: ValueKey('message-menu-${entry.id}'),
@@ -1241,11 +1249,7 @@ class _InboxFooterState extends ConsumerState<_InboxFooter> {
       error: error,
       hasMore: hasMore,
       onMore: ref.read(messagesControllerProvider.notifier).loadInbox,
-      endLabel: widget.section == InboxSection.system
-          ? '当前显示最近 20 条系统通知，更多请打开官方消息页'
-          : length >= 500
-          ? '已加载 500 条消息'
-          : '没有更多消息',
+      endLabel: length >= 500 ? '已加载 500 条消息' : '没有更多消息',
     );
   }
 }

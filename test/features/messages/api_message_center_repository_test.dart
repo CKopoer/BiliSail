@@ -10,8 +10,29 @@ import 'package:bilisail/features/messages/data/api_message_center_repository.da
 import 'package:bilisail/features/messages/domain/message_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-final class BatchTransport implements ApiTransport, ApiFormTransport {
+final class BatchTransport
+    implements ApiTransport, ApiFormTransport, ApiGrpcTransport {
   final List<(String, Map<String, String>)> requests = [];
+  final rpcTargets = <int>[];
+  bool appLogin = false;
+  @override
+  Future<ApiHttpResponse> postGrpc(
+    Uri uri, {
+    required Uint8List bytes,
+    required Map<String, String> headers,
+    required Duration timeout,
+    ApiCancellation? cancellation,
+  }) async {
+    expect(uri.path, '/bilibili.app.im.v1.im/ClearUnread');
+    // A single private session_id (2 -> 1 -> 1), no page-wide clear.
+    expect(bytes.sublist(5, bytes.length - 1), [18, 4, 10, 2, 8]);
+    rpcTargets.add(bytes.last);
+    return ApiHttpResponse(200, Uint8List(5), const {
+      'content-type': ['application/grpc'],
+      'grpc-status': ['0'],
+    });
+  }
+
   List<int> statuses = [200, 503, 200];
   void Function()? afterFirst;
   @override
@@ -68,6 +89,15 @@ void main() {
       MessageCenterClient(
         BiliApiClient(
           transport: transport,
+          grpcTransport: transport,
+          grpcIdentity: () => transport.appLogin
+              ? ApiGrpcIdentity(
+                  mid: '1',
+                  accessToken: 'app',
+                  buvid: 'XY1234567890123456',
+                  expiresAt: DateTime(2099),
+                )
+              : null,
           cookieJar: jar,
           sessionProvider: requests,
         ),
@@ -75,6 +105,36 @@ void main() {
       requests,
       accountScope: () => 'user:1',
     );
+  });
+  test('App read clears each confirmed private identity once and never replays on Web', () async {
+    final private = [
+      for (final entry in entries)
+        InboxEntry(
+          id: entry.id,
+          title: entry.title,
+          text: '',
+          sessionType: 1,
+          userId: entry.userId,
+          unread: 1,
+          canClearSessionUnread: true,
+        ),
+    ];
+    transport.appLogin = true;
+    final result = await repository.markAllPrivateRead([
+      private.first,
+      private.last,
+      private.first,
+    ], cancellation: RequestCancellation());
+    expect(result.acknowledged, 2);
+    expect(transport.rpcTargets, [2, 4]);
+    transport.appLogin = false;
+    final expired = await repository.markAllPrivateRead(
+      private,
+      cancellation: RequestCancellation(),
+    );
+    expect(expired.failed, 1);
+    expect(transport.rpcTargets, [2, 4]);
+    expect(transport.requests, isEmpty);
   });
   test('clear removes only confirmed bounded targets and stops on uncertain failure', () async {
     final result = await repository.clearConversations(

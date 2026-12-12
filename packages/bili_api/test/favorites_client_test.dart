@@ -37,12 +37,13 @@ final class _Transport implements ApiTransport {
   }
 }
 
-Map<String, Object?> _gallery() => {
+Map<String, Object?> _directory() => {
   'code': 0,
   'data': {
-    'default_folder': {
-      'folder_detail': {'id': _defaultId, 'title': '改名后的默认夹'},
-    },
+    'list': [
+      {'id': 12, 'mid': 7, 'attr': 22, 'title': '默认收藏夹'},
+      {'id': _defaultId, 'mid': 7, 'attr': 1, 'title': '改名后的默认夹'},
+    ],
   },
 };
 
@@ -52,7 +53,7 @@ void main() {
     () async {
       const keyword = '中文 +&%';
       final transport = _Transport((uri) {
-        if (uri.path.endsWith('/space/v2')) return _gallery();
+        if (uri.path.endsWith('/created/list-all')) return _directory();
         expect(uri.path, '/x/v3/fav/resource/list');
         expect(uri.queryParameters, containsPair('media_id', _defaultId));
         expect(uri.queryParameters, containsPair('keyword', keyword));
@@ -161,7 +162,10 @@ void main() {
   );
   test('default folder uses server ID and carries it through paging', () async {
     final transport = _Transport((uri) {
-      if (uri.path.endsWith('/space/v2')) return _gallery();
+      if (uri.path.endsWith('/created/list-all')) {
+        expect(uri.queryParameters, {'up_mid': '7'});
+        return _directory();
+      }
       expect(uri.path, '/x/v3/fav/resource/list');
       expect(uri.queryParameters['media_id'], _defaultId);
       return {
@@ -205,23 +209,28 @@ void main() {
   });
 
   test(
-    'created folders exclude the default ID and retain server pages',
+    'created folders use server flags without a separate gallery request',
     () async {
       final transport = _Transport((uri) {
-        if (uri.path.endsWith('/space/v2')) return _gallery();
         expect(uri.path, '/x/v3/fav/folder/created/list');
+        final first = uri.queryParameters['pn'] == '1';
+        expect(uri.queryParameters, {
+          'up_mid': '7',
+          'pn': first ? '1' : '2',
+          'ps': '20',
+        });
         return {
           'code': 0,
           'data': {
             'count': 21,
-            'has_more': uri.queryParameters['pn'] == '1',
+            'has_more': first,
             'list': [
-              {'id': _defaultId, 'title': '改名后的默认夹'},
+              if (first) {'id': _defaultId, 'title': '改名后的默认夹', 'attr': 1},
               {
-                'id': 42,
+                'id': first ? 42 : 43,
                 'title': '默认收藏夹',
                 'media_count': 2,
-                'attr': 6,
+                'attr': first ? 7 : 6,
                 'ctime': 1617724800,
               },
             ],
@@ -243,6 +252,7 @@ void main() {
         1617724800000,
       );
       expect(first.hasMore, isTrue);
+      expect(first.nextCursor, _defaultId);
       final next = await client.load(
         channel: 'favorites',
         section: '我创建的收藏夹',
@@ -251,15 +261,178 @@ void main() {
         cursor: first.nextCursor,
       );
       expect(next.hasMore, isFalse);
-      expect(transport.requests.length, 3);
+      expect(next.items.single.id, '43');
+      expect(next.items.single.isPrivate, isFalse);
+      expect(transport.requests.length, 2);
+    },
+  );
+
+  test(
+    'missing flags resolve the default by ID only once across pages',
+    () async {
+      final transport = _Transport((uri) {
+        if (uri.path.endsWith('/created/list-all')) return _directory();
+        return {
+          'code': 0,
+          'data': {
+            'has_more': uri.queryParameters['pn'] == '1',
+            'list': [
+              {'id': _defaultId, 'title': '已改名'},
+              {'id': 42, 'title': '默认收藏夹'},
+            ],
+          },
+        };
+      });
+      final client = HomeClient(BiliApiClient(transport: transport));
+      Future<ApiPage<ApiHomeEntry>> load(int page, [String? cursor]) =>
+          client.load(
+            channel: 'favorites',
+            section: '我创建的收藏夹',
+            page: page,
+            mid: '7',
+            cursor: cursor,
+          );
+      final first = await load(1);
+      expect(first.items.single.id, '42');
+      expect(first.items.single.isPrivate, isNull);
+      expect((await load(2, first.nextCursor)).items.single.id, '42');
+      expect(transport.requests.map((uri) => uri.path), [
+        '/x/v3/fav/folder/created/list',
+        '/x/v3/fav/folder/created/list-all',
+        '/x/v3/fav/folder/created/list',
+      ]);
+    },
+  );
+
+  test('only a successful directory without a marker needs space/v2', () async {
+    final transport = _Transport(
+      (uri) => switch (uri.path) {
+        '/x/v3/fav/folder/created/list-all' => {
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 9, 'attr': 22},
+            ],
+          },
+        },
+        '/x/v3/fav/folder/space/v2' => {
+          'code': 0,
+          'data': {
+            'default_folder': {
+              'folder_detail': {'id': _defaultId},
+            },
+          },
+        },
+        '/x/v3/fav/resource/list' => {
+          'code': 0,
+          'data': {
+            'medias': [_video],
+            'has_more': false,
+          },
+        },
+        _ => throw StateError('unexpected path'),
+      },
+    );
+    final page = await HomeClient(
+      BiliApiClient(transport: transport),
+    ).load(channel: 'favorites', section: '默认收藏夹', page: 1, mid: '7');
+    expect(page.nextCursor, _defaultId);
+    expect(transport.requests, hasLength(3));
+    expect(transport.requests.last.queryParameters['media_id'], _defaultId);
+  });
+
+  test(
+    'refuses an incorrect owner or rate-limited directory without another read',
+    () async {
+      for (final response in [
+        {'code': -352},
+        {
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 123, 'mid': 8, 'attr': 0},
+            ],
+          },
+        },
+      ]) {
+        final transport = _Transport((_) => response);
+        await expectLater(
+          HomeClient(
+            BiliApiClient(transport: transport),
+          ).load(channel: 'favorites', section: '默认收藏夹', page: 1, mid: '7'),
+          throwsA(isA<ApiFailure>()),
+        );
+        expect(
+          transport.requests.single.path,
+          '/x/v3/fav/folder/created/list-all',
+        );
+      }
+    },
+  );
+
+  test('ambiguous default folder markers fail closed', () async {
+    final transport = _Transport(
+      (uri) => {
+        'code': 0,
+        'data': {
+          'has_more': false,
+          'list': [
+            {'id': 42, 'title': 'A', 'attr': 0},
+            {'id': 43, 'title': 'B', 'attr': 1},
+          ],
+        },
+      },
+    );
+    final client = HomeClient(BiliApiClient(transport: transport));
+    await expectLater(
+      client.load(channel: 'favorites', section: '我创建的收藏夹', page: 1, mid: '7'),
+      throwsA(
+        isA<ApiFailure>().having(
+          (e) => e.category,
+          'category',
+          ApiFailureCategory.protocol,
+        ),
+      ),
+    );
+    expect(transport.requests, hasLength(1));
+  });
+
+  test(
+    'risk controls stop created folder reads without any fallback',
+    () async {
+      final transport = _Transport((uri) => {'code': -352});
+      final client = HomeClient(BiliApiClient(transport: transport));
+      await expectLater(
+        client.load(
+          channel: 'favorites',
+          section: '我创建的收藏夹',
+          page: 1,
+          mid: '7',
+        ),
+        throwsA(
+          isA<ApiFailure>().having(
+            (e) => e.category,
+            'category',
+            ApiFailureCategory.rateLimited,
+          ),
+        ),
+      );
+      expect(transport.requests.single.path, '/x/v3/fav/folder/created/list');
     },
   );
 
   test(
     'subscriptions distinguish collections from folders with equal IDs',
     () async {
+      var nextPage = 1;
       final transport = _Transport((uri) {
         if (uri.path.endsWith('/collected/list')) {
+          expect(uri.queryParameters, {
+            'up_mid': '7',
+            'ps': '20',
+            'pn': '1',
+            'platform': 'web',
+          });
           return {
             'code': 0,
             'data': {
@@ -280,9 +453,11 @@ void main() {
           };
         }
         expect(uri.path, '/x/space/fav/season/list');
-        expect(uri.queryParameters['season_id'], '42');
-        expect(uri.queryParameters['mid'], '7');
-        expect(uri.queryParameters.containsKey('media_id'), isFalse);
+        expect(uri.queryParameters, {
+          'season_id': '42',
+          'pn': '${nextPage++}',
+          'ps': '20',
+        });
         return {
           'code': 0,
           'data': {
@@ -445,7 +620,7 @@ void main() {
     final cancellation = ApiCancellation();
     final transport = _Transport((_) {
       cancellation.cancel();
-      return _gallery();
+      return _directory();
     });
     await expectLater(
       HomeClient(BiliApiClient(transport: transport)).load(

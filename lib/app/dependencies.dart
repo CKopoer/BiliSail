@@ -286,14 +286,28 @@ class AppDependencies {
     final webDevice = WebDeviceStore(
       SystemCredentialStore(keyPrefix: 'bilisail.web_device.v1'),
     );
+    late final SessionRepository session;
     final api = BiliApiClient(
+      grpcIdentity: () {
+        final app = session.appCredentials;
+        if (app == null ||
+            app.invalid ||
+            session.accountScope != 'user:${app.mid}') {
+          return null;
+        }
+        return ApiGrpcIdentity(
+          mid: app.mid,
+          accessToken: app.accessToken,
+          buvid: app.buvid,
+          expiresAt: app.expiresAt,
+        );
+      },
       loadAppDevice: const AppRequestDevice().load,
       sessionProvider: requests,
       prepareWebRequests: true,
       loadWebDevice: webDevice.load,
       saveWebDevice: webDevice.save,
     );
-    late final SessionRepository session;
     late final AppDependencies dependencies;
     final library = SqliteLibraryRepository(
       database,

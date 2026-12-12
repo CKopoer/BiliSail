@@ -10,7 +10,7 @@ const _info = <String, Object?>{
   'upper': {'mid': '7'},
   'title': '音乐',
   'intro': '保留原简介 & + %',
-  'attr': 6,
+  'attr': 7,
 };
 
 ApiHttpResponse _response(Object? data, {int status = 200, int code = 0}) =>
@@ -52,12 +52,11 @@ void main() {
       expect(result.title, '音乐');
       expect(result.intro, _info['intro']);
       expect(result.isPrivate, true);
-      expect(transport.uri?.queryParameters, {
-        'media_id': _id,
-        'pn': '1',
-        'ps': '1',
-        'platform': 'web',
-      });
+      expect(transport.uri?.host, 'api.bilibili.com');
+      expect(transport.uri?.path, '/x/v3/fav/folder/info');
+      expect(transport.uri?.queryParameters, {'media_id': _id});
+      expect(transport.headers['Cookie'], contains('SESSDATA=fixture'));
+      expect(transport.headers, isNot(contains('authorization')));
     },
   );
   for (final field in ['id', 'intro', 'attr', 'upper']) {
@@ -79,6 +78,17 @@ void main() {
   test('response must belong to requested folder', () async {
     transport.info = {..._info, 'id': '5'};
     await expectLater(client.load(_id), throwsA(isA<ApiFailure>()));
+  });
+  test('a public custom folder can identify the owner by mid', () async {
+    transport.info = {..._info, 'mid': 7, 'attr': 6}..remove('upper');
+    final info = await client.load(_id);
+    expect(info.ownerMid, '7');
+    expect(info.isPrivate, isFalse);
+  });
+  test('conflicting owner IDs cannot authorize a mutation', () async {
+    transport.info = {..._info, 'mid': 8};
+    await expectLater(client.load(_id), throwsA(isA<ApiFailure>()));
+    expect(transport.posts, 0);
   });
   test(
     'form retains raw text and CSRF and uses correct privacy values',
@@ -148,6 +158,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
   Map<String, Object?> info = _info;
   ApiHttpResponse result = _response(null);
   Uri? uri;
+  Map<String, String> headers = {};
   Map<String, String> fields = {};
   int posts = 0;
   @override
@@ -158,7 +169,8 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     this.uri = uri;
-    return _response({'info': info, 'medias': null});
+    this.headers = headers;
+    return _response(info);
   }
 
   @override

@@ -2,6 +2,8 @@ import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
 import 'message_repository.dart';
 
+export 'message_repository.dart' show MessageAssistantKind;
+
 enum MessageSetting {
   notification('消息提醒', {1: '开启', 3: '关闭'}),
   receiveUnfollowed('接收未关注人消息', {1: '开启', 0: '关闭'}),
@@ -33,8 +35,6 @@ final class ChatMessageSettings {
 }
 
 enum MessagePeopleKind { fans, contacts, blocked }
-
-enum MessageAssistantKind { up, fanGroups }
 
 final class MarkPrivateReadResult {
   const MarkPrivateReadResult({

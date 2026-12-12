@@ -307,6 +307,48 @@ void main() {
   );
 
   testWidgets(
+    'App batch confirms the original chats and skips folder entries',
+    (tester) async {
+      final center = _CenterFake();
+      final appChat = InboxEntry(
+        id: conversation.id,
+        title: conversation.title,
+        text: '',
+        userId: conversation.userId,
+        sessionType: 1,
+        unread: 1,
+        canClearSessionUnread: true,
+      );
+      final messages = _RichMessages()
+        ..entries = [
+          appChat,
+          const InboxEntry(
+            id: 'folder:stranger',
+            title: '陌生人消息',
+            text: '',
+            system: true,
+            folder: MessageAssistantKind.stranger,
+            unread: 2,
+          ),
+        ];
+      final page = await mount(tester, messages, center);
+      await tester.tap(findMaterialTooltip('已加载私信一键已读'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 个已加载会话'), findsOneWidget);
+      expect(find.textContaining('新消息也可能被标为已读'), findsOneWidget);
+      expect(center.acknowledgements, isEmpty);
+      messages.entries = [conversation];
+      await page
+          .read(messagesControllerProvider.notifier)
+          .loadInbox(refresh: true);
+      await tester.tap(find.widgetWithText(FilledButton, '确认'));
+      await tester.pumpAndSettle();
+      expect(center.acknowledgements.single.canClearSessionUnread, isTrue);
+      expect(center.acknowledgements.single.id, conversation.id);
+    },
+  );
+
+  testWidgets(
     'chat uses one narrow header and settings continue working after pinning',
     (tester) async {
       final center = _CenterFake();

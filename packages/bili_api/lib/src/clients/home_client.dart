@@ -175,10 +175,8 @@ final class HomeClient {
         _validateId(id);
         final data = await get('/x/space/fav/season/list', {
           'season_id': id,
-          'mid': ?mid,
           'pn': '$page',
           'ps': '20',
-          'platform': 'web',
         });
         return _favoritePage(data, page);
       }
@@ -192,34 +190,60 @@ final class HomeClient {
       if (section == '我的追番' || section == '我的追剧') {
         return _follow(mid, section == '我的追剧', page, context);
       }
+
+      Future<String> resolveDefaultId() async {
+        // The compact directory exposes flags even when the default folder
+        // has been renamed or sorted off the first page of the full list.
+        final directory = await get('/x/v3/fav/folder/created/list-all', {
+          'up_mid': mid,
+        });
+        final rows = _list(
+          directory['list'],
+          nullable: directory['count'] == 0,
+        );
+        if (rows.length > 1000) {
+          throw const ApiFailure(ApiFailureCategory.protocol, 'home_favorites');
+        }
+        final marker = _defaultMarker(rows.map(_map), mid);
+        if (marker.id case final id?) return id;
+        // Compatibility with older directory responses. A rejected request
+        // is terminal and never causes a switch to another endpoint.
+        final gallery = await get('/x/v3/fav/folder/space/v2', {'up_mid': mid});
+        final folder = _map(gallery['default_folder']);
+        final detail =
+            _optionalMap(folder['folder_detail']) ?? _map(folder['info']);
+        return _favoriteId(detail['id']);
+      }
+
       final subscribed = section == '我的收藏与订阅';
-      String? defaultId;
-      if (!subscribed) {
-        // The server identifies the default folder; titles/order can change.
-        defaultId = cursor;
-        if (defaultId == null) {
-          final gallery = await get('/x/v3/fav/folder/space/v2', {
-            'up_mid': mid,
-          });
-          final folder = _map(gallery['default_folder']);
-          defaultId = _favoriteId(
-            (_optionalMap(folder['folder_detail']) ??
-                _map(folder['info']))['id'],
-          );
-        }
-        _validateId(defaultId);
-        if (section == '默认收藏夹') {
-          return loadFolder(defaultId, nextCursor: defaultId);
-        }
+      String? defaultId = subscribed ? null : cursor;
+      if (defaultId != null) _validateId(defaultId);
+      if (section == '默认收藏夹') {
+        defaultId ??= await resolveDefaultId();
+        return loadFolder(defaultId, nextCursor: defaultId);
       }
       final data = await get(
         subscribed
             ? '/x/v3/fav/folder/collected/list'
             : '/x/v3/fav/folder/created/list',
-        {'up_mid': mid, 'pn': '$page', 'ps': '20', 'platform': 'web'},
+        {
+          'up_mid': mid,
+          'pn': '$page',
+          'ps': '20',
+          if (subscribed) 'platform': 'web',
+        },
       );
-      final items = _list(data['list'], nullable: data['count'] == 0)
-          .where((item) => _id(_map(item)['id']) != defaultId)
+      final folders = _list(
+        data['list'],
+        nullable: data['count'] == 0,
+      ).map(_map);
+      if (!subscribed) {
+        final marker = _defaultMarker(folders, mid, knownId: defaultId);
+        defaultId = marker.id;
+        if (marker.incomplete) defaultId ??= await resolveDefaultId();
+      }
+      final items = folders
+          .where((item) => _id(item['id']) != defaultId)
           .map(_favoriteFolder);
       return ApiPage(
         List.unmodifiable(items),
@@ -552,8 +576,29 @@ final class HomeClient {
     throw const ApiFailure(ApiFailureCategory.protocol, 'home_favorites');
   }
 
-  static ApiHomeEntry _favoriteFolder(Object? item) {
-    final m = _map(item);
+  static ({String? id, bool incomplete}) _defaultMarker(
+    Iterable<Map<String, Object?>> folders,
+    String owner, {
+    String? knownId,
+  }) {
+    var incomplete = false;
+    for (final folder in folders) {
+      final attr = _number(folder['attr']);
+      if (attr == null || attr < 0) {
+        incomplete = true;
+      } else if ((attr & 2) == 0) {
+        final id = _favoriteId(folder['id']);
+        if ((knownId != null && knownId != id) ||
+            (folder['mid'] != null && _favoriteId(folder['mid']) != owner)) {
+          throw const ApiFailure(ApiFailureCategory.protocol, 'home_favorites');
+        }
+        knownId = id;
+      }
+    }
+    return (id: knownId, incomplete: incomplete);
+  }
+
+  static ApiHomeEntry _favoriteFolder(Map<String, Object?> m) {
     final collection = _number(m['type']) == 21;
     final id = _favoriteId(m['id']);
     final attr = _number(m['attr']);
@@ -564,7 +609,9 @@ final class HomeClient {
       coverUrl: _uri(m['cover']),
       contentCount: _number(m['media_count']),
       viewCount: _number(m['view_count']),
-      isPrivate: attr == null ? null : (attr & 2) != 0,
+      isPrivate: attr == null || attr < 0
+          ? null
+          : isPrivateFavoriteFolder(attr),
       createdAt: _date(m['ctime']),
       authorName: _text(_optionalMap(m['upper'])?['name']) ?? '',
     );

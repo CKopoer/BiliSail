@@ -10,6 +10,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [消息 gRPC 与收藏夹读取](validation/grpc-messages-and-favorites.md) | 私信与未读数按账号选择协议，系统通知分页，收藏夹与视频互动状态读取，风控和验证范围 |
 | [Android TV 全功能实施方案](android-tv/README.md) | 实施中。电视遥控器交互、现有 Android 功能覆盖、双架构 APK、开发顺序和逐项验收表 |
 | [精选视频流接入提案](ui-redesign/featured-video-feed-2026-11-28.md) | Windows 精选与移动 Story 请求、游客抽样、宽窄屏样式稿及播放手势设计 |
 | [互动视频](validation/interactive-video.md) | 剧情节点与片尾选项、同 CID 分支、公开只读验证 |
