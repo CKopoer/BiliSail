@@ -76,7 +76,7 @@ final _season = PgcSeason(
 
 void main() {
   testWidgets(
-    'TV PGC details retain the player until a different episode is activated',
+    'TV PGC details skip static text and reach episodes before related seasons',
     (tester) async {
       tester.view.physicalSize = const Size(960, 540);
       tester.view.devicePixelRatio = 1;
@@ -99,6 +99,9 @@ void main() {
               home: Scaffold(
                 body: PgcScreen(
                   seasonId: 's1',
+                  commentsBuilder: (_, _, _) => const SizedBox(),
+                  onOpenSeason: (_) =>
+                      fail('Focusing episodes must not open a related season'),
                   autoCollapseSidebar: true,
                   onEpisodeChanged: (episode) =>
                       selections.add(episode.episodeId),
@@ -117,14 +120,32 @@ void main() {
       details.value = true;
       await tester.pumpAndSettle();
       expect(tester.element(find.text('画面 e1')), same(player));
-      expect(selections, isEmpty);
-      final episode = find.byKey(const ValueKey('pgc-episode-e2'));
-      await tester.ensureVisible(episode);
-      final title = find
-          .descendant(of: episode, matching: find.byType(Text))
-          .first;
-      Focus.of(tester.element(title)).requestFocus();
-      await tester.pumpAndSettle();
+      Future<void> move(LogicalKeyboardKey key, String label) async {
+        await pressRemote(tester, key);
+        expect(
+          Focus.of(tester.element(find.text(label))).hasFocus,
+          isTrue,
+          reason: 'Expected focus on $label after ${key.keyLabel}',
+        );
+      }
+
+      const down = LogicalKeyboardKey.arrowDown;
+      const up = LogicalKeyboardKey.arrowUp;
+      await move(down, '简介');
+      await move(down, '正片');
+      await move(down, _season.episodes.first.displayTitle);
+      await move(up, '正片');
+      await pressRemote(tester, up); // Episode view toggle.
+      await move(up, '展开');
+      await move(up, '追番');
+      await move(down, '展开');
+      await pressRemote(tester);
+      expect(find.text('收起'), findsOneWidget);
+      await pressRemote(tester, down); // Episode view toggle.
+      await move(down, '正片');
+      await move(down, _season.episodes.first.displayTitle);
+      await move(down, _season.episodes[1].displayTitle);
+      expect(tester.element(find.text('画面 e1')), same(player));
       expect(selections, isEmpty);
       await pressRemote(tester);
       expect(selections, ['e2']);

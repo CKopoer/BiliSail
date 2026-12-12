@@ -32,6 +32,10 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
 
   final ScrollController _scroll = ScrollController();
   final ScrollController _groupScroll = ScrollController();
+  final _episodeScope = FocusScopeNode(
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
   late String _group;
   bool _descending = false;
   bool _grid = false;
@@ -57,6 +61,7 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
 
   @override
   void dispose() {
+    _episodeScope.dispose();
     _scroll.dispose();
     _groupScroll.dispose();
     _groupHovered.dispose();
@@ -116,7 +121,7 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
         episodes[_descending ? episodes.length - 1 - index : index];
     _queueScroll(selectedIndex, listRowHeight, gridRowHeight);
     final currentIndex = widget.season.episodePosition(widget.selected?.id);
-    return DecoratedBox(
+    final panel = DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(6),
@@ -257,6 +262,11 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
         ),
       ),
     );
+    // Directional traversal prefers the current scrollable. Let the section
+    // buttons reach the inner list before looking for related seasons below.
+    return television
+        ? FocusScope(node: _episodeScope, skipTraversal: true, child: panel)
+        : panel;
   }
 
   Widget _tile(BuildContext context, PgcEpisode episode, {required bool grid}) {

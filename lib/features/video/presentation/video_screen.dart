@@ -479,6 +479,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
               toggleDescription: transitioning ? null : () => selectTab(0),
               toggleComments: transitioning ? null : () => selectTab(1),
               child: Focus(
+                // The full page overlaps every control in the TV sidebar.
+                canRequestFocus: tv == null,
                 child: Builder(
                   builder: (context) {
                     final playerContent = _player(video, activePart);

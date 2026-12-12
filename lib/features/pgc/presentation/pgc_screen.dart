@@ -35,6 +35,7 @@ import '../../../shared/ui/playback_page_layout.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/playback_info_tabs.dart';
+import '../../../shared/ui/playback_selection_area.dart';
 import '../../../shared/ui/comment_detail_builder.dart';
 import '../../../domain/course_address.dart';
 import '../../../shared/ui/state_view.dart';
@@ -669,7 +670,7 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: SelectionArea(
+                child: PlaybackSelectionArea(
                   child: Text(
                     season.title,
                     style: text.titleMedium?.copyWith(
@@ -931,7 +932,7 @@ final class _PgcDescription extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
-        SelectionArea(
+        PlaybackSelectionArea(
           child: Text(
             text,
             maxLines: expanded ? null : 2,

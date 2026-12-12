@@ -7,6 +7,7 @@ import '../../../domain/user.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/playback_disclosure.dart';
+import '../../../shared/ui/playback_selection_area.dart';
 import '../../../shared/ui/video_card.dart';
 import '../../../shared/ui/width_layout_builder.dart';
 import 'video_access_notice.dart';
@@ -81,7 +82,7 @@ final class VideoIntroduction extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: SelectionArea(
+                child: PlaybackSelectionArea(
                   child: Text(
                     video.summary.title,
                     maxLines: below && !expanded ? 2 : null,
@@ -172,7 +173,7 @@ final class VideoIntroduction extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: _descriptionTopGap),
-                  SelectionArea(
+                  PlaybackSelectionArea(
                     child: Text(
                       video.summary.id.value,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -181,7 +182,7 @@ final class VideoIntroduction extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  SelectionArea(
+                  PlaybackSelectionArea(
                     child: Text(
                       video.description.isEmpty
                           ? 'UP 主还没有填写简介'

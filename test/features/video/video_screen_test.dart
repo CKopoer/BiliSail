@@ -112,10 +112,22 @@ void main() {
       expect(details.value, isFalse);
       details.value = true;
       await tester.pumpAndSettle();
-      Focus.of(tester.element(find.text('展开').first)).requestFocus();
-      await tester.pumpAndSettle();
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      expect(Focus.of(tester.element(find.text('简介'))).hasFocus, isTrue);
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      expect(
+        Focus.of(tester.element(find.text('视频选集 · 2 P'))).hasFocus,
+        isTrue,
+      );
+      await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+      expect(Focus.of(tester.element(find.text('展开').first)).hasFocus, isTrue);
       await pressRemote(tester);
       expect(find.text('测试简介'), findsOneWidget);
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      expect(
+        Focus.of(tester.element(find.text('视频选集 · 2 P'))).hasFocus,
+        isTrue,
+      );
       expect(back.goBack(), isTrue);
       await tester.pumpAndSettle();
       expect(find.text('测试简介'), findsNothing);
