@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/presentation/workspace_activity.dart';
 
@@ -32,6 +33,7 @@ class ScrollHeaderLayout extends StatefulWidget {
     required this.enabled,
     required this.header,
     this.pinnedHeader,
+    this.remoteTab,
     required this.child,
   });
 
@@ -41,12 +43,25 @@ class ScrollHeaderLayout extends StatefulWidget {
   final Widget? pinnedHeader;
   final Widget child;
 
+  /// The selected remote-control tab below this header, when present.
+  final Enum? remoteTab;
+
+  static FocusNode? tabFocus(BuildContext context, Enum tab) {
+    final layout = context.findAncestorStateOfType<_ScrollHeaderLayoutState>();
+    if (layout == null || layout.widget.remoteTab == null) return null;
+    return layout._tabs.putIfAbsent(
+      tab,
+      () => FocusNode(debugLabel: 'header tab ${tab.name}'),
+    );
+  }
+
   @override
   State<ScrollHeaderLayout> createState() => _ScrollHeaderLayoutState();
 }
 
 class _ScrollHeaderLayoutState extends State<ScrollHeaderLayout> {
   final _headerFocus = FocusScopeNode(debugLabel: 'scrolling header');
+  final _tabs = <Enum, FocusNode>{};
   final _nestedKey = GlobalKey<NestedScrollViewState>();
   bool _active = true;
 
@@ -87,8 +102,63 @@ class _ScrollHeaderLayoutState extends State<ScrollHeaderLayout> {
     return false;
   }
 
+  KeyEventResult _moveBetweenHeaderAndTabs(FocusNode node, KeyEvent event) {
+    if (!_active ||
+        event is KeyUpEvent ||
+        event.synthesized ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+        _headerFocus.hasFocus) {
+      // Let the header scope handle its own rows first. At its lower edge
+      // the nearest control by geometry can be a destructive toolbar action.
+      final current = FocusManager.instance.primaryFocus;
+      if (current != null &&
+          current is! FocusScopeNode &&
+          current.focusInDirection(TraversalDirection.down)) {
+        return KeyEventResult.handled;
+      }
+      final tab = _tabs[widget.remoteTab];
+      if (tab != null && tab.context != null && tab.canRequestFocus) {
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+          tab,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+        return KeyEventResult.handled;
+      }
+    } else if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+        _tabs.values.any((tab) => tab.hasPrimaryFocus)) {
+      final previous = _headerFocus.focusedChild;
+      final target = previous != null && previous.canRequestFocus
+          ? previous
+          : _headerFocus.traversalDescendants
+                .where((n) => n is! FocusScopeNode)
+                .firstOrNull;
+      if (target != null) {
+        final outer = _nestedKey.currentState?.outerController;
+        if (widget.enabled &&
+            outer != null &&
+            outer.hasClients &&
+            outer.offset > 0) {
+          outer.jumpTo(0);
+        }
+        target.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   void dispose() {
+    for (final tab in _tabs.values) {
+      tab.dispose();
+    }
     _headerFocus.dispose();
     super.dispose();
   }
@@ -96,7 +166,7 @@ class _ScrollHeaderLayoutState extends State<ScrollHeaderLayout> {
   @override
   Widget build(BuildContext context) {
     final header = FocusScope(node: _headerFocus, child: widget.header);
-    return NotificationListener<ScrollNotification>(
+    final layout = NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: IgnorePointer(
         ignoring: !_active,
@@ -134,6 +204,12 @@ class _ScrollHeaderLayoutState extends State<ScrollHeaderLayout> {
           ],
         ),
       ),
+    );
+    return Focus(
+      canRequestFocus: false,
+      includeSemantics: false,
+      onKeyEvent: widget.remoteTab == null ? null : _moveBetweenHeaderAndTabs,
+      child: layout,
     );
   }
 }

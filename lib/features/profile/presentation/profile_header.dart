@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/retained_tab_view.dart';
+import '../../../shared/ui/scroll_collapsing_header.dart';
 
 import '../../../shared/ui/bili_badges.dart';
 import '../../../shared/ui/app_cover_image.dart';
@@ -87,6 +88,13 @@ class _ProfileHeaderState extends State<ProfileHeader> {
         onOpenWebsite = widget.onOpenWebsite,
         onRefresh = widget.onRefresh;
     final theme = Theme.of(context), scheme = theme.colorScheme;
+    final tv = TelevisionScope.active(context);
+    final bannerButtonStyle = tv
+        ? IconButton.styleFrom(
+            foregroundColor: scheme.onSurface,
+            backgroundColor: scheme.surface.withValues(alpha: .9),
+          )
+        : null;
     final bannerUrl = details?.bannerUrl ?? profile.bannerUrl;
     final actions = Wrap(
       alignment: WrapAlignment.end,
@@ -119,7 +127,7 @@ class _ProfileHeaderState extends State<ProfileHeader> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            SelectionArea(
+            _ProfileText(
               child: Text(
                 profile.name,
                 style: theme.textTheme.titleLarge?.copyWith(
@@ -168,7 +176,7 @@ class _ProfileHeaderState extends State<ProfileHeader> {
           spacing: 12,
           runSpacing: 4,
           children: [
-            SelectionArea(
+            _ProfileText(
               child: Text(
                 'UID ${profile.id.value}',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -189,7 +197,7 @@ class _ProfileHeaderState extends State<ProfileHeader> {
             when description.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: SelectionArea(
+            child: _ProfileText(
               child: Text(
                 description,
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -266,6 +274,9 @@ class _ProfileHeaderState extends State<ProfileHeader> {
                         color: scheme.secondaryContainer,
                         child: InkWell(
                           key: const ValueKey('profile-banner'),
+                          // The full-width hit area overlaps every header action.
+                          // Give the remote its own image button instead.
+                          canRequestFocus: !tv,
                           onTap: bannerUrl == null ? null : onOpenBanner,
                           child: Ink(
                             decoration: BoxDecoration(
@@ -291,8 +302,20 @@ class _ProfileHeaderState extends State<ProfileHeader> {
                         ),
                       ),
                     ),
+                    if (widget.onBack != null)
+                      Positioned(
+                        left: 8,
+                        top: 8,
+                        child: IconButton(
+                          key: const ValueKey('profile-back'),
+                          tooltip: '返回',
+                          style: bannerButtonStyle,
+                          onPressed: widget.onBack,
+                          icon: const Icon(Icons.arrow_back),
+                        ),
+                      ),
                     Positioned(
-                      left: 20,
+                      left: tv ? 26 : 20,
                       bottom: 0,
                       child: Tooltip(
                         message: '查看头像',
@@ -306,7 +329,9 @@ class _ProfileHeaderState extends State<ProfileHeader> {
                               customBorder: const CircleBorder(),
                               onTap: onOpenAvatar,
                               child: SizedBox.square(
-                                dimension: 88,
+                                // Keep the avatar's focus rect below the back
+                                // button so Right stays on the banner actions.
+                                dimension: tv ? 76 : 88,
                                 child: Stack(
                                   alignment: Alignment.center,
                                   children: [
@@ -350,31 +375,31 @@ class _ProfileHeaderState extends State<ProfileHeader> {
                         ),
                       ),
                     ),
-                    if (widget.onBack != null)
-                      Positioned(
-                        left: 8,
-                        top: 8,
-                        child: IconButton(
-                          key: const ValueKey('profile-back'),
-                          tooltip: '返回',
-                          onPressed: widget.onBack,
-                          icon: const Icon(Icons.arrow_back),
-                        ),
-                      ),
                     Positioned(
                       right: 8,
                       top: 8,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
+                        spacing: tv ? 8 : 0,
                         children: [
+                          if (tv && bannerUrl != null && onOpenBanner != null)
+                            IconButton(
+                              key: const ValueKey('profile-view-banner'),
+                              tooltip: '查看头图',
+                              style: bannerButtonStyle,
+                              onPressed: onOpenBanner,
+                              icon: const Icon(Icons.image_outlined, size: 20),
+                            ),
                           IconButton(
                             key: const ValueKey('profile-details'),
+                            style: bannerButtonStyle,
                             tooltip: '用户资料',
                             onPressed: onShowDetails,
                             icon: const Icon(Icons.info_outline, size: 20),
                           ),
                           PopupMenuButton<String>(
                             key: const ValueKey('profile-more'),
+                            style: bannerButtonStyle,
                             tooltip: '主页更多操作',
                             onSelected: (value) => switch (value) {
                               'uid' => onCopyUid?.call(),
@@ -483,6 +508,15 @@ class _ProfileHeaderState extends State<ProfileHeader> {
   }
 }
 
+class _ProfileText extends StatelessWidget {
+  const _ProfileText({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      TelevisionScope.active(context) ? child : SelectionArea(child: child);
+}
+
 class _ProfileBiography extends StatelessWidget {
   const _ProfileBiography({
     required this.text,
@@ -511,7 +545,7 @@ class _ProfileBiography extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SelectionArea(
+            _ProfileText(
               child: Text(
                 text,
                 style: style,
@@ -596,6 +630,7 @@ class ProfileSectionNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tv = TelevisionScope.active(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
@@ -606,6 +641,7 @@ class ProfileSectionNavigation extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: PagingTabStrip<ProfileSection>(
           tabs: ProfileSection.values,
+          focusNodeFor: tv ? ScrollHeaderLayout.tabFocus : null,
           value: section,
           progress: progress,
           onSelected: onSelected,
@@ -616,7 +652,7 @@ class ProfileSectionNavigation extends StatelessWidget {
           itemKey: (entry) => ValueKey('profile-tab-${entry.name}'),
           labelBuilder: (context, entry) => Text(profileSectionLabel(entry)),
           buttonStyle: TextButton.styleFrom(
-            minimumSize: const Size(0, 44),
+            minimumSize: Size(0, tv ? 48 : 44),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             textStyle: theme.textTheme.bodyMedium?.copyWith(
               fontWeight: FontWeight.w500,

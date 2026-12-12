@@ -19,6 +19,7 @@ final class PagingTabStrip<T extends Object> extends StatefulWidget {
     this.progress,
     this.progressTabs,
     this.itemKey,
+    this.focusNodeFor,
     this.spacing = 3,
     this.fullWidthIndicator = false,
     this.indicatorHeight = 2,
@@ -35,6 +36,7 @@ final class PagingTabStrip<T extends Object> extends StatefulWidget {
   /// Full pager order when this strip shows only one navigation group.
   final List<T>? progressTabs;
   final Key Function(T)? itemKey;
+  final FocusNode? Function(BuildContext, T)? focusNodeFor;
   final double spacing, indicatorHeight;
   final bool fullWidthIndicator;
   final Color? unselectedColor;
@@ -198,6 +200,7 @@ final class _PagingTabStripState<T extends Object>
                     selected: widget.value == tab,
                     child: TextButton(
                       key: widget.itemKey?.call(tab),
+                      focusNode: widget.focusNodeFor?.call(context, tab),
                       onPressed: () => widget.onSelected(tab),
                       style: widget.buttonStyle.copyWith(
                         animationDuration: Duration.zero,

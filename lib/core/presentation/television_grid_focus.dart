@@ -326,7 +326,14 @@ class _RegionState extends State<TelevisionGridRegion> {
     }
     final viewport = RenderAbstractViewport.maybeOf(box);
     if (viewport == null || !position.hasContentDimensions) return;
-    final top = viewport.getOffsetToReveal(box, 0).offset;
+    // A nested list's viewport starts behind its pinned tabs. The injector
+    // reserves their height in the list but does not clip the focused cell.
+    final overlap = switch (viewport) {
+      RenderViewport(firstChild: RenderSliverOverlapInjector(:final handle)) =>
+        handle.layoutExtent ?? 0.0,
+      _ => 0.0,
+    };
+    final top = viewport.getOffsetToReveal(box, 0).offset - overlap;
     final bottom = viewport.getOffsetToReveal(box, 1).offset;
     if (top < position.pixels || bottom > position.pixels) {
       _jump(position, top < position.pixels ? top : bottom);

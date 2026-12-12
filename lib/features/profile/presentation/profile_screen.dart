@@ -300,6 +300,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           child: ScrollHeaderLayout(
             key: ValueKey(session),
             enabled: true,
+            remoteTab: TelevisionScope.active(context) ? section : null,
             header: KeyedSubtree(
               key: const ValueKey('profile-collapsing-header'),
               child: Padding(

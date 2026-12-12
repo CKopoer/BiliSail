@@ -105,11 +105,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final auth = ref.watch(authControllerProvider);
     final overview = ref.watch(accountOverviewProvider);
     final theme = Theme.of(context);
+    final tv = TelevisionScope.active(context);
     return SafeArea(
       child: ScrollHeaderLayout(
-        enabled:
-            !TelevisionScope.active(context) &&
-            ScrollHeaderRegion.isEnabled(context),
+        enabled: !tv && ScrollHeaderRegion.isEnabled(context),
+        remoteTab: tv ? _selected : null,
         header: Material(
           key: const ValueKey('account-collapsing-profile'),
           color: theme.colorScheme.surface,
@@ -141,6 +141,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: PagingTabStrip<AccountContentTab>(
                     tabs: AccountContentTab.values,
+                    focusNodeFor: tv ? ScrollHeaderLayout.tabFocus : null,
                     value: _selected,
                     onSelected: _select,
                     progress: _progress,
@@ -150,10 +151,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     fullWidthIndicator: true,
                     unselectedColor: theme.colorScheme.onSurfaceVariant,
                     buttonStyle: TextButton.styleFrom(
-                      minimumSize: Size(
-                        0,
-                        TelevisionScope.active(context) ? 48 : 44,
-                      ),
+                      minimumSize: Size(0, tv ? 48 : 44),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 12,

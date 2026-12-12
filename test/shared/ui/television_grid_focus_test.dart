@@ -61,6 +61,7 @@ void main() {
     List<VideoSummary> items, {
     bool active = true,
     bool tv = true,
+    Widget? viewport,
     double scale = 1,
     Future<void> Function()? load,
     Future<void> Function()? refresh,
@@ -96,16 +97,18 @@ void main() {
                     edges.add(direction);
                     return true;
                   },
-                  child: load == null
-                      ? list(null)
-                      : PagedScrollViewport(
-                          active: active,
-                          canLoadMore: true,
-                          onRefresh: refresh,
-                          contentVersion: items,
-                          onLoadMore: load,
-                          builder: list,
-                        ),
+                  child:
+                      viewport ??
+                      (load == null
+                          ? list(null)
+                          : PagedScrollViewport(
+                              active: active,
+                              canLoadMore: true,
+                              onRefresh: refresh,
+                              contentVersion: items,
+                              onLoadMore: load,
+                              builder: list,
+                            )),
                 ),
               ),
             ),
@@ -120,6 +123,51 @@ void main() {
     expect(controller.restore(), isTrue);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'moving up a grid keeps the focused card below pinned profile tabs',
+    (tester) async {
+      final items = List.generate(24, _video);
+      final viewport = NestedScrollView(
+        headerSliverBuilder: (context, _) => [
+          SliverOverlapAbsorber(
+            handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            sliver: const PinnedHeaderSliver(
+              child: SizedBox(height: 52, child: Text('投稿')),
+            ),
+          ),
+        ],
+        body: Builder(
+          builder: (context) => CustomScrollView(
+            primary: true,
+            slivers: [
+              SliverOverlapInjector(
+                handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                  context,
+                ),
+              ),
+              grid(items),
+            ],
+          ),
+        ),
+      );
+      await start(tester, host(items, viewport: viewport));
+      for (var i = 0; i < 3; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      for (var i = 0; i < 2; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+      }
+      expect(_focused, items[3]);
+      final card = find.byWidgetPredicate(
+        (widget) => widget is VideoCard && widget.video == _focused,
+      );
+      expect(
+        tester.getTopLeft(card).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.text('投稿')).dy),
+      );
+    },
+  );
 
   testWidgets(
     'delayed first page announces availability only on entering an active grid',

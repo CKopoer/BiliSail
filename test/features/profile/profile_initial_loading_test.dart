@@ -10,9 +10,11 @@ import 'package:bilisail/features/profile/presentation/profile_header.dart';
 import 'package:bilisail/features/profile/presentation/profile_screen.dart';
 import 'package:bilisail/shared/ui/playback_navigation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/television_test_host.dart';
 import '../messages/message_fakes.dart';
 
 const _id = UserId('1');
@@ -43,12 +45,14 @@ void main() {
     WidgetTester tester, {
     ProfileSection section = ProfileSection.videos,
     VoidCallback? onBack,
+    bool tv = false,
   }) async {
     repository.pending = Completer<UserProfile>();
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          builder: (_, child) => withTelevisionScope(child!, enabled: tv),
           home: Scaffold(
             body: PlaybackNavigation(
               onBack: onBack ?? () {},
@@ -61,6 +65,73 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets(
+    'TV can reach back, profile actions and pinned tabs in both directions',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(678, 450));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var backs = 0;
+      await mount(tester, tv: true, onBack: () => backs++);
+      repository.pending.complete(
+        UserProfile(
+          id: _id,
+          name: '我的个人空间',
+          signature: '个人简介',
+          verifyDescription: '账号认证',
+          videoCount: 3,
+          bannerUrl: Uri.parse('https://example.invalid/banner.jpg'),
+          avatarUrl: Uri.parse('https://example.invalid/avatar.jpg'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final back = Focus.of(tester.element(find.byIcon(Icons.arrow_back)));
+      back.requestFocus();
+      await tester.pumpAndSettle();
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      expect(
+        Focus.of(tester.element(find.byIcon(Icons.image_outlined)))
+            .hasPrimaryFocus,
+        isTrue,
+      );
+      await pressRemote(tester, LogicalKeyboardKey.arrowLeft);
+      expect(back.hasPrimaryFocus, isTrue);
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      final stats = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(const ValueKey('profile-following-stat')),
+            matching: find.text('关注'),
+          ),
+        ),
+      );
+      expect(stats.hasPrimaryFocus, isTrue);
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+      final videos = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(const ValueKey('profile-tab-videos')),
+            matching: find.text('投稿'),
+          ),
+        ),
+      );
+      expect(videos.hasPrimaryFocus, isTrue);
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+      await pressRemote(tester);
+      expect(
+        container.read(profileControllerProvider(_id)).section,
+        ProfileSection.dynamics,
+      );
+      await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+      expect(stats.hasPrimaryFocus, isTrue);
+      await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+      await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+      expect(back.hasPrimaryFocus, isTrue);
+      await pressRemote(tester);
+      expect(backs, 1);
+    },
+  );
 
   void expectNoPartialPage() {
     expect(find.byType(ProfileHeader), findsNothing);

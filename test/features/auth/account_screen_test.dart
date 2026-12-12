@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/douyin_sans_test_font.dart';
+import '../../support/television_test_host.dart';
 
 const _overview = AccountOverview(
   level: 5,
@@ -91,6 +92,7 @@ void main() {
     bool settle = true,
     NavigatorObserver? observer,
     bool dark = false,
+    bool tv = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -111,7 +113,10 @@ void main() {
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context)
                   .copyWith(textScaler: TextScaler.linear(scale)),
-              child: child ?? const SizedBox.shrink(),
+              child: withTelevisionScope(
+                child ?? const SizedBox.shrink(),
+                enabled: tv,
+              ),
             ),
             home: Scaffold(
               body: ValueListenableBuilder(
@@ -167,6 +172,26 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV moves from account stats to the selected tab and back', (
+    tester,
+  ) async {
+    viewport(tester, const Size(646, 450));
+    await mount(tester, tv: true, onNavigate: (_) {});
+    final stats = Focus.of(tester.element(find.text('动态')));
+    stats.requestFocus();
+    await tester.pumpAndSettle();
+    expect(stats.hasPrimaryFocus, isTrue);
+    await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    expect(Focus.of(tester.element(find.text('历史记录'))).hasPrimaryFocus, isTrue);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    await pressRemote(tester);
+    expect(activities[AccountContentTab.watchLater]?.$1, isTrue);
+    await pressRemote(tester, LogicalKeyboardKey.arrowUp);
+    expect(stats.hasPrimaryFocus, isTrue);
+    await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    expect(Focus.of(tester.element(find.text('稍后再看'))).hasPrimaryFocus, isTrue);
+  });
 
   _ContentProbeState probe(WidgetTester tester, AccountContentTab tab) =>
       tester.state<_ContentProbeState>(
