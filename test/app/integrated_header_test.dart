@@ -203,7 +203,8 @@ void main() {
       for (final width in [1280.0, 900.0, 760.0, 600.0]) {
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpAndSettle();
-        expect(tester.getTopLeft(body).dy, 54);
+        expect(tester.getRect(bar), Rect.fromLTWH(0, 0, width, 44));
+        expect(tester.getTopLeft(body).dy, 44);
         expect(tester.getRect(windows).right, width);
         expect(_key('dual-window-caption'), findsNothing);
         final playback = _key('workspace-return-to-playback');
@@ -215,7 +216,7 @@ void main() {
           playback,
           windows,
         ]) {
-          expect(tester.getCenter(target).dy, 27);
+          expect(tester.getCenter(target).dy, 22);
         }
         final returnButton = tester.getRect(playback);
         final avatar = tester.getRect(account);
@@ -380,7 +381,7 @@ void main() {
         field.text = '保留草稿';
         final initial = tester.getRect(first);
         expect(initial.left, 90);
-        expect(tester.getRect(body).top, multi ? 98 : 54);
+        expect(tester.getRect(body).top, multi ? 88 : 44);
         Future<void> notify(Map<String, Object> metrics) async {
           await messenger.handlePlatformMessage(
             channel.name,
@@ -391,7 +392,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.element(body), same(page));
-          expect(tester.getRect(body).top, multi ? 98 : 54);
+          expect(tester.getRect(body).top, multi ? 88 : 44);
           expect(tester.widget<TextField>(search).controller, same(field));
           expect(field.text, '保留草稿');
           expect(main.service.isFullScreen, isFalse);
@@ -452,14 +453,14 @@ void main() {
         final page = tester.element(body);
         final windowed = tester.getRect(toggle);
         expect(windowed.left, 90);
-        expect(tester.getRect(body).top, 54);
+        expect(tester.getRect(body).top, 44);
         footprint.value = Size.zero;
         await tester.pumpAndSettle();
         expect(
           tester.getCenter(toggle).dx,
           tester.getCenter(_key('workspace-brand-logo')).dx,
         );
-        expect(tester.getRect(body).top, 54);
+        expect(tester.getRect(body).top, 44);
         footprint.value = const Size(90, 30);
         await tester.pumpAndSettle();
         expect(tester.getRect(toggle), windowed);

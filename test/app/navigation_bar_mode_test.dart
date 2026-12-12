@@ -105,7 +105,7 @@ void main() {
         final mobile = platform != TargetPlatform.windows;
         expect(tester.getSize(_sidebar).width, 76);
         expect(_toggle.hitTestable(), findsOneWidget);
-        expect(tester.getSize(toolbar).height, mobile ? 52 : 54);
+        expect(tester.getSize(toolbar).height, mobile ? 52 : 44);
         expect(
           find.byKey(const ValueKey('workspace-sidebar-toolbar')),
           findsNothing,

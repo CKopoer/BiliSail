@@ -1520,7 +1520,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       key: const ValueKey('workspace-integrated-header'),
       type: MaterialType.transparency,
       child: SizedBox(
-        height: _mobile ? 52 : 54,
+        height: _mobile ? 52 : desktopCaptionHeight,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1564,7 +1564,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),
                 const SizedBox(width: 10),
-                if (controls != null) controls(context),
+                if (controls != null)
+                  SizedBox(height: double.infinity, child: controls(context)),
               ],
             ),
           ],

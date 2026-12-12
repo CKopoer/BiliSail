@@ -846,7 +846,7 @@ void main() {
           defaultTargetPlatform == TargetPlatform.iOS;
       final header = find.byKey(const ValueKey('workspace-integrated-header'));
       final title = find.byKey(const ValueKey('workspace-media-title'));
-      final top = mobile ? 52.0 : 54.0;
+      final top = mobile ? 52.0 : 44.0;
       for (final location in ['/', '/me', '/featured', '/video/BV1234567890']) {
         router.go(location);
         await tester.pumpAndSettle();
@@ -1104,7 +1104,7 @@ void main() {
               expect(
                 tester.getTopLeft(find.byKey(ValueKey('body-$location'))).dy,
                 integrated
-                    ? (mobile ? 52 : 54) +
+                    ? (mobile ? 52 : 44) +
                           (mode == WorkspaceNavigationMode.multipleTabs
                               ? captionHeight
                               : 0)
@@ -1674,7 +1674,7 @@ void main() {
                   find.byKey(const ValueKey('workspace-tabs-toolbar')),
                 )
                 .dy +
-            27,
+            22,
       );
       expect(find.byKey(const ValueKey('new-workspace-tab')), findsOneWidget);
       await tester.tap(find.text('count 0'));

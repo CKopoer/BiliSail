@@ -337,7 +337,7 @@ void main() {
         tester
             .getSize(find.byKey(const ValueKey('workspace-integrated-header')))
             .height,
-        54,
+        44,
       );
       expect(find.byType(View), findsOneWidget);
 
