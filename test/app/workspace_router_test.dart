@@ -35,7 +35,6 @@ import 'dart:ui' show ViewFocusDirection, ViewFocusEvent, ViewFocusState;
 import 'package:bili_player/bili_player.dart' show PlaybackPhase;
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/app/shell.dart';
-import 'package:bilisail/app/platform_defaults.dart';
 import 'package:bilisail/app/workspace_navigation.dart';
 import 'package:bilisail/features/auth/presentation/account_screen.dart';
 import 'package:bilisail/features/downloads/application/download_controller.dart';
@@ -2447,14 +2446,14 @@ void main() {
     );
   }
 
-  for (final platform in [
-    TargetPlatform.windows,
-    TargetPlatform.macOS,
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-  ]) {
+  for (final platform in TargetPlatform.values) {
+    final savedMode = switch (platform) {
+      TargetPlatform.windows ||
+      TargetPlatform.macOS => WorkspaceNavigationMode.multipleTabs,
+      _ => WorkspaceNavigationMode.dualTabs,
+    };
     _workspaceTestWidgets(
-      '$platform uses its default while loading and preserves a saved override',
+      '$platform starts in single-page mode and applies saved $savedMode',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(420, 850);
@@ -2476,30 +2475,25 @@ void main() {
           ),
         );
         await tester.pump();
-        final dual =
-            workspaceNavigationModeForPlatform(platform) ==
-            WorkspaceNavigationMode.dualTabs;
         expect(
           tester.widget<BiliAppShell>(find.byType(BiliAppShell)).navigationMode,
-          workspaceNavigationModeForPlatform(platform),
+          WorkspaceNavigationMode.singlePage,
         );
         expect(find.byKey(const ValueKey('workspace-tab-strip')), findsNothing);
-        final savedMode = dual
-            ? WorkspaceNavigationMode.multipleTabs
-            : WorkspaceNavigationMode.dualTabs;
         settings.loaded.complete(AppSettings(navigationMode: savedMode));
         await tester.pumpAndSettle();
         expect(
           tester.widget<BiliAppShell>(find.byType(BiliAppShell)).navigationMode,
           savedMode,
         );
+        final showsTabStrip = savedMode == WorkspaceNavigationMode.multipleTabs;
         expect(
           find.byKey(const ValueKey('workspace-tab-strip')),
-          dual ? findsOneWidget : findsNothing,
+          showsTabStrip ? findsOneWidget : findsNothing,
         );
         expect(
           find.byKey(const ValueKey('new-workspace-tab')),
-          dual ? findsOneWidget : findsNothing,
+          showsTabStrip ? findsOneWidget : findsNothing,
         );
         expect(tester.takeException(), isNull);
       },

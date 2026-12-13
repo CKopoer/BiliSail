@@ -122,11 +122,11 @@ void main() {
     }
   });
 
-  test('navigation defaults to dual tabs', () {
-    expect(AppSettings().navigationMode, WorkspaceNavigationMode.dualTabs);
+  test('navigation defaults to single page', () {
+    expect(AppSettings().navigationMode, WorkspaceNavigationMode.singlePage);
     expect(
       const AppSettings.defaults().navigationMode,
-      WorkspaceNavigationMode.dualTabs,
+      WorkspaceNavigationMode.singlePage,
     );
   });
 

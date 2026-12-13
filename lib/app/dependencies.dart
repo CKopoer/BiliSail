@@ -329,7 +329,6 @@ class AppDependencies {
         defaultTargetPlatform,
         television: television,
       ),
-      defaultNavigationMode: defaultWorkspaceNavigationMode,
       defaultRecommendationSource: defaultRecommendationSource,
       defaultShortcuts: defaultShortcuts,
       defaultHighEnergyProgressEnabled: defaultHighEnergyProgressEnabled,

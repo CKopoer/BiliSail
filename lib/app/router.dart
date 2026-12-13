@@ -128,9 +128,7 @@ GoRouter createBiliRouter({
         builder: (context, ref, _) {
           final settings =
               ref.watch(settingsControllerProvider).value ??
-              AppSettings.defaults(
-                navigationMode: defaultWorkspaceNavigationMode,
-              );
+              const AppSettings.defaults();
           return BiliAppShell(
             playbackManager: ref.watch(playbackManagerProvider),
             accountIdentity: accountBuilder == null

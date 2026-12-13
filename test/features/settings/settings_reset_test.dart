@@ -92,7 +92,6 @@ void main() {
       addTearDown(database.close);
       final repository = SqliteSettingsRepository(
         database,
-        defaultNavigationMode: workspaceNavigationModeForPlatform(platform),
         defaultRecommendationSource: recommendationSourceForPlatform(platform),
         defaultShortcuts: shortcutSettingsForPlatform(platform),
         defaultHighEnergyProgressEnabled: highEnergyProgressEnabledForPlatform(
@@ -114,6 +113,7 @@ void main() {
           ? CardCoverRatio.widescreen
           : CardCoverRatio.standard;
       final defaults = await repository.load();
+      expect(defaults.navigationMode, WorkspaceNavigationMode.singlePage);
       expect(
         defaults.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home),
         expectedHomeRatio,

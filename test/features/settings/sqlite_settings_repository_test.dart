@@ -1390,10 +1390,10 @@ void main() {
       expect(database.schemaVersion, 4);
     },
   );
-  test('empty settings use the injected platform default', () async {
+  test('empty settings default to single page', () async {
     expect(
       (await repository.load()).navigationMode,
-      WorkspaceNavigationMode.dualTabs,
+      WorkspaceNavigationMode.singlePage,
     );
     for (final mode in WorkspaceNavigationMode.values) {
       final settings = await SqliteSettingsRepository(
@@ -1492,7 +1492,7 @@ void main() {
       );
       final settings = await repository.load();
       expect(settings.theme, AppThemePreference.dark);
-      expect(settings.navigationMode, WorkspaceNavigationMode.dualTabs);
+      expect(settings.navigationMode, WorkspaceNavigationMode.singlePage);
       expect(settings.font, AppFontPreference.douyinSans);
       expect(settings.cacheImages, isTrue);
       expect(settings.danmakuEnabled, isFalse);
@@ -1522,7 +1522,7 @@ void main() {
       expect(database.schemaVersion, 4);
     },
   );
-  test('navigation modes survive reload and unknown values use the injected default', () async {
+  test('saved modes survive and unknown modes use single page', () async {
     for (final mode in WorkspaceNavigationMode.values) {
       await repository.save(
         AppSettings(navigationMode: mode, theme: AppThemePreference.dark),
@@ -1536,7 +1536,7 @@ void main() {
       jsonEncode({'navigationMode': 'unknown', 'theme': 'dark'}),
     );
     final reloaded = await repository.load();
-    expect(reloaded.navigationMode, WorkspaceNavigationMode.dualTabs);
+    expect(reloaded.navigationMode, WorkspaceNavigationMode.singlePage);
     expect(reloaded.theme, AppThemePreference.dark);
   });
   test('playback tab limit defaults old or invalid values and survives mode changes', () async {

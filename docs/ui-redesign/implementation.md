@@ -2,7 +2,7 @@
 
 日期：2026-10-25。依据[候选方案与最新确认](proposals.md)。
 
-同日默认值修订：各平台统一默认双标签，已保存的有效双／多标签选择保持。下文各轮的旧默认值为历史记录，当前行为与验证见[多标签与播放窗口记录](../validation/multi-tab-playback.md)。
+下文各轮的默认值为历史记录，当前默认模式见[单标签导航](../validation/single-page-navigation.md)，多标签和播放窗口见[专项记录](../validation/multi-tab-playback.md)。
 
 ## 第一轮确认范围（后续修订见文末）
 

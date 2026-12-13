@@ -27,18 +27,6 @@ ShortcutSettings shortcutSettingsForPlatform(TargetPlatform platform) =>
 ShortcutSettings get defaultShortcuts =>
     shortcutSettingsForPlatform(defaultTargetPlatform);
 
-/// Platform defaults apply only when no valid user preference has been saved.
-WorkspaceNavigationMode workspaceNavigationModeForPlatform(
-  TargetPlatform platform,
-) => switch (platform) {
-  TargetPlatform.android ||
-  TargetPlatform.iOS => WorkspaceNavigationMode.singlePage,
-  _ => WorkspaceNavigationMode.dualTabs,
-};
-
-WorkspaceNavigationMode get defaultWorkspaceNavigationMode =>
-    workspaceNavigationModeForPlatform(defaultTargetPlatform);
-
 /// Mobile navigation uses system back without desktop workspace chrome.
 bool workspaceHeaderVisibleForPlatform(TargetPlatform platform) =>
     platform != TargetPlatform.android && platform != TargetPlatform.iOS;

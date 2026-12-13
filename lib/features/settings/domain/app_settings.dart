@@ -126,6 +126,7 @@ typedef PlaybackCacheSettings = ({
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
   static const defaultSidebarStyle = SidebarStyle.compact;
+  static const defaultNavigationMode = WorkspaceNavigationMode.singlePage;
   static const defaultTvSafeInsetPercent = 4;
   static const maxTvSafeInsetPercent = 10;
   static const defaultPlaybackTabLimit = 16;
@@ -144,7 +145,7 @@ final class AppSettings {
     this.theme = AppThemePreference.system,
     this.orientation = AppOrientationPreference.automatic,
     this.appIcon = AppIconPreference.bilisail,
-    this.navigationMode = WorkspaceNavigationMode.dualTabs,
+    this.navigationMode = defaultNavigationMode,
     this.androidInterfaceMode = AndroidInterfaceMode.automatic,
     this.tvResourceMode = TvResourceMode.automatic,
     this.tvSafeInsetPercent = defaultTvSafeInsetPercent,
@@ -260,7 +261,7 @@ final class AppSettings {
     this.orientation = AppOrientationPreference.automatic,
     this.recommendations = const RecommendationSettings.defaults(),
     this.shortcuts = const ShortcutSettings.defaults(),
-    this.navigationMode = WorkspaceNavigationMode.dualTabs,
+    this.navigationMode = defaultNavigationMode,
     this.androidInterfaceMode = AndroidInterfaceMode.automatic,
     this.tvResourceMode = TvResourceMode.automatic,
     this.tvSafeInsetPercent = defaultTvSafeInsetPercent,

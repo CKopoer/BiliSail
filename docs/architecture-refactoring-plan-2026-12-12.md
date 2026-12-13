@@ -189,13 +189,13 @@ flowchart TB
 | Android 手机／平板 | 同一工作区、会话、播放面板、下载仓储 | [音频焦点](../lib/core/platform/playback_audio_focus.dart)、媒体服务、预测返回、方向、亮度、系统画中画、公共目录、Media3 杜比候选与 mpv 回退。区分设备能力和系统版本 |
 | Android TV／盒子 | 与手机共用 Android 工程、查询、账号、播放和下载 | [AndroidInterfaceHost](../lib/app/android_interface_host.dart) 按偏好与设备能力决定界面。[TelevisionWorkspace](../lib/app/television_workspace.dart) 和网格负责遥控。验证焦点恢复、长短按互斥、无触摸输入、返回、一次安全边距和内存压力恢复 |
 | iOS | 移动单标签默认值、音频焦点、共享媒体和 Apple 画面层 | 手势返回、后台传输、可选相册导出、原生视图销毁。当前 [DLNA 能力开关](../lib/core/platform/casting_support.dart) 排除 iOS，不能借共享 UI 意外开放 |
-| Windows | 桌面默认双标签、滚轮、键鼠、播放器和窗口策略 | 独立视图、IME、系统媒体键、按 view ID 选图、D3D／HDR、关闭释放。x64 与 ARM64 分开验收 |
+| Windows | 桌面导航、滚轮、键鼠、播放器和窗口策略 | 独立视图、IME、系统媒体键、按 view ID 选图、D3D／HDR、关闭释放。x64 与 ARM64 分开验收 |
 | macOS | 桌面工作区、共享选图和 [AppleVideoSurface](../apple/AppleVideoSurface.swift) | 独立窗须等宿主就绪，按视图绑定原生 sheet，保留触控板返回、Dock、Metal／EDR 和音频路由 |
 | Linux | 桌面导航、键鼠、同一播放引擎和下载规则 | [MPRIS 接入](../lib/core/platform/audio_service_media_controls.dart)、系统文件选择与 Wayland 输出。保留不支持独立播放窗时的应用内路径，按打包格式验证插件与原生库 |
 
 复用应分别回答四个问题。
 
-1. **产品默认值**由 [platform_defaults.dart](../lib/app/platform_defaults.dart) 决定。只在缺失或非法值时使用，不因改窗口大小或升级重置有效偏好。
+1. **产品默认值**中，各平台共用的单标签默认值由 [AppSettings](../lib/features/settings/domain/app_settings.dart) 定义，按平台区分的偏好由 [platform_defaults.dart](../lib/app/platform_defaults.dart) 提供。已保存的有效偏好优先。
 2. **布局**取决于可用尺寸、字号与 [响应式设置](../lib/shared/ui/responsive_layout_scope.dart)。主窗口和独立播放窗使用相同策略，各自读取约束。宽屏手机不自动变成电视或桌面。
 3. **交互**由输入设备和当前界面决定。鼠标悬停、触摸、触控板与遥控器可共用同一个动作，保留各自触发和焦点规则。现有 99 个生产 Dart 文件使用 `TelevisionScope`，适合逐步收敛重复的控件选择。不要为降低出现次数集中重建页面。
 4. **系统能力**由小型平台适配器报告。进程级能力、窗口能力和当前媒体轨道能力各有生命周期。保留“未就绪、不可用、可用、调用失败”的差别，不能把运行时探测永久缓存成操作系统布尔值。

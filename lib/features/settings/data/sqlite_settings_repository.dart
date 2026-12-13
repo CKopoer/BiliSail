@@ -17,7 +17,7 @@ class SqliteSettingsRepository implements SettingsRepository {
 
   SqliteSettingsRepository(
     this.database, {
-    this.defaultNavigationMode = WorkspaceNavigationMode.dualTabs,
+    this.defaultNavigationMode = AppSettings.defaultNavigationMode,
     this.defaultOrientation = AppOrientationPreference.automatic,
     this.defaultRecommendationSource = RecommendationSource.web,
     this.defaultHighEnergyProgressEnabled = false,

@@ -423,7 +423,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }
 
   WorkspaceNavigationMode get _navigationMode =>
-      widget.navigationMode ?? defaultWorkspaceNavigationMode;
+      widget.navigationMode ?? AppSettings.defaultNavigationMode;
   bool get _dualTabs => _navigationMode == WorkspaceNavigationMode.dualTabs;
   bool get _singlePage => _navigationMode == WorkspaceNavigationMode.singlePage;
   bool get _multipleTabs =>

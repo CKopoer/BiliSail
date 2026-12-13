@@ -442,6 +442,8 @@ FRB 支持跨平台是可行性依据，但平台构建、取消、错误和流�
 
 **2026-12-12 修订**　单、双标签连续打开不同媒体时复用播放会话并换源。路由历史和播放快照取消固定条数上限，仍限制常驻页面数量。单标签保留浏览和播放交错的访问顺序，详见[会话复用记录](validation/single-page-navigation.md)。多标签的播放页和浏览页分别计数，播放页容量默认 16 个，用户可调整，详见[播放容量设置](validation/multi-tab-playback.md)。
 
+**2026-12-13 修订**　各平台默认使用单标签。首次启动、保存值缺失或非法、恢复默认时采用该默认值。升级时继续读取已保存的有效模式。
+
 ## D56：iOS 与 Linux 先接入工程和 CI 预览包
 
 **决定（2026-10-26）**：按用户要求增加 iOS arm64 与 Linux x64，复用检查、播放契约及独立 mux；本地不打包。iOS 使用 CocoaPods 和 iPhoneOS arm64，输出须自行 Apple 签名的未签名 IPA；GitHub token 继续只承担 artifact／Release 上传。Linux 从完整 GTK bundle 同时生成 AppImage 与 Flatpak，保留媒体依赖、运行库版本及许可，Flatpak 限定沙盒权限。
