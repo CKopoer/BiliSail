@@ -94,6 +94,7 @@ final class HomeState {
     this.items = const AsyncLoading(),
     this.hasMore = false,
     this.loadingMore = false,
+    this.refreshing = false,
     this.limitReached = false,
     this.pageError,
     this.timelineDays = const [],
@@ -103,6 +104,7 @@ final class HomeState {
   final AsyncValue<List<HomeEntry>> items;
   final bool hasMore;
   final bool loadingMore;
+  final bool refreshing;
   final bool limitReached;
   final Object? pageError;
   final List<PgcTimelineDay> timelineDays;
@@ -110,17 +112,20 @@ final class HomeState {
   // Pending subscription, video and folder removals share the same card state.
   final Set<(HomeEntryKind, String)> unsubscribing;
 
-  HomeState withUnsubscribing(Set<(HomeEntryKind, String)> pending) =>
-      HomeState(
-        items: items,
-        hasMore: hasMore,
-        loadingMore: loadingMore,
-        limitReached: limitReached,
-        pageError: pageError,
-        timelineDays: timelineDays,
-        timelineDay: timelineDay,
-        unsubscribing: pending,
-      );
+  HomeState withActivity({
+    Set<(HomeEntryKind, String)>? unsubscribing,
+    bool? refreshing,
+  }) => HomeState(
+    items: items,
+    hasMore: hasMore,
+    loadingMore: refreshing == true ? false : loadingMore,
+    refreshing: refreshing ?? this.refreshing,
+    limitReached: limitReached,
+    pageError: pageError,
+    timelineDays: timelineDays,
+    timelineDay: timelineDay,
+    unsubscribing: unsubscribing ?? this.unsubscribing,
+  );
 }
 
 final class HomeController extends Notifier<HomeState> {
@@ -268,6 +273,7 @@ final class HomeController extends Notifier<HomeState> {
 
   RequestCancellation? _cancellation;
   int _generation = 0;
+  int _epoch = 0;
   int _page = 0;
   String? _cursor;
   String? _defaultFolderId;
@@ -299,6 +305,7 @@ final class HomeController extends Notifier<HomeState> {
                 ),
           hasMore: state.hasMore,
           loadingMore: state.loadingMore,
+          refreshing: state.refreshing,
           limitReached: state.limitReached,
           pageError: state.pageError,
           unsubscribing: state.unsubscribing,
@@ -316,12 +323,7 @@ final class HomeController extends Notifier<HomeState> {
     return const HomeState();
   }
 
-  Future<void> refresh() async {
-    if (!ref.mounted) return;
-    final generation = ++_generation;
-    _cancellation?.cancel();
-    final cancellation = RequestCancellation();
-    _cancellation = cancellation;
+  void _resetPaging() {
     _page = 0;
     _queuePages.clear();
     _cursor = null;
@@ -330,7 +332,37 @@ final class HomeController extends Notifier<HomeState> {
     _pagesWithoutNewItems = 0;
     _reconcileUntilPage = 0;
     _removedEntries.clear();
-    state = HomeState(unsubscribing: _pending);
+  }
+
+  Future<void> refresh() => _reload();
+
+  Future<void> refreshOnReturn() async {
+    if (!ref.mounted ||
+        state.items.isLoading ||
+        state.refreshing ||
+        _removals.isNotEmpty ||
+        query.channel == HomeChannel.watchLater &&
+            ref.read(watchLaterRemovalProvider(query.scope)).busy) {
+      return;
+    }
+    await _reload(retainItems: state.items.hasValue);
+  }
+
+  Future<void> _reload({bool retainItems = false}) async {
+    if (!ref.mounted) return;
+    final generation = ++_generation;
+    _cancellation?.cancel();
+    final cancellation = RequestCancellation();
+    _cancellation = cancellation;
+    final epoch = ref.read(sessionEpochProvider)();
+    final retain = retainItems && _epoch == epoch;
+    _epoch = epoch;
+    if (retain) {
+      state = state.withActivity(refreshing: true);
+    } else {
+      _resetPaging();
+      state = HomeState(unsubscribing: _pending);
+    }
     final repository = ref.read(homeRepositoryProvider);
     try {
       if (!_isCurrent(generation, cancellation, repository)) return;
@@ -340,6 +372,8 @@ final class HomeController extends Notifier<HomeState> {
         cancellation: cancellation,
       );
       if (!_isCurrent(generation, cancellation, repository)) return;
+      // Keep the old list, playback origins and cursor together until success.
+      if (retain) _resetPaging();
       final items = _mergeItems(const [], result.items);
       if (query.section == '时间表' && !result.hasMore) {
         state = _timeline(result, items);
@@ -364,10 +398,12 @@ final class HomeController extends Notifier<HomeState> {
         unsubscribing: _pending,
       );
     } catch (error, stack) {
-      if (!_isCurrent(generation, cancellation, repository) ||
-          error is AppFailure && error.kind == AppFailureKind.cancelled) {
+      if (!_isCurrent(generation, cancellation, repository)) return;
+      if (retain) {
+        state = state.withActivity(refreshing: false);
         return;
       }
+      if (error is AppFailure && error.kind == AppFailureKind.cancelled) return;
       state = HomeState(
         items: AsyncError(error, stack),
         unsubscribing: _pending,
@@ -382,6 +418,7 @@ final class HomeController extends Notifier<HomeState> {
         cancellation == null ||
         cancellation.isCancelled ||
         !state.hasMore ||
+        state.refreshing ||
         state.loadingMore) {
       return;
     }
@@ -529,7 +566,7 @@ final class HomeController extends Notifier<HomeState> {
     final filter = _favoriteFilter;
     final cancellation = RequestCancellation();
     _removals[key] = cancellation;
-    state = state.withUnsubscribing(_pending);
+    state = state.withActivity(unsubscribing: _pending);
     bool current() =>
         ref.mounted &&
         !cancellation.isCancelled &&
@@ -586,7 +623,7 @@ final class HomeController extends Notifier<HomeState> {
       rethrow;
     } finally {
       _removals.remove(key);
-      if (ref.mounted) state = state.withUnsubscribing(_pending);
+      if (ref.mounted) state = state.withActivity(unsubscribing: _pending);
     }
   }
 
@@ -598,7 +635,8 @@ final class HomeController extends Notifier<HomeState> {
     if (!ref.mounted || generation != _generation || cancellation.isCancelled) {
       return false;
     }
-    if (query.scope != repository.accountScope) {
+    if (query.scope != repository.accountScope ||
+        _epoch != ref.read(sessionEpochProvider)()) {
       cancellation.cancel();
       return false;
     }

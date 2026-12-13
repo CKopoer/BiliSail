@@ -19,6 +19,7 @@ final class PagedScrollViewport extends StatefulWidget {
     required this.onLoadMore,
     required this.builder,
     this.onRefresh,
+    this.onReactivate,
     this.refreshTooltip = '刷新列表',
     this.keepScrollOffset = true,
   });
@@ -41,6 +42,10 @@ final class PagedScrollViewport extends StatefulWidget {
   final Future<void> Function() onLoadMore;
   final Widget Function(ScrollController controller) builder;
   final Future<void> Function()? onRefresh;
+
+  /// Recheck a retained list when selected again, without scrolling to the top.
+  /// Initial loading belongs to the provider. Back previews aren't selections.
+  final Future<void> Function()? onReactivate;
   final String refreshTooltip;
 
   /// Query replacement can opt out of restoring offsets from a previous list.
@@ -56,6 +61,8 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
   );
   TelevisionGridController? _television;
   bool _active = false;
+  bool? _selected;
+  bool _reactivatePending = false;
   bool _checkScheduled = false;
   bool _forceCheck = false;
   Future<void>? _loading;
@@ -86,10 +93,16 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
 
   void _syncActivity(TelevisionGridController? toolbar) {
     final active = widget.active && WorkspaceActivity.isVisible(context);
+    final selected = widget.active && WorkspaceActivity.isActive(context);
+    if (_selected != selected) {
+      _reactivatePending =
+          _selected == false && selected && widget.onReactivate != null;
+      _selected = selected;
+      if (_reactivatePending) _scheduleCheck();
+    }
     final tv =
         toolbar != null &&
-            widget.active &&
-            WorkspaceActivity.isActive(context) &&
+            selected &&
             TickerMode.valuesOf(context).enabled &&
             ModalRoute.isCurrentOf(context) != false
         ? toolbar
@@ -99,10 +112,7 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
       _television = tv;
       tv?.attachViewport(_scrollController, _refresh);
     }
-    _scrollController.configure(
-      context,
-      active: widget.active && WorkspaceActivity.isActive(context),
-    );
+    _scrollController.configure(context, active: selected);
     if (active != _active) {
       _active = active;
       if (active) _scheduleCheck(force: true);
@@ -119,6 +129,14 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
       _forceCheck = false;
       if (!mounted) return;
       _updateTopVisibility();
+      // Start the first-page read before auto-paging can use an old cursor.
+      if (_reactivatePending) {
+        _reactivatePending = false;
+        if (widget.onReactivate case final refresh?) {
+          unawaited(refresh());
+          return;
+        }
+      }
       _checkForMore(force: force);
     }, debugLabel: 'PagedScrollViewport.pagination');
     // Metrics notifications can arrive after the frame has finished; request

@@ -10,16 +10,15 @@
 
 [WatchHistoryClient](../../packages/bili_api/lib/src/clients/watch_history_client.dart) 解析历史的 `history.bvid/cid/page/part/epid`、`view_at`、`duration` 和 `progress`。时间戳为秒，转成 UTC DateTime 后按设备本地时区显示；进度秒转 Duration，`-1` 为已看完、0 为未开始，超出时长截到末尾。普通视频按 BVID/cid 打开对应分 P，影视按 episode ID 打开现有影视播放页。没有 cid 时不传空 cid。直播和专栏条目不混入点播页，直播记录仍可在直播频道查看。
 
-云历史不提供视频播放/弹幕统计。Repository 在每页内按有效 BVID 去重，通过现有视频详情补齐 `stat.view` 和 `stat.danmaku`，最多三个请求并发、共享本页取消与 25 秒 deadline。单条详情不存在或统计字段缺失时保留历史条目，对应统计为 null，公共卡片显示横杠；真实 0 显示 0。出现网络、认证、限流等错误后不继续启动本页剩余详情请求。没有有效 BVID 的影视历史仍按剧集打开，无法取得的统计保持缺失，不用全剧统计代替单集统计。
+自 2026-12-13 起，浏览和搜索历史只使用历史接口返回的字段，不再逐条请求视频详情。视频和影视卡片隐藏播放量、弹幕数及对应图标，无障碍标签保留时长。付费和充电专属标记只取历史条目直接提供的信息，缺失时不补查。普通视频与影视按各自分 P 或剧集的 `progress` 和 `duration` 展示进度。
 
-卡片日期采用云端观看日期：当年显示 `MM-DD`，跨年显示 `YYYY-MM-DD`；日期 tooltip 展示 `观看于 YYYY-MM-DD HH:mm`。不把观看日期映射为发布时间。统计、时长、作者跳转和进度继续复用公共 VideoCard；紧凑日期避免完整时间占用作者行造成异常截断。
+卡片使用云端观看日期，当年显示 `MM-DD`，跨年显示 `YYYY-MM-DD`，日期 tooltip 展示 `观看于 YYYY-MM-DD HH:mm`。不把观看日期映射为发布时间。时长、作者跳转和进度继续复用公共 VideoCard。
 
 ## 端点与分页
 
 | 用途 | Host / method / path | Profile / 鉴权 / 签名 / 格式 | 参数与重试 |
 | --- | --- | --- | --- |
 | 云端观看历史 | `api.bilibili.com` GET `/x/web-interface/history/cursor` | Web Cookie，JSON，无 WBI/CSRF | `ps=20`，`max`、`view_at`、`business` 为服务端游标；首屏 0/0/空。沿用最多额外两次网络/5xx 重试及总 deadline |
-| 视频统计补齐 | `api.bilibili.com` GET `/x/web-interface/view` | 既有 Web 视频详情，Cookie 可选，JSON | `bvid`；只使用播放量和弹幕数，不替换历史时长、标题、观看时间或位置；沿用既有读重试 |
 
 [HistoryController](../../lib/features/library/application/library_controller.dart) 独立管理刷新代次、取消、账号 scope 和 session epoch。刷新丢弃旧分页，重复游标显示可重试错误；重叠页面按 BVID/cid/episode 去重，保留不同分 P 和剧集。使用既有 PagedScrollViewport 自动补满首屏和滚动分页，隐藏工作区不自动翻页；最多保留最近 500 条，连续三页没有新增点播条目时暂停自动扫描，可显式继续。分页失败保留已显示记录，并沿原游标重试。
 
@@ -27,7 +26,7 @@
 
 只读核对 [官网历史页](https://www.bilibili.com/account/history) 引用的 [官方脚本 app_d0026f29.js](https://s1.hdslb.com/bfs/static/history-record/app_d0026f29.js)：Web Cookie GET、`max/view_at/business` 游标以及空列表终止。交叉参考相邻 UWP [AccountApi.cs](../../../biliuwp-lite/src/BiliLite.UWP/Models/Requests/Api/AccountApi.cs) 的 `HistoryWbi`、[UserHistoryItem.cs](../../../biliuwp-lite/src/BiliLite.UWP/Models/Common/User/UserHistoryItem.cs)、[UserHistoryItemHistory.cs](../../../biliuwp-lite/src/BiliLite.UWP/Models/Common/User/UserHistoryItemHistory.cs) 的历史字段，以及 [PiliPlus 自有历史读取](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/main/lib/http/user.dart) 的每页 20 条请求。仅参考协议职责，Dart 实现和手写脱敏样本独立编写，不复制代码、schema 或资源，不增加依赖或修改参考仓库。
 
-## 验证
+## 首次接入验证（2026-10-07）
 
 协议回归覆盖秒时间戳、字符串 ID 与超过 2^53 的 ID、三字段游标、PGC 无 BVID/cid、混合业务过滤、完成/0/超时长进度、格式错误与停滞游标。Repository 回归覆盖云端读取、每页去重统计、真实 0/缺失计数、详情失败保留列表、游客不请求、三个并发上限、账号及同账号 epoch 变化。控制器回归覆盖分页去重、刷新竞态、错误重试、扫描/列表上限与旧账号响应。页面回归覆盖统计格式化、观看日期 tooltip、分 P／剧集导航和进度条。
 
@@ -64,7 +63,7 @@
 | --- | --- | --- | --- |
 | 搜索云端历史 | `api.bilibili.com` GET `/x/web-interface/history/search` | Web Cookie，JSON，无 WBI/CSRF | `keyword` 去首尾空白、仅编码一次，`pn` 从 1 递增，`business=all`；按原始 `list` 空数组/显式 null 终止，不能因过滤掉直播/专栏而提前结束。单页最多接收 100 条；沿用最多额外两次网络/5xx 重试及总 deadline |
 
-普通列表继续使用三字段游标，搜索列表使用独立的页码游标。两条路径复用历史条目解析、视频统计补齐、账号 scope/session epoch 和取消检查，不请求 App token。结果卡片保留观看日期、进度、分 P/剧集跳转和删除菜单；搜索状态下的“清空历史”仍清空当前账号全部云端历史，确认文案明确此范围，不能解释成只清除搜索结果。写入过程中禁用搜索，成功删除/清空后保留关键词。
+普通列表继续使用三字段游标，搜索列表使用独立的页码游标。两条路径复用历史条目解析、账号 scope/session epoch 和取消检查，不请求 App token。结果卡片保留观看日期、进度、分 P/剧集跳转和删除菜单。搜索状态下的“清空历史”仍清空当前账号全部云端历史，确认文案明确此范围。写入过程中禁用搜索，成功删除/清空后保留关键词。
 
 桌面足够宽时，320px 搜索框与说明、清空操作共用一行；窄屏和大字体下参考 UP 主投稿页，初始仅显示工具行中的搜索按钮，点击后在下一行展开搜索框并获得焦点，再次点击收起。收起保留草稿和当前查询，不发请求；提交、刷新及宽窄布局切换保留展开选择和输入内容。搜索框使用项目既有浅色/深色面板填充、12px 圆角和主题文字样式，搜索、展开与清除图标触控区域至少 48×48。输入框自带透明 Material 容器，支持独立路由和嵌入页；文本和焦点控制器由页面持有并随页面销毁释放，输入不触发整个列表逐字重建。
 

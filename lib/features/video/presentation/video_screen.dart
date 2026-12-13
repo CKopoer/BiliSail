@@ -235,12 +235,14 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     }
     final tab = _tab ?? 0;
     final queueState = switch (widget.queue) {
-      final original? when original.isPaged => ref.watch(
-        playbackQueueProvider(original.id),
-      ),
+      final original? when original.isPaged || original.isWatchLater =>
+        ref.watch(playbackQueueProvider(original.id)),
       _ => null,
     };
     final originalQueue = _validQueue;
+    final watchLaterQueue = originalQueue != null && originalQueue.isWatchLater
+        ? ref.read(playbackQueueProvider(originalQueue.id).notifier)
+        : null;
     final removals = originalQueue == null || !originalQueue.isWatchLater
         ? null
         : ref.watch(watchLaterRemovalProvider(originalQueue.scope));
@@ -635,6 +637,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                         ),
                                         sliver: _RelatedVideosSliver(
                                           id: widget.id,
+                                          watchLaterQueue: watchLaterQueue,
                                           onOpenVideo: widget.onOpenVideo,
                                           onOpenUser: widget.onOpenUser,
                                         ),
@@ -1268,6 +1271,8 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     final queue = switch (widget.queue) {
       final original? when original.isPaged =>
         ref.read(playbackQueueProvider(original.id)).queue,
+      final original? when original.isWatchLater =>
+        ref.read(playbackQueueProvider(original.id)).queue ?? original,
       final original => original,
     };
     return queue != null &&
@@ -1445,10 +1450,12 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
 final class _RelatedVideosSliver extends ConsumerStatefulWidget {
   const _RelatedVideosSliver({
     required this.id,
+    this.watchLaterQueue,
     this.onOpenVideo,
     this.onOpenUser,
   });
   final VideoId id;
+  final PlaybackQueueController? watchLaterQueue;
   final ValueChanged<VideoSummary>? onOpenVideo;
   final ValueChanged<UserId>? onOpenUser;
 
@@ -1461,6 +1468,8 @@ final class _RelatedVideosSliverState
     extends ConsumerState<_RelatedVideosSliver> {
   ({
     List<VideoSummary> videos,
+    VideoId current,
+    PlaybackQueueController? watchLaterQueue,
     ValueChanged<VideoSummary>? onOpen,
     ValueChanged<UserId>? onOpenUser,
     SliverList sliver,
@@ -1488,10 +1497,14 @@ final class _RelatedVideosSliverState
             return _state(const StateView.empty(message: '暂无相关推荐'));
           }
           final cached = _cached;
+          final queue = widget.watchLaterQueue;
+          final current = widget.id;
           final onOpen = widget.onOpenVideo;
           final onOpenUser = widget.onOpenUser;
           if (cached != null &&
               identical(cached.videos, videos) &&
+              cached.current == current &&
+              cached.watchLaterQueue == queue &&
               cached.onOpen == onOpen &&
               cached.onOpenUser == onOpenUser) {
             return cached.sliver;
@@ -1510,6 +1523,9 @@ final class _RelatedVideosSliverState
                 padding: const EdgeInsets.only(bottom: 10),
                 child: HorizontalVideoCard(
                   video: video,
+                  onWatchLaterAdded: queue == null
+                      ? null
+                      : () => queue.appendWatchLater(current, video),
                   onTap: onOpen == null ? null : () => onOpen(video),
                   opensWorkspaceLink: true,
                   onOpenUser: onOpenUser,
@@ -1521,6 +1537,8 @@ final class _RelatedVideosSliverState
           // toggles. Scrolling only creates rows in the viewport/cache extent.
           _cached = (
             videos: videos,
+            current: current,
+            watchLaterQueue: queue,
             onOpen: onOpen,
             onOpenUser: onOpenUser,
             sliver: sliver,

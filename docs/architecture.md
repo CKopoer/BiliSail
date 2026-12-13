@@ -256,7 +256,7 @@ macOS 使用 headless engine 后再创建明确的主窗口；主窗挂接完成
 
 按 2026-10-06 用户指定策略，开启“记住播放进度”时先用当前账号/分 P 的本地记录，仅在本地缺失时查询云端；两者都缺失则从头播放。不按时间或最大进度合并，已有的 0 秒/已完成本地记录同样优先。登录点播自动上报最新观察，串行、有界且按 scope/epoch 隔离；未知结果不重放，认证失败停止当前 epoch 的上报。本轮没有持久化离线同步队列；端点、行为与验证边界见 [云端播放进度](validation/cloud-playback-progress.md)。
 
-2026-10-07 按用户要求，观看历史页面与本地续播存储分开：`LibraryRepository` 的页面实现改为 `ApiLibraryRepository`，读取当前账号云端历史并按游标分页，不以本地记录降级替代；SQLite 继续保存续播位置。统计补齐和观看日期显示见 [云端观看历史](validation/cloud-watch-history.md)。
+2026-10-07 按用户要求，观看历史页面与本地续播存储分开：`LibraryRepository` 的页面实现改为 `ApiLibraryRepository`，读取当前账号云端历史并按游标分页，不以本地记录降级替代；SQLite 继续保存续播位置。观看进度和日期显示见 [云端观看历史](validation/cloud-watch-history.md)。
 
 ## 8. 平台能力与交互
 

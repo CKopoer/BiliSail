@@ -97,6 +97,7 @@ final class ApiPage<T> {
 final class ApiVideoSummary {
   const ApiVideoSummary({
     required this.bvid,
+    this.aid,
     required this.title,
     required this.coverUrl,
     required this.ownerName,
@@ -118,6 +119,7 @@ final class ApiVideoSummary {
     this.access = const ApiVideoAccess(),
   });
   final String bvid;
+  final String? aid;
   final String title;
   final Uri? coverUrl;
   final Uri? cover43Url;

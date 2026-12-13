@@ -4,6 +4,7 @@ import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/comment_target.dart';
 import 'package:bilisail/domain/dynamic_post.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
+import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/application/home_controller.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/domain/home_repository.dart';
@@ -52,6 +53,58 @@ final class Repository implements HomeRepository {
 }
 
 void main() {
+  for (final channel in [HomeChannel.watchLater, HomeChannel.favorites]) {
+    test(
+      '${channel.name} rechecks the visible query without losing cards or playback origins on failure',
+      () async {
+        final value = (
+          channel: channel,
+          section: channel.sections.first,
+          scope: query.scope,
+          folderId: null,
+        );
+        final (container, repository, controller) = await _setup(value);
+        await controller.refreshOnReturn();
+        const first = VideoId('BV1234567890');
+        final provider = homeControllerProvider(value);
+        repository.calls.single.result.complete(
+          HomePage([_videoPost('1')], hasMore: true, nextCursor: 'old'),
+        );
+        await _settle();
+        final original = container.read(provider).items;
+        final pending = controller.refreshOnReturn();
+        await controller.refreshOnReturn();
+        await controller.loadMore();
+        expect(repository.calls, hasLength(2));
+        expect(repository.calls.last.page, 1);
+        expect(repository.calls.last.cursor, isNull);
+        expect(container.read(provider).items, same(original));
+        repository.calls.last.result.completeError(
+          const AppFailure(AppFailureKind.network, 'offline'),
+        );
+        await pending;
+        expect(container.read(provider).items, same(original));
+        if (channel == HomeChannel.favorites) {
+          expect(controller.queuePageFor(first)?.cursor, 'old');
+        }
+        final more = controller.loadMore();
+        final page = repository.calls.last;
+        expect((page.page, page.cursor), (2, 'old'));
+        final refresh = controller.refreshOnReturn();
+        expect(page.cancellation.isCancelled, isTrue);
+        repository.calls.last.result.complete(
+          HomePage([_videoPost('2', bvid: 'BV1234567891')], hasMore: false),
+        );
+        await refresh;
+        page.result.complete(HomePage([_videoPost('3')], hasMore: false));
+        await more;
+        expect(container.read(provider).items.requireValue.single.id, '2');
+        expect(container.read(provider).refreshing, isFalse);
+        expect(controller.queuePageFor(first), isNull);
+      },
+    );
+  }
+
   for (final value in [
     (
       channel: HomeChannel.videoDynamic,

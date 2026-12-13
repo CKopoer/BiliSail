@@ -8,6 +8,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../profile/domain/profile_repository.dart';
 import '../../profile/application/profile_controller.dart';
 import '../../feed/application/home_repository_provider.dart';
+import '../../feed/application/watch_later_removal_controller.dart';
 import '../../feed/application/favorite_playback_queue.dart';
 import '../../feed/domain/home_repository.dart';
 import '../domain/video_queue_order.dart';
@@ -47,13 +48,14 @@ class PlaybackQueueController extends Notifier<PlaybackQueueState> {
 
   @override
   PlaybackQueueState build() {
-    ref.watch(authControllerProvider);
     _read?.cancel();
     _pending = null;
     _reverseRestartPages = null;
     _emptyPages.clear();
     final original = ref.read(watchLaterQueueRegistryProvider).peek(id);
     if (original == null) return const PlaybackQueueState();
+    if (original.isWatchLater) return PlaybackQueueState(queue: original);
+    ref.watch(authControllerProvider);
     final scope = original.homeSource != null
         ? ref.read(homeRepositoryProvider).accountScope
         : ref.read(profileRepositoryProvider).accountScope;
@@ -66,6 +68,36 @@ class PlaybackQueueController extends Notifier<PlaybackQueueState> {
           .read(watchLaterQueueRegistryProvider)
           .resolve(id, scope: scope, sessionEpoch: epoch),
     );
+  }
+
+  /// Called only after a related card's write succeeds. Keep the route's
+  /// snapshot in sync so opening the new item stays in the same queue.
+  void appendWatchLater(VideoId current, VideoSummary video) {
+    if (!ref.mounted) return;
+    final queue = state.queue;
+    if (queue == null ||
+        !queue.isWatchLater ||
+        queue.sessionEpoch != ref.read(sessionEpochProvider)() ||
+        queue.scope != ref.read(homeRepositoryProvider).accountScope ||
+        !video.id.isValid ||
+        queue.indexOf(video.id) >= 0) {
+      return;
+    }
+    final registry = ref.read(watchLaterQueueRegistryProvider);
+    if (!identical(registry.peek(id), queue)) return;
+    var retained = queue;
+    if (queue.items.length >= WatchLaterQueueRegistry.maximumItems) {
+      final removed = ref.read(watchLaterRemovalProvider(queue.scope)).removed;
+      retained = queue.withoutRemoved(removed, current: current);
+      if (retained.items.length >= WatchLaterQueueRegistry.maximumItems) return;
+    }
+    final updated = retained.append(
+      [WatchLaterQueueItem(video: video, aid: video.aid)],
+      nextPage: queue.nextPage,
+      hasMore: false,
+    );
+    registry.update(updated);
+    state = PlaybackQueueState(queue: updated);
   }
 
   void rememberCurrent(VideoId current) {

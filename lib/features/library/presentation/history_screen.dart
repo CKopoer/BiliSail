@@ -217,10 +217,12 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       canLoadMore:
           history.hasMore &&
           !history.loadingMore &&
+          !history.refreshing &&
           history.pageError == null &&
           !history.writeBusy,
       contentVersion: history.items,
       onLoadMore: controller.loadMore,
+      onReactivate: controller.refreshOnReturn,
       onRefresh: controller.refresh,
       refreshTooltip: '刷新云端观看历史',
       builder: (scrollController) => AppRefreshIndicator(
@@ -641,6 +643,7 @@ final class _HistoryEntriesSliver extends ConsumerWidget {
                 return VideoCard(
                   key: ValueKey(entry.identity),
                   video: video,
+                  showCounts: false,
                   onOpenUser: (id) =>
                       context.openWorkspaceLink('/user/${id.value}'),
                   menu: VideoCardMenu(

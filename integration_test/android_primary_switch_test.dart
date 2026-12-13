@@ -87,7 +87,12 @@ void main() {
       );
     }
     if (const String.fromEnvironment('SWITCH_LABEL') != 'baseline') {
-      expect(fixture.home.reads, reads);
+      expect(fixture.home.reads, {
+        ...reads,
+        'watchLater':
+            reads['watchLater']! +
+            samples.where((sample) => sample['target'] == 'mine').length,
+      });
     }
     expect(fixture.feed.reads, feedReads);
     expect(samples.every((s) => (s['uiUs']! as List).isNotEmpty), isTrue);

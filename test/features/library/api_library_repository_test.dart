@@ -28,22 +28,6 @@ Map<String, Object?> history(String bvid, {int page = 1, int progress = 20}) =>
         'part': '分 P',
       },
     };
-Map<String, Object?> detail(
-  String bvid, {
-  Object? view = 12345,
-  Object? danmaku = 0,
-}) => {
-  'aid': 1,
-  'bvid': bvid,
-  'title': '视频详情',
-  'pic': '',
-  'pubdate': 1700000000,
-  'owner': {'name': '详情作者'},
-  'stat': {'view': view, 'danmaku': danmaku},
-  'pages': [
-    {'cid': 1, 'page': 1, 'part': 'P1', 'duration': 999},
-  ],
-};
 Map<String, Object?> historyData(List<Object?> list) => {
   'list': list,
   'cursor': {'max': 0, 'view_at': 0, 'business': ''},
@@ -206,16 +190,14 @@ void main() {
     ));
   });
   test(
-    'search forwards keyword and page while keeping enriched history metadata',
+    'search reads progress and navigation from the history response alone',
     () async {
       final transport = _Transport(
         (uri) => {
           'code': 0,
-          'data': uri.path.endsWith('/search')
-              ? {
-                  'list': [history('BV1234567890')],
-                }
-              : detail('BV1234567890'),
+          'data': {
+            'list': [history('BV1234567890')],
+          },
         },
       );
       final requests = ApiRequests();
@@ -234,14 +216,15 @@ void main() {
         cursor: '2',
         cancellation: RequestCancellation(),
       );
-      expect(transport.requests.first.path, '/x/web-interface/history/search');
+      expect(transport.requests.single.path, '/x/web-interface/history/search');
       expect(transport.requests.first.queryParameters, {
         'keyword': '关键词',
         'pn': '2',
         'business': 'all',
       });
       expect(page.nextCursor, '3');
-      expect(page.items.single.video!.playCount, 12345);
+      expect(page.items.single.position.inSeconds, 20);
+      expect(page.items.single.video!.playCount, isNull);
       expect(
         page.items.single.location.toString(),
         '/video/BV1234567890?cid=1',
@@ -319,64 +302,17 @@ void main() {
       });
     }
   }
-  test('reads cloud data, enriches real counts once per BVID, retains watch snapshot', () async {
-    final transport = _Transport(
-      (uri) => {
-        'code': 0,
-        'data': uri.path.endsWith('/cursor')
-            ? historyData([
-                history('BV1234567890'),
-                history('BV1234567890', page: 2, progress: -1),
-              ])
-            : detail(uri.queryParameters['bvid'] ?? ''),
-      },
-    );
-    final requests = ApiRequests();
-    final repository = ApiLibraryRepository(
-      WatchHistoryClient(
-        BiliApiClient(transport: transport, sessionProvider: requests),
-      ),
-      requests,
-      accountScope: () => 'user:1',
-    );
-    final page = await repository.loadHistory(
-      cancellation: RequestCancellation(),
-    );
-    expect(
-      transport.requests.where((uri) => uri.path.endsWith('/view')),
-      hasLength(1),
-    );
-    final entry = page.items.first;
-    expect(entry.video!.title, '云端 BV1234567890');
-    expect(entry.deletionKey, 'archive_9007199254740997');
-    expect(entry.video!.playCount, 12345);
-    expect(entry.video!.danmakuCount, 0);
-    expect(entry.video!.authorId?.value, '123');
-    expect(entry.video!.publishedAt, isNull);
-    expect(entry.video!.duration.inSeconds, 100);
-    expect(entry.location.toString(), '/video/BV1234567890?cid=1');
-    expect(page.items.last.location.queryParameters['cid'], '2');
-    expect(page.items.last.position.inSeconds, 100);
-  });
-
   test(
-    'missing details retain history, and missing counts stay null',
+    'one cloud request retains per-part progress without video detail reads',
     () async {
       final transport = _Transport(
-        (uri) => uri.path.endsWith('/cursor')
-            ? {
-                'code': 0,
-                'data': historyData([
-                  history('BV1234567890'),
-                  history('BV1234567891'),
-                ]),
-              }
-            : uri.queryParameters['bvid'] == 'BV1234567890'
-            ? {'code': -404}
-            : {
-                'code': 0,
-                'data': detail('BV1234567891', view: null, danmaku: null),
-              },
+        (uri) => {
+          'code': 0,
+          'data': historyData([
+            {...history('BV1234567890'), 'is_upower_exclusive': 1},
+            history('BV1234567890', page: 2, progress: -1),
+          ]),
+        },
       );
       final requests = ApiRequests();
       final repository = ApiLibraryRepository(
@@ -389,15 +325,21 @@ void main() {
       final page = await repository.loadHistory(
         cancellation: RequestCancellation(),
       );
-      expect(page.items, hasLength(2));
-      expect(
-        page.items.every(
-          (entry) =>
-              entry.video!.playCount == null &&
-              entry.video!.danmakuCount == null,
-        ),
-        true,
-      );
+      expect(transport.requests.single.path, '/x/web-interface/history/cursor');
+      final entry = page.items.first;
+      expect(entry.video!.title, '云端 BV1234567890');
+      expect(entry.video!.access.label, '充电专属');
+      expect(page.items.last.video!.access.label, isNull);
+      expect(entry.deletionKey, 'archive_9007199254740997');
+      expect(entry.video!.playCount, isNull);
+      expect(entry.video!.danmakuCount, isNull);
+      expect(entry.position.inSeconds, 20);
+      expect(entry.video!.authorId?.value, '123');
+      expect(entry.video!.publishedAt, isNull);
+      expect(entry.video!.duration.inSeconds, 100);
+      expect(entry.location.toString(), '/video/BV1234567890?cid=1');
+      expect(page.items.last.location.queryParameters['cid'], '2');
+      expect(page.items.last.position.inSeconds, 100);
     },
   );
 
@@ -427,61 +369,21 @@ void main() {
     },
   );
 
-  test('detail reads are limited to three concurrently', () async {
-    final gate = Completer<void>();
-    var active = 0;
-    var maximum = 0;
-    final transport = _Transport((uri) async {
-      if (uri.path.endsWith('/cursor')) {
-        return {
-          'code': 0,
-          'data': historyData([
-            for (var i = 0; i < 8; i++) history('BV123456789$i'),
-          ]),
-        };
-      }
-      active++;
-      maximum = maximum < active ? active : maximum;
-      await gate.future;
-      active--;
-      return {'code': 0, 'data': detail(uri.queryParameters['bvid'] ?? '')};
-    });
-    final requests = ApiRequests();
-    final repository = ApiLibraryRepository(
-      WatchHistoryClient(
-        BiliApiClient(transport: transport, sessionProvider: requests),
-      ),
-      requests,
-      accountScope: () => 'user:1',
-    );
-    final pending = repository.loadHistory(cancellation: RequestCancellation());
-    while (active < 3) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    expect(active, 3);
-    gate.complete();
-    expect((await pending).items, hasLength(8));
-    expect(maximum, 3);
-  });
-
   for (final changeEpoch in [false, true]) {
     test(
-      '${changeEpoch ? 'same-account epoch' : 'account scope'} change rejects late metadata',
+      '${changeEpoch ? 'same-account epoch' : 'account scope'} change rejects late history',
       () async {
         final gate = Completer<void>();
         final started = Completer<void>();
         final requests = ApiRequests();
         var scope = 'user:1';
         final transport = _Transport((uri) async {
-          if (uri.path.endsWith('/cursor')) {
-            return {
-              'code': 0,
-              'data': historyData([history('BV1234567890')]),
-            };
-          }
           started.complete();
           await gate.future;
-          return {'code': 0, 'data': detail('BV1234567890')};
+          return {
+            'code': 0,
+            'data': historyData([history('BV1234567890')]),
+          };
         });
         final repository = ApiLibraryRepository(
           WatchHistoryClient(

@@ -185,7 +185,7 @@ void main() {
       ]);
     },
   );
-  testWidgets('five favorite tabs keep collection paths and loaded contents', (
+  testWidgets('favorite tabs refresh only the visible collection on return', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1920, 1080));
@@ -230,7 +230,14 @@ void main() {
     await tester.tap(findMaterialTooltip('返回列表'));
     await tester.pumpAndSettle();
     expect(find.text('订阅合集'), findsOneWidget);
-    expect(repository.calls.where((e) => e.contains('ugc:42')), hasLength(1));
+    expect(repository.calls, [
+      'favorites:默认收藏夹',
+      'favorites:我的收藏与订阅',
+      'favorites:我的收藏与订阅:ugc:42',
+      'favorites:我的追剧',
+      'favorites:我的追番',
+      'favorites:我的收藏与订阅:ugc:42',
+    ]);
     expect(tester.takeException(), isNull);
   });
   testWidgets('subchannels preserve loaded lists on round-trip', (

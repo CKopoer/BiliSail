@@ -118,6 +118,7 @@ final class VideoCard extends StatefulWidget {
     this.showUpBadge = false,
     this.showRecommendationReason = false,
     this.highlightQuery = '',
+    this.showCounts = true,
     this.playCountText = '',
     this.danmakuCountText = '',
     this.publishText = '',
@@ -135,6 +136,7 @@ final class VideoCard extends StatefulWidget {
   final bool showUpBadge;
   final bool showRecommendationReason;
   final String highlightQuery;
+  final bool showCounts;
   // Counts may arrive as decimal text or server-provided abbreviations.
   final String playCountText;
   final String danmakuCountText;
@@ -175,6 +177,7 @@ final class VideoCard extends StatefulWidget {
     showUpBadge,
     showRecommendationReason,
     highlightQuery,
+    showCounts,
     playCountText,
     danmakuCountText,
     publishText,
@@ -469,14 +472,14 @@ final class _VideoCardState extends State<VideoCard> {
                             right: 7,
                             bottom: 7,
                             child: Semantics(
-                              label:
-                                  '观看 $playLabel，'
-                                  '弹幕 $danmakuLabel，'
-                                  '时长 ${durationLabel(video.duration)}',
+                              label: widget.showCounts
+                                  ? '观看 $playLabel，弹幕 $danmakuLabel，时长 ${durationLabel(video.duration)}'
+                                  : '时长 ${durationLabel(video.duration)}',
                               excludeSemantics: true,
                               child: _CoverMetadata(
                                 video: video,
                                 cardWidth: cardWidth,
+                                showCounts: widget.showCounts,
                                 playLabel: playLabel,
                                 danmakuLabel: danmakuLabel,
                               ),
@@ -820,12 +823,14 @@ final class _CoverMetadata extends StatefulWidget {
   const _CoverMetadata({
     required this.video,
     required this.cardWidth,
+    required this.showCounts,
     required this.playLabel,
     required this.danmakuLabel,
   });
 
   final VideoSummary video;
   final double cardWidth;
+  final bool showCounts;
   final String playLabel;
   final String danmakuLabel;
 
@@ -925,6 +930,15 @@ final class _CoverMetadataState extends State<_CoverMetadata> {
       final countGap = _countGap * sizeFactor;
       final durationGap = _durationGap * sizeFactor;
       final timeLabel = durationLabel(widget.video.duration);
+      final duration = Text(
+        timeLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+      if (!widget.showCounts) {
+        return Align(alignment: Alignment.centerRight, child: duration);
+      }
       var effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
       if (MediaQuery.boldTextOf(context)) {
         effectiveStyle = effectiveStyle.merge(
@@ -977,12 +991,6 @@ final class _CoverMetadataState extends State<_CoverMetadata> {
           SizedBox(width: countGap),
           countsFit ? danmaku : Flexible(child: danmaku),
         ],
-      );
-      final duration = Text(
-        timeLabel,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
       );
       if (stacked) {
         return Column(

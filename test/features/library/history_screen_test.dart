@@ -14,6 +14,7 @@ import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/library/application/library_controller.dart';
 import 'package:bilisail/features/library/domain/library_repository.dart';
 import 'package:bilisail/features/library/presentation/history_screen.dart';
+import 'package:bilisail/shared/ui/bili_icons.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/content_section_tabs.dart';
@@ -623,8 +624,16 @@ void main() {
         tester.widget<VideoCard>(cards.at(0)).publishText,
         DateTime.now().year == 2026 ? '10-05' : '2026-10-05',
       );
-      expect(find.text('1.2万'), findsNWidgets(2));
-      expect(find.text('0'), findsNWidgets(2));
+      expect(find.byIcon(BiliIcons.playCount), findsNothing);
+      expect(find.byIcon(BiliIcons.danmaku), findsNothing);
+      expect(find.text('1.2万'), findsNothing);
+      expect(find.text('0'), findsNothing);
+      expect(find.text(durationLabel(video.duration)), findsNWidgets(2));
+      expect(
+        find.bySemanticsLabel(RegExp('时长 ${durationLabel(video.duration)}')),
+        findsNWidgets(2),
+      );
+      expect(find.bySemanticsLabel(RegExp('观看 1.2万|弹幕 0')), findsNothing);
       await tester.tap(cards.at(1));
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri, entries[1].location);

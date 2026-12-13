@@ -261,10 +261,16 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
             !(widget.channel == HomeChannel.live && widget.section == '我的关注') &&
             feed.hasMore &&
             !feed.loadingMore &&
+            !feed.refreshing &&
             feed.items.asData != null &&
             feed.pageError == null,
         contentVersion: feed,
         onLoadMore: controller.loadMore,
+        onReactivate: switch (widget.channel) {
+          HomeChannel.watchLater ||
+          HomeChannel.favorites => controller.refreshOnReturn,
+          _ => null,
+        },
         onRefresh: refresh,
         builder: (scrollController) => AppRefreshIndicator(
           onRefresh: refresh,

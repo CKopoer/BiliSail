@@ -25,6 +25,7 @@ final class VideoId {
 final class VideoSummary {
   const VideoSummary({
     required this.id,
+    this.aid,
     required this.title,
     required this.coverUrl,
     required this.author,
@@ -49,6 +50,7 @@ final class VideoSummary {
   });
 
   final VideoId id;
+  final String? aid;
   final String title;
   final String coverUrl;
   final Uri? cover43Url;

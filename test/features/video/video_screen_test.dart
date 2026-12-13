@@ -15,6 +15,7 @@ import 'dart:ui' as ui;
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/features/video/application/video_extras_controller.dart';
+import 'package:bilisail/features/playback/domain/casting.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/video/domain/video_extras_repository.dart';
@@ -67,6 +68,7 @@ import '../../support/video_card_fake_engine.dart';
 import 'package:bili_player/bili_player.dart';
 import 'package:bilisail/features/profile/application/profile_controller.dart';
 import 'package:bilisail/features/profile/domain/profile_repository.dart';
+import 'package:bilisail/features/video/application/playback_queue_controller.dart';
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
 
 void main() {
@@ -1475,6 +1477,179 @@ void main() {
       expect(authors.cancellation?.isCancelled, isTrue);
       expect(playerDisposes, 1);
     });
+  }
+
+  test('watch-later additions are unique and bound to the opening session', () {
+    var epoch = 7;
+    final registry = WatchLaterQueueRegistry();
+    final container = ProviderContainer(
+      overrides: [
+        watchLaterQueueRegistryProvider.overrideWithValue(registry),
+        homeRepositoryProvider.overrideWithValue(_QueueHomeRepository()),
+        sessionEpochProvider.overrideWithValue(() => epoch),
+      ],
+    );
+    addTearDown(container.dispose);
+    VideoSummary video(int index) => VideoSummary(
+      id: VideoId('BV${index}abc123456'),
+      title: '视频 $index',
+      coverUrl: '',
+      author: '',
+      duration: Duration.zero,
+    );
+    final current = video(1);
+    final queue = registry.capture(
+      scope: 'user:7',
+      sessionEpoch: epoch,
+      items: [WatchLaterQueueItem(video: current)],
+    )!;
+    final provider = playbackQueueProvider(queue.id);
+    final controller = container.read(provider.notifier);
+    controller.appendWatchLater(current.id, video(2));
+    final updated = container.read(provider).queue!;
+    expect(updated.items.map((item) => item.video.id), [
+      current.id,
+      video(2).id,
+    ]);
+    controller.appendWatchLater(current.id, video(2));
+    epoch++;
+    controller.appendWatchLater(current.id, video(3));
+    expect(container.read(provider).queue, same(updated));
+    expect(registry.peek(queue.id), same(updated));
+  });
+
+  for (final width in [1100.0, 390.0]) {
+    testWidgets(
+      'adding a related card extends playback and casting at $width',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 850);
+        addTearDown(tester.view.reset);
+        const current = VideoId('BV1abc123456');
+        const related = VideoSummary(
+          id: VideoId('BV1xyz123456'),
+          aid: '9007199254740997',
+          title: '相关推荐视频',
+          coverUrl: '',
+          author: '推荐UP',
+          duration: Duration(minutes: 2),
+        );
+        const videos = _VideoRepository(includeCollection: false);
+        final detail = await videos.loadDetail(
+          current,
+          cancellation: RequestCancellation(),
+        );
+        final session = _ProfilePagingSession(detail);
+        addTearDown(session.snapshots.dispose);
+        final registry = WatchLaterQueueRegistry();
+        final queue = registry.capture(
+          scope: 'user:7',
+          sessionEpoch: 0,
+          items: [WatchLaterQueueItem(video: detail.summary)],
+        )!;
+        final operations = _RelatedQueueOperations();
+        final opened = <VideoId>[];
+        var created = 0;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              watchLaterQueueRegistryProvider.overrideWithValue(registry),
+              playbackSessionProvider.overrideWithValue(session),
+              homeRepositoryProvider.overrideWithValue(_QueueHomeRepository()),
+              authControllerProvider.overrideWith(_GuestAuthController.new),
+              videoRepositoryProvider.overrideWithValue(videos),
+              videoExtrasRepositoryProvider.overrideWithValue(
+                _ExtrasRepository(related: [related]),
+              ),
+            ],
+            child: InputTestApp(
+              home: Scaffold(
+                body: VideoCardInteractionScope(
+                  interactions: operations,
+                  hoverPlaybackEnabled: false,
+                  onNotice: (_, _) {},
+                  child: VideoScreen(
+                    id: current,
+                    initialCid: '2',
+                    queue: queue,
+                    onOpenQueueVideo: (id, _) => opened.add(id),
+                    playerBuilder: (_, _, _) => _TrackedPlayer(
+                      onCreate: () => created++,
+                      onDispose: () {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        PlaybackPageCommands commands() => tester.widget<PlaybackPageCommands>(
+          find.byType(PlaybackPageCommands),
+        );
+        final cast = commands().castingEpisodes!;
+        expect(commands().hasNext, isFalse);
+        await tester.tap(find.text('稍后再看'));
+        await tester.pumpAndSettle();
+        final title = find.text(related.title);
+        await tester.ensureVisible(title);
+        await tester.pumpAndSettle();
+        if (width < 600) {
+          await tester.longPress(title);
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(ListTile, '稍后再看'));
+        } else {
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: const Offset(100, 100));
+          addTearDown(mouse.removePointer);
+          await mouse.moveTo(tester.getCenter(title));
+          await tester.pump();
+          await tester.tap(
+            find.byKey(const ValueKey('video-card-watch-later')),
+          );
+          await mouse.moveTo(const Offset(100, 100));
+        }
+        await tester.pump();
+        expect(operations.writtenIds, [related.id]);
+        expect(registry.peek(queue.id), same(queue));
+        operations.result.complete(WatchLaterResult.added);
+        await tester.pumpAndSettle();
+        expect(opened, isEmpty);
+        expect(session.advances, isEmpty);
+        expect(created, 1);
+        expect(commands().hasNext, isTrue);
+        final updated = registry.resolve(
+          queue.id,
+          scope: queue.scope,
+          sessionEpoch: 0,
+        )!;
+        expect(updated.items.map((item) => item.video.id), [
+          current,
+          related.id,
+        ]);
+        expect(updated.items.last.aid, related.aid);
+        final next = await cast.next(
+          CastMediaRequest(bvid: current.value, cid: '2', quality: 80),
+          mode: PlaybackMode.continuous,
+          continuousPlayback: true,
+          continuousRelatedPlayback: false,
+          isCurrent: () => true,
+        );
+        expect(next?.request.bvid, related.id.value);
+        await tester.tap(find.text('稍后再看'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('watch-later-queue-${related.id.value}')),
+          findsOneWidget,
+        );
+        await commands().onCompleted?.call();
+        expect(opened, [related.id]);
+        expect(session.advances.single.completed, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('watch-later queue occupies sidebar and folds above intro', (
@@ -3349,6 +3524,27 @@ final class _RelatedCardOperations implements VideoCardOperations {
 
   @override
   bool isAdded(VideoId id) => writtenIds.contains(id);
+}
+
+final class _RelatedQueueOperations extends _RelatedCardOperations
+    implements VideoCardWatchLaterToggle {
+  final result = Completer<WatchLaterResult>();
+
+  @override
+  Stream<VideoId> get watchLaterChanges => const Stream.empty();
+  @override
+  bool isWatchLaterBusy(VideoId id) => false;
+  @override
+  Future<bool> refreshWatchLater() async => true;
+  @override
+  Future<WatchLaterResult> addWatchLater(VideoId id) {
+    writtenIds.add(id);
+    return result.future;
+  }
+
+  @override
+  Future<WatchLaterResult> removeWatchLater(VideoId id) =>
+      throw UnimplementedError();
 }
 
 final class _ProfilePagingRepository extends Fake implements ProfileRepository {

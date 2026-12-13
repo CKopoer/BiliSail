@@ -25,6 +25,7 @@ final class HorizontalVideoCard extends StatefulWidget {
     this.titleTrailing,
     this.partCount,
     this.showWatchLaterActions = true,
+    this.onWatchLaterAdded,
   });
 
   static const coverSize = Size(140, 79);
@@ -41,6 +42,7 @@ final class HorizontalVideoCard extends StatefulWidget {
   final Widget? trailing, titleTrailing;
   final int? partCount;
   final bool showWatchLaterActions;
+  final VoidCallback? onWatchLaterAdded;
 
   @override
   State<HorizontalVideoCard> createState() => _HorizontalVideoCardState();
@@ -83,6 +85,7 @@ final class _HorizontalVideoCardState extends State<HorizontalVideoCard> {
             ? () => showVideoCardWatchLaterMenu(
                 context,
                 video.id,
+                onAdded: widget.onWatchLaterAdded,
                 isCurrent: () => widget.video.id == video.id,
               )
             : null,
@@ -101,6 +104,7 @@ final class _HorizontalVideoCardState extends State<HorizontalVideoCard> {
                 focused: _focused,
                 borderRadius: 5,
                 showWatchLaterButton: widget.showWatchLaterActions,
+                onWatchLaterAdded: widget.onWatchLaterAdded,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [

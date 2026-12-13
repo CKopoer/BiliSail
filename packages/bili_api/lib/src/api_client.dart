@@ -4049,6 +4049,8 @@ final class BiliApiClient {
     return ApiVideoSummary(
       access: parseVideoAccess(data),
       bvid: _requiredString(data['bvid'], endpoint),
+      aid: _userMid(data['aid']),
+      partCount: endpoint == 'video_related' ? _int(data['videos']) : null,
       previewCid: _userMid(data['cid']),
       title: _requiredString(
         data['title'],

@@ -94,7 +94,10 @@ void main() {
           reason: 'Warm primary switches must retain mounted video cards',
         );
       }
-      expect(fixture.home.reads, reads);
+      expect(fixture.home.reads, {
+        ...reads,
+        'watchLater': reads['watchLater']! + 2,
+      });
       expect(fixture.feed.reads, 1);
       // Taps can retarget before the bottom indicator finishes animating.
       for (final name in ['dynamic', 'mine', 'featured', 'home']) {
@@ -106,7 +109,10 @@ void main() {
         find.byType(VideoCard, skipOffstage: false).evaluate().toSet(),
         cards,
       );
-      expect(fixture.home.reads, reads);
+      expect(fixture.home.reads, {
+        ...reads,
+        'watchLater': reads['watchLater']! + 3,
+      });
       expect(fixture.feed.reads, 1);
       // A real window/density change still reaches a page when it is shown.
       // The retained constraint boundary must not freeze visible layouts.

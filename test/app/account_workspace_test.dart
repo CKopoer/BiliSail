@@ -610,6 +610,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 820);
       await tester.pumpAndSettle();
       check(AccountContentTab.favorites, wide: false);
+      expect(home.queries.map((q) => q.section), ['全部', '默认收藏夹', '默认收藏夹']);
       await select(tester, '历史记录');
       tester.view.physicalSize = const Size(1200, 820);
       await tester.pumpAndSettle();
@@ -692,10 +693,10 @@ void main() {
         }
         expect(history.loads, 1);
         expect(
-          home.queries.where(
-            (query) => query.channel == HomeChannel.watchLater,
-          ),
-          hasLength(2),
+          home.queries
+              .where((query) => query.channel == HomeChannel.watchLater)
+              .map((query) => query.section),
+          ['全部', '未看完', '未看完'],
         );
 
         // A route can also change the selected tab while My stays visible.
@@ -949,19 +950,24 @@ void main() {
 
       await select(tester, '历史记录');
       expect(historyView.controller!.offset, 240);
-      expect(history.loads, 1);
+      expect(history.loads, 2);
+      expect(home.queries.length, beforeAccountRefresh);
       await select(tester, '稍后再看');
       expect(find.text('稍后再看·未看完'), findsOneWidget);
       await select(tester, '我的收藏');
       expect(find.text('我的收藏·我创建的收藏夹'), findsOneWidget);
       await select(tester, '下载');
       expect(find.text('保留下载筛选'), findsOneWidget);
+      expect(
+        home.queries.skip(beforeAccountRefresh).map((query) => query.section),
+        ['未看完', '我创建的收藏夹'],
+      );
       expect(home.queries.length, greaterThan(loaded));
       router.go('/?channel=bangumi&section=时间表');
       await tester.pumpAndSettle();
       expect(tester.state(find.byType(FeedScreen)), same(feedState));
       expect(feedScroll.offset, 360);
-      expect(home.queries.length, beforeAccountRefresh);
+      expect(home.queries.length, beforeAccountRefresh + 2);
       router.go('/me');
       await tester.pumpAndSettle();
       expect(tester.state(find.byType(AccountScreen)), same(accountState));
@@ -993,9 +999,10 @@ void main() {
     expect(history.loads, 1);
     expect(home.queries.length, initialHome + 1);
     await select(tester, '历史记录');
+    expect(history.loads, 2);
     await tester.sendKeyEvent(LogicalKeyboardKey.f5);
     await tester.pumpAndSettle();
-    expect(history.loads, 2);
+    expect(history.loads, 3);
     expect(downloads.refreshes, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

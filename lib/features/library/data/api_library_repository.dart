@@ -1,12 +1,11 @@
 import 'package:bili_api/bili_api.dart';
 
-import '../../../shared/data/video_access_mapper.dart';
-
 import '../../../core/network/api_requests.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
+import '../../../shared/data/video_access_mapper.dart';
 import '../domain/library_repository.dart';
 
 final class ApiLibraryRepository
@@ -57,38 +56,6 @@ final class ApiLibraryRepository
         context: context,
       );
       checkCurrent();
-      // At most three reads in flight and one read per BVID in this page.
-      // Detail failures affect optional metadata only, never the history list.
-      final details = <String, ApiVideoDetail>{};
-      final ids = page.items
-          .where((item) => item.business == 'archive' || item.business == 'pgc')
-          .map((item) => item.bvid)
-          .where((id) => VideoId(id).isValid)
-          .toSet()
-          .toList();
-      var next = 0;
-      var stopDetails = false;
-      Future<void> worker() async {
-        while (next < ids.length && !stopDetails) {
-          checkCurrent();
-          final id = ids[next++];
-          try {
-            details[id] = await client.api.getVideoDetail(id, context: context);
-          } on ApiFailure catch (failure) {
-            if (failure.category == ApiFailureCategory.cancelled) rethrow;
-            // Avoid amplifying authentication, risk-control or network failures.
-            if (failure.category != ApiFailureCategory.notFound &&
-                failure.category != ApiFailureCategory.unavailable &&
-                failure.category != ApiFailureCategory.protocol) {
-              stopDetails = true;
-            }
-          }
-          checkCurrent();
-        }
-      }
-
-      await Future.wait([for (var i = 0; i < 3; i++) worker()]);
-      checkCurrent();
       return WatchHistoryPage(
         List.unmodifiable(
           page.items.map((item) {
@@ -115,13 +82,10 @@ final class ApiLibraryRepository
                     : null,
               );
             }
-            final detail = details[item.bvid];
             return WatchHistoryEntry(
               video: VideoSummary(
                 id: VideoId(item.bvid),
-                access: mapVideoAccess(
-                  detail?.access ?? const ApiVideoAccess(),
-                ),
+                access: mapVideoAccess(item.access),
                 title: item.title,
                 coverUrl: item.coverUrl?.toString() ?? '',
                 author: item.author,
@@ -129,8 +93,6 @@ final class ApiLibraryRepository
                 authorAvatarUrl: item.authorAvatarUrl,
                 duration: item.duration,
                 previewCid: item.cid.isEmpty ? null : item.cid,
-                playCount: detail?.playCount,
-                danmakuCount: detail?.danmakuCount,
                 // The history card displays watchedAt, not a publication date.
               ),
               part: VideoPart(

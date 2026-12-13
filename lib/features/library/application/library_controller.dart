@@ -22,6 +22,7 @@ final class HistoryState {
     this.items = const AsyncLoading(),
     this.hasMore = false,
     this.loadingMore = false,
+    this.refreshing = false,
     this.pageError,
     this.limitReached = false,
     this.writeBusy = false,
@@ -30,15 +31,20 @@ final class HistoryState {
   final AsyncValue<List<WatchHistoryEntry>> items;
   final HistoryCategory category;
   final String keyword;
-  final bool hasMore, loadingMore, limitReached;
+  final bool hasMore, loadingMore, refreshing, limitReached;
   final Object? pageError;
   final bool writeBusy, writeUncertain;
 
-  HistoryState withWrite({required bool busy, bool? uncertain}) => HistoryState(
+  HistoryState withActivity({
+    bool busy = false,
+    bool? uncertain,
+    bool refreshing = false,
+  }) => HistoryState(
     category: category,
     keyword: keyword,
     items: items,
     hasMore: hasMore,
+    refreshing: refreshing,
     pageError: pageError,
     limitReached: limitReached,
     writeBusy: busy,
@@ -74,9 +80,10 @@ final class HistoryController extends Notifier<HistoryState> {
       _scope == ref.read(libraryRepositoryProvider).accountScope &&
       _epoch == ref.read(sessionEpochProvider)();
 
-  void _validateCursor(WatchHistoryPage page) {
+  void _validateCursor(WatchHistoryPage page, {bool firstPage = false}) {
     if (page.hasMore &&
-        (page.nextCursor == null || _seenCursors.contains(page.nextCursor))) {
+        (page.nextCursor == null ||
+            !firstPage && _seenCursors.contains(page.nextCursor))) {
       throw const AppFailure(AppFailureKind.protocol, '历史分页游标没有前进，请刷新重试');
     }
   }
@@ -129,41 +136,56 @@ final class HistoryController extends Notifier<HistoryState> {
 
   Future<void> refresh() => _reload();
 
-  Future<void> _reload({HistoryCategory? category, String? keyword}) async {
+  Future<void> refreshOnReturn() async {
+    if (!ref.mounted || state.items.isLoading || state.refreshing) return;
+    await _reload(retainItems: state.items.hasValue);
+  }
+
+  Future<void> _reload({
+    HistoryCategory? category,
+    String? keyword,
+    bool retainItems = false,
+  }) async {
     if (!ref.mounted || state.writeBusy) return;
     category ??= state.category;
     keyword ??= state.keyword;
     final uncertain = state.writeUncertain;
+    final repository = ref.read(libraryRepositoryProvider);
+    final epoch = ref.read(sessionEpochProvider)();
+    final retain =
+        retainItems && _scope == repository.accountScope && _epoch == epoch;
     final generation = ++_generation;
     _cancellation?.cancel();
     final cancellation = RequestCancellation();
     _cancellation = cancellation;
-    _cursor = null;
-    _seenCursors.clear();
-    _emptyPages = 0;
-    _scope = ref.read(libraryRepositoryProvider).accountScope;
-    _epoch = ref.read(sessionEpochProvider)();
-    state = HistoryState(
-      category: category,
-      keyword: keyword,
-      writeUncertain: uncertain,
-    );
-    try {
-      final page = await ref
-          .read(libraryRepositoryProvider)
-          .loadHistory(
+    _scope = repository.accountScope;
+    _epoch = epoch;
+    state = retain
+        ? state.withActivity(refreshing: true)
+        : HistoryState(
             category: category,
             keyword: keyword,
-            cancellation: cancellation,
+            writeUncertain: uncertain,
           );
+    try {
+      final page = await repository.loadHistory(
+        category: category,
+        keyword: keyword,
+        cancellation: cancellation,
+      );
       if (!_current(generation, cancellation)) return;
-      _validateCursor(page);
+      // A failed background read must leave the previous cursor usable.
+      _validateCursor(page, firstPage: true);
+      _seenCursors.clear();
+      _emptyPages = 0;
       _accept(page, _merge(const [], page.items), 0, refreshed: true);
     } catch (error, stack) {
-      if (!_current(generation, cancellation) ||
-          error is AppFailure && error.kind == AppFailureKind.cancelled) {
+      if (!_current(generation, cancellation)) return;
+      if (retain) {
+        state = state.withActivity();
         return;
       }
+      if (error is AppFailure && error.kind == AppFailureKind.cancelled) return;
       state = HistoryState(
         category: category,
         keyword: keyword,
@@ -182,7 +204,7 @@ final class HistoryController extends Notifier<HistoryState> {
         state.loadingMore) {
       return;
     }
-    if (state.writeBusy) return;
+    if (state.writeBusy || state.refreshing) return;
     final generation = _generation;
     if (!_current(generation, cancellation)) return;
     _emptyPages = state.pageError == null ? _emptyPages : 0;
@@ -253,7 +275,7 @@ final class HistoryController extends Notifier<HistoryState> {
     previous.cancel();
     final cancellation = RequestCancellation();
     _cancellation = cancellation;
-    state = state.withWrite(busy: true);
+    state = state.withActivity(busy: true);
     try {
       final mutations = repository as WatchHistoryMutations;
       if (deletionKey == null) {
@@ -291,7 +313,7 @@ final class HistoryController extends Notifier<HistoryState> {
     } on HistoryWriteUncertain {
       if (!_current(generation, cancellation)) return false;
       if (deletionKey == null) {
-        state = state.withWrite(busy: false, uncertain: true);
+        state = state.withActivity(uncertain: true);
       }
       rethrow;
     } on AppFailure catch (failure) {
@@ -302,7 +324,7 @@ final class HistoryController extends Notifier<HistoryState> {
       rethrow;
     } finally {
       if (_current(generation, cancellation) && state.writeBusy) {
-        state = state.withWrite(busy: false);
+        state = state.withActivity();
       }
     }
   }

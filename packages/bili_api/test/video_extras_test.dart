@@ -533,6 +533,8 @@ void main() {
         'data': [
           {
             'bvid': 'BV1234567890',
+            'aid': '9007199254740997',
+            'videos': 3,
             'title': 'Related',
             'duration': 72,
             'owner': {'name': 'Creator', 'mid': 456},
@@ -546,6 +548,8 @@ void main() {
     ).getRelatedVideos('BV0987654321');
     expect(transport.requests.single.path, '/x/web-interface/archive/related');
     expect(transport.requests.single.queryParameters, {'bvid': 'BV0987654321'});
+    expect(entries.single.aid, '9007199254740997');
+    expect(entries.single.partCount, 3);
     expect(entries.single.ownerMid, '456');
     expect(entries.single.duration, const Duration(seconds: 72));
     expect(() => entries.clear(), throwsUnsupportedError);

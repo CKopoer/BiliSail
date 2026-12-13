@@ -52,6 +52,7 @@ Future<void> showVideoCardWatchLaterMenu(
   BuildContext context,
   VideoId id, {
   bool Function()? isCurrent,
+  VoidCallback? onAdded,
 }) async {
   if (!id.isValid ||
       MediaQuery.sizeOf(context).width >= 600 ||
@@ -90,6 +91,7 @@ Future<void> showVideoCardWatchLaterMenu(
   final result = removing
       ? await toggle.removeWatchLater(id)
       : await toggle.addWatchLater(id);
+  if (result == WatchLaterResult.added) onAdded?.call();
   if (!context.mounted || !current()) return;
   final message = watchLaterResultMessage(result, removing: removing);
   if (message != null) scope.onNotice(context, message);

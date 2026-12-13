@@ -27,6 +27,7 @@ class VideoCardCover extends StatefulWidget {
     this.borderRadius = 6,
     this.hovered,
     this.showWatchLaterButton = true,
+    this.onWatchLaterAdded,
   });
   final VideoSummary video;
   final Widget child;
@@ -35,6 +36,7 @@ class VideoCardCover extends StatefulWidget {
   final double borderRadius;
   final bool? hovered;
   final bool showWatchLaterButton;
+  final VoidCallback? onWatchLaterAdded;
   @override
   State<VideoCardCover> createState() => _VideoCardCoverState();
 }
@@ -160,6 +162,7 @@ class _VideoCardCoverState extends State<VideoCardCover> {
     final generation = ++_writeGeneration;
     setState(() => _busy = true);
     final interactions = scope.interactions;
+    final onAdded = widget.onWatchLaterAdded;
     final remove =
         interactions.isAdded(widget.video.id) &&
         interactions is VideoCardWatchLaterToggle;
@@ -168,6 +171,8 @@ class _VideoCardCoverState extends State<VideoCardCover> {
             widget.video.id,
           )
         : await interactions.addWatchLater(widget.video.id);
+    // The owner can outlive this row while the write is in flight.
+    if (result == WatchLaterResult.added) onAdded?.call();
     if (!mounted ||
         generation != _writeGeneration ||
         scope.interactions != _scope?.interactions) {

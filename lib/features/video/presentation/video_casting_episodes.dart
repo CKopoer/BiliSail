@@ -202,9 +202,10 @@ final class _VideoCastingSequence {
     final original = originalQueue;
     if (original == null || original.sessionEpoch != cache._epoch) return null;
     final provider = playbackQueueProvider(original.id);
-    final queue = original.isPaged
+    final latest = original.isPaged || original.isWatchLater
         ? (watch ? reader.watch(provider) : reader.read(provider)).queue
-        : original;
+        : null;
+    final queue = original.isPaged ? latest : latest ?? original;
     if (queue == null ||
         queue.scope != original.scope ||
         queue.sessionEpoch != original.sessionEpoch) {

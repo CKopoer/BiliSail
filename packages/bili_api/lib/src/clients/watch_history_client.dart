@@ -1,4 +1,5 @@
 import '../api_client.dart';
+import '../mappers/video_access_parser.dart';
 import '../models.dart';
 
 /// One Web history snapshot; progress and duration use seconds on the wire.
@@ -15,6 +16,7 @@ final class ApiWatchHistoryEntry {
     required this.position,
     required this.watchedAt,
     this.authorMid,
+    this.access = const ApiVideoAccess(),
     this.authorAvatarUrl,
     this.episodeId,
     this.deletionKey,
@@ -24,6 +26,7 @@ final class ApiWatchHistoryEntry {
     this.courseSeason = false,
   });
   final String bvid, title, author, cid, partTitle;
+  final ApiVideoAccess access;
   final Uri? coverUrl, authorAvatarUrl;
   final String? authorMid, episodeId;
   final String? deletionKey;
@@ -186,6 +189,7 @@ final class WatchHistoryClient {
       items.add(
         ApiWatchHistoryEntry(
           bvid: bvid,
+          access: parseVideoAccess(item),
           title: title,
           coverUrl: _uri(item['cover']) ?? _firstCover(item['covers']),
           author: item['author_name'] is String
