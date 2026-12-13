@@ -73,6 +73,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
   HomeEntry? _folder;
   HomeEntry? _liveParent;
   bool _expandedAreas = false;
+  double _pgcFilterOffset = 0;
   final Set<HomeQuery> _visitedQueries = {};
   List<HomeEntry>? _bodyItems;
   HomeQuery? _bodyQuery;
@@ -106,6 +107,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         oldWidget.section != widget.section ||
         oldWidget.isSignedIn != widget.isSignedIn) {
       _clearBodyCache();
+      _pgcFilterOffset = 0;
       _folder = null;
       _liveParent = null;
       _visitedQueries.clear();
@@ -134,6 +136,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     final scope = repository.accountScope;
     if (_accountScope != scope) {
       _accountScope = scope;
+      _pgcFilterOffset = 0;
       _dynamicAuthor = null;
       _folder = null;
       _visitedQueries.clear();
@@ -224,12 +227,17 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         repository is HomeFavoriteContentRepository &&
         favoriteRequest != null &&
         _folder?.kind != HomeEntryKind.collection;
-    Future<void> refresh() => Future.wait([
-      controller.refresh(),
-      for (final shelf in shelves)
-        ref.read(homeControllerProvider(shelf).notifier).refresh(),
-      if (isDynamic) ref.read(dynamicAuthorsProvider(scope).notifier).refresh(),
-    ]);
+    Future<void> refresh() async {
+      _pgcFilterOffset = 0;
+      await Future.wait([
+        controller.refresh(),
+        for (final shelf in shelves)
+          ref.read(homeControllerProvider(shelf).notifier).refresh(),
+        if (isDynamic)
+          ref.read(dynamicAuthorsProvider(scope).notifier).refresh(),
+      ]);
+    }
+
     final watchLaterActions = widget.channel == HomeChannel.watchLater
         ? ref.watch(watchLaterRemovalProvider(scope))
         : null;
@@ -308,7 +316,10 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                           child: PgcHomeFilters(
                             query: query,
                             selection: controller.pgcFilters,
-                            onChanged: controller.filterPgc,
+                            onChanged: (filters) {
+                              _pgcFilterOffset = scrollController.offset;
+                              controller.filterPgc(filters);
+                            },
                           ),
                         ),
                       ),
@@ -448,6 +459,20 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                   ],
                 ),
               ),
+              // Replacing the grid with a loader or a short result can clamp
+              // the scroll position before the next page arrives. Reserve
+              // only the missing space below the filters, without jumping.
+              if (pgcIndex && _pgcFilterOffset > 0)
+                SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final gap =
+                        _pgcFilterOffset +
+                        constraints.viewportMainAxisExtent -
+                        constraints.precedingScrollExtent;
+                    if (gap <= 0) return const SliverToBoxAdapter();
+                    return SliverToBoxAdapter(child: SizedBox(height: gap));
+                  },
+                ),
             ],
           ),
         ),

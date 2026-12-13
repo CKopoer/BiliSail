@@ -211,6 +211,99 @@ void main() {
     },
   );
 
+  Future<ScrollPosition> scrollToSort(
+    WidgetTester tester,
+    HomeChannel channel,
+  ) async {
+    http.resultCount = 20;
+    await mount(tester, channel);
+    final position = Scrollable.of(
+      tester.element(find.byType(PgcHomeFilters)),
+      axis: Axis.vertical,
+    ).position;
+    position.jumpTo(160);
+    await tester.pumpAndSettle();
+    expect(position.pixels, 160);
+    return position;
+  }
+
+  final order = find.byKey(const ValueKey('pgc-filter-order-5'));
+  for (final channel in [
+    HomeChannel.bangumi,
+    HomeChannel.guochuang,
+    HomeChannel.cinema,
+  ]) {
+    testWidgets('${channel.name} keeps the sort bar in place during reload', (
+      tester,
+    ) async {
+      final position = await scrollToSort(tester, channel);
+      final top = tester.getTopLeft(order).dy;
+      final extent = position.maxScrollExtent;
+      final held = http.holdNext(_index);
+      await tester.tap(order);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(held.started.isCompleted, isTrue);
+      expect(http.query(_index).last['order'], '5');
+      expect(position.pixels, 160);
+      expect(tester.getTopLeft(order).dy, top);
+      held.release.complete();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(order).dy, top);
+      expect(position.maxScrollExtent, extent);
+      await tap(tester, order);
+      expect(http.query(_index).last['sort'], '1');
+      expect(tester.getTopLeft(order).dy, top);
+    });
+  }
+
+  testWidgets('short, empty and failed results keep the sort bar visible', (
+    tester,
+  ) async {
+    final position = await scrollToSort(tester, HomeChannel.cinema);
+    final top = tester.getTopLeft(order).dy;
+    http.resultCount = 1;
+    await tap(tester, order);
+    expect(find.text('推荐作品'), findsOneWidget);
+    expect(tester.getTopLeft(order).dy, top);
+    expect(position.maxScrollExtent, 160);
+    http.resultCount = 0;
+    await tap(tester, order);
+    expect(find.text('没有符合筛选条件的内容'), findsOneWidget);
+    expect(tester.getTopLeft(order).dy, top);
+    http.failOnce.add(_index);
+    await tap(tester, order);
+    expect(find.text('重试'), findsOneWidget);
+    expect(tester.getTopLeft(order).dy, top);
+    http.resultCount = 20;
+    await tap(tester, find.text('重试'));
+    expect(tester.getTopLeft(order).dy, top);
+    expect(position.maxScrollExtent, greaterThan(160));
+
+    // A full refresh at the top should not retain the filter's extra space.
+    position.jumpTo(0);
+    http.resultCount = 1;
+    await tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pumpAndSettle();
+    expect(position.maxScrollExtent, 0);
+  });
+
+  testWidgets('sorting respects scrolling while the request is pending', (
+    tester,
+  ) async {
+    final position = await scrollToSort(tester, HomeChannel.bangumi);
+    final held = http.holdNext(_index);
+    await tester.tap(order);
+    await tester.pump();
+    position.jumpTo(80);
+    await tester.pump();
+    held.release.complete();
+    await tester.pumpAndSettle();
+    expect(position.pixels, 80);
+  });
+
   testWidgets('guest browses calendar without reading personal lists', (
     tester,
   ) async {
@@ -353,6 +446,7 @@ final class _Transport implements ApiTransport {
   final failOnce = <String>{};
   final _pending = <String, _Held>{};
   bool more = false;
+  int resultCount = 1;
   _Held holdNext(String path) => _pending[path] = _Held();
 
   Iterable<Map<String, String>> query(String path) =>
@@ -381,6 +475,7 @@ final class _Transport implements ApiTransport {
               'data': {
                 'order': [
                   {'field': '2', 'name': '播放数量', 'sort': '0,1'},
+                  {'field': '5', 'name': '开播时间', 'sort': '0,1'},
                 ],
                 'filter': [
                   {
@@ -453,11 +548,12 @@ final class _Transport implements ApiTransport {
               'data': {
                 'has_next': more ? 1 : 0,
                 'list': [
-                  {
-                    'season_id': params['page'],
-                    'title': filtered ? '筛选后作品' : '推荐作品',
-                    'badge_info': {'text': '独播'},
-                  },
+                  for (var i = 0; i < resultCount; i++)
+                    {
+                      'season_id': '${params['page']}${100 + i}',
+                      'title': filtered ? '筛选后作品' : '推荐作品',
+                      'badge_info': {'text': '独播'},
+                    },
                 ],
               },
             },
