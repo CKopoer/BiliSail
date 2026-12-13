@@ -2,6 +2,17 @@
 
 日期：2026-10-30；2026-10-31 补充 Dock 尺寸、侧边栏与 Windows Shell 同步；2026-11-06 修复设置页选中图标的明暗覆盖。
 
+## 桌面图标遮罩与留白（2026-12-13）
+
+Android 16 平板反馈默认图标填满外框，天线、底脚和蓝帆被裁掉。以双眼间距占外框宽度的比例测量，手机截图约为 29%，平板截图约为 46%。两套 Android 图标原先只有传统 PNG，默认图稿的可见区域约占画布宽度的 94%，实际留白由桌面启动器的兼容处理决定。
+
+- Android 8.0 起，两个桌面别名和应用默认图标通过原资源 ID 加载对应的 Adaptive Icon。白底独立铺满，56 dp 图稿居中放入 108 dp 前景，两套图案都通过直径 66 dp 的安全区检查。默认图案占 72 dp 可见窗口宽度的约 74%，接近手机截图。API 24–25 使用五密度 PNG。最近任务在 API 28 起使用图标资源 ID，API 24–27 先将当前 Drawable 绘成位图。电视入口继续使用独立图标资源。[Android Adaptive Icon 规范](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)
+- iOS 和 iPadOS 的系统圆角也可能裁掉靠近边缘的蓝帆。两套图标使用 1024px 白底与居中的 800px 图稿，按资产目录的原有声明生成各尺寸。[Apple 图标设计指南](https://developer.apple.com/design/human-interface-guidelines/app-icons/)
+- macOS 默认安装图标和备用 Dock 图标使用相同的 1024px 透明画布与 820px 居中图稿。默认图标仍由 AppKit 恢复，备用 Dock 图标沿用专用 ICNS。[AppKit 图标属性](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage)
+- Windows 的窗口与 EXE 用透明多尺寸 ICO，MSIX 提供目标尺寸和两种无底板变体。Linux 的 GTK 窗口和 `.desktop` 图标用完整 PNG。核查这些入口的资源和缩放流程后，未发现同类遮罩裁切。[Windows 图标资源](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction) · [自由桌面图标规范](https://specifications.freedesktop.org/icon-theme/latest/)
+
+本轮通过 79 项图标资源检查、8 项 Flutter 图标与设置测试、4 项 Android 清单测试。Android 两套前景覆盖安全区与可见比例检查，iOS 两套图案覆盖圆形安全范围与全部声明尺寸检查。打包与设备外观由后续构建和实机验证确认。
+
 ## 行为与边界
 
 设置外观分类仅提供“哔帆”和“粉红小电视”，默认哔帆，不提供蓝色选项或蓝色素材。小电视使用独立 [SVG](../../assets/branding/bilibili_source.svg) 与 [1254px 渲染图](../../assets/branding/bilibili_pink.png)，来源、摘要和权利边界见[品牌说明](../../assets/branding/README.md#可选图标2026-10-30)。
