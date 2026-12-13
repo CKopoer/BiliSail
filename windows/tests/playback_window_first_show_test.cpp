@@ -90,6 +90,12 @@ class SdkWindowHost {
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
                                      LPARAM lparam, UINT_PTR, DWORD_PTR data) {
     auto& host = *reinterpret_cast<SdkWindowHost*>(data);
+    if (message == WM_GETMINMAXINFO) {
+      // A shared delegate may report another window's DPI or no minimum.
+      auto& limits = *reinterpret_cast<MINMAXINFO*>(lparam);
+      limits.ptMinTrackSize = host.main_maximized_ ? POINT{840, 1120} : POINT{};
+      return 0;
+    }
     if (message == WM_NCCALCSIZE && wparam) {
       ++host.frame_delegate_calls_;
       if (host.main_maximized_) {
@@ -444,6 +450,11 @@ void RunSharedFrameDelegateTests() {
                               default_client.right;
       const SdkWindowHost host(window, main_maximized);
       const playback_window::PlaybackWindowFrame caption(window);
+      MINMAXINFO limits{};
+      SendMessage(window, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
+      const auto minimum = window_layout::DesktopMinimumTrackSize(GetDpiForWindow(window));
+      Require(limits.ptMinTrackSize.x == minimum.x && limits.ptMinTrackSize.y == minimum.y,
+              "Playback sizing inherited the shared delegate's minimum.");
       Require(session.Restore(window, owner, owner), "Cannot restore hosted window.");
       for (const bool show : {false, true}) {
         if (show) ShowWindow(window, SW_SHOWNORMAL);
@@ -515,10 +526,11 @@ void RunTests() {
   playback_window::Bounds normal{};
   {
     const TestWindow first;
+    const playback_window::PlaybackWindowFrame caption(first.get());
     Require(session.Restore(first.get(), 1, 1), "Initial geometry failed.");
     ShowWindow(first.get(), SW_SHOWNORMAL);
     Require(!IsZoomed(first.get()), "First window should keep its normal default.");
-    Require(SetWindowPos(first.get(), nullptr, 120, 140, 780, 540,
+    Require(SetWindowPos(first.get(), nullptr, 120, 140, 780, 600,
                          SWP_NOZORDER | SWP_NOACTIVATE) != FALSE,
             "Cannot set a user normal rectangle.");
     Require(session.Capture(first.get(), 1, 1), "Cannot capture normal size.");
@@ -754,10 +766,33 @@ void RunPersistenceTests() {
 }
 }  // namespace
 
+void RunSmallPlaybackRestoreTest() {
+  const TestWindow test;
+  const HWND window = test.get();
+  const playback_window::PlaybackWindowFrame caption(window);
+  playback_window::GeometrySession saved;
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  Require(GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                         &monitor) != FALSE, "Cannot read restore work area.");
+  const auto work = playback_window::RectBounds(monitor.rcWork);
+  saved.Load({work.left + work.width - 300, work.top + work.height - 360,
+              300, 360}, false);
+  // Simulate a saved target at 200% even on a 100% test desktop.
+  Require(playback_window::RestoreNormalBounds(
+              window, saved, [](HMONITOR) -> UINT { return 192; }),
+          "Cannot restore undersized playback window.");
+  const auto width = std::min(840.0, work.width);
+  const auto height = std::min(1120.0, work.height);
+  RequireBounds(window, {work.left + work.width - width,
+                         work.top + work.height - height, width, height});
+}
+
 void RunMiniPlayerTests() {
   const std::wstring key = L"Software\\BiliSail\\MiniPlayerTest-" + std::to_wstring(GetCurrentProcessId());
   const playback_window::WindowGeometryStore store(L"miniPlayer", key);
   const TestWindow window;
+  const playback_window::PlaybackWindowFrame caption(window.get());
   ShowWindow(window.get(), SW_SHOWNORMAL);
   RECT normal{};
   GetWindowRect(window.get(), &normal);
@@ -786,8 +821,15 @@ void RunMiniPlayerTests() {
             "Mini player did not restore its separate geometry.");
     MINMAXINFO limits{};
     SendMessage(window.get(), WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
-    Require(limits.ptMinTrackSize.x >= 240 && limits.ptMinTrackSize.y >= 135, "Mini player lost resize minimum.");
+    const UINT dpi = GetDpiForWindow(window.get());
+    Require(limits.ptMinTrackSize.x == MulDiv(240, dpi, 96) &&
+                limits.ptMinTrackSize.y == MulDiv(135, dpi, 96),
+            "Mini player lost resize minimum.");
     reopened.Restore();
+    SendMessage(window.get(), WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
+    const auto minimum = window_layout::DesktopMinimumTrackSize(dpi);
+    Require(limits.ptMinTrackSize.x == minimum.x && limits.ptMinTrackSize.y == minimum.y,
+            "Leaving mini player did not restore the playback minimum.");
   }
   ShowWindow(window.get(), SW_MAXIMIZE);
   {
@@ -863,6 +905,7 @@ int wmain(int argc, wchar_t* argv[]) {
     RunInitialSizeTests();
     RunPersistenceTests();
     RunMiniPlayerTests();
+    RunSmallPlaybackRestoreTest();
     UnregisterClassW(window_class.lpszClassName, window_class.hInstance);
     std::cout << "PASS native first show, caption and persistence: SDK restore reproduction, directly visible maximized reopen, user Restore, normal bounds, narrow/wide first scene on repeated reopen, main-window delegate isolation and SDK child bounds, minimize, pending close, reentrant cancellation, stale owner, fullscreen, custom client frame, app brightness, detach, independent roles, cross-process restore and corrupt records\n";
     return 0;

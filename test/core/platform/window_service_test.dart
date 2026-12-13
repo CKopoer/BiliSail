@@ -91,6 +91,11 @@ void main() {
     final main = WindowService();
     addTearDown(main.dispose);
     await main.initialize();
+    final minimum = calls.singleWhere(
+      (call) => call.method == 'setMinimumSize',
+    );
+    expect(minimum.arguments, containsPair('width', 420));
+    expect(minimum.arguments, containsPair('height', 560));
     expect(
       calls.where((call) => call.method == 'setCloseHandler').single.arguments,
       true,

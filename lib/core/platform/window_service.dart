@@ -660,7 +660,9 @@ class WindowService {
       await _applicationExitChannel.invokeMethod<void>('setCloseHandler', true);
     }
     await windowManager.setTitle('BiliSail');
-    await windowManager.setMinimumSize(const Size(420, 560));
+    await windowManager.setMinimumSize(
+      WindowSizePolicy.desktopConstraints.smallest,
+    );
     if (Platform.isWindows) await useCustomTitleBar();
   }
 

@@ -55,7 +55,6 @@ class MacOSApplicationWindow {
       DetachedPlaybackWindow.create(
         title: 'BiliSail',
         size: const Size(1120, 800),
-        constraints: const BoxConstraints(minWidth: 420, minHeight: 560),
         onCloseRequested: () {
           if (requestingExit) return;
           requestingExit = true;

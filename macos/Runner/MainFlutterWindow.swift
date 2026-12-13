@@ -11,6 +11,7 @@ enum WorkspaceWindowRole {
       window.titlebarAppearsTransparent = true
       if #available(macOS 11.0, *) { window.titlebarSeparatorStyle = .none }
     }
+    window.contentMinSize = NSSize(width: 420, height: 560)
     // Transparent title bars opt out of implicit tabbing. Give both regular
     // windows the same explicit identifier before AppKit first orders them in.
     window.tabbingIdentifier = "dev.bilisail.workspace"
@@ -134,7 +135,6 @@ final class MacOSApplication {
       (NSApp.delegate as? FlutterAppDelegate)?.mainFlutterWindow = window
       self.mainGeometry?.detach()
       WorkspaceWindowRole.main.configure(window)
-      window.contentMinSize = NSSize(width: 420, height: 560)
       window.center()
       self.mainGeometry = PersistentWindowGeometry(window: window, role: "main")
       self.desktopWindows?.trackPresentation(window, viewID: viewID)
@@ -851,7 +851,9 @@ private final class PersistentWindowGeometry {
        let values = saved["normal"] as? [Double], values.count == 4,
        let zoomed = saved["maximized"] as? Bool {
       let frame = NSRect(x: values[0], y: values[1], width: values[2], height: values[3])
-      if let fitted = PlaybackGeometryTracker.fitToVisibleScreen(frame) {
+      // Saved bounds include the title bar, while the minimum is in content points.
+      let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).size
+      if let fitted = PlaybackGeometryTracker.fitToVisibleScreen(frame, minimum: minimum) {
         normalFrame = fitted
         maximized = zoomed
         window.setFrame(fitted, display: false)
@@ -946,7 +948,7 @@ private final class PlaybackGeometryTracker {
       frame.width <= 100_000 && frame.height <= 100_000
   }
 
-  static func fitToVisibleScreen(_ saved: NSRect) -> NSRect? {
+  static func fitToVisibleScreen(_ saved: NSRect, minimum: NSSize = .zero) -> NSRect? {
     guard valid(saved), !NSScreen.screens.isEmpty else { return nil }
     // Prefer overlap; after a display is removed choose the nearest work area.
     let screen = NSScreen.screens.min { first, second in
@@ -958,8 +960,8 @@ private final class PlaybackGeometryTracker {
       return score(first) < score(second)
     }
     guard let work = screen?.visibleFrame, valid(work) else { return nil }
-    let width = min(saved.width, work.width)
-    let height = min(saved.height, work.height)
+    let width = min(max(saved.width, minimum.width), work.width)
+    let height = min(max(saved.height, minimum.height), work.height)
     return NSRect(x: max(work.minX, min(saved.minX, work.maxX - width)),
                   y: max(work.minY, min(saved.minY, work.maxY - height)),
                   width: width, height: height)

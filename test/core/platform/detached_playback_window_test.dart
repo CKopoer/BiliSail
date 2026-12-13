@@ -559,6 +559,12 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
+  testWidgets('Linux keeps dual-tab playback in the main window', (
+    tester,
+  ) async {
+    expect(DetachedPlaybackWindow.isSupported, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets(
     'Windows supports detached playback alongside its implicit view',
     (tester) async {

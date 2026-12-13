@@ -307,6 +307,8 @@ class RunnerTests: XCTestCase {
     WorkspaceWindowRole.main.configure(main)
     WorkspaceWindowRole.playback.configure(playback)
 
+    XCTAssertEqual(main.contentMinSize, NSSize(width: 420, height: 560))
+    XCTAssertEqual(playback.contentMinSize, main.contentMinSize)
     XCTAssertTrue(main.titlebarAppearsTransparent)
     XCTAssertTrue(main.styleMask.contains(.fullSizeContentView))
     XCTAssertFalse(playback.titlebarAppearsTransparent)

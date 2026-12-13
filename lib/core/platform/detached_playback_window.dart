@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 
 import '../presentation/window_input_focus.dart';
 import 'window_service.dart';
+import 'window_size_policy.dart';
 
 typedef DetachedPlaybackWindowFactory = DetachedPlaybackWindow Function({
   required String title,
@@ -52,10 +53,6 @@ abstract class DetachedPlaybackWindow extends ChangeNotifier {
     required String title,
     required VoidCallback onCloseRequested,
     Size size = const Size(1120, 760),
-    BoxConstraints constraints = const BoxConstraints(
-      minWidth: 420,
-      minHeight: 360,
-    ),
   }) {
     if (!Platform.isWindows && !Platform.isMacOS) {
       throw UnsupportedError('Detached playback requires Windows or macOS.');
@@ -80,7 +77,6 @@ abstract class DetachedPlaybackWindow extends ChangeNotifier {
       title: title,
       onCloseRequested: onCloseRequested,
       size: size,
-      constraints: constraints,
     );
   }
 
@@ -547,7 +543,6 @@ class _FlutterDetachedPlaybackWindow extends DetachedPlaybackWindow {
     required String title,
     required VoidCallback onCloseRequested,
     required Size size,
-    required BoxConstraints constraints,
   }) {
     final delegate = _PlaybackWindowDelegate(
       onCloseRequested: onCloseRequested,
@@ -561,14 +556,14 @@ class _FlutterDetachedPlaybackWindow extends DetachedPlaybackWindow {
     if (Platform.isWindows) {
       _controller = flutter_window.WindowController.shrinkWrap(
         resizable: true,
-        constraints: constraints,
+        constraints: WindowSizePolicy.desktopConstraints,
         title: title,
         delegate: delegate,
       )..setSize(size);
     } else {
       _controller = flutter_window.WindowController(
         size: size,
-        constraints: constraints,
+        constraints: WindowSizePolicy.desktopConstraints,
         title: title,
         delegate: delegate,
       );
@@ -602,8 +597,8 @@ class _FlutterDetachedPlaybackWindow extends DetachedPlaybackWindow {
     windowService.configureMiniPlayerConstraints = (mini) async {
       _controller.setConstraints(
         mini
-            ? const BoxConstraints(minWidth: 240, minHeight: 135)
-            : constraints,
+            ? WindowSizePolicy.miniPlayerConstraints
+            : WindowSizePolicy.desktopConstraints,
       );
     };
     _rememberPresentation();

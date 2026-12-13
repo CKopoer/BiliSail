@@ -1,9 +1,18 @@
 import 'dart:ui' show FlutterView, Size;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show BoxConstraints;
 
 abstract final class WindowSizePolicy {
   static const expandedWidth = 600.0;
+  static const desktopConstraints = BoxConstraints(
+    minWidth: 420,
+    minHeight: 560,
+  );
+  static const miniPlayerConstraints = BoxConstraints(
+    minWidth: 240,
+    minHeight: 135,
+  );
 
   static bool isMobile(TargetPlatform platform) =>
       platform == TargetPlatform.android || platform == TargetPlatform.iOS;

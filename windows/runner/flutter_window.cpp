@@ -144,9 +144,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                                                       lparam);
     if (result) {
       if (message == WM_GETMINMAXINFO && lparam != 0) {
-        // The plugin scales its logical minimum to physical pixels first.
-        // Clamp against this monitor's current work area, including taskbars.
-        window_layout::ConstrainMinimumTrackSizeToMonitor(
+        window_layout::ApplyDesktopMinimumTrackSize(
             hwnd, *reinterpret_cast<MINMAXINFO*>(lparam));
       }
       return *result;

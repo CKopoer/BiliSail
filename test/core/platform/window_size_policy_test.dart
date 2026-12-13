@@ -4,6 +4,17 @@ import 'package:bilisail/core/platform/window_size_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('regular desktop windows share a minimum distinct from mini mode', () {
+    const regular = WindowSizePolicy.desktopConstraints;
+    expect(regular.constrain(const ui.Size(300, 360)), const ui.Size(420, 560));
+    expect(regular.constrain(const ui.Size(800, 360)), const ui.Size(800, 560));
+    expect(regular.constrain(const ui.Size(360, 720)), const ui.Size(420, 720));
+    expect(
+      WindowSizePolicy.miniPlayerConstraints.smallest,
+      const ui.Size(240, 135),
+    );
+  });
+
   test('complete display takes precedence over a narrow viewport', () {
     final view = _View(
       display: _Display(const ui.Size(2560, 1600), 2),

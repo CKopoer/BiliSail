@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <flutter_windows.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -350,7 +351,7 @@ DesktopWindowChannel::DesktopWindowChannel(flutter::BinaryMessenger* messenger,
           PostMessage(window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
           result->Success();
         } else if (call.method_name() == "restoreGeometry") {
-          if (!geometry_.Restore(window, id, owner)) {
+          if (!geometry_.Restore(window, id, owner, FlutterDesktopGetDpiForMonitor)) {
             result->Error("geometry_restore_failed", "Cannot restore playback bounds.");
             return;
           }

@@ -6,6 +6,8 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 
+#include "window_size_constraints.h"
+
 namespace playback_window {
 
 // Flutter paints the caption up to the window's top edge. Keep native styles
@@ -54,6 +56,16 @@ class PlaybackWindowFrame {
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
                                      LPARAM lparam, UINT_PTR subclass_id,
                                      DWORD_PTR) {
+    if (message == WM_GETMINMAXINFO && lparam != 0) {
+      // Keep the shared plugin's regular minimum out of fullscreen and mini mode.
+      if ((GetWindowLongPtr(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
+        return DefWindowProcW(window, message, wparam, lparam);
+      }
+      const LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+      window_layout::ApplyDesktopMinimumTrackSize(
+          window, *reinterpret_cast<MINMAXINFO*>(lparam));
+      return result;
+    }
     if (message == WM_NCCALCSIZE) {
       auto* const rect = wparam
           ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0]

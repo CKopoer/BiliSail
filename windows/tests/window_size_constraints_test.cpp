@@ -64,8 +64,10 @@ int main(int argc, char* argv[]) {
                           RECT{-1280, 40, 0, 720}}) {
     for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0, 2.5}) {
       MINMAXINFO sizes{};
-      sizes.ptMinTrackSize = {static_cast<LONG>(std::lround(420 * scale)),
-                              static_cast<LONG>(std::lround(560 * scale))};
+      sizes.ptMinTrackSize = window_layout::DesktopMinimumTrackSize(
+          static_cast<UINT>(96 * scale));
+      assert(sizes.ptMinTrackSize.x == std::lround(420 * scale));
+      assert(sizes.ptMinTrackSize.y == std::lround(560 * scale));
       sizes.ptMaxTrackSize = {4000, 3000};
       const POINT before = sizes.ptMinTrackSize;
       window_layout::ConstrainMinimumTrackSize(sizes, work);
