@@ -110,6 +110,7 @@ final class ApiHomeRepository
   @override
   Future<DynamicAuthorPage> loadDynamicAuthors({
     required String scope,
+    DynamicAuthorSource source = DynamicAuthorSource.recent,
     String? cursor,
     required RequestCancellation cancellation,
   }) => requests.run((context) async {
@@ -118,6 +119,34 @@ final class ApiHomeRepository
     }
     if (!scope.startsWith('user:')) {
       throw const AppFailure(AppFailureKind.authentication, '请先登录');
+    }
+    if (source == DynamicAuthorSource.following) {
+      final page = cursor == null ? 1 : int.tryParse(cursor);
+      if (page == null || page < 1) {
+        throw const AppFailure(AppFailureKind.protocol, '关注列表页码无效');
+      }
+      final result = await ProfileClient(client.api).loadRelations(
+        scope.substring(5),
+        followers: false,
+        page: page,
+        context: context,
+      );
+      if (scope != accountScope) {
+        throw const AppFailure(AppFailureKind.cancelled, '请求已取消');
+      }
+      return DynamicAuthorPage(
+        List.unmodifiable(
+          result.items.map(
+            (item) => DynamicAuthor(
+              id: UserId(item.id),
+              name: item.title,
+              avatarUrl: item.coverUrl,
+            ),
+          ),
+        ),
+        hasMore: result.hasMore,
+        nextCursor: result.nextCursor,
+      );
     }
     final result = await client.dynamicAuthors(
       cursor: cursor,

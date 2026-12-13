@@ -634,6 +634,16 @@ void main() {
     expect(page.nextCursor, '2');
     expect(page.items.single.userMid, '9007199254740993123');
   });
+  test('an empty following list can be null when total is zero', () async {
+    final page = await client(
+      (_) => {
+        'code': 0,
+        'data': {'total': 0, 'list': null},
+      },
+    ).loadRelations('1', followers: false, page: 1);
+    expect(page.items, isEmpty);
+    expect(page.hasMore, isFalse);
+  });
   test('followings retain users with blank names', () async {
     final page = await client((uri) {
       expect(uri.path, '/x/relation/followings');

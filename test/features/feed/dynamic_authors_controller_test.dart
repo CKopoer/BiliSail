@@ -177,7 +177,114 @@ void main() {
     },
   );
 
-  test('author cache is bounded', () async {
+  test(
+    'switching restores independent cursors, selection and read markers',
+    () async {
+      await first();
+      final controller = container.read(provider.notifier);
+      expect(repository.authorCalls.single.source, DynamicAuthorSource.recent);
+      final following = controller.setSource(DynamicAuthorSource.following);
+      final call = repository.authorCalls.last;
+      expect(call.source, DynamicAuthorSource.following);
+      expect(call.cursor, isNull);
+      expect(container.read(provider).items, isEmpty);
+      call.result.complete(
+        DynamicAuthorPage(
+          [author(1).withoutUpdate(), author(4)],
+          hasMore: true,
+          nextCursor: '2',
+        ),
+      );
+      await following;
+      controller.select(const UserId('1'));
+      await controller.setSource(DynamicAuthorSource.recent);
+      final recent = container.read(provider);
+      expect(recent.items.map((e) => e.id.value), ['3', '1']);
+      expect(recent.items.map((e) => e.hasUpdate), [true, false]);
+      expect(recent.selected?.id, const UserId('1'));
+      expect(repository.authorCalls, hasLength(2));
+      final more = controller.loadMore();
+      final pending = repository.authorCalls.last;
+      expect(pending.cursor, 'first');
+      await controller.setSource(DynamicAuthorSource.following);
+      expect(pending.cancellation.isCancelled, isTrue);
+      pending.result.complete(DynamicAuthorPage([author(7)], hasMore: false));
+      await more;
+      expect(container.read(provider).items.map((e) => e.id.value), ['1', '4']);
+      final next = controller.loadMore();
+      expect(repository.authorCalls.last.cursor, '2');
+      repository.authorCalls.last.result.complete(
+        DynamicAuthorPage([author(4), author(6)], hasMore: false),
+      );
+      await next;
+      expect(container.read(provider).items.map((e) => e.id.value), [
+        '1',
+        '4',
+        '6',
+      ]);
+    },
+  );
+
+  test(
+    'a cancelled first page can be reopened and empty results are cached',
+    () async {
+      await first();
+      final controller = container.read(provider.notifier);
+      final old = controller.setSource(DynamicAuthorSource.following);
+      final stale = repository.authorCalls.last;
+      await controller.setSource(DynamicAuthorSource.recent);
+      expect(stale.cancellation.isCancelled, isTrue);
+      final fresh = controller.setSource(DynamicAuthorSource.following);
+      repository.authorCalls.last.result.complete(
+        const DynamicAuthorPage([], hasMore: false),
+      );
+      await fresh;
+      stale.result.complete(DynamicAuthorPage([author(7)], hasMore: false));
+      await old;
+      await controller.setSource(DynamicAuthorSource.recent);
+      await controller.setSource(DynamicAuthorSource.following);
+      expect(repository.authorCalls, hasLength(3));
+      expect(container.read(provider).items, isEmpty);
+      expect(container.read(provider).loading, isFalse);
+    },
+  );
+
+  test(
+    'following continues past 500 and preserves a failed page for retry',
+    () async {
+      await first();
+      final controller = container.read(provider.notifier);
+      final following = controller.setSource(DynamicAuthorSource.following);
+      repository.authorCalls.last.result.complete(
+        DynamicAuthorPage(
+          [for (var i = 1; i <= 510; i++) author(i)],
+          hasMore: true,
+          nextCursor: '18',
+        ),
+      );
+      await following;
+      final more = controller.loadMore();
+      repository.authorCalls.last.result.completeError(
+        const AppFailure(AppFailureKind.network, '暂时无法连接'),
+      );
+      await more;
+      await controller.setSource(DynamicAuthorSource.recent);
+      expect(container.read(provider).error, isNull);
+      await controller.setSource(DynamicAuthorSource.following);
+      expect(container.read(provider).error, isA<AppFailure>());
+      expect(container.read(provider).items, hasLength(510));
+      final retry = controller.loadMore();
+      expect(repository.authorCalls.last.cursor, '18');
+      repository.authorCalls.last.result.complete(
+        DynamicAuthorPage([author(510), author(511)], hasMore: false),
+      );
+      await retry;
+      expect(container.read(provider).items, hasLength(511));
+      expect(container.read(provider).hasMore, isFalse);
+    },
+  );
+
+  test('recent author cache is bounded', () async {
     await settle();
     repository.authorCalls.single.result.complete(
       DynamicAuthorPage(

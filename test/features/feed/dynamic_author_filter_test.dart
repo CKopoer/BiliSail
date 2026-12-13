@@ -7,6 +7,7 @@ import 'package:bilisail/features/dynamic/application/dynamic_composer_controlle
 import 'package:bilisail/features/feed/application/dynamic_authors_controller.dart';
 import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/application/home_controller.dart';
+import 'package:bilisail/features/feed/domain/dynamic_author.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/presentation/dynamic_author_filter.dart';
@@ -43,6 +44,16 @@ void main() {
         find.byType(DynamicAuthorFilter),
       );
       expect(filter.wide, wide);
+      final recent = find.byKey(const ValueKey('dynamic-source-recent'));
+      final following = find.byKey(const ValueKey('dynamic-source-following'));
+      expect(recent.hitTestable(), findsOneWidget);
+      expect(following.hitTestable(), findsOneWidget);
+      expect(
+        wide
+            ? tester.getRect(recent).right <= tester.getRect(following).left
+            : tester.getRect(recent).bottom <= tester.getRect(following).top,
+        isTrue,
+      );
       final compose = find.byKey(const ValueKey('dynamic-compose'));
       final sections = find.byKey(const ValueKey('home-section-strip-dynamic'));
       expect(compose.hitTestable(), findsOneWidget);
@@ -85,6 +96,117 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final width in [320.0, 1280.0]) {
+    testWidgets(
+      'source stays accessible and restores each position at $width',
+      (tester) async {
+        _size(tester, width);
+        final repository = DynamicAuthorRepository();
+        final selected = ValueNotifier(HomeChannel.dynamic);
+        addTearDown(selected.dispose);
+        await tester.pumpWidget(_app(repository, selected));
+        await tester.pumpAndSettle();
+        final filter = find.byType(DynamicAuthorFilter);
+        ScrollPosition position() => tester
+            .state<ScrollableState>(
+              find.descendant(of: filter, matching: find.byType(Scrollable)),
+            )
+            .position;
+        final recent = find.byKey(const ValueKey('dynamic-source-recent'));
+        final following = find.byKey(
+          const ValueKey('dynamic-source-following'),
+        );
+        final original = tester.getRect(following);
+        final allReads = repository.allReads;
+        position().jumpTo(420);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(following), original);
+        await tester.tap(following);
+        await tester.pumpAndSettle();
+        expect(position().pixels, 0);
+        expect(
+          repository.authorCalls.last.source,
+          DynamicAuthorSource.following,
+        );
+        expect(repository.allReads, allReads);
+        await tester.tap(find.byKey(const ValueKey('dynamic-author-41')));
+        await tester.pumpAndSettle();
+        position().jumpTo(780);
+        await tester.pumpAndSettle();
+        await tester.tap(recent);
+        await tester.pumpAndSettle();
+        expect(position().pixels, 420);
+        expect(find.text('筛选 41 图文 1'), findsOneWidget);
+        position().jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('dynamic-author-41')), findsOneWidget);
+        await tester.tap(following);
+        await tester.pumpAndSettle();
+        expect(position().pixels, 780);
+        expect(repository.authorCalls, hasLength(2));
+        expect(repository.feedCalls, hasLength(1));
+        selected.value = HomeChannel.videoDynamic;
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DynamicAuthorFilter>(filter).state.source,
+          DynamicAuthorSource.following,
+        );
+        expect(position().pixels, 780);
+        expect(repository.feedCalls.last.authorId, const UserId('41'));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('following scroll loads once near the end and retries on tap', (
+    tester,
+  ) async {
+    _size(tester, 390);
+    final repository = DynamicAuthorRepository();
+    final selected = ValueNotifier(HomeChannel.dynamic);
+    addTearDown(selected.dispose);
+    await tester.pumpWidget(_app(repository, selected));
+    await tester.pumpAndSettle();
+    repository.deferAuthors = true;
+    await tester.tap(find.byKey(const ValueKey('dynamic-source-following')));
+    await tester.pump();
+    repository.authorCalls.last.result.complete(
+      DynamicAuthorPage(
+        [for (var i = 41; i < 71; i++) author(i).withoutUpdate()],
+        hasMore: true,
+        nextCursor: '2',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(DynamicAuthorFilter),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    position.jumpTo(position.maxScrollExtent - 150);
+    await tester.pump();
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    expect(repository.authorCalls, hasLength(3));
+    expect(repository.authorCalls.last.cursor, '2');
+    repository.authorCalls.last.result.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(repository.authorCalls, hasLength(3));
+    await tester.tap(find.byTooltip('UP 主列表加载失败，点击重试'));
+    await tester.pump();
+    expect(repository.authorCalls, hasLength(4));
+    expect(repository.authorCalls.last.cursor, '2');
+    repository.authorCalls.last.result.complete(
+      DynamicAuthorPage([author(72)], hasMore: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dynamic-author-72')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'tab changes preserve selector state and position without duplicate reads',

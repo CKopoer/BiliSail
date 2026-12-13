@@ -2,6 +2,8 @@ import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
 import 'home_repository.dart';
 
+enum DynamicAuthorSource { recent, following }
+
 final class DynamicAuthor {
   const DynamicAuthor({
     required this.id,
@@ -31,6 +33,7 @@ final class DynamicAuthorPage {
 abstract interface class HomeDynamicRepository {
   Future<DynamicAuthorPage> loadDynamicAuthors({
     required String scope,
+    DynamicAuthorSource source = DynamicAuthorSource.recent,
     String? cursor,
     required RequestCancellation cancellation,
   });

@@ -508,10 +508,7 @@ final class ProfileClient {
           'order': 'desc',
           if (orderType.isNotEmpty) 'order_type': orderType,
         }, context);
-    final items = _list(data['list'], e).map((v) => _relation(v, e)).toList();
-    final total = _number(data['total']);
-    if (total == null || total < 0) _fail(e);
-    return _paged(items, page, total);
+    return _relationPage(data, page, e);
   }
 
   Future<ApiPage<ApiProfileEntry>> searchFollowing(

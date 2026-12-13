@@ -47,6 +47,9 @@ final class _DynamicFeedLayoutState extends ConsumerState<DynamicFeedLayout> {
     // TV places the selector in each channel's toolbar. Keep the shared
     // provider alive across channel changes without reserving another row.
     if (TelevisionScope.active(context)) return widget.child;
+    final controller = state == null
+        ? null
+        : ref.read(dynamicAuthorsProvider(scope).notifier);
     final visible = supported && widget.visible;
     final active = visible && WorkspaceActivity.isActive(context);
     return LayoutBuilder(
@@ -70,21 +73,16 @@ final class _DynamicFeedLayoutState extends ConsumerState<DynamicFeedLayout> {
                   excluding: !active,
                   child: Offstage(
                     offstage: !visible,
-                    child: state == null
+                    child: state == null || controller == null
                         ? const SizedBox.shrink()
                         : DynamicAuthorFilter(
                             key: ValueKey(scope),
                             wide: wide,
                             state: state,
-                            onSelected: ref
-                                .read(dynamicAuthorsProvider(scope).notifier)
-                                .select,
-                            onRefresh: ref
-                                .read(dynamicAuthorsProvider(scope).notifier)
-                                .refresh,
-                            onLoadMore: ref
-                                .read(dynamicAuthorsProvider(scope).notifier)
-                                .loadMore,
+                            onSourceChanged: controller.setSource,
+                            onSelected: controller.select,
+                            onRefresh: controller.refresh,
+                            onLoadMore: controller.loadMore,
                           ),
                   ),
                 ),
@@ -103,6 +101,7 @@ final class DynamicAuthorFilter extends StatefulWidget {
     super.key,
     required this.wide,
     required this.state,
+    required this.onSourceChanged,
     required this.onSelected,
     required this.onRefresh,
     required this.onLoadMore,
@@ -111,6 +110,7 @@ final class DynamicAuthorFilter extends StatefulWidget {
 
   final bool wide;
   final DynamicAuthorsState state;
+  final ValueChanged<DynamicAuthorSource> onSourceChanged;
   final ValueChanged<UserId?> onSelected;
   final VoidCallback onRefresh;
   final VoidCallback onLoadMore;
@@ -133,30 +133,38 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
   );
   final _storage = PageStorageBucket();
 
-  @override
-  Widget build(BuildContext context) {
+  // Fit whole choices between the edge and the fixed source switch at rest.
+  double _choiceWidth(BuildContext context, double width) {
+    final available = width - 16;
+    final target = 50 + MediaQuery.textScalerOf(context).scale(12) * 2;
+    final count = (available / target).round();
+    return count < 2 ? target : (available / count).clamp(60.0, target * 1.2);
+  }
+
+  Widget _buildList(BuildContext context, BoxConstraints constraints) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final state = widget.state;
-    final items = [
-      if (state.selected case final selected?
-          when !state.items.any((item) => item.id == selected.id))
-        selected,
-      ...state.items,
-    ];
+    final selected = state.selected;
+    final items =
+        selected != null && !state.items.any((item) => item.id == selected.id)
+        ? [selected, ...state.items]
+        : state.items;
     final controller = widget.wide ? _vertical : _horizontal;
-    final list = ScrollConfiguration(
+    return ScrollConfiguration(
       behavior: SmoothScrollBehavior(horizontalMouseWheel: !widget.wide)
           .copyWith(scrollbars: false),
       child: ListView.builder(
-        key: PageStorageKey(widget.wide),
+        key: PageStorageKey((widget.wide, state.source)),
         controller: controller,
         primary: false,
         scrollDirection: widget.wide ? Axis.vertical : Axis.horizontal,
         padding: widget.wide
             ? const EdgeInsets.fromLTRB(12, 0, 12, 12)
             : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        itemExtent: widget.wide ? 56 : 76,
+        itemExtent: widget.wide
+            ? 56
+            : _choiceWidth(context, constraints.maxWidth),
         itemCount: items.length + 2,
         itemBuilder: (context, index) {
           if (index == items.length + 1) {
@@ -166,6 +174,23 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
             );
             if (state.loading && !widget.television) {
               return const Center(child: spinner);
+            }
+            if (state.items.isEmpty && !state.loading && state.error == null) {
+              return Center(
+                child: TextButton(
+                  onPressed: widget.onRefresh,
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: Text(
+                    state.source == DynamicAuthorSource.recent
+                        ? '暂无更新'
+                        : '暂无关注',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              );
             }
             // Keep the TV focus target mounted while its page is loading.
             return Center(
@@ -210,6 +235,18 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
         },
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final state = widget.state;
+    final controller = widget.wide ? _vertical : _horizontal;
+    final switcher = _AuthorSourceSwitch(
+      wide: widget.wide,
+      selected: state.source,
+      onChanged: widget.onSourceChanged,
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surface,
@@ -222,34 +259,35 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
               : BorderSide(color: colors.outlineVariant.withValues(alpha: .45)),
         ),
       ),
-      child: Column(
+      child: Flex(
+        direction: widget.wide ? Axis.vertical : Axis.horizontal,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.wide)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '最近更新',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  if (!state.loading &&
-                      state.items.isEmpty &&
-                      state.error == null)
-                    Text('暂无更新', style: theme.textTheme.labelSmall),
-                ],
-              ),
-            ),
+          if (widget.wide) switcher,
           Expanded(
             child: PageStorage(
               bucket: _storage,
-              child: Scrollbar(controller: controller, child: list),
+              child: NotificationListener<ScrollUpdateNotification>(
+                onNotification: (event) {
+                  if (state.source == DynamicAuthorSource.following &&
+                      state.hasMore &&
+                      !state.loading &&
+                      state.error == null &&
+                      (event.scrollDelta ?? 0) > 0 &&
+                      event.metrics.extentAfter < 240 &&
+                      TickerMode.valuesOf(context).enabled) {
+                    widget.onLoadMore();
+                  }
+                  return false;
+                },
+                child: Scrollbar(
+                  controller: controller,
+                  child: LayoutBuilder(builder: _buildList),
+                ),
+              ),
             ),
           ),
+          if (!widget.wide) switcher,
         ],
       ),
     );
@@ -260,6 +298,89 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
     _horizontal.dispose();
     _vertical.dispose();
     super.dispose();
+  }
+}
+
+final class _AuthorSourceSwitch extends StatelessWidget {
+  const _AuthorSourceSwitch({
+    required this.wide,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final bool wide;
+  final DynamicAuthorSource selected;
+  final ValueChanged<DynamicAuthorSource> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final fontSize = wide ? 13.0 : 12.0;
+    final scaled = MediaQuery.textScalerOf(context).scale(fontSize);
+    final compact = scaled > (wide ? 21 : 16);
+
+    Widget option(DynamicAuthorSource source, String label, String shortLabel) {
+      final active = selected == source;
+      return Expanded(
+        child: Semantics(
+          selected: active,
+          child: TextButton(
+            key: ValueKey('dynamic-source-${source.name}'),
+            onPressed: () => onChanged(source),
+            style:
+                TextButton.styleFrom(
+                  foregroundColor: active
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                  backgroundColor: active ? colors.surface : Colors.transparent,
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  textStyle: theme.textTheme.labelLarge?.copyWith(
+                    fontSize: fontSize,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ).copyWith(
+                  side: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.focused)
+                        ? BorderSide(color: colors.primary, width: 2)
+                        : BorderSide.none,
+                  ),
+                ),
+            child: Text(
+              compact ? shortLabel : label,
+              semanticsLabel: label,
+              maxLines: 1,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: wide
+          ? const EdgeInsets.fromLTRB(12, 12, 12, 6)
+          : const EdgeInsets.fromLTRB(4, 4, 8, 4),
+      child: Container(
+        width: wide ? null : 76,
+        height: wide ? 48 : null,
+        decoration: BoxDecoration(
+          color: colors.surfaceContainer,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.all(3),
+        child: Flex(
+          direction: wide ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            option(DynamicAuthorSource.recent, '最近更新', '最近'),
+            option(DynamicAuthorSource.following, '全部关注', '关注'),
+          ],
+        ),
+      ),
+    );
   }
 }
 

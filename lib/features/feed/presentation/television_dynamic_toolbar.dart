@@ -69,6 +69,7 @@ class _TelevisionDynamicToolbarState
                     wide: true,
                     television: true,
                     state: state,
+                    onSourceChanged: controller.setSource,
                     onSelected: (id) {
                       if (mounted && scope == widget.scope) {
                         controller.select(id);
