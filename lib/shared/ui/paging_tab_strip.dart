@@ -217,6 +217,15 @@ final class _PagingTabStripState<T extends Object>
       final inactive = widget.unselectedColor ?? colors.onSurface;
       double weight(int index) =>
           widget.value == null ? 0 : _weight(index, position);
+
+      Color fillColor(int index) {
+        final opacity = weight(index);
+        if (opacity == 0) return Colors.transparent;
+        // Interpolating RGB toward transparent black darkens the pill mid-fade.
+        final fill = colors.primaryContainer;
+        return fill.withValues(alpha: fill.a * opacity);
+      }
+
       return CustomPaint(
         foregroundPainter: _PagingIndicatorPainter(
           rowKey: _rowKey,
@@ -248,13 +257,7 @@ final class _PagingTabStripState<T extends Object>
                       style: widget.buttonStyle.copyWith(
                         animationDuration: Duration.zero,
                         backgroundColor: widget.filledSelection
-                            ? WidgetStatePropertyAll(
-                                Color.lerp(
-                                  Colors.transparent,
-                                  colors.primaryContainer,
-                                  weight(index),
-                                ),
-                              )
+                            ? WidgetStatePropertyAll(fillColor(index))
                             : null,
                         foregroundColor: WidgetStatePropertyAll(
                           Color.lerp(inactive, colors.primary, weight(index)),

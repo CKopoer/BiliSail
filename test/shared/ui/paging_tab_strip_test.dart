@@ -57,16 +57,21 @@ void main() {
           filledSelection: true,
           connectProgress: connected,
         );
-        final inactive = Theme.of(tester.element(find.byKey(_surface)))
-            .colorScheme
-            .onSurface;
-        void expectSkippedTabsInactive() {
+        final colors = Theme.of(tester.element(find.byKey(_surface)))
+            .colorScheme;
+        void expectCrossfade() {
           for (final index in [1, 2]) {
             expect(_fill(tester, index), 0);
             expect(
               _buttonStyle(tester, index).foregroundColor?.resolve({}),
-              inactive,
+              colors.onSurface,
             );
+          }
+          for (final index in [0, 3]) {
+            final fill = _fillColor(tester, index);
+            if (fill.a > 0) {
+              expect(fill, colors.primaryContainer.withValues(alpha: fill.a));
+            }
           }
           expect(_fill(tester, 0) + _fill(tester, 3), closeTo(1, .001));
         }
@@ -76,7 +81,7 @@ void main() {
         await tester.pump();
         for (var frame = 0; frame < 5; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
-          expectSkippedTabsInactive();
+          expectCrossfade();
         }
         final before = _fill(tester, 3);
         expect(before, inExclusiveRange(0, 1));
@@ -84,7 +89,7 @@ void main() {
         await tester.pump();
         expect(_fill(tester, 3), closeTo(before, .001));
         await tester.pump(const Duration(milliseconds: 80));
-        expectSkippedTabsInactive();
+        expectCrossfade();
         expect(_fill(tester, 3), lessThan(before));
         await tester.pumpAndSettle();
         expect(_fill(tester, 0), 1);
@@ -602,8 +607,10 @@ void main() {
 ButtonStyle _buttonStyle(WidgetTester tester, int index) =>
     tester.widget<TextButton>(find.byKey(ValueKey('tab-$index'))).style!;
 
-double _fill(WidgetTester tester, int index) =>
-    _buttonStyle(tester, index).backgroundColor!.resolve({})!.a;
+Color _fillColor(WidgetTester tester, int index) =>
+    _buttonStyle(tester, index).backgroundColor!.resolve({})!;
+
+double _fill(WidgetTester tester, int index) => _fillColor(tester, index).a;
 
 ScrollPosition _pagePosition(WidgetTester tester) => tester
     .state<ScrollableState>(
