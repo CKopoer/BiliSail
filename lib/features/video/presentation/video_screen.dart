@@ -1525,7 +1525,7 @@ final class _RelatedVideosSliverState
                   video: video,
                   onWatchLaterAdded: queue == null
                       ? null
-                      : () => queue.appendWatchLater(current, video),
+                      : () => queue.onWatchLaterAdded(current, video),
                   onTap: onOpen == null ? null : () => onOpen(video),
                   opensWorkspaceLink: true,
                   onOpenUser: onOpenUser,

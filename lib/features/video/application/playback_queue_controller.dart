@@ -72,29 +72,31 @@ class PlaybackQueueController extends Notifier<PlaybackQueueState> {
 
   /// Called only after a related card's write succeeds. Keep the route's
   /// snapshot in sync so opening the new item stays in the same queue.
-  void appendWatchLater(VideoId current, VideoSummary video) {
+  void onWatchLaterAdded(VideoId current, VideoSummary video) {
     if (!ref.mounted) return;
     final queue = state.queue;
     if (queue == null ||
         !queue.isWatchLater ||
         queue.sessionEpoch != ref.read(sessionEpochProvider)() ||
         queue.scope != ref.read(homeRepositoryProvider).accountScope ||
-        !video.id.isValid ||
-        queue.indexOf(video.id) >= 0) {
+        !video.id.isValid) {
       return;
     }
+    final existing = queue.indexOf(video.id);
+    if (existing == 0) return;
     final registry = ref.read(watchLaterQueueRegistryProvider);
     if (!identical(registry.peek(id), queue)) return;
     var retained = queue;
-    if (queue.items.length >= WatchLaterQueueRegistry.maximumItems) {
+    if (existing < 0 &&
+        queue.items.length >= WatchLaterQueueRegistry.maximumItems) {
       final removed = ref.read(watchLaterRemovalProvider(queue.scope)).removed;
       retained = queue.withoutRemoved(removed, current: current);
       if (retained.items.length >= WatchLaterQueueRegistry.maximumItems) return;
     }
-    final updated = retained.append(
-      [WatchLaterQueueItem(video: video, aid: video.aid)],
-      nextPage: queue.nextPage,
-      hasMore: false,
+    final updated = retained.prependWatchLater(
+      existing < 0
+          ? WatchLaterQueueItem(video: video, aid: video.aid)
+          : queue.items[existing],
     );
     registry.update(updated);
     state = PlaybackQueueState(queue: updated);

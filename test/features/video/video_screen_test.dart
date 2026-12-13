@@ -43,6 +43,7 @@ import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/features/video/presentation/video_collection_panel.dart';
+import 'package:bilisail/features/video/domain/video_queue_order.dart';
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
 import 'package:bilisail/features/video/presentation/watch_later_queue_panel.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
@@ -1479,7 +1480,7 @@ void main() {
     });
   }
 
-  test('watch-later additions are unique and bound to the opening session', () {
+  test('watch-later additions are newest first and session scoped', () {
     var epoch = 7;
     final registry = WatchLaterQueueRegistry();
     final container = ProviderContainer(
@@ -1505,22 +1506,49 @@ void main() {
     )!;
     final provider = playbackQueueProvider(queue.id);
     final controller = container.read(provider.notifier);
-    controller.appendWatchLater(current.id, video(2));
+    controller.onWatchLaterAdded(current.id, video(2));
+    final shuffled = VideoQueueSequence.shuffled(
+      container.read(provider).queue!,
+      current.id,
+    );
+    controller.onWatchLaterAdded(current.id, video(3));
     final updated = container.read(provider).queue!;
     expect(updated.items.map((item) => item.video.id), [
+      video(3).id,
+      video(2).id,
+      current.id,
+    ]);
+    expect(
+      VideoQueueSequence.reversed.items(updated).map((item) => item.video.id),
+      [current.id, video(2).id, video(3).id],
+    );
+    expect(shuffled.items(updated).map((item) => item.video.id), [
       current.id,
       video(2).id,
+      video(3).id,
     ]);
-    controller.appendWatchLater(current.id, video(2));
-    epoch++;
-    controller.appendWatchLater(current.id, video(3));
+    controller.onWatchLaterAdded(current.id, video(3));
     expect(container.read(provider).queue, same(updated));
-    expect(registry.peek(queue.id), same(updated));
+    // A removed row can still exist in the snapshot when it is added again.
+    controller.onWatchLaterAdded(current.id, video(2));
+    final restored = container.read(provider).queue!;
+    expect(restored.items.map((item) => item.video.id), [
+      video(2).id,
+      video(3).id,
+      current.id,
+    ]);
+    epoch++;
+    controller.onWatchLaterAdded(current.id, video(4));
+    expect(container.read(provider).queue, same(restored));
+    expect(registry.peek(queue.id), same(restored));
   });
 
-  for (final width in [1100.0, 390.0]) {
+  for (final (width, reversed) in [
+    for (final width in [1100.0, 390.0])
+      for (final reversed in [false, true]) (width, reversed),
+  ]) {
     testWidgets(
-      'adding a related card extends playback and casting at $width',
+      'adding a related card respects queue order at $width reversed=$reversed',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = Size(width, 850);
@@ -1587,6 +1615,10 @@ void main() {
         PlaybackPageCommands commands() => tester.widget<PlaybackPageCommands>(
           find.byType(PlaybackPageCommands),
         );
+        if (reversed) {
+          await tester.tap(findMaterialTooltip('倒序播放'));
+          await tester.pumpAndSettle();
+        }
         final cast = commands().castingEpisodes!;
         expect(commands().hasNext, isFalse);
         await tester.tap(find.text('稍后再看'));
@@ -1619,17 +1651,17 @@ void main() {
         expect(opened, isEmpty);
         expect(session.advances, isEmpty);
         expect(created, 1);
-        expect(commands().hasNext, isTrue);
+        expect(commands().hasNext, reversed);
         final updated = registry.resolve(
           queue.id,
           scope: queue.scope,
           sessionEpoch: 0,
         )!;
         expect(updated.items.map((item) => item.video.id), [
-          current,
           related.id,
+          current,
         ]);
-        expect(updated.items.last.aid, related.aid);
+        expect(updated.items.first.aid, related.aid);
         final next = await cast.next(
           CastMediaRequest(bvid: current.value, cid: '2', quality: 80),
           mode: PlaybackMode.continuous,
@@ -1637,13 +1669,25 @@ void main() {
           continuousRelatedPlayback: false,
           isCurrent: () => true,
         );
-        expect(next?.request.bvid, related.id.value);
+        expect(next?.request.bvid, reversed ? related.id.value : null);
         await tester.tap(find.text('稍后再看'));
         await tester.pumpAndSettle();
+        double rowTop(VideoId id) => tester
+            .getTopLeft(find.byKey(ValueKey('watch-later-queue-${id.value}')))
+            .dy;
+        final currentTop = rowTop(current);
         expect(
-          find.byKey(ValueKey('watch-later-queue-${related.id.value}')),
-          findsOneWidget,
+          rowTop(related.id),
+          reversed ? greaterThan(currentTop) : lessThan(currentTop),
         );
+        if (!reversed) {
+          await commands().onCompleted?.call();
+          expect(opened, isEmpty);
+          await tester.tap(findMaterialTooltip('倒序播放'));
+          await tester.pumpAndSettle();
+          expect(rowTop(related.id), greaterThan(rowTop(current)));
+          expect(commands().hasNext, isTrue);
+        }
         await commands().onCompleted?.call();
         expect(opened, [related.id]);
         expect(session.advances.single.completed, isTrue);

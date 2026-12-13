@@ -132,26 +132,28 @@ final class WatchLaterQueue {
         null => '稍后再看',
       };
 
-  WatchLaterQueue append(
-    List<WatchLaterQueueItem> added, {
-    required int nextPage,
-    required bool hasMore,
-    int drop = 0,
-  }) => WatchLaterQueue(
-    id: id,
-    scope: scope,
-    sessionEpoch: sessionEpoch,
-    items: [...items.skip(drop), ...added],
-    profileSource: profileSource,
-    homeSource: homeSource,
-    favoriteTitle: favoriteTitle,
-    truncated: truncated,
-    nextPage: nextPage,
-    hasMore: hasMore,
-    offset: offset + drop,
-    pages: pages,
-    pageHints: pageHints,
-  );
+  /// The source is newest first. A re-added item may still be in the snapshot
+  /// because removals are filtered separately from the playing queue.
+  WatchLaterQueue prependWatchLater(WatchLaterQueueItem added) =>
+      WatchLaterQueue(
+        id: id,
+        scope: scope,
+        sessionEpoch: sessionEpoch,
+        items: [
+          added,
+          for (final item in items)
+            if (item.video.id != added.video.id) item,
+        ],
+        profileSource: profileSource,
+        homeSource: homeSource,
+        favoriteTitle: favoriteTitle,
+        truncated: truncated,
+        nextPage: nextPage,
+        hasMore: hasMore,
+        offset: offset,
+        pages: pages,
+        pageHints: pageHints,
+      );
 
   /// Keep the current source navigable if another page removes it while playing.
   WatchLaterQueue withoutRemoved(Set<String> removed, {VideoId? current}) {
