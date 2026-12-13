@@ -582,6 +582,10 @@ final class _SettingsCategoryPageState
                             AppOrientationPreference.portrait: '竖屏',
                             AppOrientationPreference.landscape: '横屏',
                           }, controller.setOrientation),
+                          const Text(
+                            '建议大多数设备保持「自动」，仅部分特殊设备需要固定为横屏或竖屏布局。',
+                            style: TextStyle(fontSize: 12),
+                          ),
                           Text(
                             TelevisionScope.maybeOf(context)
                                             ?.televisionDisplay ==
