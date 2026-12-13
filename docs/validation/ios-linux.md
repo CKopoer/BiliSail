@@ -46,7 +46,7 @@ Windows/MSYS2 与 WSL Ubuntu 22.04 上的 [目录生成回归](../../packages/bi
 1. 保留可执行文件相邻的 `lib/` 和 `data/`，显式添加由播放器 `dlopen` 的 `libmpv.so.2`；linuxdeploy 收集动态依赖，GTK hook 收集其资源及加载器。不把宿主 GPU 驱动目录作为应用资产。
 2. linuxdeploy 固定 `1-alpha-20251107-1`，GTK 部署脚本固定提交 `7a3fbc31a9e5075073ff8790f26effbac5f84453`；两者下载后校验 SHA-256 才执行。`APPIMAGE_EXTRACT_AND_RUN=1` 使 CI 不依赖 FUSE 挂载。
 3. [校验脚本](../../tool/linux-package-validation.py) 核对应用版本、`libmpv.so.2` 和动态依赖，并保留 Ubuntu binary／source 包版本及版权文本。从同一 AppDir 生成 AppImage、DEB 和 Flatpak。临时 CI runner 安装导出的 Flatpak 后，使用实际 Runtime 另运行一遍动态依赖校验，缺库即失败，避免 SDK 的额外库掩盖问题。该检查不等于真实播放或启动通过。
-4. [Flatpak manifest](../../linux/packaging/dev.bilisail.bilisail.json) 使用 Freedesktop 25.08 Runtime／SDK，图形权限随桌面选择 Wayland 或 X11，另开放网络、IPC、PulseAudio、DRI 和 Secret Service。数据库、缓存与下载均在沙盒内持久保存，默认离线目录为应用支持目录下的 `offline/`。
+4. [Flatpak manifest](../../linux/packaging/dev.bilisail.bilisail.json) 使用 Freedesktop 25.08 Runtime／SDK，图形权限随桌面选择 Wayland 或 X11，另开放网络、IPC、PulseAudio、DRI 和 Secret Service。数据库、缓存与默认下载均在沙盒内持久保存，默认离线目录为应用支持目录下的 `offline/`。可通过系统选择器授权[自定义下载目录](#linux-自定义下载目录)。
 5. [DEB 打包脚本](../../tool/linux-deb.sh) 保留完整版本号 `x.y.z+N`，包名为 `bilisail`，架构为 `amd64`。应用及第三方说明位于 `/opt/bilisail`，桌面菜单和 `/usr/bin/bilisail` 通过同一份 AppRun 启动。用 `dpkg-shlibdeps` 分析程序、私有库和 WebKit 辅助进程的系统依赖，[包配置](../../linux/packaging/debian/control) 另声明 GLES、WebKit 沙盒工具和证书。生成后解包检查元数据、启动入口、图标和动态依赖。
 
 AppImage 和 DEB 的宿主要求由 Ubuntu 24.04 构建基线决定。[linuxdeploy 文档](https://docs.appimage.org/packaging-guide/from-source/linuxdeploy-user-guide.html)
@@ -86,6 +86,14 @@ bilisail
 ```
 
 登录持久化要求桌面具有已解锁的 `org.freedesktop.secrets` 服务，例如 GNOME Keyring 或兼容的 KWallet。DEB 将两者列为可选其一的推荐依赖。服务不可用或保存失败不能退回明文。Flatpak 与 AppImage／DEB 的数据目录可能不同，不自动迁移账号或下载文件。
+
+### Linux 自定义下载目录
+
+「下载 → 下载设置」可用系统文件夹选择器更改后续任务的存储根目录。AppImage 和 DEB 还可以填写绝对路径。Flatpak 内手填的宿主路径可能指向临时文件系统，退出后文件会消失，因此只提供系统选择和恢复默认。[文件访问适配器](../../lib/core/platform/file_access_service.dart)通过现有 `file_selector_linux` 的 `GtkFileChooserNative` 请求[桌面授权](https://docs.flatpak.org/en/latest/portals.html)，无需在清单中开放用户主目录。
+
+2026-12-13 在 WSL Ubuntu 24.04、Xvfb、Flutter 3.50.2 的 Linux 引擎上，用独立测试程序加载真实 GTK 插件和项目下载文件组件。选择含中文和空格的目录、取消、写入归属标记、拒绝只读路径和符号链接均通过。文件访问和下载文件组件 23 项测试通过，Windows／macOS 专用通道用例跳过。
+
+另用独立应用 ID、Freedesktop 25.08 Runtime 和隔离的 Flatpak 安装目录验证。初测发现 `$XDG_RUNTIME_DIR/doc` 指向 `/run/flatpak/doc`，会触发原有符号链接保护。仅解析这一系统挂载点后，选择器返回的目录可以写入，在宿主机确认任务标记存在。重启测试进程与桌面授权服务后，沿用已保存路径再次创建任务成功。目录内部仍逐级拒绝符号链接。未构建整套发行包，未验证实际音视频下载和封装。
 
 ### DEB 验证（2026-12-12）
 

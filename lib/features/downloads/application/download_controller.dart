@@ -15,6 +15,27 @@ final publicDownloadStorageProvider = Provider<PublicDownloadStorage?>(
   (ref) => null,
 );
 
+typedef DownloadDirectoryPicker = Future<String?> Function(
+  int viewId,
+  String? initialDirectory,
+);
+
+final class DownloadDirectoryChooser {
+  const DownloadDirectoryChooser({
+    required this.pick,
+    this.pickerOnly = false,
+    this.discard,
+  });
+
+  final DownloadDirectoryPicker pick;
+  final bool pickerOnly;
+  final Future<void> Function(String)? discard;
+}
+
+final downloadDirectoryPickerProvider = Provider<DownloadDirectoryChooser?>(
+  (ref) => null,
+);
+
 final downloadRepositoryProvider = Provider<DownloadRepository>((ref) {
   final repository = _UnavailableDownloadRepository();
   ref.onDispose(() => unawaited(repository.close()));

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
@@ -1078,20 +1081,53 @@ final class _DownloadSettingsDialogState
   late final TextEditingController _directory = TextEditingController(
     text: widget.preferences.directory ?? '',
   );
+  bool _picking = false;
   bool _saving = false;
+  VoidCallback? _discardSelection;
   String? _error;
 
   @override
   void dispose() {
+    _discardSelection?.call();
     _directory.dispose();
     super.dispose();
   }
 
+  Future<void> _pickDirectory(DownloadDirectoryChooser picker) async {
+    if (_picking || _saving) return;
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final current = _directory.text.trimLeft();
+      final selected = await picker.pick(
+        View.of(context).viewId,
+        p.isAbsolute(current) ? current : null,
+      );
+      if (selected == null) return;
+      if (picker.discard case final discard?) {
+        if (!mounted) {
+          await discard(selected);
+          return;
+        }
+        _discardSelection = () => unawaited(discard(selected));
+      }
+      if (mounted) _directory.text = selected;
+    } on AppFailure catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   Future<void> _save() async {
-    final value = _directory.text.trim();
+    if (_picking || _saving) return;
+    // Trailing spaces can be part of a directory name returned by the picker.
+    final value = _directory.text.trimLeft();
     if (widget.allowCustomDirectory &&
         value.isNotEmpty &&
-        !_absolutePath(value)) {
+        !p.isAbsolute(value)) {
       setState(() => _error = '请输入绝对路径');
       return;
     }
@@ -1120,10 +1156,50 @@ final class _DownloadSettingsDialogState
     }
   }
 
-  bool _absolutePath(String path) =>
-      RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
-      path.startsWith('/') ||
-      path.startsWith(r'\\');
+  Widget _directoryField() {
+    final picker = ref.watch(downloadDirectoryPickerProvider);
+    final busy = _saving || _picking;
+    final choose = picker == null || busy ? null : () => _pickDirectory(picker);
+    if (picker?.pickerOnly ?? false) {
+      // The sandbox path contains an opaque portal ID, not the host path.
+      final selected = _directory.text;
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        enabled: !busy,
+        onTap: choose,
+        leading: const Icon(Icons.folder_open),
+        title: const Text('自定义下载目录'),
+        subtitle: Text(selected.isEmpty ? '点击选择文件夹' : p.basename(selected)),
+        trailing: selected.isEmpty
+            ? null
+            : IconButton(
+                tooltip: '恢复默认目录',
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        _directory.clear();
+                        _error = null;
+                      }),
+                icon: const Icon(Icons.clear),
+              ),
+      );
+    }
+    return TextField(
+      controller: _directory,
+      readOnly: busy,
+      decoration: InputDecoration(
+        labelText: '自定义下载目录',
+        hintText: '留空使用默认目录',
+        suffixIcon: picker == null
+            ? null
+            : IconButton(
+                tooltip: '选择下载目录',
+                onPressed: choose,
+                icon: const Icon(Icons.folder_open),
+              ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1168,19 +1244,13 @@ final class _DownloadSettingsDialogState
               label: const Text('公共下载位置（更改仅影响新任务）'),
             )
           else
-            const Text('默认保存在应用文档目录的离线文件夹。目录变更只影响之后新增的任务。'),
+            const Text('默认保存在应用的离线文件夹。目录变更只影响之后新增的任务。'),
           if (widget.allowCustomDirectory) ...[
             const SizedBox(height: 12),
             if (TelevisionScope.active(context))
               TelevisionTextField(controller: _directory, label: '自定义下载目录')
             else
-              TextField(
-                controller: _directory,
-                decoration: const InputDecoration(
-                  labelText: '自定义下载目录',
-                  hintText: '留空使用默认目录',
-                ),
-              ),
+              _directoryField(),
           ],
           if (_error case final error?) ...[
             const SizedBox(height: 12),
@@ -1199,7 +1269,7 @@ final class _DownloadSettingsDialogState
         child: const Text('取消'),
       ),
       FilledButton(
-        onPressed: _saving ? null : _save,
+        onPressed: _saving || _picking ? null : _save,
         child: Text(_saving ? '保存中…' : '保存'),
       ),
     ],

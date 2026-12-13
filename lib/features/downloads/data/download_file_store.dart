@@ -98,11 +98,29 @@ final class _ExtrasSink implements Sink<List<int>> {
 }
 
 final class DownloadFileStore {
-  const DownloadFileStore({this.trustedDocumentsDirectory});
+  const DownloadFileStore({
+    this.trustedDocumentsDirectory,
+    this.restoreDirectoryAccess,
+    this.rememberDirectoryAccess,
+  });
+
+  final Future<void> Function(String)? restoreDirectoryAccess;
+  final Future<void> Function(String)? rememberDirectoryAccess;
 
   /// A mobile app's platform-provided documents directory, never a DB path.
   /// Desktop downloads retain the strict filesystem-root boundary.
   final Future<String?> Function()? trustedDocumentsDirectory;
+
+  /// Check the same path boundary as enqueue before replacing a working setting.
+  Future<void> checkWritableDirectory(String path) async {
+    final root = await _rootDirectory(path, create: true);
+    try {
+      final probe = await root.createTemp('.bilisail-');
+      await probe.delete();
+    } on FileSystemException {
+      throw const AppFailure(AppFailureKind.storage, '无法写入下载目录，请检查权限或更换目录');
+    }
+  }
 
   Future<String> createTaskDirectory(
     String rootPath,
@@ -441,6 +459,7 @@ final class DownloadFileStore {
       throw const AppFailure(AppFailureKind.storage, '下载目录无效');
     }
     var root = p.normalize(path);
+    await restoreDirectoryAccess?.call(root);
     final documents = await trustedDocumentsDirectory?.call();
     String? boundary;
     if (documents != null) {

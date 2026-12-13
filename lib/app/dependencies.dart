@@ -370,6 +370,9 @@ class AppDependencies {
     final iosDownloadPhotos = Platform.isIOS
         ? IosDownloadPhotosExporter(coreLog)
         : null;
+    final directoryAccess = Platform.isMacOS
+        ? MacOSDownloadDirectoryAccess()
+        : null;
     late final SqliteDownloadRepository downloads;
     downloads = SqliteDownloadRepository(
       database,
@@ -387,6 +390,8 @@ class AppDependencies {
       onMergedDownloadCompleted: iosDownloadPhotos?.save,
       defaultDirectory: const FileAccessService().defaultDownloadDirectory,
       files: DownloadFileStore(
+        restoreDirectoryAccess: directoryAccess?.restore,
+        rememberDirectoryAccess: directoryAccess?.remember,
         trustedDocumentsDirectory:
             const FileAccessService().trustedDownloadDocumentsDirectory,
       ),
@@ -596,6 +601,14 @@ class AppDependencies {
           PublicBilibiliLinkRepository(api, requests),
         ),
         downloadRepositoryProvider.overrideWithValue(downloads),
+        if (files.downloadDirectoryPicker case final pick?)
+          downloadDirectoryPickerProvider.overrideWithValue(
+            DownloadDirectoryChooser(
+              pick: pick,
+              pickerOnly: files.requiresDownloadDirectoryPicker,
+              discard: Platform.isMacOS ? files.discardDownloadDirectory : null,
+            ),
+          ),
         publicDownloadStorageProvider.overrideWithValue(
           _androidDownloadStorage,
         ),

@@ -1165,23 +1165,31 @@ final class SqliteDownloadRepository implements DownloadRepository {
   @override
   Future<void> updatePreferences(DownloadPreferences preferences) async {
     await initialize();
+    final directory = preferences.directory;
     if (preferences.concurrency < 1 ||
         preferences.concurrency > 3 ||
-        preferences.directory != null &&
-            !p.isAbsolute(preferences.directory!)) {
+        directory != null && !p.isAbsolute(directory)) {
       throw ArgumentError.value(preferences, 'preferences');
+    }
+    if (directory != null && directory != _preferences.directory) {
+      await _files.checkWritableDirectory(directory);
+    }
+    final normalized = directory == null ? null : p.normalize(directory);
+    if (normalized != null) {
+      await _files.rememberDirectoryAccess?.call(normalized);
     }
     await db.writeSetting(
       'downloads.v1',
       jsonEncode({
         'version': 1,
-        'directory': preferences.directory == null
-            ? null
-            : p.normalize(preferences.directory!),
+        'directory': normalized,
         'concurrency': preferences.concurrency,
       }),
     );
-    _preferences = preferences;
+    _preferences = DownloadPreferences(
+      directory: normalized,
+      concurrency: preferences.concurrency,
+    );
     _emit();
     _pump();
   }

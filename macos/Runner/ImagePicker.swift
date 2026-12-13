@@ -3,6 +3,11 @@ import CoreFoundation
 import FlutterMacOS
 import UniformTypeIdentifiers
 
+enum PickerPurpose {
+  case images
+  case downloadDirectory(URL?)
+}
+
 protocol ImageSelectionPanel: AnyObject {
   var urls: [URL] { get }
   func begin(for window: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void)
@@ -12,13 +17,24 @@ protocol ImageSelectionPanel: AnyObject {
 private final class SystemImageSelectionPanel: ImageSelectionPanel {
   private let panel = NSOpenPanel()
 
-  init() {
-    panel.title = "选择图片"
-    panel.canChooseFiles = true
-    panel.canChooseDirectories = false
-    panel.canCreateDirectories = false
-    panel.allowsMultipleSelection = true
-    panel.allowedContentTypes = [.jpeg, .png, .gif]
+  init(_ purpose: PickerPurpose) {
+    switch purpose {
+    case .images:
+      panel.title = "选择图片"
+      panel.canChooseFiles = true
+      panel.canChooseDirectories = false
+      panel.canCreateDirectories = false
+      panel.allowsMultipleSelection = true
+      panel.allowedContentTypes = [.jpeg, .png, .gif]
+    case .downloadDirectory(let initial):
+      panel.title = "选择下载目录"
+      panel.prompt = "选择目录"
+      panel.canChooseFiles = false
+      panel.canChooseDirectories = true
+      panel.canCreateDirectories = true
+      panel.allowsMultipleSelection = false
+      panel.directoryURL = initial
+    }
   }
 
   var urls: [URL] { panel.urls }
@@ -41,6 +57,7 @@ private final class SystemImageSelectionPanel: ImageSelectionPanel {
 
 enum ImageSelectionResult: Equatable {
   case selected([String])
+  case directory(URL)
   case cancelled
   case unavailable
   case busy
@@ -67,14 +84,14 @@ final class ImageSelectionCoordinator {
   }
 
   private let resolveWindow: (Int64) -> NSWindow?
-  private let makePanel: () -> ImageSelectionPanel
+  private let makePanel: (PickerPurpose) -> ImageSelectionPanel
   private let notifications: NotificationCenter
   private let schedule: (@escaping () -> Void) -> Void
   private var pending: Request?
   private var stopped = false
 
   init(resolveWindow: @escaping (Int64) -> NSWindow?,
-       makePanel: @escaping () -> ImageSelectionPanel = { SystemImageSelectionPanel() },
+       makePanel: @escaping (PickerPurpose) -> ImageSelectionPanel = { SystemImageSelectionPanel($0) },
        notifications: NotificationCenter = .default,
        schedule: @escaping (@escaping () -> Void) -> Void = { action in
          DispatchQueue.main.async(execute: action)
@@ -85,12 +102,13 @@ final class ImageSelectionCoordinator {
     self.schedule = schedule
   }
 
-  func pick(viewID: Int64, completion: @escaping (ImageSelectionResult) -> Void) {
+  func pick(viewID: Int64, purpose: PickerPurpose = .images,
+            completion: @escaping (ImageSelectionResult) -> Void) {
     guard !stopped else { completion(.unavailable); return }
     guard pending == nil else { completion(.busy); return }
     guard let window = resolveWindow(viewID) else { completion(.unavailable); return }
     guard window.attachedSheet == nil else { completion(.busy); return }
-    let request = Request(viewID: viewID, owner: window, panel: makePanel(), completion: completion)
+    let request = Request(viewID: viewID, owner: window, panel: makePanel(purpose), completion: completion)
     pending = request
     request.closeObserver = notifications.addObserver(
       forName: NSWindow.willCloseNotification, object: window, queue: .main
@@ -115,7 +133,12 @@ final class ImageSelectionCoordinator {
             self.finish(request, with: .failed)
             return
           }
-          self.finish(request, with: .selected(urls.map { $0.path }))
+          switch purpose {
+          case .images:
+            self.finish(request, with: .selected(urls.map { $0.path }))
+          case .downloadDirectory:
+            self.finish(request, with: urls.count == 1 ? .directory(urls[0]) : .failed)
+          }
         } else {
           self.finish(request, with: .failed)
         }
@@ -144,36 +167,121 @@ final class ImageSelectionCoordinator {
   deinit { shutDown() }
 }
 
+// Keep previous roots available for downloads that still use them. Only a
+// confirmed setting creates a persistent bookmark. A selection is provisional.
+final class DownloadDirectoryBookmarks {
+  private let defaults: UserDefaults
+  private let key = "downloadDirectoryBookmarks.v1"
+  private var active: [String: URL] = [:]
+  private var pending: URL?
+
+  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+  func select(_ url: URL) {
+    pending?.stopAccessingSecurityScopedResource()
+    pending = url
+  }
+
+  func discard(_ path: String) {
+    guard pending?.path == path else { return }
+    pending?.stopAccessingSecurityScopedResource()
+    pending = nil
+  }
+
+  func remember(_ path: String) throws {
+    guard let url = pending, url.path == path else { return }
+    try save(url)
+    active[path]?.stopAccessingSecurityScopedResource()
+    active[path] = url
+    pending = nil
+  }
+
+  func restore(_ path: String) {
+    guard active[path] == nil, pending?.path != path,
+          let data = defaults.dictionary(forKey: key)?[path] as? Data else { return }
+    var stale = false
+    guard let url = try? URL(resolvingBookmarkData: data,
+                            options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                            relativeTo: nil, bookmarkDataIsStale: &stale),
+          url.isFileURL, url.path == path, url.startAccessingSecurityScopedResource() else { return }
+    active[path] = url
+    if stale { try? save(url) }
+  }
+
+  private func save(_ url: URL) throws {
+    let data = try url.bookmarkData(options: .withSecurityScope,
+                                    includingResourceValuesForKeys: nil, relativeTo: nil)
+    var bookmarks = defaults.dictionary(forKey: key) ?? [:]
+    bookmarks[url.path] = data
+    defaults.set(bookmarks, forKey: key)
+  }
+
+  func shutDown() {
+    pending?.stopAccessingSecurityScopedResource()
+    pending = nil
+    for url in active.values { url.stopAccessingSecurityScopedResource() }
+    active.removeAll()
+  }
+
+  deinit { shutDown() }
+}
+
 final class ImagePickerChannel {
   private let channel: FlutterMethodChannel
   private let coordinator: ImageSelectionCoordinator
+  private let bookmarks = DownloadDirectoryBookmarks()
 
   init(messenger: FlutterBinaryMessenger, resolveWindow: @escaping (Int64) -> NSWindow?) {
     coordinator = ImageSelectionCoordinator(resolveWindow: resolveWindow)
     channel = FlutterMethodChannel(name: "bilisail/image_picker", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "pickImages" else { result(FlutterMethodNotImplemented); return }
       guard let self = self else {
         result(FlutterError(code: "window_unavailable", message: "The app is closing.", details: nil))
+        return
+      }
+      if ["restoreDownloadDirectory", "rememberDownloadDirectory", "discardDownloadDirectory"].contains(call.method) {
+        guard let path = call.arguments as? String, path.hasPrefix("/") else {
+          result(FlutterError(code: "invalid_argument", message: "Expected a directory.", details: nil))
+          return
+        }
+        do {
+          switch call.method {
+          case "restoreDownloadDirectory": self.bookmarks.restore(path)
+          case "discardDownloadDirectory": self.bookmarks.discard(path)
+          default: try self.bookmarks.remember(path)
+          }
+          result(nil)
+        } catch {
+          result(FlutterError(code: "bookmark_failed", message: "Could not save folder access.", details: nil))
+        }
+        return
+      }
+      guard call.method == "pickImages" || call.method == "pickDownloadDirectory" else {
+        result(FlutterMethodNotImplemented)
         return
       }
       guard let args = call.arguments as? [String: Any],
             let number = args["viewId"] as? NSNumber,
             CFGetTypeID(number) != CFBooleanGetTypeID(),
             let viewID = Int64(number.stringValue), viewID >= 0 else {
-        result(FlutterError(code: "invalid_argument", message: "Expected an image picker view ID.", details: nil))
+        result(FlutterError(code: "invalid_argument", message: "Expected a picker view ID.", details: nil))
         return
       }
-      self.coordinator.pick(viewID: viewID) { selection in
+      let initial = (args["initialDirectory"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
+      let purpose: PickerPurpose = call.method == "pickImages" ? .images : .downloadDirectory(initial)
+      self.coordinator.pick(viewID: viewID, purpose: purpose) { [bookmarks = self.bookmarks] selection in
         switch selection {
         case .selected(let paths): result(paths)
+        case .directory(let url):
+          bookmarks.select(url)
+          result([url.path])
         case .cancelled: result([String]())
         case .unavailable:
-          result(FlutterError(code: "window_unavailable", message: "The image picker view is closed.", details: nil))
+          result(FlutterError(code: "window_unavailable", message: "The picker view is closed.", details: nil))
         case .busy:
-          result(FlutterError(code: "picker_busy", message: "An image picker is already open.", details: nil))
+          result(FlutterError(code: "picker_busy", message: "A picker is already open.", details: nil))
         case .failed:
-          result(FlutterError(code: "picker_failed", message: "Could not select images.", details: nil))
+          result(FlutterError(code: "picker_failed", message: "Could not read selection.", details: nil))
         }
       }
     }
@@ -182,6 +290,7 @@ final class ImagePickerChannel {
   func shutDown() {
     channel.setMethodCallHandler(nil)
     coordinator.shutDown()
+    bookmarks.shutDown()
   }
 
   deinit { shutDown() }

@@ -111,6 +111,9 @@ Future<void> _pump(
   double textScale = 1,
   GlobalKey? captureKey,
   PublicDownloadStorage? storage,
+  DownloadDirectoryPicker? pickDirectory,
+  bool pickerOnly = false,
+  Future<void> Function(String)? discardDirectory,
   VideoRepository? videos,
   bool television = false,
 }) async {
@@ -123,6 +126,14 @@ Future<void> _pump(
       overrides: [
         downloadRepositoryProvider.overrideWithValue(repository),
         publicDownloadStorageProvider.overrideWithValue(storage),
+        if (pickDirectory != null)
+          downloadDirectoryPickerProvider.overrideWithValue(
+            DownloadDirectoryChooser(
+              pick: pickDirectory,
+              pickerOnly: pickerOnly,
+              discard: discardDirectory,
+            ),
+          ),
         downloadSourceRepositoryProvider.overrideWithValue(source),
         if (videos != null) videoRepositoryProvider.overrideWithValue(videos),
       ],
@@ -968,6 +979,144 @@ void main() {
     await repository.close();
   });
 
+  testWidgets('download directory picker edits the pending path until saved', (
+    tester,
+  ) async {
+    final repository = _DownloadRepository();
+    addTearDown(repository.close);
+    final selected = Directory.systemTemp.absolute.path;
+    final calls = <String?>[];
+    final result = Completer<String?>();
+    await _pump(
+      tester,
+      const DownloadsScreen(allowCustomDirectory: true),
+      repository,
+      _SourceRepository(),
+      size: const Size(390, 700),
+      pickDirectory: (viewId, current) async {
+        expect(viewId, tester.view.viewId);
+        calls.add(current);
+        if (calls.length == 1) return result.future;
+        return null;
+      },
+    );
+    await tester.tap(find.byTooltip('下载设置'));
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextField, '自定义下载目录');
+    final pick = find.byTooltip('选择下载目录');
+    await tester.enterText(field, 'relative');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入绝对路径'), findsOneWidget);
+    await tester.tap(pick);
+    await tester.pump();
+    expect(
+      tester
+          .widget<IconButton>(
+            find.widgetWithIcon(IconButton, Icons.folder_open),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+          .onPressed,
+      isNull,
+    );
+    result.complete(selected);
+    await tester.pumpAndSettle();
+    expect(find.text('请输入绝对路径'), findsNothing);
+    expect(tester.widget<TextField>(field).controller?.text, selected);
+    await tester.tap(pick);
+    await tester.pumpAndSettle();
+    expect(calls, [null, selected]);
+    expect(tester.widget<TextField>(field).controller?.text, selected);
+    expect(repository.current.preferences.directory, isNull);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repository.current.preferences.directory, selected);
+
+    await tester.tap(find.byTooltip('下载设置'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller?.text, selected);
+    await tester.enterText(field, '');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repository.current.preferences.directory, isNull);
+  });
+
+  testWidgets(
+    'cancelling settings releases a provisional directory selection',
+    (tester) async {
+      final repository = _DownloadRepository();
+      addTearDown(repository.close);
+      final discarded = <String>[];
+      final folder = Directory.systemTemp.absolute.path;
+      await _pump(
+        tester,
+        const DownloadsScreen(allowCustomDirectory: true),
+        repository,
+        _SourceRepository(),
+        pickDirectory: (_, _) async => folder,
+        discardDirectory: (path) async => discarded.add(path),
+      );
+      await tester.tap(find.byTooltip('下载设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('选择下载目录'));
+      await tester.pumpAndSettle();
+      expect(discarded, isEmpty);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(discarded, [folder]);
+      expect(repository.current.preferences.directory, isNull);
+    },
+  );
+
+  testWidgets('sandbox requires a picker grant and can restore the default', (
+    tester,
+  ) async {
+    final repository = _DownloadRepository();
+    addTearDown(repository.close);
+    final selected = '${Directory.systemTemp.absolute.path}/Videos ';
+    var attempts = 0;
+    await _pump(
+      tester,
+      const DownloadsScreen(allowCustomDirectory: true),
+      repository,
+      _SourceRepository(),
+      pickerOnly: true,
+      pickDirectory: (_, _) async {
+        if (++attempts == 1) {
+          throw const AppFailure(AppFailureKind.storage, '无法访问所选目录');
+        }
+        return selected;
+      },
+    );
+    await tester.tap(find.byTooltip('下载设置'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '自定义下载目录'), findsNothing);
+    final field = find.text('自定义下载目录');
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.text('无法访问所选目录'), findsOneWidget);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.text('无法访问所选目录'), findsNothing);
+    expect(find.text('Videos '), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repository.current.preferences.directory, selected);
+    await tester.tap(find.byTooltip('下载设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('恢复默认目录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repository.current.preferences.directory, isNull);
+    expect(attempts, 2);
+  });
+
   testWidgets('integrated downloads keep tabs and actions on one row', (
     tester,
   ) async {
@@ -1016,6 +1165,8 @@ void main() {
     await tester.tap(settings);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('自定义下载目录'), findsNothing);
+    expect(find.byTooltip('选择下载目录'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1639,7 +1790,16 @@ final class _DownloadRepository implements DownloadRepository {
   @override
   Future<void> refresh() async {}
   @override
-  Future<void> updatePreferences(DownloadPreferences preferences) async {}
+  Future<void> updatePreferences(DownloadPreferences preferences) async {
+    _state = DownloadQueueState(
+      tasks: _state.tasks,
+      initialized: true,
+      canMerge: _state.canMerge,
+      preferences: preferences,
+    );
+    _stream.add(_state);
+  }
+
   @override
   Future<void> sessionChanged() async {}
   @override

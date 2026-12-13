@@ -1,6 +1,7 @@
 #include "image_picker.h"
 
 #include <commctrl.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -34,6 +35,9 @@ struct TaskMemoryDeleter {
 
 class ShellDialog final : public Dialog {
  public:
+  ShellDialog(Mode mode, std::string initial)
+      : mode_(mode), initial_(std::move(initial)) {}
+
   HRESULT Show(HWND owner) override {
     auto status =
         CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -42,10 +46,18 @@ class ShellDialog final : public Dialog {
     FILEOPENDIALOGOPTIONS options{};
     status = dialog_->GetOptions(&options);
     if (FAILED(status)) return status;
+    options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR |
+               FOS_DONTADDTORECENT;
+    if (mode_ == Mode::kDownloadDirectory) {
+      status = dialog_->SetOptions((options & ~FOS_ALLOWMULTISELECT) |
+                                   FOS_PICKFOLDERS);
+      if (FAILED(status)) return status;
+      SetInitialFolder();
+      status = dialog_->SetTitle(L"\u9009\u62e9\u4e0b\u8f7d\u76ee\u5f55");
+      return FAILED(status) ? status : dialog_->Show(owner);
+    }
     status = dialog_->SetOptions(options | FOS_ALLOWMULTISELECT |
-                                 FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
-                                 FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR |
-                                 FOS_DONTADDTORECENT | FOS_STRICTFILETYPES);
+                                 FOS_FILEMUSTEXIST | FOS_STRICTFILETYPES);
     if (FAILED(status)) return status;
     const COMDLG_FILTERSPEC filter{L"\u56fe\u7247 (JPG, PNG, GIF)",
                                    L"*.jpg;*.jpeg;*.png;*.gif"};
@@ -65,7 +77,8 @@ class ShellDialog final : public Dialog {
     // Dynamic drafts have the largest attachment budget. Do not accumulate an
     // unbounded Shell selection before Dart validates the remaining slots.
     if (count == 0) return E_FAIL;
-    if (count > 18) return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+    if (count > (mode_ == Mode::kDownloadDirectory ? 1u : 18u))
+      return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
     for (DWORD index = 0; index < count; ++index) {
       ComPtr<IShellItem> item;
       status = items->GetItemAt(index, &item);
@@ -102,12 +115,30 @@ class ShellDialog final : public Dialog {
   }
 
  private:
+  // An unavailable previous folder must not prevent choosing its replacement.
+  void SetInitialFolder() {
+    if (initial_.empty()) return;
+    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                          initial_.c_str(), -1, nullptr, 0);
+    if (count <= 1) return;
+    std::wstring path(static_cast<size_t>(count), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, initial_.c_str(),
+                            -1, path.data(), count) != count) return;
+    ComPtr<IShellItem> folder;
+    if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr,
+                                              IID_PPV_ARGS(&folder)))) {
+      dialog_->SetFolder(folder.Get());
+    }
+  }
+
+  const Mode mode_;
+  const std::string initial_;
   ComPtr<IFileOpenDialog> dialog_;
 };
 }  // namespace
 
-std::unique_ptr<Dialog> CreateImageDialog() {
-  return std::make_unique<ShellDialog>();
+std::unique_ptr<Dialog> CreateDialogForMode(Mode mode, std::string initial) {
+  return std::make_unique<ShellDialog>(mode, std::move(initial));
 }
 
 HWND ResolveOwner(const std::function<HWND(int64_t)>& resolve_view,

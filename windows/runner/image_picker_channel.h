@@ -12,9 +12,11 @@
 class ImagePickerChannel final {
  public:
   using ViewResolver = std::function<HWND(int64_t)>;
+  using DialogFactory = std::function<std::unique_ptr<image_picker::Dialog>(
+      image_picker::Mode, std::string)>;
   ImagePickerChannel(
       flutter::BinaryMessenger* messenger, ViewResolver resolve_view,
-      image_picker::Request::Factory factory = image_picker::CreateImageDialog);
+      DialogFactory factory = image_picker::CreateDialogForMode);
   ~ImagePickerChannel();
   ImagePickerChannel(const ImagePickerChannel&) = delete;
   ImagePickerChannel& operator=(const ImagePickerChannel&) = delete;

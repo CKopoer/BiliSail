@@ -27,14 +27,15 @@ class Dialog {
   virtual void Cancel() noexcept = 0;
 };
 
-std::unique_ptr<Dialog> CreateImageDialog();
+enum class Mode { kImages, kDownloadDirectory };
+std::unique_ptr<Dialog> CreateDialogForMode(Mode mode, std::string initial);
 HWND ResolveOwner(const std::function<HWND(int64_t)>& resolve_view,
                   int64_t view_id);
 
 class Request final {
  public:
   using Factory = std::function<std::unique_ptr<Dialog>()>;
-  explicit Request(HWND owner, Factory factory = CreateImageDialog);
+  Request(HWND owner, Factory factory);
   ~Request();
   Request(const Request&) = delete;
   Request& operator=(const Request&) = delete;

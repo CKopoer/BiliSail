@@ -200,6 +200,8 @@ void TestRequests(HWND main_window, HWND playback) {
 
 void TestChannel(HWND main_window, HWND playback) {
   State state;
+  image_picker::Mode mode = image_picker::Mode::kImages;
+  std::string initial;
   state.wait = true;
   bool playback_open = true;
   Messenger messenger;
@@ -211,7 +213,11 @@ void TestChannel(HWND main_window, HWND playback) {
                  : id == 0 ? main_window
                            : nullptr;
         },
-        [&] { return std::make_unique<FakeDialog>(state); });
+        [&](image_picker::Mode requested, std::string folder) {
+          mode = requested;
+          initial = std::move(folder);
+          return std::make_unique<FakeDialog>(state);
+        });
     for (const auto args :
          {flutter::EncodableValue(), flutter::EncodableValue("100")}) {
       Messenger::Reply reply;
@@ -237,7 +243,24 @@ void TestChannel(HWND main_window, HWND playback) {
           "Image paths missing");
     Check(first.thread == GetCurrentThreadId(),
           "Flutter reply escaped platform thread");
+    Check(mode == image_picker::Mode::kImages && initial.empty(),
+          "Image selection inherited directory options");
     state.wait = false;
+    state.paths = {u8"C:\\\u4e0b\u8f7d\\My Videos"};
+    auto args = View(0);
+    std::get<flutter::EncodableMap>(args).emplace(
+        Messenger::Value("initialDirectory"), Messenger::Value(state.paths[0]));
+    Messenger::Reply folder, busy;
+    messenger.Call(args, folder, "pickDownloadDirectory");
+    messenger.Call(View(100), busy);
+    Check(busy.code == "picker_busy", "Image and folder dialogs overlapped");
+    PumpUntil([&] { return folder.done; });
+    Check(mode == image_picker::Mode::kDownloadDirectory &&
+              initial == state.paths[0] && state.owner == main_window &&
+              state.apartment == APTTYPE_STA && folder.success &&
+              std::get<flutter::EncodableList>(folder.value) ==
+                  flutter::EncodableList{Messenger::Value(state.paths[0])},
+          "Directory picker lost its mode, owner, starting folder or result");
     for (const HRESULT status :
          {HRESULT_FROM_WIN32(ERROR_CANCELLED), E_ACCESSDENIED}) {
       state.show_status = status;
@@ -255,7 +278,7 @@ void TestChannel(HWND main_window, HWND playback) {
     state.entered.store(false);
     state.complete.store(false);
     Messenger::Reply closed;
-    messenger.Call(View(100), closed);
+    messenger.Call(View(100), closed, "pickDownloadDirectory");
     PumpUntil([&] { return state.entered.load(); });
     playback_open = false;
     PumpUntil([&] { return closed.done; });
@@ -269,7 +292,9 @@ void TestChannel(HWND main_window, HWND playback) {
     Messenger::Reply reply;
     auto channel = std::make_unique<ImagePickerChannel>(
         &messenger, [=](int64_t) { return playback; },
-        [&] { return std::make_unique<FakeDialog>(pending); });
+        [&](image_picker::Mode, std::string) {
+          return std::make_unique<FakeDialog>(pending);
+        });
     messenger.Call(View(100), reply);
     PumpUntil([&] { return pending.entered.load(); });
     channel.reset();

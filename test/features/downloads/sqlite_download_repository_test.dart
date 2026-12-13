@@ -15,6 +15,7 @@ import 'package:bilisail/features/downloads/domain/download_muxer.dart';
 import 'package:bilisail/features/downloads/domain/public_download_storage.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory root;
@@ -124,6 +125,79 @@ void main() {
     await server.close(force: true);
     await root.delete(recursive: true);
   });
+
+  test('custom directory persists and only applies to new tasks', () async {
+    final custom = p.join(root.path, '自定义 目录');
+    await repository.enqueue([item], const DownloadSelection());
+    await _waitFor(repository, DownloadStatus.completed);
+    final original = repository.current.tasks.single;
+    await repository.updatePreferences(DownloadPreferences(directory: custom));
+    expect(await Directory(custom).list().toList(), isEmpty);
+    await repository.close();
+    await db.close();
+    await openRepository();
+    expect(repository.current.preferences.directory, custom);
+    expect(
+      (await repository.offlineTask(original.id)).directory,
+      original.directory,
+    );
+
+    final second = DownloadItem(
+      video: item.video,
+      part: const VideoPart(
+        cid: '2',
+        page: 2,
+        title: 'P2',
+        duration: Duration(seconds: 3),
+      ),
+    );
+    await repository.enqueue([second], const DownloadSelection());
+    final added = repository.current.tasks.firstWhere(
+      (t) => t.id != original.id,
+    );
+    expect(p.isWithin(custom, added.directory), isTrue);
+    await repository.updatePreferences(const DownloadPreferences());
+    expect(repository.current.preferences.directory, isNull);
+    expect(
+      repository.current.tasks.firstWhere((t) => t.id == added.id).directory,
+      added.directory,
+    );
+    await repository.close();
+    await db.close();
+    await openRepository();
+    expect(repository.current.preferences.directory, isNull);
+    expect(
+      repository.current.tasks.firstWhere((t) => t.id == added.id).directory,
+      added.directory,
+    );
+  });
+
+  test(
+    'invalid download roots leave the previous preferences intact',
+    () async {
+      await repository.updatePreferences(
+        DownloadPreferences(directory: root.path),
+      );
+      for (final invalid in [
+        databaseFile.path,
+        p.join(root.path, '..', 'outside'),
+      ]) {
+        await expectLater(
+          repository.updatePreferences(
+            DownloadPreferences(directory: invalid, concurrency: 1),
+          ),
+          throwsA(isA<AppFailure>()),
+        );
+      }
+      expect(repository.current.preferences.directory, root.path);
+      expect(repository.current.preferences.concurrency, 2);
+      await repository.close();
+      await db.close();
+      await openRepository();
+      expect(repository.current.preferences.directory, root.path);
+      expect(repository.current.preferences.concurrency, 2);
+    },
+  );
 
   test(
     'shared season metadata survives restart alongside legacy episodes',
