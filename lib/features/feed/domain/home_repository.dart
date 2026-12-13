@@ -16,6 +16,8 @@ final class HomeEntry {
     this.coverUrl,
     this.cover43Url,
     this.subtitle = '',
+    this.progress = '',
+    this.badges = const [],
     this.description = '',
     this.bvid,
     this.aid,
@@ -48,6 +50,8 @@ final class HomeEntry {
   final Uri? coverUrl;
   final Uri? cover43Url;
   final String subtitle;
+  final String progress;
+  final List<String> badges;
   final String description;
   final String? bvid;
   final String? aid;
@@ -74,18 +78,23 @@ final class HomeEntry {
   final List<HomeEntry> children;
 }
 
+typedef PgcTimelineDay = ({String date, bool isToday, int? dayOfWeek});
+
 final class HomePage {
   const HomePage(
     this.items, {
     required this.hasMore,
     this.nextCursor,
     this.favoriteFolderId,
+    this.timelineDays = const [],
   });
   final List<HomeEntry> items;
   final bool hasMore;
   final String? nextCursor;
   // Keep the server folder identity separate from local snapshot cursors.
   final String? favoriteFolderId;
+  // Preserve dates with no releases so the calendar still opens on today.
+  final List<PgcTimelineDay> timelineDays;
 }
 
 typedef HomeQuery = ({

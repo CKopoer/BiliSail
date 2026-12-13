@@ -8,6 +8,32 @@
 
 直播分区列表后续固定改用已验证的 Web `/room/v3/Area/getRoomList`，按 `count` 分页；推荐首页仍使用 `index/getList`。当前端点与主/子分区在线证据见 [影视与直播弹幕修复](pgc-live-danmaku.md#分区接口)，下表保留首次接入结果。
 
+<a id="pgc-home"></a>
+
+## 2026-12-13 番剧、国创与放映厅
+
+本节更新下方早期的 PGC 接入记录。对照本机 B 站 Android 9.22.0（`tv.danmaku.bili`，9220300）安装包中的 `BangumFilterLayout`、`BangumiCategoryCondition`、`BangumiTimelinePagerAdapter` 及相关端点，再核对 [PiliPlus 2.2.1](https://github.com/bggRGjQaUbCoE/PiliPlus/tree/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/pgc) 的推荐页、索引和追番状态。官方包仅检查静态信息。客户端复用本项目的频道标签、横向选项、竖版卡片与工作区跳转，没有引入参考客户端的代码或资源。
+
+- 推荐页按登录状态展示“最近追番”或“最近追剧”，优先显示观看进度。番剧和国创共用账号追番类型，放映厅使用追剧类型。最近追看沿用服务端关注顺序。点“查看全部”切换到本频道的完整列表，可按想看、在看、看过筛选。状态筛选不会替换推荐页的最近追看。
+- 番剧与国创按各自排期展示追番时间表，默认选中服务端标记的今天。推荐页与时间表子标签共享日期和请求，空日可继续切换，完整列表另有“全部”。点击已知剧集进入对应集，延播或缺少有效集号时打开季。
+- 推荐、索引及放映厅各分类按服务端条件显示排序和可展开的筛选行。筛选立即从第一页重新加载，折叠显示条件数，重置清空排序和筛选。状态只在当前工作区的对应子标签保留。条件、时间表、最近追看和结果网格可分别重试。
+- [海报组件](../../lib/shared/ui/season_card.dart) 的右上角显示服务端下发的 `badge`、`badge_info.text` 或 `badges` 去重文字，左下保留完整卡片的频道标记。角标不会改变播放权限或触发额外详情请求。
+
+以下均为 `api.bilibili.com` Web HTTPS GET，查询参数按 URI 编码一次，沿用 Web Cookie、25 秒总期限、取消、会话代次和公共有界读重试。无需 WBI、App 签名或 CSRF。公开接口支持游客，个人列表仅在登录后读取。
+
+| 路径 | 参数 | JSON 与分页 |
+| --- | --- | --- |
+| `/pgc/season/index/condition` | 独立分类 `type=1`，番剧、国创、电影、电视剧、纪录片、综艺的 `season_type` 依次为 1、4、2、5、3、7。放映厅推荐用 `type=0&index_type=102`，省略 `season_type` | `data.order` 与 `data.filter[].values`，无分页。仅 `sort=0,1` 的排序允许再次点击反转 |
+| `/pgc/season/index/result` | 同上分类，`page` 从 1 起、`pagesize=20`。推荐和放映厅各分类默认播放量 `order=2`，番剧与国创索引默认追番人数 `order=3`。默认 `sort=0`。地区、风格、年份、付费等按条件字段原样传入所选 `keyword`，保留逗号与区间 | `data.list`，按 `has_next` 翻页。筛选切换取消旧读取，失败保留已加载页和原页码 |
+| `/pgc/web/timeline` | 番剧 `types=1`、国创 `types=4`，`before=6&after=6` | `result[]` 含日期、星期、今日标记与剧集，一次取回，保留无剧集的日期 |
+| `/x/space/bangumi/follow/list` | 当前账号 `vmid`，追番 `type=1`、追剧 `type=2`，`pn` 从 1 起、`ps=20`。全部省略 `follow_status`，想看、在看、看过分别为 1、2、3 | `data.list` 及 `total`，按总数翻页 |
+
+游客只读抽样中，独立分类使用 `type=0` 时国创会混入其他类型。使用 `type=1` 后六类首页样本均符合对应类型。通过 [HomeClient](../../packages/bili_api/lib/src/clients/home_client.dart) 选择“免费”后，番剧索引、国创索引、放映厅推荐与电影分别读到 20 项，番剧与国创各返回 13 天且各有一个今天。未使用真实账号，未执行线上写入。
+
+[协议测试](../../packages/bili_api/test/home_client_test.dart)、[追看协议](../../packages/bili_api/test/favorites_client_test.dart)、[频道与分页](../../test/features/feed/pgc_home_test.dart)、[筛选条](../../test/features/feed/pgc_filter_bar_test.dart)及[横滑卡片](../../test/features/feed/pgc_shelf_test.dart)覆盖组合筛选、切换后旧分页隔离、账户变化、局部重试、共享子标签、日期与跳集、宽窄屏、大字号和输入。未构建应用、安装或实机验证。
+
+`tool/check.ps1 -SkipPub` 通过，根应用及四个包合计 8,562 项通过，38 项受平台、符号链接权限或原生媒体测试条件限制而跳过。随后用占位图和模拟数据检查 390 宽浅色与 1180 宽深色界面，修正窄屏日期栏，让当前日期尽量居中并露出相邻日期。最终重新运行 `flutter analyze --no-pub`、143 项相关测试和 2 项离线渲染检查，均通过。
+
 ## 2026-11-06：放映厅电影与电视剧类型修正
 
 放映厅“电影”此前落入默认 `season_type=5`，而“电视剧”显式发送 `2`，导致两类内容互换。[HomeClient](../../packages/bili_api/lib/src/clients/home_client.dart) 现将电影显式映射为 `2`、电视剧映射为 `5`；推荐继续使用 `5`，纪录片 `3`、综艺 `7`，排序及分页参数保持原有行为。下表同步修正类型顺序。

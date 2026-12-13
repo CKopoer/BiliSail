@@ -15,6 +15,7 @@ class ContentSectionTabs<T extends Object> extends StatefulWidget {
     this.itemKey,
     this.scrollKey,
     this.wrap = false,
+    this.centerSelection = false,
   });
 
   final List<(T, String)> entries;
@@ -23,6 +24,9 @@ class ContentSectionTabs<T extends Object> extends StatefulWidget {
   final Key Function(T)? itemKey;
   final Key? scrollKey;
   final bool wrap;
+
+  /// Keep neighboring dates visible on either side of a calendar selection.
+  final bool centerSelection;
 
   @override
   State<ContentSectionTabs<T>> createState() => _ContentSectionTabsState<T>();
@@ -53,9 +57,11 @@ class _ContentSectionTabsState<T extends Object>
       final viewport = RenderAbstractViewport.of(target);
       final leading = viewport.getOffsetToReveal(target, 0).offset;
       final trailing = viewport.getOffsetToReveal(target, 1).offset;
-      // Move only this horizontal viewport, and only enough to reveal the tab.
+      // Move only this horizontal viewport. Most rows only reveal the tab.
       // Data rebuilds must leave the user's manual wheel position untouched.
-      final requiredOffset = trailing > leading
+      final requiredOffset = widget.centerSelection
+          ? (leading + trailing) / 2
+          : trailing > leading
           ? leading
           : position.pixels.clamp(trailing, leading);
       final offset = requiredOffset.clamp(
@@ -77,6 +83,7 @@ class _ContentSectionTabsState<T extends Object>
   void didUpdateWidget(ContentSectionTabs<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value ||
+        oldWidget.centerSelection != widget.centerSelection ||
         oldWidget.wrap != widget.wrap ||
         !listEquals(oldWidget.entries, widget.entries)) {
       _revealSelection();

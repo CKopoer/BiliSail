@@ -1,5 +1,7 @@
 # API、鉴权与数据边界
 
+2026-12-13 番剧、国创与放映厅接入 [PGC 索引筛选、追番时间表与最近追看](validation/home-subtabs.md#pgc-home)。Web 的单类索引用 `type=1` 和对应 `season_type`，放映厅推荐用 `type=0&index_type=102`。追看列表按当前账号和追番／追剧类型查询，筛选观看状态只发起读取。
+
 2026-12-12 接入 [App 登录凭据自动续期](validation/app-session-refresh-2026-12-12.md)。统一会话按 Passport 授权检查结果轮换 App 凭据与 Web Cookie，保留同账号 epoch。仅 Cookie 的旧会话继续沿用原有路径。
 
 2026-12-05 密码登录、短信登录和安全中心二次验证后的授权码交换统一使用 App 推荐的 Android 手机版身份。扫码继续使用专用扫码签名。升级时照常恢复已保存的 Cookie 和 App 凭据，新身份在下次主动使用密码或短信登录时生效。详见[密码／短信登录端点登记](validation/password-sms-app-login-2026-11-15.md#端点登记)。

@@ -335,53 +335,287 @@ void main() {
     }
     expect(transport.requests, isEmpty);
   });
-  group('cinema section content types', () {
-    for (final (section, seasonType) in const [
-      ('推荐', '5'),
-      ('电影', '2'),
-      ('电视剧', '5'),
-      ('纪录片', '3'),
-      ('综艺', '7'),
+  group('PGC index', () {
+    for (final (channel, section, seasonType, order) in const [
+      ('bangumi', '推荐', '1', '2'),
+      ('bangumi', '番剧索引', '1', '3'),
+      ('guochuang', '推荐', '4', '2'),
+      ('guochuang', '国创索引', '4', '3'),
+      ('cinema', '推荐', null, '2'),
+      ('cinema', '电影', '2', '2'),
+      ('cinema', '电视剧', '5', '2'),
+      ('cinema', '纪录片', '3', '2'),
+      ('cinema', '综艺', '7', '2'),
     ]) {
-      test('$section uses season_type=$seasonType across pages', () async {
+      test(
+        '$channel $section keeps its category and order across pages',
+        () async {
+          final transport = Transport(
+            (uri) => {
+              'code': 0,
+              'data': {
+                'order': [
+                  if (channel != 'cinema')
+                    {'field': '3', 'name': '追番人数', 'sort': '0,1'},
+                  {
+                    'field': '2',
+                    'name': '播放数量',
+                    'sort': seasonType == null ? '0' : '0,1',
+                  },
+                  {'field': '4', 'name': '最高评分', 'sort': '0'},
+                ],
+                'list': [
+                  {'season_id': 12, 'title': '影视条目'},
+                ],
+                'has_next': uri.queryParameters['page'] == '1' ? 1 : 0,
+              },
+            },
+          );
+          final api = BiliApiClient(transport: transport);
+          addTearDown(api.close);
+          final client = HomeClient(api);
+          final category = seasonType == null
+              ? {'type': '0', 'index_type': '102'}
+              : {'type': '1', 'season_type': seasonType};
+          final groups = await client.pgcFilters(
+            channel: channel,
+            section: section,
+          );
+          expect(transport.requests.single.path, '/pgc/season/index/condition');
+          expect(transport.requests.single.queryParameters, category);
+          expect(groups.single.field, 'order');
+          expect(groups.single.options.first.value, order);
+          expect(groups.single.reversibleOrders, {
+            if (channel != 'cinema') '3',
+            if (seasonType != null) '2',
+          });
+          for (final pageNumber in [1, 2]) {
+            final result = await client.load(
+              channel: channel,
+              section: section,
+              page: pageNumber,
+            );
+            final uri = transport.requests.last;
+            expect(uri.host, 'api.bilibili.com');
+            expect(uri.path, '/pgc/season/index/result');
+            expect(uri.queryParameters, {
+              ...category,
+              'page': '$pageNumber',
+              'pagesize': '20',
+              'order': order,
+              'sort': '0',
+            });
+            expect(result.items.single.kind, ApiHomeEntryKind.season);
+            expect(result.items.single.id, '12');
+            expect(result.hasMore, pageNumber == 1);
+          }
+          expect(transport.requests, hasLength(3));
+        },
+      );
+    }
+    test(
+      'forwards opaque filter keywords and protects request parameters',
+      () async {
+        const year = '[2026-01-01 00:00:00,2027-01-01 00:00:00)';
         final transport = Transport(
           (uri) => {
             'code': 0,
             'data': {
-              'list': [
-                {'season_id': 12, 'title': '影视条目'},
+              'order': [
+                {'field': '2', 'name': '播放数量', 'sort': '0,1'},
+                {'field': '0', 'name': '更新时间', 'sort': '0,1'},
               ],
-              'has_next': uri.queryParameters['page'] == '1' ? 1 : 0,
+              'filter': [
+                {
+                  'field': 'release_date',
+                  'name': '年份',
+                  'values': [
+                    {'keyword': '-1', 'name': '全部年份'},
+                    {'keyword': year, 'name': '2026'},
+                    {'keyword': year, 'name': '重复'},
+                  ],
+                },
+                {
+                  'field': 'season_status',
+                  'name': '付费',
+                  'values': [
+                    {'keyword': '4,6', 'name': '大会员'},
+                  ],
+                },
+                {
+                  'field': 'page',
+                  'name': '伪装字段',
+                  'values': [
+                    {'keyword': '999', 'name': '页码'},
+                  ],
+                },
+              ],
+              'list': [
+                {
+                  'season_id': 12,
+                  'title': '影视条目',
+                  'badge': ' 独播 ',
+                  'badge_info': {'text': '独播'},
+                  'badges': [
+                    {'text': '限时免费'},
+                    '大会员',
+                    '',
+                  ],
+                },
+                {'season_id': 13, 'title': '无角标', 'season_status': 13},
+              ],
             },
           },
         );
         final api = BiliApiClient(transport: transport);
         addTearDown(api.close);
         final client = HomeClient(api);
-        for (final pageNumber in [1, 2]) {
-          final result = await client.load(
-            channel: 'cinema',
-            section: section,
-            page: pageNumber,
-          );
-          final uri = transport.requests.last;
-          expect(uri.host, 'api.bilibili.com');
-          expect(uri.path, '/pgc/season/index/result');
-          expect(uri.queryParameters, {
-            'season_type': seasonType,
-            'page': '$pageNumber',
-            'pagesize': '20',
-            'type': '1',
-            'order': section == '推荐' ? '2' : '0',
-            'sort': '0',
-          });
-          expect(result.items.single.kind, ApiHomeEntryKind.season);
-          expect(result.items.single.id, '12');
-          expect(result.hasMore, pageNumber == 1);
-        }
-        expect(transport.requests, hasLength(2));
+        final groups = await client.pgcFilters(
+          channel: 'cinema',
+          section: '纪录片',
+        );
+        expect(groups.map((g) => g.field), [
+          'order',
+          'release_date',
+          'season_status',
+        ]);
+        expect(groups[1].options, [
+          (name: '全部年份', value: '-1'),
+          (name: '2026', value: year),
+        ]);
+        final result = await client.load(
+          channel: 'cinema',
+          section: '纪录片',
+          page: 3,
+          pgcFilters: {
+            for (final group in groups) group.field: group.options.last.value,
+            'sort': '1',
+            'producer_id': '4',
+            'page': '998',
+            'pagesize': '999',
+            'season_type': '7',
+            'type': '0',
+            'index_type': '102',
+            'w_rid': 'ignored',
+            'access_key': 'ignored',
+          },
+        );
+        expect(transport.requests.last.queryParameters, {
+          'type': '1',
+          'season_type': '3',
+          'order': '0',
+          'sort': '1',
+          'page': '3',
+          'pagesize': '20',
+          'season_status': '4,6',
+          'release_date': year,
+          'producer_id': '4',
+        });
+        expect(result.items.first.badges, ['独播', '限时免费', '大会员']);
+        expect(result.items.last.badges, isEmpty);
+        await client.load(
+          channel: 'guochuang',
+          section: '国创索引',
+          page: 1,
+          pgcFilters: const {
+            'sort': '9',
+            'year': '[2026,2027)',
+            'is_finish': '0',
+          },
+        );
+        final query = transport.requests.last.queryParameters;
+        expect(query['order'], '3');
+        expect(query['sort'], '0');
+        expect(query['is_finish'], '0');
+        expect(query['year'], '[2026,2027)');
+      },
+    );
+  });
+  test(
+    'PGC timeline keeps empty days and routes delayed or unassigned slots to the season',
+    () async {
+      const slot = {
+        'season_id': '9007199254740993',
+        'title': '剧集',
+        'pub_time': '10:00',
+        'pub_index': '第1话',
+        'badge_info': {'text': '独家'},
+      };
+      final transport = Transport(
+        (uri) => {
+          'code': 0,
+          'result': [
+            {'date': '12-13', 'is_today': 1, 'day_of_week': 7, 'episodes': []},
+            {
+              'date': '12-14',
+              'episodes': [
+                {...slot, 'episode_id': 0},
+                slot,
+                {...slot, 'pub_time': '12:00', 'pub_index': '第2话'},
+                {
+                  ...slot,
+                  'episode_id': 17,
+                  'delay': 1,
+                  'delay_index': '第3话',
+                  'delay_reason': '调整档期',
+                },
+                {...slot, 'episode_id': '18'},
+                {...slot, 'episode_id': 18},
+              ],
+            },
+            {'date': '12-15', 'episodes': null},
+          ],
+        },
+      );
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final days = await HomeClient(api).pgcTimeline(channel: 'guochuang');
+      expect(transport.requests.single.path, '/pgc/web/timeline');
+      expect(transport.requests.single.queryParameters, {
+        'types': '4',
+        'before': '6',
+        'after': '6',
       });
-    }
+      expect(days.map((d) => d.date), ['12-13', '12-14', '12-15']);
+      expect(days.first.isToday, isTrue);
+      expect(days.first.dayOfWeek, 7);
+      expect(days.first.episodes, isEmpty);
+      expect(days.last.episodes, isEmpty);
+      expect(days[1].isToday, isFalse);
+      expect(days[1].dayOfWeek, isNull);
+      final episodes = days[1].episodes;
+      expect(episodes, hasLength(4));
+      expect(episodes.first.badges, ['独家']);
+      expect(episodes[1].publishText, '12:00');
+      expect(episodes[2].subtitle, '12-14 10:00 · 第3话 · 延播 · 调整档期');
+      expect(episodes.take(3).every((e) => e.id == '9007199254740993'), isTrue);
+      expect(episodes.last.id, '9007199254740993:18');
+    },
+  );
+  test('PGC conditions and timeline observe the caller cancellation', () async {
+    final transport = Transport((_) => throw StateError('unexpected request'));
+    final api = BiliApiClient(transport: transport);
+    addTearDown(api.close);
+    final context = ApiRequestContext(
+      cancellation: ApiCancellation()..cancel(),
+    );
+    final cancelled = throwsA(
+      isA<ApiFailure>().having(
+        (e) => e.category,
+        'category',
+        ApiFailureCategory.cancelled,
+      ),
+    );
+    final client = HomeClient(api);
+    await expectLater(
+      client.pgcFilters(channel: 'bangumi', section: '推荐', context: context),
+      cancelled,
+    );
+    await expectLater(
+      client.pgcTimeline(channel: 'bangumi', context: context),
+      cancelled,
+    );
+    expect(transport.requests, isEmpty);
   });
   test('PGC index uses content types and timeline result arrays', () async {
     final transport = Transport(

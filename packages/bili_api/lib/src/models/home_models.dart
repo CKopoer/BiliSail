@@ -3,6 +3,36 @@ import 'video_access.dart';
 
 enum ApiHomeEntryKind { video, season, live, dynamic, folder, collection }
 
+final class ApiPgcFilterGroup {
+  const ApiPgcFilterGroup({
+    required this.field,
+    required this.name,
+    required this.options,
+    this.reversibleOrders = const <String>{},
+  });
+
+  final String field;
+  final String name;
+  final List<({String name, String value})> options;
+
+  /// Order values for which the server accepts both sort directions.
+  final Set<String> reversibleOrders;
+}
+
+final class ApiPgcTimelineDay {
+  const ApiPgcTimelineDay({
+    required this.date,
+    required this.isToday,
+    this.dayOfWeek,
+    required this.episodes,
+  });
+
+  final String date;
+  final bool isToday;
+  final int? dayOfWeek;
+  final List<ApiHomeEntry> episodes;
+}
+
 final class ApiHomeEntry {
   const ApiHomeEntry({
     required this.id,
@@ -12,6 +42,8 @@ final class ApiHomeEntry {
     this.coverUrl,
     this.cover43Url,
     this.subtitle = '',
+    this.progress = '',
+    this.badges = const [],
     this.description = '',
     this.bvid,
     this.aid,
@@ -44,6 +76,8 @@ final class ApiHomeEntry {
   final Uri? coverUrl;
   final Uri? cover43Url;
   final String subtitle;
+  final String progress;
+  final List<String> badges;
   final String description;
   final String? bvid;
 

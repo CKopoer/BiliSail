@@ -346,9 +346,20 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
             active: widget.active && !channel.hasVideoFeed && entry == current,
             isSignedIn: widget.isSignedIn,
             onLogin: widget.onLogin,
+            onSectionSelected: (section) => _selectSection(entry.$1, section),
           ),
       ],
     );
+  }
+
+  void _selectSection(HomeChannel channel, String section) {
+    if (!widget.active ||
+        widget.channel != channel ||
+        !WorkspaceActivity.isActive(context)) {
+      return;
+    }
+    setState(() => _sections[channel] = section);
+    widget.onSectionChanged?.call(section);
   }
 
   @override
@@ -552,10 +563,7 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
         if (categories != null) {
           controller.selectCategory(id);
         } else {
-          setState(() => _sections[channel] = id);
-          if (widget.active && WorkspaceActivity.isActive(context)) {
-            widget.onSectionChanged?.call(id);
-          }
+          _selectSection(channel, id);
         }
       },
     );

@@ -521,6 +521,8 @@ void main() {
                   'season_id': '9007199254740993',
                   'title': section,
                   'new_ep': {'index_show': '更新至第3集'},
+                  'progress': '看到第2集',
+                  'badge': '大会员',
                 },
               ],
             },
@@ -532,10 +534,46 @@ void main() {
         expect(result.items.single.kind, ApiHomeEntryKind.season);
         expect(result.items.single.id, '9007199254740993');
         expect(result.items.single.subtitle, '更新至第3集');
+        expect(result.items.single.progress, '看到第2集');
+        expect(result.items.single.badges, ['大会员']);
         expect(result.hasMore, isTrue);
       },
     );
   }
+
+  test(
+    'PGC status applies to the requested page and rejects unknown values',
+    () async {
+      final transport = _Transport(
+        (uri) => {
+          'code': 0,
+          'data': {'total': 0, 'list': null},
+        },
+      );
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final client = HomeClient(api);
+      Future<ApiPage<ApiHomeEntry>> load(int status) => client.load(
+        channel: 'cinema',
+        section: '我的追剧',
+        mid: '7',
+        page: 2,
+        followStatus: status,
+      );
+      for (final status in [1, 2, 3]) {
+        await load(status);
+        expect(transport.requests.last.queryParameters, {
+          'vmid': '7',
+          'type': '2',
+          'pn': '2',
+          'ps': '20',
+          'follow_status': '$status',
+        });
+      }
+      await expectLater(load(4), throwsArgumentError);
+      expect(transport.requests, hasLength(3));
+    },
+  );
 
   test(
     'unavailable favorites retain cover and do not expose playback',

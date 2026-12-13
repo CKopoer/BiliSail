@@ -30,6 +30,8 @@ enum HomeChannel {
     _ => false,
   };
 
+  bool get isPgc => this == bangumi || this == guochuang || this == cinema;
+
   List<String> get sections => switch (this) {
     popular => const ['综合热门', '每周必看', '入站必刷', '排行榜'],
     dynamic => const ['全部', '视频', '图文'],
@@ -37,7 +39,7 @@ enum HomeChannel {
     bangumi => const ['推荐', '时间表', '番剧索引', '我的追番'],
     guochuang => const ['推荐', '时间表', '国创索引', '我的追番'],
     live => const ['推荐直播', '我的关注', '观看记录'],
-    cinema => const ['推荐', '电影', '电视剧', '纪录片', '综艺'],
+    cinema => const ['推荐', '电影', '电视剧', '纪录片', '综艺', '我的追剧'],
     watchLater => const ['全部', '未看完'],
     favorites => const ['默认收藏夹', '我创建的收藏夹', '我的收藏与订阅', '我的追番', '我的追剧'],
     _ => const [],
