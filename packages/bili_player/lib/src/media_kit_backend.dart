@@ -531,6 +531,7 @@ final class MediaKitBackend
     _subscribe(
       player,
       generation,
+      pairedAudio: audio != null,
       networkSource:
           source is! DashVideoSource &&
           [video, ?audio].every(
@@ -1064,6 +1065,7 @@ final class MediaKitBackend
   void _subscribe(
     mk.Player player,
     int generation, {
+    required bool pairedAudio,
     required bool networkSource,
   }) {
     bool active() =>
@@ -1179,6 +1181,9 @@ final class MediaKitBackend
             severity: severity,
             nativeError: summary,
           );
+          if (networkSource && pairedAudio && summary.isAudioReadWarning) {
+            event(const BackendEvent(BackendEventKind.audioReadWarning));
+          }
           // FFmpeg reports TLS and I/O read failures on the log stream even
           // when mpv keeps the file open and emits no SDK error.
           if (networkSource &&

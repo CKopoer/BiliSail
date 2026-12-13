@@ -46,6 +46,8 @@ class SharedPlayerEngine
   final _snapshots = StreamController<PlaybackSnapshot>.broadcast(sync: true);
   final _failures = StreamController<PlayerFailure>.broadcast(sync: true);
   Timer? _networkRetry;
+  Timer? _audioCheck;
+  bool _audioReadWarning = false;
   CacheUnderrunMonitor? _underruns;
   bool _canMonitorUnderruns = false;
   Duration? _rejectedBufferEnd;
@@ -672,6 +674,7 @@ class SharedPlayerEngine
         );
       case BackendEventKind.buffering:
         _backendBuffering = event.value ?? false;
+        if (_backendBuffering) _stopAudioCheck();
         _underruns?.bufferingChanged(
           _backendBuffering && _snapshot.desiredPlaying,
         );
@@ -686,6 +689,7 @@ class SharedPlayerEngine
           ),
         );
         _checkRejectedRead(generation, backend);
+        if (!_backendBuffering) _checkAudio(generation, backend);
       case BackendEventKind.playing:
         // Native state is evidence, never a new user intent. A delayed play
         // callback cannot revoke pause or resurrect a terminal source.
@@ -693,6 +697,8 @@ class SharedPlayerEngine
           unawaited(_control(generation, (b) => b.pauseAndWait()));
         }
       case BackendEventKind.ended:
+        _stopAudioCheck();
+        _audioReadWarning = false;
         _underruns?.reset();
         if (_live && _snapshot.desiredPlaying && _networkRetry != null) {
           // A completed callback can beat the pending SDK network-error timer.
@@ -735,6 +741,11 @@ class SharedPlayerEngine
         if (_rejectedBufferEnd == null || _backendBuffering) {
           _checkNetwork(generation, backend);
         }
+      case BackendEventKind.audioReadWarning:
+        if (_requiresAudio && _requiresVideo && !_live && !_confirmingAudio) {
+          _audioReadWarning = true;
+          _checkAudio(generation, backend);
+        }
       case BackendEventKind.failure:
         // A matching network error can be followed immediately by END_FILE.
         // An active live reader can terminate with either EOF or a native
@@ -757,6 +768,86 @@ class SharedPlayerEngine
         _current(generation, backend)) {
       _checkNetwork(generation, backend);
     }
+  }
+
+  void _stopAudioCheck() {
+    _audioCheck?.cancel();
+    _audioCheck = null;
+  }
+
+  // A full EDL video queue can release mpv's cache pause with the audio
+  // reader already at EOF. Only probe after an instance-local warning.
+  void _checkAudio(int generation, PlaybackBackend backend) {
+    if (!_audioReadWarning ||
+        _audioCheck != null ||
+        backend is! NativeCacheReader ||
+        !_current(generation, backend) ||
+        _seeking ||
+        _failing != null ||
+        _snapshot.phase != PlaybackPhase.playing ||
+        !_snapshot.desiredPlaying) {
+      return;
+    }
+    final resume = _snapshot.position;
+    final reader = backend as NativeCacheReader;
+    int? lastPosition, lastAudio;
+    var sampling = false;
+    _audioCheck = Timer.periodic(const Duration(milliseconds: 250), (
+      timer,
+    ) async {
+      if (sampling) return;
+      sampling = true;
+      final state = await reader.sampleCache();
+      sampling = false;
+      if (!identical(timer, _audioCheck)) return;
+      final previous = lastPosition;
+      final position = state?.nativePositionMs;
+      final audio = state?.audioPositionMs;
+      final emptyAudio =
+          state != null &&
+          state.coreIdle == false &&
+          state.pausedForCache == false &&
+          state.cacheReading == false &&
+          state.audioCacheDurationMs == 0 &&
+          (state.videoCacheDurationMs ?? 0) > 0 &&
+          position != null &&
+          // DASH tracks can legitimately end at slightly different times.
+          _snapshot.duration.inMilliseconds - position > 2000;
+      // Neither a missing property nor an isolated corrupt packet is enough.
+      // Require the timeline to advance without any new audio on two reads.
+      final lost =
+          emptyAudio &&
+          previous != null &&
+          position > previous &&
+          audio == lastAudio;
+      // The first sample may coincide with a refill or an unfinished read.
+      // Break the streak on inconclusive data and never extend the window.
+      final refilled = (state?.audioCacheDurationMs ?? 0) > 0;
+      final advancing = previous != null && audio != null && audio != lastAudio;
+      if (!lost && !refilled && !advancing && timer.tick < 4) {
+        lastPosition = emptyAudio ? position : null;
+        lastAudio = audio;
+        return;
+      }
+      _stopAudioCheck();
+      _audioReadWarning = false;
+      if (!lost) return;
+      onDiagnostic?.call(
+        PlayerDiagnosticEvent(
+          kind: PlayerDiagnosticKind.playbackStalled,
+          snapshot: _snapshot,
+          nativeState: state,
+          failureKind: PlayerFailureKind.networkRead,
+          stallReason: PlaybackStallReason.audioClock,
+        ),
+      );
+      if (_current(generation, backend) &&
+          !_seeking &&
+          _snapshot.desiredPlaying) {
+        // Replay the brief observation interval so no dialogue is skipped.
+        unawaited(_fail(PlayerFailureKind.networkRead, resumePosition: resume));
+      }
+    });
   }
 
   void _checkNetwork(int generation, PlaybackBackend backend) {
@@ -795,7 +886,9 @@ class SharedPlayerEngine
     });
   }
 
-  void _cancelNetworkRetry() {
+  void _cancelNetworkRetry({bool keepAudioWarning = false}) {
+    _stopAudioCheck();
+    if (!keepAudioWarning) _audioReadWarning = false;
     _underruns?.reset();
     _networkRetry?.cancel();
     _networkRetry = null;
@@ -860,6 +953,7 @@ class SharedPlayerEngine
   Future<PlayerFailure> _fail(
     PlayerFailureKind kind, {
     bool interruptNative = false,
+    Duration? resumePosition,
   }) {
     if (_failing case final failing?) return failing;
     if (_rejectedBufferEnd != null &&
@@ -922,6 +1016,7 @@ class SharedPlayerEngine
           _publish(
             _snapshot.copyWith(
               phase: PlaybackPhase.failed,
+              position: resumePosition,
               desiredPlaying: false,
               isBuffering: false,
               isSeeking: false,
@@ -1034,6 +1129,7 @@ class SharedPlayerEngine
             .copyWith(phase: _phase(), isBuffering: _backendBuffering),
       );
       _checkRejectedRead(generation, backend);
+      _checkAudio(generation, backend);
     } on SourceSuperseded {
       final failing = _failing;
       if (_current(generation, backend) && failing != null) throw await failing;
@@ -1056,7 +1152,7 @@ class SharedPlayerEngine
 
   @override
   Future<void> pause() {
-    _cancelNetworkRetry();
+    _cancelNetworkRetry(keepAudioWarning: true);
     if (_disposed || _snapshot.phase == PlaybackPhase.idle) {
       return Future.value();
     }

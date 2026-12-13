@@ -169,13 +169,18 @@ class _Backend extends Fake implements PlaybackBackend {
   }
 }
 
-final class _CacheBackend extends _Backend implements NativeCacheReader {
+final class _CacheBackend extends _ReusableBackend
+    implements NativeCacheReader {
   int samples = 0;
   NativePlaybackState? cache;
+  Completer<NativePlaybackState?>? pendingSample;
+  void Function(int)? onSample;
 
   @override
   Future<NativePlaybackState?> sampleCache() async {
     samples++;
+    onSample?.call(samples);
+    if (pendingSample case final pending?) return pending.future;
     return cache;
   }
 }
@@ -212,6 +217,167 @@ void main() {
     failureKind: PlayerFailureKind.networkRejected,
   );
   const buffering = BackendEvent(BackendEventKind.buffering, value: true);
+  const resumed = BackendEvent(BackendEventKind.buffering, value: false);
+  const audioWarning = BackendEvent(BackendEventKind.audioReadWarning);
+  NativePlaybackState videoOnly(int position, {int? audio, int? ahead = 0}) =>
+      NativePlaybackState(
+        coreIdle: false,
+        pausedForCache: false,
+        cacheReading: false,
+        audioCacheDurationMs: ahead,
+        videoCacheDurationMs: 16000,
+        nativePositionMs: position,
+        audioPositionMs: audio,
+      );
+
+  testWidgets('a lost DASH clock pauses both tracks and retries from the gap', (
+    tester,
+  ) async {
+    final backend = _CacheBackend()..cache = videoOnly(4500);
+    final events = <PlayerDiagnosticEvent>[];
+    final engine = SharedPlayerEngine(
+      createBackend: () => backend,
+      onDiagnostic: events.add,
+    );
+    final failures = <PlayerFailure>[];
+    engine.failures.listen(failures.add);
+    await engine.open(pair, const OpenOptions(play: true, rate: 2));
+    const gap = Duration(seconds: 4);
+    backend.signals.add(
+      const BackendEvent(BackendEventKind.sample, position: gap),
+    );
+    backend.signals.add(buffering);
+    backend.signals.add(audioWarning);
+    await tester.pump(const Duration(seconds: 10));
+    expect(backend.samples, 0);
+    backend.signals.add(resumed);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(failures, isEmpty);
+    backend.signals.add(audioWarning);
+    backend.signals.add(
+      const BackendEvent(
+        BackendEventKind.sample,
+        position: Duration(seconds: 5),
+      ),
+    );
+    backend.cache = videoOnly(5000);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(failures.single.kind, PlayerFailureKind.networkRead);
+    expect(
+      events.where((e) => e.stallReason == PlaybackStallReason.audioClock),
+      hasLength(1),
+    );
+    expect(engine.currentSnapshot.position, gap);
+    expect(backend.playing, isFalse);
+    await tester.runAsync(engine.dispose);
+  });
+
+  testWidgets(
+    'audio evidence must be consecutive even if a sample is unavailable',
+    (tester) async {
+      final backend = _CacheBackend()..cache = videoOnly(4500, audio: 4000);
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      await engine.open(pair, const OpenOptions(play: true));
+      backend.signals.add(audioWarning);
+      await tester.pump(const Duration(milliseconds: 250));
+      backend.cache = null;
+      await tester.pump(const Duration(milliseconds: 250));
+      backend.cache = videoOnly(5000, audio: 4000);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(backend.playing, isTrue);
+      backend.cache = videoOnly(5250, audio: 4000);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(engine.currentSnapshot.phase, PlaybackPhase.failed);
+      expect(backend.samples, 4);
+      await tester.runAsync(engine.dispose);
+    },
+  );
+
+  testWidgets(
+    'normal playback, resumed audio, unknown samples and tails stay native',
+    (tester) async {
+      final backend = _CacheBackend();
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      await engine.open(pair, const OpenOptions(play: true));
+      await tester.pump(const Duration(seconds: 30));
+      expect(backend.samples, 0);
+      for (final next in [
+        videoOnly(5000, audio: 4980),
+        videoOnly(5000, ahead: 8000),
+        videoOnly(5000, ahead: null),
+        videoOnly(4500),
+        videoOnly(19000),
+        null,
+      ]) {
+        backend.cache = videoOnly(4500);
+        backend.signals.add(audioWarning);
+        await tester.pump(const Duration(milliseconds: 250));
+        backend.cache = next;
+        await tester.pump(const Duration(seconds: 2));
+        expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
+      }
+      final reads = backend.samples;
+      await tester.pump(const Duration(seconds: 5));
+      expect(backend.samples, reads);
+      await tester.runAsync(engine.dispose);
+    },
+  );
+
+  test(
+    'a replacement on the same backend rejects the old audio sample',
+    () async {
+      final backend = _CacheBackend()..cache = videoOnly(4500);
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      addTearDown(engine.dispose);
+      final reading = Completer<void>();
+      final pending = Completer<NativePlaybackState?>();
+      backend.onSample = (count) {
+        if (count == 2) {
+          backend.pendingSample = pending;
+          reading.complete();
+        }
+      };
+      await engine.open(pair, const OpenOptions(play: true));
+      backend.signals.add(audioWarning);
+      await reading.future.timeout(const Duration(seconds: 3));
+      await engine.open(pair, const OpenOptions(play: true));
+      expect(backend.resets, 1);
+      pending.complete(videoOnly(5000));
+      await tick();
+      expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
+      expect(backend.playing, true);
+    },
+  );
+
+  for (final action in ['pause', 'seek', 'buffer']) {
+    testWidgets('late DASH audio samples cannot interrupt $action', (
+      tester,
+    ) async {
+      final backend = _CacheBackend()..cache = videoOnly(4500);
+      final engine = SharedPlayerEngine(createBackend: () => backend);
+      final failures = <PlayerFailure>[];
+      engine.failures.listen(failures.add);
+      await engine.open(pair, const OpenOptions(play: true));
+      backend.signals.add(audioWarning);
+      await tester.pump(const Duration(milliseconds: 250));
+      final pending = backend.pendingSample = Completer<NativePlaybackState?>();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(backend.samples, 2);
+      switch (action) {
+        case 'pause':
+          await engine.pause();
+        case 'seek':
+          await engine.seek(const Duration(seconds: 8));
+        case 'buffer':
+          backend.signals.add(buffering);
+      }
+      pending.complete(videoOnly(5000));
+      await tester.pump(const Duration(seconds: 1));
+      expect(failures, isEmpty);
+      expect(backend.samples, 2);
+      await tester.runAsync(engine.dispose);
+    });
+  }
 
   testWidgets('a rejected prefetch waits for confirmed starvation', (
     tester,

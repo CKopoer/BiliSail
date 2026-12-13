@@ -7,6 +7,30 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'DASH queue durations distinguish empty audio from unknown audio',
+    () async {
+      for (final seconds in [0, 0.125, null, -1, 'invalid']) {
+        final state = await sampleNativeBufferingState((name) async {
+          if (name != 'demuxer-cache-state') return null;
+          return jsonEncode({
+            'ts-per-stream': [
+              {'type': 'video', 'cache-duration': 15.375},
+              {'type': 'audio', 'cache-duration': seconds},
+              {'type': 'subtitle', 'cache-duration': 0},
+            ],
+          });
+        });
+        expect(state.videoCacheDurationMs, 15375);
+        expect(state.audioCacheDurationMs, switch (seconds) {
+          0 => 0,
+          0.125 => 125,
+          _ => null,
+        });
+      }
+    },
+  );
+
+  test(
     'samples fixed properties and discards private fields and native text',
     () async {
       final values = <String, String>{

@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-enum _Fault { temporaryGap, slowStart, brokenRead, slowAfterStartup }
+enum _Fault { temporaryGap, slowStart, brokenRead, slowAfterStartup, lostAudio }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
@@ -23,6 +23,7 @@ void main() {
     final directory = Platform.environment['BILI_TEST_BUFFER_DIR'];
     expect(directory, isNotNull, reason: 'Use tool/test-windows-buffer.ps1');
     final root = Directory(directory!).uri;
+    final lostAudio = fault == _Fault.lostAudio;
     final files = <String, Uint8List>{};
     final stops = <String, List<int>>{};
     for (final name in ['video.mp4', 'audio.m4a']) {
@@ -55,6 +56,10 @@ void main() {
               )
               .reduce((a, b) => a > b ? a : b),
       ];
+      if (lostAudio && name == 'audio.m4a') {
+        // Leave a partial AAC packet even after lavf retries the same offset.
+        stops[name]![0] -= 40;
+      }
     }
     final shortBurst = Completer<void>();
     final burst = Completer<void>(), finish = Completer<void>();
@@ -96,13 +101,13 @@ void main() {
       sockets.add(socket);
       try {
         var offset = start;
-        if (bad && end > start) {
+        if (bad && end > start && (!lostAudio || parts.last == 'audio.m4a')) {
           final limits = stops[parts.last]!;
           final first = limits.first.clamp(offset, end + 1);
           socket.add(bytes.sublist(offset, first));
           await socket.flush();
           offset = first;
-          if (fault == _Fault.brokenRead) {
+          if (fault == _Fault.brokenRead || lostAudio) {
             // Close before Content-Length, including on every Range reconnect.
             await Future<void>.delayed(const Duration(milliseconds: 200));
             return;
@@ -154,13 +159,41 @@ void main() {
     final repository = _Repository(server.port);
     final diagnostics = <PlayerDiagnosticEvent>[];
     final engine = MediaKitEngine(onDiagnostic: diagnostics.add);
-    final session = PlaybackSession(
-      engine: engine,
-      repository: repository,
-      progress: _Progress(),
-      accountScope: () => 'guest',
-    )..configureSettings(AppSettings(autoPlay: true, resumePlayback: false));
+    final session =
+        PlaybackSession(
+          engine: engine,
+          repository: repository,
+          progress: _Progress(),
+          accountScope: () => 'guest',
+        )..configureSettings(
+          AppSettings(
+            autoPlay: true,
+            resumePlayback: false,
+            // The small synthetic video must fill the forward queue before EOF.
+            playbackCache: lostAudio
+                ? (videoForwardMiB: 2, videoBackwardMiB: 1, liveForwardMiB: 16)
+                : AppSettings.defaultPlaybackCache,
+          ),
+        );
+    // libav's process-wide log callback belongs to the first mpv instance.
+    // The playing instance must recover without receiving FFmpeg read errors.
+    final idle = lostAudio ? MediaKitEngine() : null;
     try {
+      if (idle != null) {
+        await _frames(
+          tester,
+          idle.open(
+            ProgressiveSource(
+              MediaTrack(
+                uri: root.resolve('audio.m4a'),
+                requestPolicy: MediaRequestPolicy(),
+              ),
+              isAudioOnly: true,
+            ),
+            const OpenOptions(volume: 0),
+          ),
+        );
+      }
       await tester.pumpWidget(MaterialApp(home: VideoSurface(engine: engine)));
       await _frames(tester, session.open(_detail, _part, rate: 2, volume: 0));
       if (fault != _Fault.temporaryGap) {
@@ -185,6 +218,44 @@ void main() {
             _ => PlayerFailureKind.networkRead,
           },
         ]);
+        if (lostAudio) {
+          final stall = diagnostics.singleWhere(
+            (event) => event.stallReason == PlaybackStallReason.audioClock,
+          );
+          expect(
+            stall.snapshot.position,
+            greaterThan(const Duration(seconds: 1)),
+          );
+          expect(stall.nativeState?.audioPositionMs, isNull);
+          expect(
+            engine.currentSnapshot.generation,
+            greaterThan(stall.snapshot.generation),
+          );
+          Future<double> audioClock() async {
+            final sample = await engine.inspectNativePlaybackTiming(
+              includeRateClocks: true,
+            );
+            final audio = sample.audioPositionSeconds;
+            expect(audio, isNotNull);
+            expect(
+              audio,
+              closeTo(
+                engine.currentSnapshot.position.inMilliseconds / 1000,
+                0.6,
+              ),
+            );
+            return audio!;
+          }
+
+          final before = await audioClock();
+          await tester.pump(const Duration(milliseconds: 600));
+          final after = await audioClock();
+          expect(after, greaterThan(before + 0.5));
+          expect(engine.currentSnapshot.volume, 0);
+          debugPrint(
+            'DASH_AUDIO_RECOVERED ${stall.toJson()} audio=$before->$after',
+          );
+        }
         return;
       }
       await _until(
@@ -263,6 +334,7 @@ void main() {
       if (!burst.isCompleted) burst.complete();
       if (!finish.isCompleted) finish.complete();
       await _frames(tester, session.close());
+      if (idle != null) await _frames(tester, idle.dispose());
       await tester.pumpWidget(const SizedBox.shrink());
       for (final socket in sockets.toList()) {
         socket.destroy();

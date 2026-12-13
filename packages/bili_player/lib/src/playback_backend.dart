@@ -93,6 +93,7 @@ enum BackendEventKind {
   playing,
   ended,
   networkError,
+  audioReadWarning,
   failure,
 }
 
