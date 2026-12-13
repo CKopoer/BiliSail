@@ -123,6 +123,55 @@ void main() {
     );
   }
 
+  test(
+    'browse and search keep episode labels separate from authors and parts',
+    () async {
+      final transport = _Transport(
+        (_) => {
+          'code': 0,
+          'data': historyData([
+            {...history('BV1234567890'), 'show_title': '普通分 P'},
+            for (final business in ['pgc', 'cheese'])
+              {
+                'title': '系列标题',
+                'show_title': '第8话 归来',
+                'view_at': 1791324000,
+                'duration': 100,
+                'progress': 20,
+                'history': {'business': business, 'epid': 18, 'part': '原分 P'},
+              },
+          ]),
+        },
+      );
+      final requests = ApiRequests();
+      final api = BiliApiClient(
+        transport: transport,
+        sessionProvider: requests,
+      );
+      addTearDown(api.close);
+      final repository = ApiLibraryRepository(
+        WatchHistoryClient(api),
+        requests,
+        accountScope: () => 'user:1',
+      );
+      for (final keyword in ['', '系列']) {
+        final page = await repository.loadHistory(
+          keyword: keyword,
+          cancellation: RequestCancellation(),
+        );
+        final [video, pgc, course] = page.items;
+        expect(video.episodeTitle, isNull);
+        expect(video.author, '云端作者');
+        expect(pgc.part?.title, '原分 P');
+        for (final entry in [pgc, course]) {
+          expect(entry.episodeTitle, '第8话 归来');
+          expect(entry.author, isEmpty);
+        }
+      }
+      expect(transport.requests, hasLength(2));
+    },
+  );
+
   test('mixed history maps destinations without fetching video details for other types', () async {
     final transport = _Transport(
       (_) => {

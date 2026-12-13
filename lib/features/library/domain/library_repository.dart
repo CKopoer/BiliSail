@@ -33,6 +33,7 @@ final class WatchHistoryEntry {
     required this.position,
     required this.watchedAt,
     this.episodeId,
+    this.episodeTitle,
     this.deletionKey,
   }) : contentType = null,
        contentId = null,
@@ -52,6 +53,7 @@ final class WatchHistoryEntry {
     required String author,
     UserId? authorId,
     required this.watchedAt,
+    this.episodeTitle,
     this.deletionKey,
     this.isLive = false,
     this.courseSeason = false,
@@ -102,6 +104,7 @@ final class WatchHistoryEntry {
   final Duration position;
   final DateTime watchedAt;
   final String? episodeId;
+  final String? episodeTitle;
   // Server history identity: business + root kid, independent of BVID/cid.
   final String? deletionKey;
   Uri get location => switch (type) {

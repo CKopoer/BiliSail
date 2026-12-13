@@ -15,6 +15,7 @@ final class ApiWatchHistoryEntry {
     required this.partTitle,
     required this.position,
     required this.watchedAt,
+    this.showTitle,
     this.authorMid,
     this.access = const ApiVideoAccess(),
     this.authorAvatarUrl,
@@ -26,6 +27,7 @@ final class ApiWatchHistoryEntry {
     this.courseSeason = false,
   });
   final String bvid, title, author, cid, partTitle;
+  final String? showTitle;
   final ApiVideoAccess access;
   final Uri? coverUrl, authorAvatarUrl;
   final String? authorMid, episodeId;
@@ -191,6 +193,10 @@ final class WatchHistoryClient {
           bvid: bvid,
           access: parseVideoAccess(item),
           title: title,
+          showTitle: switch (item['show_title']) {
+            final String text when text.trim().isNotEmpty => text.trim(),
+            _ => null,
+          },
           coverUrl: _uri(item['cover']) ?? _firstCover(item['covers']),
           author: item['author_name'] is String
               ? item['author_name'] as String

@@ -16,6 +16,38 @@ VideoSummary _video(int index, {String? title}) => VideoSummary(
 
 void main() {
   testWidgets(
+    'a reused card updates its subtitle and restores the author link',
+    (tester) async {
+      final video = _video(0);
+      final calls = <String>[];
+      Future<void> render(String? subtitle) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 180,
+              child: VideoCard(
+                video: video,
+                subtitle: subtitle,
+                onTap: () => calls.add('open'),
+                onOpenUser: (id) => calls.add('author $id'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await render('第1话');
+      expect(find.text('第1话'), findsOneWidget);
+      await render('第2话');
+      expect(find.text('第1话'), findsNothing);
+      await tester.tap(find.text('第2话'));
+      await render(null);
+      expect(find.text('第2话'), findsNothing);
+      await tester.tap(find.text('Author 0'));
+      expect(calls, ['open', 'author 7']);
+    },
+  );
+
+  testWidgets(
     'same-ID follow changes invalidate cached recommendation content',
     (tester) async {
       final followed = ValueNotifier<bool?>(null);

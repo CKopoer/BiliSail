@@ -72,6 +72,7 @@ final class ApiLibraryRepository
                 coverUrl: item.coverUrl?.toString() ?? '',
                 author: item.author,
                 authorId: UserId.tryParse(item.authorMid),
+                episodeTitle: item.business == 'cheese' ? item.showTitle : null,
                 watchedAt: item.watchedAt,
                 deletionKey: item.deletionKey,
                 isLive: item.isLive,
@@ -104,6 +105,7 @@ final class ApiLibraryRepository
               position: item.position,
               watchedAt: item.watchedAt,
               episodeId: item.episodeId,
+              episodeTitle: item.business == 'pgc' ? item.showTitle : null,
               deletionKey: item.deletionKey,
             );
           }),

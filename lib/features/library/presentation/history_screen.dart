@@ -632,7 +632,8 @@ final class _HistoryEntriesSliver extends ConsumerWidget {
                     onOpen: open,
                     onDelete: writeBlocked ? null : remove,
                     busy: writeBlocked,
-                    onOpenAuthor: entry.authorId == null
+                    onOpenAuthor:
+                        entry.authorId == null || entry.episodeTitle != null
                         ? null
                         : () => context.openWorkspaceLink(
                             '/user/${entry.authorId?.value}',
@@ -643,6 +644,7 @@ final class _HistoryEntriesSliver extends ConsumerWidget {
                 return VideoCard(
                   key: ValueKey(entry.identity),
                   video: video,
+                  subtitle: entry.episodeTitle,
                   showCounts: false,
                   onOpenUser: (id) =>
                       context.openWorkspaceLink('/user/${id.value}'),

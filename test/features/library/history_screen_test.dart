@@ -9,6 +9,7 @@ import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/library/application/library_controller.dart';
@@ -564,6 +565,26 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+  testWidgets('course history shows the lesson beside the watch date', (
+    tester,
+  ) async {
+    final course = WatchHistoryEntry.content(
+      type: HistoryContentType.course,
+      id: '18',
+      title: '课程标题',
+      coverUrl: '',
+      author: '课程作者',
+      authorId: const UserId('123'),
+      episodeTitle: '第8课 复习',
+      watchedAt: DateTime(2026, 10, 5),
+    );
+    await _pump(tester, _HistoryRepository([course]), scale: 2);
+    expect(find.text('第8课 复习'), findsOneWidget);
+    expect(find.text('课程作者'), findsNothing);
+    expect(find.textContaining('10-05'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final pgc in [false, true]) {
     testWidgets('history preserves each ${pgc ? 'episode' : 'part'} identity', (
       tester,
@@ -573,6 +594,7 @@ void main() {
         title: '同一视频的两条历史',
         coverUrl: '',
         author: '作者',
+        authorId: UserId('123'),
         duration: Duration(seconds: 100),
         playCount: 12345,
         danmakuCount: 0,
@@ -588,6 +610,7 @@ void main() {
               duration: const Duration(seconds: 100),
             ),
             episodeId: pgc ? '${100 + index}' : null,
+            episodeTitle: pgc ? '第$index话 归来' : null,
             position: Duration(seconds: index * 20),
             watchedAt: DateTime(2026, 10, 5),
           ),
@@ -613,6 +636,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       final cards = find.byType(VideoCard);
+      expect(find.text('作者'), pgc ? findsNothing : findsNWidgets(2));
+      expect(find.text('第1话 归来'), pgc ? findsOneWidget : findsNothing);
+      expect(find.text('第2话 归来'), pgc ? findsOneWidget : findsNothing);
+      expect(
+        tester.widget<VideoCard>(cards.at(1)).onOpenUser,
+        pgc ? isNull : isNotNull,
+      );
       expect(tester.widget<VideoCard>(cards.at(0)).progress, 0.2);
       expect(tester.widget<VideoCard>(cards.at(1)).progress, 0.4);
       expect(find.text('全部'), findsOneWidget);
@@ -634,7 +664,7 @@ void main() {
         findsNWidgets(2),
       );
       expect(find.bySemanticsLabel(RegExp('观看 1.2万|弹幕 0')), findsNothing);
-      await tester.tap(cards.at(1));
+      await tester.tap(pgc ? find.text('第2话 归来') : cards.at(1));
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri, entries[1].location);
       expect(tester.takeException(), isNull);

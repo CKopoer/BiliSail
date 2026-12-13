@@ -78,7 +78,7 @@ class _HistoryContentCardState extends State<HistoryContentCard> {
     if (!TelevisionScope.active(context)) return card;
     return TelevisionBrowseCard(
       identity: widget.entry.identity,
-      label: widget.entry.title,
+      label: [widget.entry.title, ?widget.entry.episodeTitle].join('，'),
       onOpen: widget.onOpen,
       onAuthor: widget.onOpenAuthor,
       allowBackground: !widget.entry.location.hasScheme,
@@ -211,43 +211,53 @@ class _HistoryContentCardState extends State<HistoryContentCard> {
                         LayoutBuilder(
                           builder: (context, constraints) => Row(
                             children: [
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: ScrollAwareHoverRegion(
-                                    onHover: (hovered) => setState(
-                                      () => _authorHovered = hovered,
-                                    ),
-                                    child: InkWell(
-                                      onTap: widget.onOpenAuthor,
-                                      onTertiaryTapUp:
-                                          WorkspaceLinkScope.middleClick(
-                                            context,
-                                            widget.onOpenAuthor,
-                                          ),
-                                      hoverColor: Colors.transparent,
-                                      hoverDuration: Duration.zero,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              entry.author,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: metadataStyle?.copyWith(
-                                                color: _authorHovered
-                                                    ? scheme.primary
-                                                    : null,
+                              if (entry.episodeTitle case final title?)
+                                Expanded(
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: metadataStyle,
+                                  ),
+                                )
+                              else
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: ScrollAwareHoverRegion(
+                                      onHover: (hovered) => setState(
+                                        () => _authorHovered = hovered,
+                                      ),
+                                      child: InkWell(
+                                        onTap: widget.onOpenAuthor,
+                                        onTertiaryTapUp:
+                                            WorkspaceLinkScope.middleClick(
+                                              context,
+                                              widget.onOpenAuthor,
+                                            ),
+                                        hoverColor: Colors.transparent,
+                                        hoverDuration: Duration.zero,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                entry.author,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: metadataStyle?.copyWith(
+                                                  color: _authorHovered
+                                                      ? scheme.primary
+                                                      : null,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
                               if (widget.date.isNotEmpty) ...[
                                 const SizedBox(width: 6),
                                 ConstrainedBox(

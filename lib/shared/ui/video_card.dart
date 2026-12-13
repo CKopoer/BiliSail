@@ -115,7 +115,8 @@ final class VideoCard extends StatefulWidget {
     required this.video,
     required this.onTap,
     this.progress,
-    this.onOpenUser,
+    ValueChanged<UserId>? onOpenUser,
+    this.subtitle,
     this.showUpBadge = false,
     this.showRecommendationReason = false,
     this.highlightQuery = '',
@@ -128,9 +129,12 @@ final class VideoCard extends StatefulWidget {
     this.menu,
     this.feedback,
     this.showWatchLaterButton = true,
-  });
+  }) : onOpenUser = subtitle == null ? onOpenUser : null;
 
   final ValueChanged<UserId>? onOpenUser;
+
+  /// Replaces the author link with non-interactive text.
+  final String? subtitle;
   final VideoSummary video;
   final VoidCallback onTap;
   final double? progress;
@@ -160,6 +164,7 @@ final class VideoCard extends StatefulWidget {
     video.coverUrl,
     video.cover43Url,
     video.author,
+    subtitle,
     video.duration,
     video.playCount,
     video.danmakuCount,
@@ -289,6 +294,7 @@ final class _VideoCardState extends State<VideoCard> {
         !listEquals(widget.menu?.actions, oldWidget.menu?.actions)) {
       _card = null;
     }
+    if (widget.subtitle != null) _authorHovered = false;
     if (videoCardIdentity(widget.video) != videoCardIdentity(oldWidget.video)) {
       _card = null;
       _previewing = false;
@@ -313,7 +319,7 @@ final class _VideoCardState extends State<VideoCard> {
       ),
       label: [
         widget.video.title,
-        widget.video.author,
+        widget.subtitle ?? widget.video.author,
         if (feedback != null) VideoCardFeedback.messageFor(feedback.target),
       ].join('，'),
       onOpen: feedback == null
@@ -539,6 +545,7 @@ final class _VideoCardState extends State<VideoCard> {
                       SizedBox(height: dense ? 2 : 6),
                       _AuthorMetadata(
                         video: video,
+                        subtitle: widget.subtitle,
                         onOpenUser: widget.feedback == null
                             ? widget.onOpenUser == null
                                   ? null
@@ -1017,6 +1024,7 @@ final class _CoverMetadataState extends State<_CoverMetadata> {
 final class _AuthorMetadata extends StatelessWidget {
   const _AuthorMetadata({
     required this.video,
+    required this.subtitle,
     required this.onOpenUser,
     required this.hovered,
     required this.onHover,
@@ -1030,6 +1038,7 @@ final class _AuthorMetadata extends StatelessWidget {
     this.trailing,
   });
   final VideoSummary video;
+  final String? subtitle;
   final ValueChanged<UserId>? onOpenUser;
   final bool hovered;
   final ValueChanged<bool> onHover;
@@ -1064,7 +1073,7 @@ final class _AuthorMetadata extends StatelessWidget {
       if (reasonText.isNotEmpty) reasonText,
       if (showFollowed && !const {'已关注', '新关注'}.contains(reasonText)) '已关注',
     ];
-    final author = ScrollAwareHoverRegion(
+    Widget author() => ScrollAwareHoverRegion(
       onHover: onHover,
       child: InkWell(
         onTap: openAuthor,
@@ -1137,9 +1146,19 @@ final class _AuthorMetadata extends StatelessWidget {
               ),
               const SizedBox(width: 6),
             ],
-            Expanded(
-              child: Align(alignment: Alignment.centerLeft, child: author),
-            ),
+            if (subtitle case final text?)
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: metadataStyle,
+                ),
+              )
+            else
+              Expanded(
+                child: Align(alignment: Alignment.centerLeft, child: author()),
+              ),
             if (showPublishTime && dateText.isNotEmpty) ...[
               const SizedBox(width: 6),
               ConstrainedBox(

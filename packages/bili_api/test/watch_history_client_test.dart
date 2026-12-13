@@ -108,7 +108,9 @@ void main() {
   }
 
   test('PGC preserves episode identity without a BVID/cid', () async {
-    final raw = entry(business: 'pgc');
+    final raw = entry(business: 'pgc')
+      ..remove('author_name')
+      ..['show_title'] = ' 第8话 归来 ';
     raw['history'] = {
       'business': 'pgc',
       'bvid': '',
@@ -120,8 +122,23 @@ void main() {
       'cursor': {'max': 0, 'view_at': 0, 'business': ''},
     }).load();
     expect(page.items.single.episodeId, '9007199254740993');
+    expect(page.items.single.showTitle, '第8话 归来');
+    expect(page.items.single.partTitle, isEmpty);
+    expect(page.items.single.author, isEmpty);
     expect(page.items.single.deletionKey, 'pgc_9007199254740997');
     expect(page.items.single.cid, '');
+  });
+
+  test('invalid and blank show titles do not invalidate history', () async {
+    final page = await client({
+      'list': [
+        for (final value in [null, '   ', 42])
+          {...entry(business: 'pgc'), 'show_title': value},
+      ],
+      'cursor': {'max': 0, 'view_at': 0, 'business': ''},
+    }).load();
+    expect(page.items, hasLength(3));
+    expect(page.items.map((item) => item.showTitle), everyElement(isNull));
   });
 
   for (final kid in [null, 0, 1.5, 'bad']) {
