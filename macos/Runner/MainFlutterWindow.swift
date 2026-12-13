@@ -1,6 +1,23 @@
 import Cocoa
 import FlutterMacOS
 
+enum WorkspaceWindowRole {
+  case main, playback
+
+  func configure(_ window: NSWindow) {
+    if self == .main {
+      window.styleMask.insert(.fullSizeContentView)
+      window.titleVisibility = .hidden
+      window.titlebarAppearsTransparent = true
+      if #available(macOS 11.0, *) { window.titlebarSeparatorStyle = .none }
+    }
+    // Transparent title bars opt out of implicit tabbing. Give both regular
+    // windows the same explicit identifier before AppKit first orders them in.
+    window.tabbingIdentifier = "dev.bilisail.workspace"
+    window.tabbingMode = .automatic
+  }
+}
+
 // There must be no native FlutterViewController before Dart creates its first
 // regular window: Flutter 3.47.6 enables multiview at that first FFI call.
 final class MacOSApplication {
@@ -14,6 +31,7 @@ final class MacOSApplication {
   private var desktopWindows: DesktopWindowController?
   private var mainGeometry: PersistentWindowGeometry?
   private var mainCaptionObservers: [NSObjectProtocol] = []
+  private var mainLayoutObservation: NSKeyValueObservation?
   private var focusObservers: [NSObjectProtocol] = []
   private var workspaceObservers: [NSObjectProtocol] = []
   private var focusRevision: Int64 = 0
@@ -115,12 +133,7 @@ final class MacOSApplication {
       }
       (NSApp.delegate as? FlutterAppDelegate)?.mainFlutterWindow = window
       self.mainGeometry?.detach()
-      // Keep AppKit's buttons, tab grouping and fullscreen delegate. Only the
-      // browser draws into the titlebar; playback windows own their captions.
-      window.styleMask.insert(.fullSizeContentView)
-      window.titleVisibility = .hidden
-      window.titlebarAppearsTransparent = true
-      if #available(macOS 11.0, *) { window.titlebarSeparatorStyle = .none }
+      WorkspaceWindowRole.main.configure(window)
       window.contentMinSize = NSSize(width: 420, height: 560)
       window.center()
       self.mainGeometry = PersistentWindowGeometry(window: window, role: "main")
@@ -248,10 +261,15 @@ final class MacOSApplication {
     return result
   }
 
-  private func observeMainCaption(_ window: NSWindow, viewID: Int64) -> [String: Any] {
-    let center = NotificationCenter.default
-    for observer in mainCaptionObservers { center.removeObserver(observer) }
+  private func stopObservingMainCaption() {
+    mainLayoutObservation?.invalidate()
+    mainLayoutObservation = nil
+    for observer in mainCaptionObservers { NotificationCenter.default.removeObserver(observer) }
     mainCaptionObservers.removeAll()
+  }
+
+  private func observeMainCaption(_ window: NSWindow, viewID: Int64) -> [String: Any] {
+    stopObservingMainCaption()
     // Remember the windowed footprint before AppKit moves its buttons into
     // the temporarily revealed fullscreen menu bar.
     let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
@@ -259,24 +277,48 @@ final class MacOSApplication {
     let right = buttons.map { $0.convert($0.bounds, to: nil).maxX }.max() ?? 0
     let width = max(82, right + 12)
     let height = max(28, window.frame.height - window.contentLayoutRect.maxY)
-    func metrics(_ fullscreen: Bool) -> [String: Any] {
+    // Only reserve the part of the native tab strip and title bar that
+    // actually overlaps the Flutter view. A hidden fullscreen bar costs zero.
+    func tabInset(_ window: NSWindow) -> CGFloat {
+      guard window.tabGroup?.isTabBarVisible == true, let content = window.contentView,
+            !window.contentLayoutRect.isEmpty else {
+        return 0
+      }
+      return max(0, content.convert(content.bounds, to: nil).maxY - window.contentLayoutRect.maxY)
+    }
+    var fullscreen = window.styleMask.contains(.fullScreen)
+    var inset = tabInset(window)
+    func metrics() -> [String: Any] {
       return ["viewId": viewID, "width": fullscreen ? 0 : Double(width),
-              "height": fullscreen ? 0 : Double(height)]
+              "height": fullscreen ? 0 : Double(height), "topInset": Double(inset)]
     }
-    for (name, fullscreen) in [(NSWindow.didEnterFullScreenNotification, true),
-                               (NSWindow.willExitFullScreenNotification, false),
-                               (NSWindow.didExitFullScreenNotification, false)] {
-      mainCaptionObservers.append(center.addObserver(
+    let update = { [weak self, weak window] (newFullscreen: Bool?) in
+      guard let self = self, let window = window else { return }
+      let newInset = tabInset(window)
+      // The other tab can enter or leave fullscreen while this one is hidden.
+      let next = newFullscreen ?? window.styleMask.contains(.fullScreen)
+      guard next != fullscreen || newInset != inset else { return }
+      fullscreen = next
+      inset = newInset
+      self.applicationWindowChannel.invokeMethod("mainCaptionChanged", arguments: metrics())
+    }
+    mainLayoutObservation = window.observe(\.contentLayoutRect) { _, _ in update(fullscreen) }
+    let events: [(Notification.Name, Bool?)] = [
+      (NSWindow.didEnterFullScreenNotification, true),
+      (NSWindow.willExitFullScreenNotification, false),
+      (NSWindow.didExitFullScreenNotification, false),
+      (NSWindow.didBecomeKeyNotification, nil),
+    ]
+    for (name, state) in events {
+      mainCaptionObservers.append(NotificationCenter.default.addObserver(
         forName: name, object: window, queue: .main
-      ) { [weak self] _ in
-        self?.applicationWindowChannel.invokeMethod("mainCaptionChanged", arguments: metrics(fullscreen))
-      })
+      ) { _ in update(state) })
     }
-    return metrics(window.styleMask.contains(.fullScreen))
+    return metrics()
   }
 
   deinit {
-    for observer in mainCaptionObservers { NotificationCenter.default.removeObserver(observer) }
+    stopObservingMainCaption()
     imagePickerChannel?.shutDown()
     mainGeometry?.detach()
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
@@ -295,6 +337,7 @@ final class MacOSApplication {
 
   func shutDown() {
     NativeLifecycleEvent.engineShutdownBegin.record()
+    stopObservingMainCaption()
     imagePickerChannel?.shutDown()
     engine.shutDownEngine()
     NativeLifecycleEvent.engineShutdownEnd.record()
@@ -466,6 +509,7 @@ private final class DesktopWindowController {
           presentation.setFullScreen(args["enabled"] as? Bool ?? false, completion: completion)
         }
       case "restoreGeometry":
+        WorkspaceWindowRole.playback.configure(window)
         self.geometryTracker?.detach()
         self.geometryOwner = (viewID, owner)
         self.geometryTracker = PersistentWindowGeometry(window: window, role: "playback")

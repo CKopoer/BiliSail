@@ -12,6 +12,9 @@ import '../support/detached_window_fake.dart';
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 
+const _windowed = (buttons: Size(90, 30), topInset: 0.0);
+const _fullscreen = (buttons: Size.zero, topInset: 0.0);
+
 void main() {
   final bar = _key('workspace-integrated-header');
   final toggle = _key('workspace-sidebar-toggle');
@@ -30,7 +33,7 @@ void main() {
       addTearDown(tester.view.reset);
       final windows = _key('header-test-controls');
       final mac = defaultTargetPlatform == TargetPlatform.macOS;
-      final footprint = ValueNotifier(const Size(90, 30));
+      final footprint = ValueNotifier(_windowed);
       addTearDown(footprint.dispose);
       for (final (location, target) in [
         ('/', _key('home-channel-strip')),
@@ -280,7 +283,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1080, 720);
       addTearDown(tester.view.reset);
-      final footprint = ValueNotifier(const Size(90, 30));
+      final footprint = ValueNotifier(_windowed);
       addTearDown(footprint.dispose);
       await tester.pumpWidget(
         ProviderScope(
@@ -303,8 +306,8 @@ void main() {
       final collapsed = tester.getRect(search);
       await tester.tap(search);
       await tester.pumpAndSettle();
-      for (final size in [footprint.value, Size.zero, const Size(90, 30)]) {
-        footprint.value = size;
+      for (final metrics in [_windowed, _fullscreen, _windowed]) {
+        footprint.value = metrics;
         // Native controls can disappear while the search is already open.
         // The first frame should keep the input and its overlay in place.
         await tester.pump();
@@ -382,7 +385,10 @@ void main() {
         final initial = tester.getRect(first);
         expect(initial.left, 90);
         expect(tester.getRect(body).top, multi ? 88 : 44);
-        Future<void> notify(Map<String, Object> metrics) async {
+        Future<void> notify(
+          Map<String, Object> metrics, {
+          double expectedInset = 0,
+        }) async {
           await messenger.handlePlatformMessage(
             channel.name,
             channel.codec.encodeMethodCall(
@@ -392,7 +398,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.element(body), same(page));
-          expect(tester.getRect(body).top, multi ? 88 : 44);
+          expect(tester.getRect(body).top, (multi ? 88 : 44) + expectedInset);
           expect(tester.widget<TextField>(search).controller, same(field));
           expect(field.text, '保留草稿');
           expect(main.service.isFullScreen, isFalse);
@@ -412,6 +418,14 @@ void main() {
           );
         }
         expect(_key('macos-main-drag'), findsNothing);
+        // The native tab strip may remain visible in fullscreen. Leaving
+        // fullscreen with both tabs open can expose the title bar as well.
+        for (final inset in [27.0, 55.0]) {
+          await notify({...footprint, 'topInset': inset}, expectedInset: inset);
+          expect(tester.getRect(first).left, lessThan(initial.left));
+          expect(_key('macos-main-drag'), findsNothing);
+        }
+        await notify({...footprint, 'viewId': 42}, expectedInset: 55);
         await notify(footprint);
         expect(tester.getRect(first), initial);
         expect(_key('macos-main-drag'), findsOneWidget);
@@ -426,7 +440,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 700);
       addTearDown(tester.view.reset);
-      final footprint = ValueNotifier(const Size(90, 30));
+      final footprint = ValueNotifier(_windowed);
       addTearDown(footprint.dispose);
       for (final location in [
         '/featured',
@@ -454,14 +468,14 @@ void main() {
         final windowed = tester.getRect(toggle);
         expect(windowed.left, 90);
         expect(tester.getRect(body).top, 44);
-        footprint.value = Size.zero;
+        footprint.value = _fullscreen;
         await tester.pumpAndSettle();
         expect(
           tester.getCenter(toggle).dx,
           tester.getCenter(_key('workspace-brand-logo')).dx,
         );
         expect(tester.getRect(body).top, 44);
-        footprint.value = const Size(90, 30);
+        footprint.value = _windowed;
         await tester.pumpAndSettle();
         expect(tester.getRect(toggle), windowed);
         expect(tester.element(body), same(page));
@@ -477,7 +491,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(900, 800);
       addTearDown(tester.view.reset);
-      final footprint = ValueNotifier(const Size(90, 30));
+      final footprint = ValueNotifier(_windowed);
       addTearDown(footprint.dispose);
       await tester.pumpWidget(
         MacOSMainCaption(
@@ -496,10 +510,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(bar, findsNothing);
       final windowed = tester.getRect(search);
-      footprint.value = Size.zero;
+      footprint.value = _fullscreen;
       await tester.pumpAndSettle();
       expect(tester.getRect(search).top, windowed.top - 20);
-      footprint.value = const Size(90, 30);
+      footprint.value = (buttons: Size.zero, topInset: 42.0);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(search).top, windowed.top - 20 + 28);
+      footprint.value = _windowed;
       await tester.pumpAndSettle();
       expect(tester.getRect(search), windowed);
       expect(tester.takeException(), isNull);

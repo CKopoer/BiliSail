@@ -47,6 +47,16 @@
 
 Mac 复测：先用绿色按钮进入应用全屏，再进入视频全屏，从播放器按钮／鼠标双击／Esc 退出视频全屏，应用应继续全屏；普通窗口进出视频全屏应恢复普通窗口。还需覆盖单／双／多标签、原生合并标签、连续两次进出、系统全屏动画期间进入／退出视频、系统主动退出后清理、视频全屏中 Cmd+W 与立即重开。
 
+## 一体式顶栏与原生标签分组（2026-12-13）
+
+`v1.3.3+2` 的 `3738b854` 为主窗口启用了透明标题栏。[AppKit 的自动分组说明](https://developer.apple.com/library/archive/releasenotes/AppKit/RN-AppKit/index.html)指出，透明标题栏通常会让窗口退出自动分组。此前两个窗口都依赖系统推断分组，关闭时的 `tabGroup` 检查只处理已经合并的窗口。
+
+- [原生宿主](../../macos/Runner/MainFlutterWindow.swift)在主窗绑定、播放窗恢复几何信息时，分别于首次显示前设置相同的 `tabbingIdentifier` 和 `.automatic`。是否合并遵循系统的“打开文稿时首选标签页”偏好。保留主窗透明顶栏、播放窗原生返回按钮及各自的 FlutterView。
+- 原生标签栏可见时，主窗依据 [contentLayoutRect](https://developer.apple.com/documentation/appkit/nswindow/contentlayoutrect) 计算实际遮挡高度。[窗口适配](../../lib/core/platform/macos_application_window.dart)按界面缩放换算，[工作区](../../lib/app/shell.dart)为顶部留出空间，此时无需再为红黄绿按钮留出左侧宽度。切回主标签时重新核对系统全屏状态。
+- [组件回归](../../test/app/integrated_header_test.dart)覆盖分组前后顶栏位置、窄窗缩放、其他窗口消息隔离和搜索草稿保留。[原生测试](../../macos/RunnerTests/RunnerTests.swift)检查两个未显示窗口的分组配置和标题栏样式。Windows 上 64 项定向 Flutter 测试通过，未构建 macOS 或运行 XCTest。
+
+Mac 待验步骤是在系统偏好为“在全屏幕视图下”时，先用绿色按钮将主窗全屏，再从双标签模式打开视频。确认两个原生标签可以切换、导航未被遮挡、关闭唯一播放页后主窗仍全屏。再检查从播放标签退出系统全屏后切回主窗、普通窗口独立打开视频，以及系统偏好为“永不”时不强制合并。
+
 ## 回归与平台边界
 
 - [完整会话 widget 回归](../../test/features/playback/macos_fullscreen_close_test.dart)使用真实 PlaybackManager/PlaybackSession 和 fake engine/secondary view，验证全屏 Navigator 属于播放 view、浏览 Navigator 不入栈、普通/全屏最多一个 surface、Cmd+W 与重复关闭请求、延迟媒体释放和原生退出完成、保留其他会话及释放完成后的再次打开。

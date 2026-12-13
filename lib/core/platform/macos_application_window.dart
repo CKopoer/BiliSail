@@ -17,7 +17,7 @@ class MacOSApplicationWindow {
 
   static const _channel = MethodChannel('bilisail/application_window');
   final DetachedPlaybackWindow window;
-  final _caption = ValueNotifier(Size.zero);
+  final _caption = ValueNotifier((buttons: Size.zero, topInset: 0.0));
 
   // Native code replays activation without a window only in explicit smoke.
   // Confirm the real engine disabled frames before testing main-window recovery.
@@ -89,7 +89,16 @@ class MacOSApplicationWindow {
             height.isFinite &&
             width >= 0 &&
             height >= 0) {
-      _caption.value = Size(width.toDouble(), height.toDouble());
+      final inset = message['topInset'] ?? 0;
+      if (inset is! num || !inset.isFinite || inset < 0) return;
+      // When a native tab strip covers the top, the traffic lights are
+      // already above our header. Do not reserve their width a second time.
+      _caption.value = (
+        buttons: inset > 0
+            ? Size.zero
+            : Size(width.toDouble(), height.toDouble()),
+        topInset: inset.toDouble(),
+      );
     }
   }
 
@@ -125,23 +134,30 @@ class MacOSApplicationWindow {
   }
 }
 
-/// Native window controls in AppKit points. Zero means system fullscreen.
-class MacOSMainCaption extends InheritedNotifier<ValueNotifier<Size>> {
+/// The controls beside the Flutter header and native chrome above it.
+typedef MacOSCaptionMetrics = ({Size buttons, double topInset});
+
+class MacOSMainCaption
+    extends InheritedNotifier<ValueNotifier<MacOSCaptionMetrics>> {
   const MacOSMainCaption({
     super.key,
     required super.notifier,
     required super.child,
   });
 
-  static Size? of(BuildContext context) {
-    final size = context
+  static MacOSCaptionMetrics? of(BuildContext context) {
+    final metrics = context
         .dependOnInheritedWidgetOfExactType<MacOSMainCaption>()
         ?.notifier
         ?.value;
-    if (size == null) return null;
+    if (metrics == null) return null;
     // InterfaceScale can change Flutter layout units independently of AppKit.
-    return size *
-        (View.of(context).devicePixelRatio /
-            MediaQuery.devicePixelRatioOf(context));
+    final scale =
+        View.of(context).devicePixelRatio /
+        MediaQuery.devicePixelRatioOf(context);
+    return (
+      buttons: metrics.buttons * scale,
+      topInset: metrics.topInset * scale,
+    );
   }
 }

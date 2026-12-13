@@ -1170,7 +1170,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       SidebarStyle.compact => false,
                     };
               final playback = _workspace.latestPlayback;
-              final nativeCaption = MacOSMainCaption.of(context);
+              final macCaption = MacOSMainCaption.of(context);
+              final nativeCaption = macCaption?.buttons;
               final integrated = _wideSidebar(availableWidth);
               final details = integrated && tab.hasOwnNavigation
                   ? _detailToolbars.putIfAbsent(
@@ -1285,7 +1286,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       builder: (_) => SafeArea(
                         minimum: immersive
                             ? EdgeInsets.zero
-                            : TelevisionScope.safeInsets(context),
+                            : macCaption == null
+                            ? TelevisionScope.safeInsets(context)
+                            : EdgeInsets.only(top: macCaption.topInset),
                         left: !immersive,
                         right: !immersive,
                         top: !immersive,
@@ -1432,7 +1435,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       return widget.dragRegionBuilder?.call(context, area) ?? area;
     }
     final window = WindowServiceScope.maybeOf(context);
-    if (caption.isEmpty || window == null) return area;
+    if (caption.buttons.isEmpty || window == null) return area;
     return GestureDetector(
       key: const ValueKey('macos-main-drag'),
       behavior: HitTestBehavior.opaque,

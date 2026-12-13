@@ -247,6 +247,35 @@ class RunnerTests: XCTestCase {
     XCTAssertFalse(MiniPlaybackPresentation.contains(window))
   }
 
+  @MainActor
+  func testTransparentMainWindowAndPlaybackOptIntoTheSameAutomaticTabGroup() {
+    let main = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    let playback = NSWindow(contentRect: main.frame, styleMask: main.styleMask,
+      backing: .buffered, defer: false)
+    for window in [main, playback] {
+      window.isReleasedWhenClosed = false
+      window.tabbingMode = .disallowed
+    }
+    defer { playback.close(); main.close() }
+    // Different initial identifiers rule out passing on AppKit's defaults.
+    main.tabbingIdentifier = "test.browser"
+    playback.tabbingIdentifier = "test.player"
+    WorkspaceWindowRole.main.configure(main)
+    WorkspaceWindowRole.playback.configure(playback)
+
+    XCTAssertTrue(main.titlebarAppearsTransparent)
+    XCTAssertTrue(main.styleMask.contains(.fullSizeContentView))
+    XCTAssertFalse(playback.titlebarAppearsTransparent)
+    XCTAssertFalse(playback.styleMask.contains(.fullSizeContentView))
+    XCTAssertFalse(main.tabbingIdentifier.isEmpty)
+    XCTAssertEqual(main.tabbingIdentifier, playback.tabbingIdentifier)
+    XCTAssertEqual(main.tabbingMode, .automatic)
+    XCTAssertEqual(playback.tabbingMode, .automatic)
+    XCTAssertFalse(main.isVisible)
+    XCTAssertFalse(playback.isVisible)
+  }
+
   func testFullscreenTabClosePreservesSurvivingTabsAndDefersDuplicateReplies() {
     var scheduled: [() -> Void] = []
     var closes = 0
