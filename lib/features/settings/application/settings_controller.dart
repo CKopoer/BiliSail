@@ -288,6 +288,10 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(mediaCdn: value));
   Future<void> setVideoDecoding(VideoDecodingPreference value) =>
       update((current) => current.copyWith(videoDecoding: value));
+  Future<void> setWindowsHdrSwitch(WindowsHdrSwitch value) => _updateSettings(
+    (current) => current.copyWith(windowsHdrSwitch: value),
+    commitsHdr: true,
+  );
   Future<void> setAndroidVideoOutput(AndroidVideoOutputPreference value) =>
       update((current) => current.copyWith(androidVideoOutput: value));
   Future<void> setDefaultPlaybackRate(double value) =>
@@ -368,6 +372,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       ),
       shortcuts: defaults.shortcuts,
       commitsInterface: true,
+      commitsHdr: true,
       appIcon:
           ref.read(appIconServiceProvider).surface == AppIconSurface.unsupported
           ? null
@@ -386,6 +391,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     ShortcutSettings? shortcuts,
     AppIconPreference? appIcon,
     bool commitsInterface = false,
+    bool commitsHdr = false,
   }) async {
     final previous = state.asData?.value ?? await future;
     final shortcutRevision = _shortcutCommitRevision;
@@ -394,6 +400,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
         (candidate is Future<AppSettings> ? await candidate : candidate)
             .normalized();
     final revision = ++_revision;
+    final writesHdr =
+        commitsHdr || next.windowsHdrSwitch != previous.windowsHdrSwitch;
     final writesInterface =
         commitsInterface ||
         next.androidInterfaceMode != previous.androidInterfaceMode;
@@ -402,6 +410,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     state = AsyncData(
       next.copyWith(
         appIcon: visible.appIcon,
+        // A failed preference write must not blank the user's monitor.
+        windowsHdrSwitch: visible.windowsHdrSwitch,
         androidInterfaceMode: writesInterface
             ? next.androidInterfaceMode
             : visible.androidInterfaceMode,
@@ -422,6 +432,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       // A queued unrelated edit must not reapply a failed layout switch.
       final persisted = candidate.copyWith(
         appIcon: appIcon ?? previousIcon,
+        windowsHdrSwitch: writesHdr
+            ? next.windowsHdrSwitch
+            : _persisted?.windowsHdrSwitch,
         androidInterfaceMode: writesInterface
             ? next.androidInterfaceMode
             : _persisted?.androidInterfaceMode,
@@ -443,7 +456,10 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       _persisted = persisted;
       if (ref.mounted) {
         state = AsyncData(
-          state.requireValue.copyWith(appIcon: persisted.appIcon),
+          state.requireValue.copyWith(
+            appIcon: persisted.appIcon,
+            windowsHdrSwitch: persisted.windowsHdrSwitch,
+          ),
         );
         if (appIcon != null) iconRestoreFailed = false;
       }

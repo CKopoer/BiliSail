@@ -23,3 +23,8 @@ abstract interface class VideoOutput {
 abstract interface class VideoOutputSource {
   VideoOutput get videoOutput;
 }
+
+/// Disabling automatic mode changes still permits HDR on an enabled display.
+abstract interface class SystemHdrOutput {
+  void setAutoSwitchSystemHdr(Object owner, bool enabled);
+}

@@ -13,6 +13,64 @@ import 'player_contract.dart';
 
 const _channel = MethodChannel('bilisail/hdr_video');
 
+/// The display can switch before a swapchain exists, or outlive a failed one.
+/// Keep its ownership separate from the native plane and the Flutter view ID.
+final class WindowsHdrSession {
+  static int _nextOwner = 0;
+  int? _owner;
+  bool _failed = false;
+
+  Future<String?> request(int view, bool Function() current) async {
+    if (_failed) return NativeHdrOutput.supportedTransfer(view);
+    final owner = _owner ??= ++_nextOwner;
+    final watch = Stopwatch()..start();
+    try {
+      while (current() && _owner == owner) {
+        final answer = await _channel
+            .invokeMethod<String>('requestWindowsHdr', {
+              'view': view,
+              'owner': owner,
+            })
+            .timeout(const Duration(seconds: 2));
+        if (!current() || _owner != owner) return null;
+        if (answer != 'pending') return answer;
+        if (watch.elapsed >= const Duration(seconds: 4)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      }
+    } on MissingPluginException {
+      // A runner without display switching can still expose a PQ surface.
+    } on PlatformException {
+      // Fall back to read-only detection.
+    } on TimeoutException {
+      // Release the token even if the driver completes the switch late.
+    }
+    if (!current() || _owner != owner) return null;
+    fail();
+    return NativeHdrOutput.supportedTransfer(view);
+  }
+
+  void fail() {
+    _failed = true;
+    release();
+  }
+
+  void release() {
+    final owner = _owner;
+    _owner = null;
+    if (owner != null) unawaited(_release(owner));
+  }
+
+  Future<void> _release(int owner) async {
+    try {
+      await _channel.invokeMethod<void>('releaseWindowsHdr', owner);
+    } on MissingPluginException {
+      // The runner also restores outstanding displays on engine teardown.
+    } on PlatformException catch (error) {
+      debugPrint('Could not release Windows HDR: ${error.code}');
+    }
+  }
+}
+
 bool get usesAppleMetalOutput => Platform.isIOS || Platform.isMacOS;
 bool get usesPresentationFeedback => usesAppleMetalOutput || Platform.isLinux;
 

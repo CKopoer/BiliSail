@@ -475,7 +475,7 @@ final class MediaKitBackend
     _lastOptions = options;
     final watch = Stopwatch()..start();
     final openBudget = operation.remaining;
-    _videoOutput.resetSource();
+    _videoOutput.resetSource(preview: source is DashVideoSource);
     _videoOutput.advanceGeneration(generation);
     final mediaTrack = await _mediaLeases.open(video);
     final audioTrack = audio == null ? null : await _mediaLeases.open(audio);
@@ -963,7 +963,8 @@ final class MediaKitBackend
   @override
   Future<void> confirmPresentation(PlaybackOperation operation) async {
     await _videoOutput.waitForPresentation(operation);
-    await operation.wait(_videoOutput.presentHdrIfSupported());
+    operation.check();
+    await operation.wait(_videoOutput.presentHdrIfSupported(foreground: true));
     operation.check();
     // The first visible preview or foreground handoff can now use the full
     // readahead window on the same demuxer, including its buffered packets.

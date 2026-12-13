@@ -1,4 +1,5 @@
 #include "hdr_video.h"
+#include "hdr_display.h"
 
 #include <commctrl.h>
 #include <dcomp.h>
@@ -241,6 +242,7 @@ struct Video {
 
 struct HdrVideoChannel::State {
   flutter::MethodChannel<Value> channel;
+  std::unique_ptr<hdr::DisplayController> displays;
   std::map<int64_t, Video> videos;
   ComPtr<IDXGIFactory1> factory;
   int64_t next_id = 0;
@@ -253,8 +255,18 @@ struct HdrVideoChannel::State {
       const auto* args =
           call.arguments() ? std::get_if<Map>(call.arguments()) : nullptr;
       const auto& method = call.method_name();
-      if (method == "supported") {
+      if (method == "releaseWindowsHdr") {
+        if (displays) displays->Release(Integer(call.arguments()));
+        result->Success();
+        return;
+      }
+      if (method == "supported" || method == "requestWindowsHdr") {
         const HWND view = resolve(Field(args, "view"));
+        bool pending = false;
+        if (method == "requestWindowsHdr") {
+          if (!displays) displays = std::make_unique<hdr::DisplayController>();
+          pending = displays->Request(Field(args, "owner"), view);
+        }
         for (const auto& entry : videos) {
           if (entry.second.layers->view == view) {
             entry.second.layers->SyncDesktop();
@@ -264,6 +276,8 @@ struct HdrVideoChannel::State {
         }
         if (view && HdrEnabled(view, factory))
           result->Success(Value("pq"));
+        else if (pending)
+          result->Success(Value("pending"));
         else
           result->Success();
         return;
@@ -329,3 +343,8 @@ HdrVideoChannel::HdrVideoChannel(flutter::BinaryMessenger* messenger,
                                  std::function<HWND(int64_t)> resolve)
     : state_(std::make_unique<State>(messenger, std::move(resolve))) {}
 HdrVideoChannel::~HdrVideoChannel() = default;
+
+void HdrVideoChannel::DisplayChanged() {
+  state_->factory.Reset();
+  if (state_->displays) state_->displays->Refresh();
+}

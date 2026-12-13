@@ -28,6 +28,31 @@ final class _Output implements FlutterVideoOutput, VideoFrameReadiness {
 }
 
 void main() {
+  testWidgets('only the current surface can request a system HDR change', (
+    tester,
+  ) async {
+    final first = _HdrOutput();
+    final second = _HdrOutput();
+    final output = SwitchingVideoOutput()..bind(first);
+    await tester.pumpWidget(VideoSurface.output(output: output));
+    expect(first.enabled, isFalse);
+    await tester.pumpWidget(
+      VideoSurface.output(output: output, autoSwitchSystemHdr: true),
+    );
+    expect(first.enabled, isTrue);
+    output.bind(second);
+    expect(first.enabled, isFalse);
+    expect(second.enabled, isTrue);
+    final previous = second.currentOwner;
+    await tester.pumpWidget(
+      VideoSurface.output(key: const ValueKey('inline'), output: output),
+    );
+    output.setAutoSwitchSystemHdr(previous, true);
+    expect(second.enabled, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    output.dispose();
+  });
+
   testWidgets(
     'native plane pixels bridge a replacement without capturing the Flutter hole',
     (tester) async {
@@ -132,6 +157,20 @@ void main() {
       if (!dispose) output.dispose();
     }
   });
+}
+
+final class _HdrOutput extends _Output implements SystemHdrOutput {
+  _HdrOutput() : super(const Color(0xff000000));
+  bool enabled = false;
+  late Object currentOwner;
+  @override
+  void setAutoSwitchSystemHdr(Object owner, bool enabled) {
+    currentOwner = owner;
+    this.enabled = enabled;
+  }
+
+  @override
+  void detach(Object owner) => enabled = false;
 }
 
 final class _NativeOutput extends _Output implements NativeVideoFrameCapture {

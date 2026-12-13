@@ -117,6 +117,15 @@ enum PlaybackBackendPreference { mediaKit }
 
 enum AndroidVideoOutputPreference { renderedTexture, directTexture }
 
+enum WindowsHdrSwitch {
+  off,
+  fullscreenOnly,
+  always;
+
+  bool allows({required bool fullScreen}) =>
+      this == always || (this == fullscreenOnly && fullScreen);
+}
+
 typedef PlaybackCacheSettings = ({
   int videoForwardMiB,
   int videoBackwardMiB,
@@ -207,6 +216,7 @@ final class AppSettings {
     this.preferredVideoCodec = VideoCodecPreference.h264,
     this.mediaCdn = MediaCdnPreference.automatic,
     this.videoDecoding = VideoDecodingPreference.automatic,
+    this.windowsHdrSwitch = WindowsHdrSwitch.off,
     this.playbackBackend = PlaybackBackendPreference.mediaKit,
     this.androidVideoOutput = AndroidVideoOutputPreference.renderedTexture,
     this.androidAudioOutput = defaultAndroidAudioOutput,
@@ -325,6 +335,7 @@ final class AppSettings {
        preferredVideoCodec = VideoCodecPreference.h264,
        mediaCdn = MediaCdnPreference.automatic,
        videoDecoding = VideoDecodingPreference.automatic,
+       windowsHdrSwitch = WindowsHdrSwitch.off,
        playbackBackend = PlaybackBackendPreference.mediaKit,
        androidVideoOutput = AndroidVideoOutputPreference.renderedTexture,
        androidAudioOutput = defaultAndroidAudioOutput,
@@ -449,6 +460,7 @@ final class AppSettings {
   final VideoCodecPreference preferredVideoCodec;
   final MediaCdnPreference mediaCdn;
   final VideoDecodingPreference videoDecoding;
+  final WindowsHdrSwitch windowsHdrSwitch;
   final PlaybackBackendPreference playbackBackend;
 
   final AndroidVideoOutputPreference androidVideoOutput;
@@ -581,6 +593,7 @@ final class AppSettings {
     VideoCodecPreference? preferredVideoCodec,
     MediaCdnPreference? mediaCdn,
     VideoDecodingPreference? videoDecoding,
+    WindowsHdrSwitch? windowsHdrSwitch,
     PlaybackBackendPreference? playbackBackend,
     AndroidVideoOutputPreference? androidVideoOutput,
     AndroidAudioOutput? androidAudioOutput,
@@ -716,6 +729,7 @@ final class AppSettings {
     preferredVideoCodec: preferredVideoCodec ?? this.preferredVideoCodec,
     mediaCdn: mediaCdn ?? this.mediaCdn,
     videoDecoding: videoDecoding ?? this.videoDecoding,
+    windowsHdrSwitch: windowsHdrSwitch ?? this.windowsHdrSwitch,
     playbackBackend: playbackBackend ?? this.playbackBackend,
     androidVideoOutput: androidVideoOutput ?? this.androidVideoOutput,
     androidAudioOutput: androidAudioOutput ?? this.androidAudioOutput,

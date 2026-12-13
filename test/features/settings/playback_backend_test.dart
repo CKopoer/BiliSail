@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:bilisail/core/storage/app_database.dart';
@@ -15,6 +16,108 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/memory_settings_repository.dart';
 
 void main() {
+  test('Windows HDR mode controls only the selected presentations', () {
+    for (final mode in WindowsHdrSwitch.values) {
+      expect(mode.allows(fullScreen: false), mode == WindowsHdrSwitch.always);
+      expect(mode.allows(fullScreen: true), mode != WindowsHdrSwitch.off);
+    }
+  });
+
+  test('system HDR defaults off and survives save and reset', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = SqliteSettingsRepository(database);
+    expect((await repository.load()).windowsHdrSwitch, WindowsHdrSwitch.off);
+    for (final value in [null, 'unknown', 123, true]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 76,
+          'windowsHdrSwitch': ?value,
+          'defaultVolume': 37,
+        }),
+      );
+      final legacy = await repository.load();
+      expect(legacy.windowsHdrSwitch, WindowsHdrSwitch.off);
+      expect(legacy.defaultVolume, 37);
+    }
+    final container = ProviderContainer(
+      overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(settingsControllerProvider.future);
+    final controller = container.read(settingsControllerProvider.notifier);
+    for (final mode in WindowsHdrSwitch.values) {
+      await controller.setWindowsHdrSwitch(mode);
+      await controller.setTheme(AppThemePreference.dark);
+      expect((await repository.load()).windowsHdrSwitch, mode);
+    }
+    await controller.resetToDefaults();
+    expect((await repository.load()).windowsHdrSwitch, WindowsHdrSwitch.off);
+  });
+
+  test('pending or failed saves never activate Windows HDR', () async {
+    final repository = MemorySettingsRepository()..pendingWrite = Completer();
+    final container = ProviderContainer(
+      overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(settingsControllerProvider.future);
+    final controller = container.read(settingsControllerProvider.notifier);
+    WindowsHdrSwitch current() => container
+        .read(settingsControllerProvider)
+        .requireValue
+        .windowsHdrSwitch;
+    final write = controller.setWindowsHdrSwitch(
+      WindowsHdrSwitch.fullscreenOnly,
+    );
+    final volume = controller.setDefaultVolume(42);
+    expect(current(), WindowsHdrSwitch.off);
+    repository.pendingWrite?.complete();
+    await Future.wait([write, volume]);
+    expect(current(), WindowsHdrSwitch.fullscreenOnly);
+    expect(repository.value.windowsHdrSwitch, current());
+    repository.failWrites = true;
+    await expectLater(
+      controller.setWindowsHdrSwitch(WindowsHdrSwitch.always),
+      throwsStateError,
+    );
+    expect(current(), WindowsHdrSwitch.fullscreenOnly);
+  });
+
+  testWidgets(
+    'Windows offers three system HDR choices and warns about blanking',
+    (tester) async {
+      final repository = MemorySettingsRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SettingsScreen(category: SettingsCategory.playback),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('自动切换系统 HDR'), findsOneWidget);
+      expect(find.textContaining('短暂黑屏'), findsOneWidget);
+      for (final (label, mode) in [
+        ('仅全屏', WindowsHdrSwitch.fullscreenOnly),
+        ('始终自动', WindowsHdrSwitch.always),
+      ]) {
+        final choice = find.widgetWithText(ChoiceChip, label);
+        await tester.ensureVisible(choice);
+        await tester.pumpAndSettle();
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(repository.value.windowsHdrSwitch, mode);
+        expect(tester.widget<ChoiceChip>(choice).selected, isTrue);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets('software decoding keeps Android output controls visible', (
     tester,
   ) async {
@@ -42,6 +145,7 @@ void main() {
     await tester.tap(find.text('软件解码'));
     await tester.pumpAndSettle();
     expect(find.text('播放后端'), findsNothing);
+    expect(find.text('自动切换系统 HDR'), findsNothing);
     expect(find.text('fvp（实验性）'), findsNothing);
     expect(find.text('优先视频编码'), findsOneWidget);
     expect(find.text('优先音质'), findsOneWidget);

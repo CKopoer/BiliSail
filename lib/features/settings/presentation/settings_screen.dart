@@ -1296,6 +1296,18 @@ final class _SettingsCategoryPageState
                             '解码设置适用于视频、影视、直播、课程、离线播放和悬停预览，下次打开或重新加载播放源时生效。',
                             style: TextStyle(fontSize: 12),
                           ),
+                          if (defaultTargetPlatform ==
+                              TargetPlatform.windows) ...[
+                            _choices('自动切换系统 HDR', s.windowsHdrSwitch, const {
+                              WindowsHdrSwitch.off: '关闭',
+                              WindowsHdrSwitch.fullscreenOnly: '仅全屏',
+                              WindowsHdrSwitch.always: '始终自动',
+                            }, controller.setWindowsHdrSwitch),
+                            const Text(
+                              '播放 HDR 或杜比视界视频时，自动开启当前显示器的 HDR，退出对应播放模式后恢复。切换时整个屏幕可能短暂黑屏。关闭此项仍可使用已手动开启的 HDR。',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ],
                           _choices('优先视频编码', s.preferredVideoCodec, const {
                             VideoCodecPreference.h264: 'H.264 / AVC（默认）',
                             VideoCodecPreference.hevc: 'H.265 / HEVC',

@@ -14,12 +14,14 @@ final class VideoSurface extends StatefulWidget {
     required this.engine,
     this.paintScale = 1,
     this.keepScreenOn = false,
+    this.autoSwitchSystemHdr = false,
   }) : output = null,
        assert(paintScale > 0 && paintScale < double.infinity);
 
   const VideoSurface.output({
     super.key,
     required VideoOutput this.output,
+    this.autoSwitchSystemHdr = false,
     this.paintScale = 1,
   }) : engine = null,
        keepScreenOn = false,
@@ -34,6 +36,7 @@ final class VideoSurface extends StatefulWidget {
 
   /// Keeps Android and iOS awake while this foreground video is playing.
   final bool keepScreenOn;
+  final bool autoSwitchSystemHdr;
 
   @override
   State<VideoSurface> createState() => _VideoSurfaceState();
@@ -57,6 +60,7 @@ final class _VideoSurfaceState extends State<VideoSurface> {
     super.initState();
     _output = _resolve(widget);
     _output?.attach(_owner);
+    _syncHdr();
     _watchWakeLock();
   }
 
@@ -72,10 +76,20 @@ final class _VideoSurfaceState extends State<VideoSurface> {
       _lastLayout = null;
       _output?.attach(_owner);
     }
+    if (outputChanged ||
+        oldWidget.autoSwitchSystemHdr != widget.autoSwitchSystemHdr) {
+      _syncHdr();
+    }
     if (oldWidget.keepScreenOn != widget.keepScreenOn ||
         !identical(oldWidget.engine, widget.engine) ||
         outputChanged) {
       _watchWakeLock();
+    }
+  }
+
+  void _syncHdr() {
+    if (_output case SystemHdrOutput output) {
+      output.setAutoSwitchSystemHdr(_owner, widget.autoSwitchSystemHdr);
     }
   }
 

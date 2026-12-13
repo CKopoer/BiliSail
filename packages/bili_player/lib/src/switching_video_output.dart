@@ -13,6 +13,7 @@ import 'video_output.dart';
 final class SwitchingVideoOutput
     implements
         FlutterVideoOutput,
+        SystemHdrOutput,
         VideoFrameReadiness,
         NativeVideoFrameCapture {
   final _output = ValueNotifier<VideoOutput?>(null);
@@ -85,6 +86,7 @@ final class SwitchingVideoOutput
   }
 
   Object? _owner;
+  bool _autoSwitchSystemHdr = false;
   ({double width, double height, double dpr})? _viewport;
 
   @override
@@ -113,6 +115,9 @@ final class SwitchingVideoOutput
     }
     if (_owner case final owner?) {
       output?.attach(owner);
+      if (output case SystemHdrOutput hdr) {
+        hdr.setAutoSwitchSystemHdr(owner, _autoSwitchSystemHdr);
+      }
       if (_viewport case final viewport?) {
         output?.updateViewport(
           owner,
@@ -129,8 +134,18 @@ final class SwitchingVideoOutput
   void attach(Object owner) {
     if (_owner case final previous?) _output.value?.detach(previous);
     _owner = owner;
+    _autoSwitchSystemHdr = false;
     _viewport = null;
     _output.value?.attach(owner);
+  }
+
+  @override
+  void setAutoSwitchSystemHdr(Object owner, bool enabled) {
+    if (!identical(owner, _owner)) return;
+    _autoSwitchSystemHdr = enabled;
+    if (_output.value case SystemHdrOutput output) {
+      output.setAutoSwitchSystemHdr(owner, enabled);
+    }
   }
 
   @override

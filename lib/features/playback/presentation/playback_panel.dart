@@ -2480,6 +2480,10 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                 controller: widget.picture,
                                 child: VideoSurface(
                                   engine: session.engine,
+                                  autoSwitchSystemHdr: session
+                                      .autoSwitchSystemHdr(
+                                        fullScreen: widget.fullScreen,
+                                      ),
                                   keepScreenOn: true,
                                 ),
                               ),

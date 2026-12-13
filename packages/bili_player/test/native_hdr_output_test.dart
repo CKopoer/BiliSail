@@ -72,6 +72,82 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   }
 
+  testWidgets('Windows waits for PQ and shares one owner across views', (
+    tester,
+  ) async {
+    final requests = <Map<Object?, Object?>>[];
+    final releases = <Object?>[];
+    mock(tester, (call) async {
+      if (call.method == 'requestWindowsHdr') {
+        requests.add(call.arguments as Map<Object?, Object?>);
+        return requests.length == 1 ? 'pending' : 'pq';
+      }
+      expectSync(call.method, 'releaseWindowsHdr');
+      releases.add(call.arguments);
+      return null;
+    });
+    final session = WindowsHdrSession();
+    final pending = session.request(1, () => true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(await pending, 'pq');
+    expect(await session.request(2, () => true), 'pq');
+    session.release();
+    session.release();
+    await tester.pump();
+    expect(requests.map((request) => request['view']), [1, 1, 2]);
+    expect(
+      requests.map((request) => request['owner']).toSet(),
+      releases.toSet(),
+    );
+    expect(releases, hasLength(1));
+  });
+
+  testWidgets('Windows ignores a late mode change after detach and reacquire', (
+    tester,
+  ) async {
+    final first = Completer<String>();
+    final owners = <Object?>[];
+    final released = <Object?>[];
+    mock(tester, (call) async {
+      if (call.method == 'requestWindowsHdr') {
+        owners.add((call.arguments as Map<Object?, Object?>)['owner']);
+        return owners.length == 1 ? first.future : 'pq';
+      }
+      released.add(call.arguments);
+      return null;
+    });
+    final session = WindowsHdrSession();
+    final opening = session.request(2, () => true);
+    await tester.pump();
+    session.release();
+    expect(await session.request(2, () => true), 'pq');
+    first.complete('pending');
+    await tester.pump();
+    expect(await opening, isNull);
+    expect(owners.toSet(), hasLength(2));
+    expect(released, [owners.first]);
+    session.release();
+    await tester.pump();
+    expect(released, owners);
+  });
+
+  testWidgets('Windows binding failure restores HDR and polls read-only', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    mock(tester, (call) async {
+      calls.add(call.method);
+      return call.method == 'requestWindowsHdr' ? 'pq' : null;
+    });
+    final session = WindowsHdrSession();
+    expect(await session.request(0, () => true), 'pq');
+    session.fail();
+    expect(await session.request(0, () => true), isNull);
+    session.release();
+    expect(calls, ['requestWindowsHdr', 'releaseWindowsHdr', 'supported']);
+  });
+
   testWidgets('a stale create releases the layer before touching mpv', (
     tester,
   ) async {

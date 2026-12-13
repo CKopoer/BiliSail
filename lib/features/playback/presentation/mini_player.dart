@@ -267,6 +267,9 @@ class _MiniPlayerState extends State<MiniPlayer> {
             RepaintBoundary(
               child: VideoSurface(
                 engine: widget.session.engine,
+                autoSwitchSystemHdr: widget.session.autoSwitchSystemHdr(
+                  fullScreen: false,
+                ),
                 keepScreenOn: !widget.session.audioOnly,
               ),
             ),

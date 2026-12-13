@@ -219,6 +219,8 @@ class PlaybackSession extends ChangeNotifier {
   final PlaybackListeningMode _listeningMode;
   AppSettings _settings = const AppSettings.defaults();
   List<double> get playbackRates => _settings.playbackRates;
+  bool autoSwitchSystemHdr({required bool fullScreen}) =>
+      _settings.windowsHdrSwitch.allows(fullScreen: fullScreen);
   RequestCancellation? _sponsorCancellation;
   List<SponsorSegment> sponsorSegments = const [];
   final Set<String> _skippedSponsors = {};
@@ -2558,7 +2560,8 @@ class PlaybackSession extends ChangeNotifier {
         unawaited(_loadSponsorSegments());
       }
     }
-    if (!listEquals(previous.playbackRates, _settings.playbackRates)) {
+    if (previous.windowsHdrSwitch != _settings.windowsHdrSwitch ||
+        !listEquals(previous.playbackRates, _settings.playbackRates)) {
       notifyListeners();
     }
   }

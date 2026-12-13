@@ -123,6 +123,9 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_DISPLAYCHANGE && hdr_video_channel_) {
+    hdr_video_channel_->DisplayChanged();
+  }
   if (message == SystemMediaControlsChannel::kCommandMessage && system_media_channel_) {
     system_media_channel_->DispatchCommands();
     return 0;

@@ -1213,6 +1213,43 @@ void main() {
   }
 
   testWidgets(
+    'Windows HDR follows fullscreen and live settings without reopening media',
+    (tester) async {
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      final window = _FakeWindowService();
+      addTearDown(session.close);
+      bool switching() => tester
+          .widget<VideoSurface>(find.byType(VideoSurface))
+          .autoSwitchSystemHdr;
+      Future<void> show(WindowsHdrSwitch mode) async {
+        await tester.pumpWidget(
+          _app(session, window, AppSettings(windowsHdrSwitch: mode)),
+        );
+        await _pumpFrames(tester);
+      }
+
+      await show(WindowsHdrSwitch.fullscreenOnly);
+      expect(switching(), isFalse);
+      await _showControls(tester);
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+      expect(window.fullScreen, isTrue);
+      expect(switching(), isTrue);
+      await tester.tap(findMaterialTooltip('退出全屏（Esc）'));
+      await _pumpFrames(tester);
+      expect(switching(), isFalse);
+      await show(WindowsHdrSwitch.always);
+      expect(switching(), isTrue);
+      await show(WindowsHdrSwitch.off);
+      expect(switching(), isFalse);
+      expect(engine.opens, 1);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+  testWidgets(
     'iOS listening fullscreen Back exits presentation without workspace navigation',
     (tester) async {
       tester.view.devicePixelRatio = 1;

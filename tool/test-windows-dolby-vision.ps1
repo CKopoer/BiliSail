@@ -1,4 +1,4 @@
-param([switch]$PrepareSample, [switch]$WithoutVulkan)
+param([switch]$PrepareSample, [switch]$WithoutVulkan, [switch]$CheckAutoHdr)
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $fixtures = Join-Path $repoRoot 'build/validation/dolby-vision'
@@ -23,7 +23,9 @@ try {
     $env:VK_ICD_FILENAMES = $env:VK_DRIVER_FILES
     if (Test-Path -LiteralPath $env:VK_DRIVER_FILES) { throw 'The unavailable-ICD fixture path must not exist.' }
   }
-  & flutter test integration_test/windows_dolby_vision_test.dart -d windows
+  $arguments = @('test', 'integration_test/windows_dolby_vision_test.dart', '-d', 'windows')
+  if ($CheckAutoHdr) { $arguments += '--dart-define=BILI_TEST_AUTO_HDR=true' }
+  & flutter @arguments
   if ($LASTEXITCODE -ne 0) { throw 'Windows Dolby Vision validation failed.' }
 } finally {
   $env:BILI_TEST_DOVI_DIR = $previousFixtures

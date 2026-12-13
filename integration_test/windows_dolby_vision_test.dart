@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:bili_player/bili_player.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -164,6 +165,114 @@ void main() {
       await engine.dispose();
     }
   });
+
+  if (const bool.fromEnvironment('BILI_TEST_AUTO_HDR')) {
+    testWidgets(
+      'visible Windows HDR playback switches and restores the display',
+      (tester) async {
+        // The integration binding may not send the initial lifecycle event.
+        if (tester.binding.lifecycleState == null) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        }
+        const channel = MethodChannel('bilisail/hdr_video');
+        Future<String?> transfer() => channel.invokeMethod<String>(
+          'supported',
+          {'view': tester.view.viewId},
+        );
+        expect(await transfer(), isNull, reason: 'Start with Windows HDR off');
+        final fixtures = Platform.environment['BILI_TEST_DOVI_DIR'];
+        final policy = MediaRequestPolicy();
+        final video = MediaTrack(
+          uri: File('$fixtures/video.mp4').uri,
+          requestPolicy: policy,
+        );
+        final audio = MediaTrack(
+          uri: File('test/fixtures/media/audio.m4a').absolute.uri,
+          requestPolicy: policy,
+        );
+        final source = DashPairSource(video: video, audio: audio);
+        final sdr = DashPairSource(
+          video: MediaTrack(
+            uri: File('test/fixtures/media/video.mp4').absolute.uri,
+            requestPolicy: policy,
+          ),
+          audio: audio,
+        );
+        final first = MediaKitEngine();
+        final second = MediaKitEngine();
+        const options = OpenOptions(volume: 0);
+        Future<void> mount({required bool firstEnabled}) => tester.pumpWidget(
+          MaterialApp(
+            home: Row(
+              children: [
+                Expanded(
+                  child: VideoSurface(
+                    engine: first,
+                    autoSwitchSystemHdr: firstEnabled,
+                  ),
+                ),
+                Expanded(
+                  child: VideoSurface(
+                    engine: second,
+                    autoSwitchSystemHdr: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        try {
+          await mount(firstEnabled: true);
+          await _withFrames(
+            tester,
+            first.open(DashVideoSource(video), options),
+          );
+          expect(
+            await transfer(),
+            isNull,
+            reason: 'Preview must not switch HDR',
+          );
+          await mount(firstEnabled: false);
+          await _withFrames(tester, first.open(source, options));
+          expect(
+            await transfer(),
+            isNull,
+            reason: 'Automatic switching is off',
+          );
+          await mount(firstEnabled: true);
+          for (var i = 0; i < 80; i++) {
+            final config = await first.inspectNativeOutputConfiguration();
+            if (config['nativeHdrSurface'] == true) break;
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(await transfer(), 'pq', reason: 'Enabled during playback');
+          await _withFrames(tester, second.open(source, options));
+          for (final engine in [first, second]) {
+            final config = await engine.inspectNativeOutputConfiguration();
+            debugPrint('WINDOWS_AUTO_HDR ${await transfer()} $config');
+            expect(await transfer(), 'pq');
+            expect(config['nativeHdrSurface'], isTrue);
+            expect(config['videoOutputMatrix'], 'dolbyvision');
+            expect(config['targetTransfer'], 'pq');
+          }
+          await _withFrames(tester, first.open(sdr, options));
+          await tester.pump(const Duration(milliseconds: 1300));
+          expect(await transfer(), 'pq', reason: 'Second player still visible');
+          await _withFrames(tester, second.open(sdr, options));
+          for (var i = 0; i < 60 && await transfer() != null; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(await transfer(), isNull, reason: 'Last HDR output released');
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await first.dispose();
+          await second.dispose();
+        }
+      },
+    );
+  }
 }
 
 Future<void> _withFrames(WidgetTester tester, Future<void> operation) async {

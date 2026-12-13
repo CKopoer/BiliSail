@@ -715,6 +715,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                   controller: inline.controller,
                   child: VideoSurface(
                     engine: engine,
+                    autoSwitchSystemHdr:
+                        identical(engine, session.engine) &&
+                        session.autoSwitchSystemHdr(fullScreen: false),
                     keepScreenOn: identical(engine, session.engine),
                   ),
                 ),

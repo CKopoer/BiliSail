@@ -6,10 +6,33 @@ BiliSail 沿用 media_kit、mpv 的播放时钟与独立音轨。Windows 和 And
 
 | 平台 | 启用条件 | 视频输出 |
 | --- | --- | --- |
-| Windows | 窗口所在显示器已开启系统 HDR，D3D11 交换链支持 BT.2020/PQ 呈现 | DirectComposition 合成 RGB10A2 视频。保留用户解码偏好，杜比硬解丢失 RPU 时尝试软件解码。 |
+| Windows | 窗口所在显示器已手动或自动开启系统 HDR，D3D11 交换链支持 BT.2020/PQ 呈现 | DirectComposition 合成 RGB10A2 视频。保留用户解码偏好，杜比硬解丢失 RPU 时尝试软件解码。 |
 | Android | Android 10（API 29）起，当前显示器报告 HDR10 或 HLG，Vulkan 能建立对应输出 | gpu-next 写入独立的 10 位 Surface。优先 PQ，仅支持 HLG 的设备请求 HLG。杜比视频使用软件 HEVC 解码保留 RPU，普通视频沿用解码偏好。 |
 
 按当前所选视频轨识别 Profile 5、Profile 8、PQ 和 HLG，包括缺少业务层 HDR 标记的离线文件。Profile 5 需要杜比色彩重建，Profile 8 优先使用 RPU；如果解码器只能提供明确标为 BT.2020/PQ 或 BT.2020/HLG 的兼容基础层，仍可输出 HDR。原生输出协商失败或 Windows 关闭 HDR 时恢复原有纹理呈现，Profile 5 的 SDR 色彩映射继续生效。播放诊断中的 `nativeHdrSurface`、`targetTransfer` 和 `videoOutputMatrix` 分别反映呈现路径、输出传递函数和渲染输入矩阵。
+
+## Windows 自动切换系统 HDR（2026-12-13）
+
+Windows 在「设置 → 播放 → 视频编解码」提供「自动切换系统 HDR」。启用和关闭 Windows HDR 时，整块显示器都可能短暂黑屏。偏好保存在 `preferences.v1` 的 `windowsHdrSwitch` 字段，快照版本 77。新安装、旧版缺失或非法值、恢复默认均为关闭。设置保存成功后应用到正在播放的视频。
+
+| 模式 | 当前播放画面可请求开启系统 HDR 的范围 |
+| --- | --- |
+| 关闭 | 只读检测。用户已手动开启 HDR 时仍使用原生 HDR 输出。 |
+| 仅全屏 | 播放器进入全屏后，退出全屏时释放。窗口最大化和迷你播放器均按窗口处理。 |
+| 始终自动 | 包括普通播放页、独立播放窗、全屏、迷你播放器和精选当前画面。 |
+
+卡片悬停预览、后台预载和 SDR 媒体不请求切换。播放暂停时保留 HDR 画面。切换模式、关闭页面或换到 SDR 后，同一屏幕最后一个请求释放约 800 毫秒后恢复，给全屏交接和相邻 HDR 节目留出时间。应用正常退出时立即清理。用户原本开启的 HDR 保持开启。检测到手动关闭后，当前请求不会反复重开。强制结束进程、拔屏或驱动拒绝恢复时无法保证还原。
+
+[播放器](../../packages/bili_player/lib/src/media_kit_video_output.dart)按可见画面的所有者申请显示模式。[Windows 实现](../../windows/runner/hdr_display.cpp)从窗口所在屏幕查询活动显示路径，在工作线程上按设备路径合并请求。优先使用 Windows 11 的 HDR 专用接口，旧系统检查 Advanced Color 并排除强制宽色域。复制桌面等无法确定单一目标的配置跳过自动切换。只有 DXGI 确认 PQ 且 10 位交换链通过验证后才启用专用视频面，驱动拒绝、协商超时或输出创建失败时保留原有兼容路径。
+
+参考 [Kodi 的 Windows 显示配置](https://github.com/xbmc/xbmc/blob/d1c9a259827f557d09125be1ae1f6d0c8ca49902/xbmc/platform/win32/DisplayUtilsWin32.cpp#L87-L184)和 [MPC Video Renderer 的切换策略](https://github.com/Aleksoid1978/VideoRenderer/blob/6fe181b614c3a53e9b9ba910cf275b0d1598b10d/Source/DX11VideoProcessor.cpp#L1895-L2025)，按本应用的多窗口和播放生命周期独立实现。系统接口见 [QueryDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) 和 [DisplayConfigSetDeviceInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-displayconfigsetdeviceinfo)。
+
+### Windows 验证
+
+- `./tool/test-windows-hdr-display.ps1` 使用模拟显示器验证跨屏、全屏交接、用户手动修改、策略限制、设备重新枚举和驱动失败。此测试不会切换实际显示器。
+- `./tool/test-windows-dolby-vision.ps1 -CheckAutoHdr` 会实际开关 Windows HDR，可能短暂黑屏。需要支持 HDR 且起始状态为关闭的显示器，首次准备样本可加 `-PrepareSample`。不传 `-CheckAutoHdr` 时只验证原有输出路径。
+- Windows 11（26300）x64 Debug、单台 X41 实测通过。悬停预览源和关闭自动切换时均保持 SDR。播放中启用后，同一窗口内两个播放器都报告 `nativeHdrSurface=true`、`targetTransfer=pq` 和 `videoOutputMatrix=dolbyvision`。第一个换到 SDR 后系统保留 HDR，第二个换到 SDR 后系统恢复关闭。独立显示查询确认从 8 bpc 切到 10 bpc，再恢复 8 bpc。
+- 另用本地 HDR10、HLG、杜比视界 Profile 5 和 8.4 样本验证播放进度推进且输出为 PQ。模拟用户从外部关掉 HDR 后，当前播放回到 SDR 并保持关闭。手动重开后再移除视频画面，系统仍保持开启。全屏进退与三档设置由组件测试覆盖。未验证多台实体显示器、旧版 Windows、强制结束进程或实际峰值亮度。
 
 ## Android 杜比视界倍速与弹幕（2026-12-03）
 
