@@ -46,6 +46,12 @@ bool videoCardHoverPlaybackForPlatform(TargetPlatform platform) =>
 bool get defaultVideoCardHoverPlayback =>
     videoCardHoverPlaybackForPlatform(defaultTargetPlatform);
 
+bool fullTextTooltipsForPlatform(TargetPlatform platform) =>
+    platform != TargetPlatform.android && platform != TargetPlatform.iOS;
+
+bool get defaultFullTextTooltips =>
+    fullTextTooltipsForPlatform(defaultTargetPlatform);
+
 CardCoverRatio homeCardCoverRatioForPlatform(TargetPlatform platform) =>
     switch (platform) {
       TargetPlatform.android || TargetPlatform.iOS => CardCoverRatio.standard,

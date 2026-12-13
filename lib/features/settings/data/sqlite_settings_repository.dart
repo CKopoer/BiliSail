@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 77;
+  static const _snapshotVersion = 78;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -26,6 +26,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     this.androidDanmakuDefaults,
     this.defaultPlayerControlsMode = PlayerControlsMode.click,
     this.defaultVideoCardHoverPlayback = true,
+    this.defaultFullTextTooltips = true,
     this.defaultShortcuts = const ShortcutSettings.defaults(),
     CardCoverRatio defaultHomeCardCoverRatio = CardCoverRatio.widescreen,
   }) : _defaultResponsiveLayout = ResponsiveLayoutSettings(
@@ -41,6 +42,7 @@ class SqliteSettingsRepository implements SettingsRepository {
   final AndroidDanmakuDefaults? androidDanmakuDefaults;
   final PlayerControlsMode defaultPlayerControlsMode;
   final bool defaultVideoCardHoverPlayback;
+  final bool defaultFullTextTooltips;
   final ShortcutSettings defaultShortcuts;
   final ResponsiveLayoutSettings _defaultResponsiveLayout;
 
@@ -58,6 +60,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     androidDanmakuDefaults: androidDanmakuDefaults,
     playerControlsMode: defaultPlayerControlsMode,
     videoCardHoverPlayback: defaultVideoCardHoverPlayback,
+    fullTextTooltips: defaultFullTextTooltips,
   );
 
   @override
@@ -142,6 +145,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .firstOrNull ??
           NavigationBarMode.automatic,
       showFeaturedNavigation: boolean('showFeaturedNavigation', true),
+      fullTextTooltips: boolean('fullTextTooltips', defaultFullTextTooltips),
       sidebarCollapsed: boolean('sidebarCollapsed', false),
       predictiveBackEnabled: boolean('predictiveBackEnabled', true),
       responsiveLayout: _responsiveLayout(decoded['responsiveLayout']),
@@ -429,6 +433,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'recommendations': value.recommendations.toJson(),
         'navigationBarMode': value.navigationBarMode.name,
         'showFeaturedNavigation': value.showFeaturedNavigation,
+        'fullTextTooltips': value.fullTextTooltips,
         'sidebarStyle': value.sidebarStyle.name,
         'sidebarCollapsed': value.sidebarCollapsed,
         'responsiveLayout': {

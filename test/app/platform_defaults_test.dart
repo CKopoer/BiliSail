@@ -6,6 +6,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('only Android and iOS disable full text tooltips by default', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final platform in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(defaultFullTextTooltips, switch (platform) {
+        TargetPlatform.android || TargetPlatform.iOS => false,
+        _ => true,
+      });
+    }
+  });
+
   test('only Android and iOS default to App recommendations', () {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     for (final platform in TargetPlatform.values) {

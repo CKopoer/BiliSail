@@ -12,6 +12,7 @@ import '../core/input/shortcut_dispatcher.dart';
 import '../core/presentation/television_scope.dart';
 import 'android_interface_host.dart';
 import '../shared/ui/app_dialog.dart';
+import '../shared/ui/full_text_tooltip.dart';
 import '../shared/ui/responsive_layout_scope.dart';
 import '../core/platform/desktop_window_chrome.dart';
 import '../core/platform/detached_playback_window.dart';
@@ -641,7 +642,10 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     );
     return InterfaceScale(
       automaticFactor: widget.automaticInterfaceScale,
-      child: app,
+      child: FullTextTooltipScope(
+        enabled: settings.fullTextTooltips,
+        child: app,
+      ),
     );
   }
 }

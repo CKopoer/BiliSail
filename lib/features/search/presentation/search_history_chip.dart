@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/full_text_tooltip.dart';
 
 final class SearchHistoryChip extends StatefulWidget {
   const SearchHistoryChip({
@@ -71,7 +72,7 @@ final class _SearchHistoryChipState extends State<SearchHistoryChip> {
                       alpha: 0.5,
                     ),
                     borderRadius: radius,
-                    child: Tooltip(
+                    child: FullTextTooltip(
                       message: widget.query,
                       child: InkWell(
                         borderRadius: radius,

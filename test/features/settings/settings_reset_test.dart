@@ -104,6 +104,7 @@ void main() {
           platform,
         ),
         defaultHomeCardCoverRatio: homeCardCoverRatioForPlatform(platform),
+        defaultFullTextTooltips: fullTextTooltipsForPlatform(platform),
       );
       final expectedHomeRatio = switch (platform) {
         TargetPlatform.android || TargetPlatform.iOS => CardCoverRatio.standard,
@@ -167,6 +168,7 @@ void main() {
           ),
           autoCollapsePlaybackSidebar: true,
           videoCardHoverPlayback: !defaults.videoCardHoverPlayback,
+          fullTextTooltips: !defaults.fullTextTooltips,
           continuousPlayback: true,
           continuousRelatedPlayback: true,
           preferredQuality: 120,
@@ -261,6 +263,10 @@ void main() {
         expect(settings.danmakuFontFamily, 'HarmonyOS Sans');
         expect(settings.androidAudioOutput, defaultAndroidAudioOutput);
         expect(settings.playerControlsMode, defaults.playerControlsMode);
+        expect(
+          settings.fullTextTooltips,
+          fullTextTooltipsForPlatform(platform),
+        );
         expect(
           settings.videoCardHoverPlayback,
           defaults.videoCardHoverPlayback,

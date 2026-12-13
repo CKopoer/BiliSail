@@ -7,6 +7,7 @@ import 'bili_icons.dart';
 import 'app_cover_image.dart';
 import 'bili_badges.dart';
 import 'card_cover_badge.dart';
+import 'full_text_tooltip.dart';
 import 'highlighted_text.dart';
 import 'video_card_cover.dart';
 import 'video_card_interaction_scope.dart';
@@ -1091,7 +1092,7 @@ final class _AuthorMetadata extends StatelessWidget {
         ),
       ),
     );
-    Widget badge(String text) => Tooltip(
+    Widget badge(String text) => FullTextTooltip(
       message: text,
       child: DecoratedBox(
         decoration: BoxDecoration(

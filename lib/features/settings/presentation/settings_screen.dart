@@ -681,6 +681,12 @@ final class _SettingsCategoryPageState
                             '随窗口宽度模式按下方阈值展开。左上角可收放侧栏，移动端横屏时仅在侧栏已收起时显示展开按钮。',
                             style: TextStyle(fontSize: 12),
                           ),
+                          _toggle(
+                            '显示全文提示',
+                            s.fullTextTooltips,
+                            controller.setFullTextTooltips,
+                            '悬停或长按视频标题、搜索词等文字时，显示完整内容。',
+                          ),
                           for (final (group, label, description) in const [
                             (
                               CardCoverGroup.home,

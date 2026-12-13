@@ -5,6 +5,7 @@ import 'package:bilisail/features/search/application/search_discovery_controller
 import 'package:bilisail/features/search/domain/search_discovery_repository.dart';
 import 'package:bilisail/features/search/presentation/search_entry_header.dart';
 import 'package:bilisail/features/search/presentation/search_history_chip.dart';
+import 'package:bilisail/shared/ui/full_text_tooltip.dart';
 import 'package:bilisail/shared/ui/paged_scroll_viewport.dart';
 import 'package:bilisail/shared/ui/scroll_collapsing_header.dart';
 import 'package:flutter/gestures.dart';
@@ -15,6 +16,39 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('hiding full text keeps search history actions available', (
+    tester,
+  ) async {
+    const query = '很长的搜索历史记录，显示不下时会截断';
+    var searches = 0;
+    var deletions = 0;
+    final chip = SearchHistoryChip(
+      query: query,
+      onSearch: () => searches++,
+      onDelete: () => deletions++,
+    );
+    for (final enabled in [true, false]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FullTextTooltipScope(enabled: enabled, child: chip),
+          ),
+        ),
+      );
+      expect(
+        findMaterialTooltip(query),
+        enabled ? findsOneWidget : findsNothing,
+      );
+    }
+    await tester.tap(find.text(query));
+    await tester.longPress(find.text(query));
+    await tester.pumpAndSettle();
+    await tester.tap(findMaterialTooltip('删除历史记录：$query'));
+    await tester.pumpAndSettle();
+    expect(searches, 1);
+    expect(deletions, 1);
+  });
+
   final desktop = TargetPlatformVariant.only(TargetPlatform.windows);
   for (final width in [390.0, 700.0, 1200.0]) {
     testWidgets('opening search preserves page scroll at width $width', (

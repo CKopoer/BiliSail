@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'full_text_tooltip.dart';
 import 'text_measurement_cache.dart';
 
 final class HighlightedText extends StatelessWidget {
@@ -63,7 +64,9 @@ final class HighlightedText extends StatelessWidget {
   }
 
   Widget _withOverflowTooltip(BuildContext context, Text child) {
-    if (!showOverflowTooltip) return child;
+    if (!showOverflowTooltip || !FullTextTooltipScope.enabledOf(context)) {
+      return child;
+    }
     return _OverflowTooltip(
       text: text,
       maxLines: maxLines,

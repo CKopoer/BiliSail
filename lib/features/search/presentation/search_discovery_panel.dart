@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/search_discovery_controller.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../shared/ui/full_text_tooltip.dart';
 import 'search_history_chip.dart';
 
 final class SearchDiscoveryPanel extends StatelessWidget {
@@ -244,7 +245,7 @@ final class _SearchDiscoveryPanelState
                                         builder: (context) {
                                           final index = column * rows + row;
                                           final item = items[index];
-                                          return Tooltip(
+                                          return FullTextTooltip(
                                             message: item.label,
                                             child: InkWell(
                                               key: ValueKey(

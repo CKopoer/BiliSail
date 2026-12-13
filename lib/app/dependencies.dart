@@ -345,6 +345,7 @@ class AppDependencies {
             ),
       defaultPlayerControlsMode: defaultPlayerControlsMode,
       defaultVideoCardHoverPlayback: defaultVideoCardHoverPlayback,
+      defaultFullTextTooltips: defaultFullTextTooltips,
       defaultHomeCardCoverRatio: defaultHomeCardCoverRatio,
     );
     Future<MediaCdnPreference> cdnPreference() async =>

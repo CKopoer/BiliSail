@@ -5,6 +5,7 @@ import '../../../domain/user.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/full_text_tooltip.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../application/dynamic_authors_controller.dart';
@@ -468,7 +469,11 @@ final class _AuthorChoice extends StatelessWidget {
       return Semantics(
         selected: selected,
         child: Tooltip(
-          message: dropdown ? '筛选 UP 主 · $label' : label,
+          message: dropdown
+              ? '筛选 UP 主 · $label'
+              : FullTextTooltipScope.enabledOf(context)
+              ? label
+              : '',
           child: TextButton(
             autofocus: wide && selected,
             style:
@@ -512,7 +517,7 @@ final class _AuthorChoice extends StatelessWidget {
         selected: selected,
         button: true,
         label: label,
-        child: Tooltip(
+        child: FullTextTooltip(
           message: label,
           excludeFromSemantics: true,
           child: Material(

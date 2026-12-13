@@ -58,7 +58,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 77);
+          expect(saved['schemaVersion'], 78);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -353,7 +353,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 77);
+        expect(snapshot['schemaVersion'], 78);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -931,6 +931,32 @@ void main() {
     }
   });
   for (final platform in TargetPlatform.values) {
+    test('full text tooltips migrate and persist on $platform', () async {
+      final enabled = fullTextTooltipsForPlatform(platform);
+      SqliteSettingsRepository open() =>
+          SqliteSettingsRepository(database, defaultFullTextTooltips: enabled);
+      final store = open();
+      expect((await store.load()).fullTextTooltips, enabled);
+      for (final snapshot in [
+        '{"schemaVersion":77,"theme":"dark"}',
+        for (final invalid in ['null', '"true"', '1', '[]'])
+          '{"theme":"dark","fullTextTooltips":$invalid}',
+      ]) {
+        await database.writeSetting('preferences.v1', snapshot);
+        final loaded = await store.load();
+        expect(loaded.fullTextTooltips, enabled);
+        expect(loaded.theme, AppThemePreference.dark);
+      }
+      for (final choice in [!enabled, enabled]) {
+        await store.save(
+          (await store.load()).copyWith(fullTextTooltips: choice),
+        );
+        final reloaded = await open().load();
+        expect(reloaded.fullTextTooltips, choice);
+        expect(reloaded.theme, AppThemePreference.dark);
+      }
+    });
+
     test('hover playback migrates and persists choices on $platform', () async {
       final platformDefault = videoCardHoverPlaybackForPlatform(platform);
       repository = SqliteSettingsRepository(
@@ -1560,7 +1586,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 77);
+      expect(snapshot['schemaVersion'], 78);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1618,7 +1644,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 77,
+        'schemaVersion': 78,
         'font': 'douyinSans',
       });
 

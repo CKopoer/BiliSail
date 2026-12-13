@@ -116,6 +116,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(navigationBarMode: value));
   Future<void> setShowFeaturedNavigation(bool value) =>
       update((current) => current.copyWith(showFeaturedNavigation: value));
+  Future<void> setFullTextTooltips(bool value) =>
+      update((current) => current.copyWith(fullTextTooltips: value));
   Future<void> setSidebarStyle(SidebarStyle value) =>
       update((current) => current.copyWith(sidebarStyle: value));
   Future<void> setSidebarCollapsed(bool value) =>

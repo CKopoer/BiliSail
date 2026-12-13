@@ -1,3 +1,4 @@
+import 'package:bilisail/shared/ui/full_text_tooltip.dart';
 import 'package:bilisail/shared/ui/highlighted_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -104,6 +105,27 @@ void main() {
     await tester.pumpWidget(_app(tooltip: false));
     expect(measurements.count, 0);
     expect(find.byType(Tooltip), findsNothing);
+  });
+
+  testWidgets('the preference updates mounted titles and skips measurement', (
+    tester,
+  ) async {
+    final measurements = _Measurements();
+    addTearDown(measurements.dispose);
+    final app = _app(query: '标题', width: 80);
+    for (final enabled in [false, true, false]) {
+      measurements.count = 0;
+      await tester.pumpWidget(
+        FullTextTooltipScope(enabled: enabled, child: app),
+      );
+      expect(measurements.count, enabled ? 1 : 0);
+      expect(find.text(_title, findRichText: true), findsOneWidget);
+      if (enabled) {
+        expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, _title);
+      } else {
+        expect(find.byType(Tooltip), findsNothing);
+      }
+    }
   });
 }
 

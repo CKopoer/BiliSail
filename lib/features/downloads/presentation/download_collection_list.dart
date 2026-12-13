@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/episode_list.dart';
+import '../../../shared/ui/full_text_tooltip.dart';
 import '../domain/download_models.dart';
 
 class DownloadCollectionList extends StatefulWidget {
@@ -163,7 +164,7 @@ class _DownloadCollectionListState extends State<DownloadCollectionList> {
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: nested ? 24 : 0, right: 4),
       selected: current,
-      title: Tooltip(
+      title: FullTextTooltip(
         message: title,
         child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),

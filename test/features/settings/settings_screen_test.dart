@@ -319,6 +319,36 @@ void main() {
   }
 
   for (final failSave in [false, true]) {
+    testWidgets('full text tooltips save or roll back (failure: $failSave)', (
+      tester,
+    ) async {
+      final repository = _SettingsRepository()
+        ..settings = const AppSettings.defaults(fullTextTooltips: false)
+        ..failSave = failSave;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: MaterialApp(
+            builder: AppNoticeHost.builder,
+            home: const Scaffold(
+              body: SettingsScreen(category: SettingsCategory.appearance),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toggle = find.widgetWithText(SwitchListTile, '显示全文提示');
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(repository.settings.fullTextTooltips, !failSave);
+      expect(tester.widget<SwitchListTile>(toggle).value, !failSave);
+      expect(repository.settings.videoCardHoverPlayback, isTrue);
+      if (failSave) expect(find.text('设置保存失败，请重试'), findsOneWidget);
+    });
+
     testWidgets(
       'tab close options allow multiple selections and rollback: $failSave',
       (tester) async {
