@@ -12,6 +12,7 @@ import unittest
 
 SCRIPT = Path(__file__).with_name("linux-appimage.sh")
 PACKAGING = SCRIPT.parents[1] / "linux" / "packaging"
+VA_LIBRARIES = ("libva", "libva-drm", "libva-wayland", "libva-x11")
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Flatpak build commands")
@@ -30,7 +31,7 @@ class FlatpakPackagingTests(unittest.TestCase):
             other = "libvdpau1:amd64\t1\tlibvdpau\t1\n"
             (source / packages).write_text(other + "libva2:amd64\t2.20\tlibva\t2.20\n")
             for directory in ("usr/bin/lib", "usr/lib"):
-                for name in ("libva", "libva-drm", "libva-wayland", "libva-x11"):
+                for name in VA_LIBRARIES:
                     target = source / directory / f"{name}.so.2.2000.0"
                     target.write_bytes(b"Ubuntu")
                     (target.parent / f"{name}.so.2").symlink_to(target.name)
@@ -154,6 +155,14 @@ class AppImageOutputTests(unittest.TestCase):
         self.appdir = self.root / "AppDir"
         self.appdir.mkdir()
         self.tools = self.root / "output tools"
+        self.staged = self.tools / "AppDir"
+        shutil.copy(PACKAGING / "AppRun", self.appdir)
+        (self.appdir / "usr/bin/lib").mkdir(parents=True)
+        (self.appdir / "usr/lib").mkdir()
+        for name in VA_LIBRARIES:
+            target = self.appdir / "usr/lib" / f"{name}.so.2.2000.0"
+            target.write_text(name)
+            target.with_name(f"{name}.so.2").symlink_to(target.name)
         self.output = self.root / "result.AppImage"
         self.calls = self.root / "calls"
         self.image.write_text('''#!/usr/bin/env bash
@@ -182,7 +191,7 @@ chmod +x "$tools/"*
             ["bash", "-c", 'source "$1"; build_appimage_from_appdir "$2" "$3" "$4"',
              "appimage-test", str(SCRIPT), str(self.image), str(self.appdir), str(self.tools)],
             env=dict(os.environ, CALLS=str(self.calls), LDAI_OUTPUT=str(self.output),
-                     SCENARIO=scenario, EXPECTED_APPDIR=str(self.appdir)),
+                     SCENARIO=scenario, EXPECTED_APPDIR=str(self.staged)),
             capture_output=True, text=True, timeout=10,
         )
 
@@ -191,7 +200,52 @@ chmod +x "$tools/"*
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.output.read_text(), "packaged fixture\n")
         self.assertEqual(self.calls.read_text().splitlines(),
-                         ["--appimage-extract", f"--appdir {self.appdir}"])
+                         ["--appimage-extract", f"--appdir {self.staged}"])
+
+    def test_apprun_uses_host_vaapi_or_the_entire_fallback(self):
+        (self.appdir / "usr/bin/lib/libva.so").symlink_to("../../lib/libva.so.2")
+        (self.appdir / "usr/lib/libvala.so.0").write_text("unrelated")
+        result = self.run_output()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.appdir / "usr/lib/libva.so.2").is_file())
+        self.assertEqual([p.name for p in self.staged.glob("usr/lib/libva*.so*")], ["libvala.so.0"])
+        self.assertFalse(list(self.staged.glob("usr/bin/lib/libva*.so*")))
+        fallback = self.staged / "vaapi-fallback"
+        for name in VA_LIBRARIES:
+            self.assertEqual((fallback / f"{name}.so.2").read_text(), name)
+
+        program = self.staged / "usr/bin/bilisail"
+        program.write_text('#!/bin/sh\nprintf "%s\\n" "$LD_LIBRARY_PATH" "$@"\n')
+        program.chmod(0o755)
+        probe = self.root / "ldd"
+        probe.write_text(
+            '#!/bin/sh\n'
+            '[ "$1" = "$APPDIR/usr/bin/lib/libmpv.so.2" ] || exit 1\n'
+            'printf "%s\\n" "$TEST_DEPS"\nexit "$TEST_STATUS"\n'
+        )
+        probe.chmod(0o755)
+        base = f"{self.staged}/usr/bin/lib:{self.staged}/usr/lib:/custom"
+        cases = [(None, 0), (None, 1)] + [(lib, 0) for lib in VA_LIBRARIES]
+        for missing, status in cases:
+            with self.subTest(missing=missing, status=status):
+                resolution = "".join(
+                    f"{lib}.so.2 => " + ("not found" if lib == missing else f"/usr/lib64/{lib}.so.2") + "\n"
+                    for lib in VA_LIBRARIES
+                )
+                env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", LD_LIBRARY_PATH="/custom",
+                           TEST_DEPS=resolution, TEST_STATUS=str(status))
+                output = subprocess.check_output(
+                    ["bash", self.staged / "AppRun", "one argument"], text=True, env=env, timeout=10,
+                )
+                expected = f"{fallback}:{base}" if missing or status else base
+                self.assertEqual(output.splitlines(), [expected, "one argument"])
+
+    def test_incomplete_fallback_fails_packaging(self):
+        (self.appdir / "usr/lib/libva-wayland.so.2").unlink()
+        result = self.run_output()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("libva-wayland.so.2", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_extraction_failure_stops_before_packaging(self):
         result = self.run_output("extraction-failure")

@@ -87,13 +87,19 @@ bilisail
 
 登录持久化要求桌面具有已解锁的 `org.freedesktop.secrets` 服务，例如 GNOME Keyring 或兼容的 KWallet。DEB 将两者列为可选其一的推荐依赖。服务不可用或保存失败不能退回明文。Flatpak 与 AppImage／DEB 的数据目录可能不同，不自动迁移账号或下载文件。
 
-### Flatpak 的 VAAPI 硬解（2026-12-14）
+### Linux 的 VAAPI 硬解（2026-12-14）
 
 [#237](https://github.com/CKopoer/BiliSail/issues/237) 报告 `1.3.3+2` 在 Intel Iris Xe 上播放 H.264 和 HEVC 都回落到软解。linuxdeploy 将 Ubuntu 24.04 的 libva 2.20 收入 AppDir，[AppRun](../../linux/packaging/AppRun) 又优先搜索应用私有库。旧库无法使用 Freedesktop 25.08 的 iHD 驱动导出的 `__vaDriverInit_1_22`，只改驱动搜索路径仍无法初始化。
 
-[Flatpak 清单](../../linux/packaging/dev.bilisail.bilisail.json) 复制 AppDir 后，仅从 `/app` 副本移除 `libva`、`libva-drm`、`libva-wayland`、`libva-x11` 的共享库和符号链接，同步更新 `packages.tsv`，保留版权文本。AppImage 和 DEB 继续使用原 AppDir。[运行时校验](../../tool/linux-runtime-validation.sh) 要求 Flatpak 内每份 `libmpv.so.2` 的四个依赖全部解析到 `/usr/lib/` 下，防止新旧库混用。
+三个发行包都从同一份 AppDir 生成，原包的 `libva`、`libva-drm`、`libva-wayland`、`libva-x11` 逐字节相同。打包时按以下方式成套选择四个库，避免混用。
 
-在隔离目录安装原包，再用同一批二进制重新打包并覆盖安装。升级前后分别在 Freedesktop 25.08 Runtime 中加载两份 libmpv，进程映射显示四个库均从 `/app/usr/lib` 的 2.20 切换到 `/usr/lib/x86_64-linux-gnu` 的 2.22。Intel iHD 与 Mesa 26.2.7 radeonsi 驱动均可加载并导出 1.22 入口。验证环境没有 `/dev/dri`，仍需在 Intel 和 AMD 设备上不带临时预加载设置，用自动解码播放受支持的 H.264 和 HEVC，核对播放统计中的实际硬解和像素格式。
+- [Flatpak](../../linux/packaging/dev.bilisail.bilisail.json) 从 `/app` 副本移除这四个库和符号链接，使用 Freedesktop Runtime。
+- [DEB](../../tool/linux-deb.sh) 在运行 `dpkg-shlibdeps` 前移除私有副本，通过 [Depends](../../linux/packaging/debian/control) 安装系统的 `libva2`、`libva-drm2`、`libva-wayland2`、`libva-x11-2`。DEB 和 Flatpak 均更新 `packages.tsv` 并保留版权文本。[运行时校验](../../tool/linux-runtime-validation.sh) 会检查每份 `libmpv.so.2` 的四个库是否来自系统或 Runtime。
+- [AppImage](../../tool/linux-appimage.sh) 将四个库单独放在 `vaapi-fallback/`。[AppRun](../../linux/packaging/AppRun) 用 `ldd` 检查 libmpv，宿主缺少任一库或探测失败时才将整套备用库加入搜索路径。备用库可补齐启动依赖，但仍可能与较新的显卡驱动不兼容。此时应安装发行版配套的四个库再重启应用。
+
+使用 `1.3.3+2` 的二进制重打 AppImage 和 DEB，在 Debian 13 隔离环境中通过 AppRun 启动探针，分别加载两份 libmpv。宿主库齐全时，两种包都加载系统的 2.22。宿主缺少 `libva-wayland.so.2` 时，AppImage 的四个库均从备用目录加载。三种环境下分别用两份 libmpv 播放 H.264 和 HEVC 样片，12 次均正常解码到结尾。探针使用 `hwdec=auto` 和 `vo=null`，实测均为软件解码。
+
+在隔离目录安装原版 Flatpak，再用同一批二进制重新打包并覆盖安装。升级前后分别在 Freedesktop 25.08 Runtime 中加载两份 libmpv，进程映射显示四个库均从 `/app/usr/lib` 的 2.20 切换到 `/usr/lib/x86_64-linux-gnu` 的 2.22。Intel iHD 与 Mesa 26.2.7 radeonsi 驱动均可加载并导出 1.22 入口。验证环境没有 `/dev/dri`，仍需在 Intel 和 AMD 设备上不带临时预加载设置，用自动解码播放受支持的 H.264 和 HEVC，核对播放统计中的实际硬解和像素格式。
 
 ### Linux 自定义下载目录
 

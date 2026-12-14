@@ -19,6 +19,11 @@ entry="usr/share/applications/$desktop.desktop"
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$app"
 # Keep GTK hooks, WebKit helpers, Flutter assets and private libraries together.
 cp -a "$appdir"/{AppRun,apprun-hooks,usr} "$app/"
+# Resolve VA-API against the same distribution as the installed GPU drivers.
+# Strip private copies before dpkg-shlibdeps determines minimum versions.
+find "$app/usr" -regextype posix-extended ! -type d \
+  -regex '.*/libva(-drm|-wayland|-x11)?\.so(\.[0-9]+)*' -delete
+sed -i '/\tlibva\t/d' "$app/usr/share/doc/bilisail/dependencies/packages.tsv"
 ln -s ../../opt/bilisail/AppRun "$root/usr/bin/bilisail"
 install -Dm644 "$app/$entry" "$root/$entry"
 install -Dm644 "$app/$icon" "$root/$icon"

@@ -15,5 +15,13 @@ build_appimage_from_appdir() (
     echo 'The pinned linuxdeploy image is missing its AppImage output tools' >&2
     return 1
   }
-  "$plugin" --appdir "$appdir"
+  # Keep the Ubuntu VA-API stack out of libmpv's $ORIGIN and the default
+  # library path. Only AppImage needs an offline fallback for partial hosts.
+  local staged="$tools/AppDir" fallback="$tools/AppDir/vaapi-fallback"
+  cp -a "$appdir" "$staged" || return
+  mkdir "$fallback" || return
+  cp -L "$staged/usr/lib"/libva{,-drm,-wayland,-x11}.so.2 "$fallback/" || return
+  find "$staged/usr" -regextype posix-extended ! -type d \
+    -regex '.*/libva(-drm|-wayland|-x11)?\.so(\.[0-9]+)*' -delete || return
+  "$plugin" --appdir "$staged"
 )

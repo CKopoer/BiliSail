@@ -88,12 +88,19 @@ printf 'libc.so.6 => /usr/lib/libc.so.6\\n'
                 self.assertIn(str(mpv), result.stderr)
         self.assertNotEqual(self.check(mpv, message="libc.so.6 => /usr/lib/libc.so.6").returncode, 0)
 
-    def test_deb_allows_bundled_vaapi_libraries(self):
+    def test_deb_requires_system_vaapi_libraries(self):
         self.env.pop("FLATPAK_ID", None)
         mpv = self.library.with_name("libmpv.so.2")
         mpv.write_bytes(b"\x7fELFfixture")
-        result = self.check(mpv, message="libva.so.2 => /opt/bilisail/usr/lib/libva.so.2")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for prefix in ("/lib", "/usr/lib"):
+            system = "".join(f"\t{lib}.so.2 => {prefix}/x86_64-linux-gnu/{lib}.so.2\n"
+                             for lib in VA_LIBRARIES)
+            result = self.check(mpv, message=system)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            mixed = system.replace(f"{prefix}/x86_64-linux-gnu/libva-drm", "/opt/bilisail/usr/lib/libva-drm")
+            result = self.check(mpv, message=mixed)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("libva-drm.so.2", result.stderr)
 
     def test_missing_webkit_helper_fails(self):
         self.helpers[0].unlink()

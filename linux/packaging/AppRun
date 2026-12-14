@@ -26,4 +26,16 @@ for hook in "$APPDIR"/apprun-hooks/*.sh; do
 done
 export GDK_BACKEND="$display_backends"
 cd "$APPDIR"
+# Only AppImage carries this fallback. Probe libmpv with the actual launch
+# paths so a missing display backend never mixes two versions of libva.
+fallback="$APPDIR/vaapi-fallback"
+if [[ -d "$fallback" ]]; then
+  dependencies="$(LC_ALL=C ldd "$APPDIR/usr/bin/lib/libmpv.so.2" 2>/dev/null)" || dependencies=""
+  for lib in libva libva-drm libva-wayland libva-x11; do
+    if [[ $dependencies != *"$lib.so.2 => /"* ]]; then
+      export LD_LIBRARY_PATH="$fallback:$LD_LIBRARY_PATH"
+      break
+    fi
+  done
+fi
 exec "$APPDIR/usr/bin/bilisail" "$@"

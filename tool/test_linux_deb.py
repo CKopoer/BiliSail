@@ -43,6 +43,11 @@ class DebPackageTests(unittest.TestCase):
         shutil.copy("/usr/bin/true", webkit / "injected-bundle/libwebkit2gtkinjectedbundle.so")
         # Ubuntu's ls needs libselinux. Its bundled copy still needs host PCRE.
         shutil.copy("/usr/lib/x86_64-linux-gnu/libselinux.so.1", self.app / "usr/lib")
+        self.packages = Path("usr/share/doc/bilisail/dependencies/packages.tsv")
+        (self.app / self.packages).parent.mkdir(parents=True)
+        (self.app / self.packages).write_text(
+            "libva2:amd64\t2.20\tlibva\t2.20\nlibselinux1:amd64\t3\tlibselinux\t3\n"
+        )
 
     def build(self):
         return subprocess.run(
@@ -69,6 +74,25 @@ class DebPackageTests(unittest.TestCase):
         env = subprocess.check_output([launcher], text=True).splitlines()
         self.assertIn(f"TEST_GTK={dest}/opt/bilisail/usr/share", env)
         self.assertTrue(self.helper.is_file())
+
+    def test_deb_strips_private_vaapi_and_depends_on_the_host(self):
+        for directory in ("usr/bin/lib", "usr/lib"):
+            for name in ("libva", "libva-drm", "libva-wayland", "libva-x11"):
+                lib = self.app / directory / f"{name}.so.2.2000.0"
+                lib.write_text("bundled")
+                lib.with_name(f"{name}.so.2").symlink_to(lib.name)
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        depends = subprocess.check_output(["dpkg-deb", "-f", self.deb, "Depends"], text=True)
+        for package in ("libva2", "libva-drm2", "libva-wayland2", "libva-x11-2"):
+            self.assertIn(package, depends)
+        dest = self.root / "installed"
+        subprocess.run(["dpkg-deb", "-x", self.deb, dest], check=True)
+        self.assertFalse(list(dest.rglob("libva*.so*")))
+        self.assertEqual((dest / "opt/bilisail" / self.packages).read_text(),
+                         "libselinux1:amd64\t3\tlibselinux\t3\n")
+        self.assertTrue((self.app / "usr/lib/libva.so.2").is_file())
+        self.assertIn("libva2:amd64", (self.app / self.packages).read_text())
 
     def test_missing_helper_fails_before_publishing(self):
         self.helper.unlink()
