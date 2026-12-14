@@ -8,6 +8,7 @@ import unittest
 
 
 SCRIPT = Path(__file__).with_name("linux-runtime-validation.sh")
+VA_LIBRARIES = ("libva", "libva-drm", "libva-wayland", "libva-x11")
 
 
 class RuntimeValidationTests(unittest.TestCase):
@@ -68,6 +69,31 @@ printf 'libc.so.6 => /usr/lib/libc.so.6\\n'
         self.assertIn("ldd exit 1", result.stderr)
         self.assertIn("loader diagnostic", result.stderr)
         self.assertNotIn("checks passed", result.stdout)
+
+    def test_flatpak_requires_all_mpv_vaapi_dependencies_from_runtime(self):
+        self.env["FLATPAK_ID"] = "dev.bilisail.bilisail"
+        mpv = self.library.with_name("libmpv.so.2")
+        mpv.write_bytes(b"\x7fELFfixture")
+        runtime = "".join(f"\t{lib}.so.2 => /usr/lib/x86_64-linux-gnu/{lib}.so.2 (0x123)\n"
+                          for lib in VA_LIBRARIES)
+        result = self.check(mpv, message=runtime)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for lib in VA_LIBRARIES:
+            with self.subTest(library=lib):
+                mixed = runtime.replace(f"/usr/lib/x86_64-linux-gnu/{lib}.so.2",
+                                        f"/app/usr/lib/{lib}.so.2")
+                result = self.check(mpv, message=mixed)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{lib}.so.2", result.stderr)
+                self.assertIn(str(mpv), result.stderr)
+        self.assertNotEqual(self.check(mpv, message="libc.so.6 => /usr/lib/libc.so.6").returncode, 0)
+
+    def test_deb_allows_bundled_vaapi_libraries(self):
+        self.env.pop("FLATPAK_ID", None)
+        mpv = self.library.with_name("libmpv.so.2")
+        mpv.write_bytes(b"\x7fELFfixture")
+        result = self.check(mpv, message="libva.so.2 => /opt/bilisail/usr/lib/libva.so.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_missing_webkit_helper_fails(self):
         self.helpers[0].unlink()

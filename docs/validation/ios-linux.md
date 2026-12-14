@@ -87,6 +87,14 @@ bilisail
 
 登录持久化要求桌面具有已解锁的 `org.freedesktop.secrets` 服务，例如 GNOME Keyring 或兼容的 KWallet。DEB 将两者列为可选其一的推荐依赖。服务不可用或保存失败不能退回明文。Flatpak 与 AppImage／DEB 的数据目录可能不同，不自动迁移账号或下载文件。
 
+### Flatpak 的 VAAPI 硬解（2026-12-14）
+
+[#237](https://github.com/CKopoer/BiliSail/issues/237) 报告 `1.3.3+2` 在 Intel Iris Xe 上播放 H.264 和 HEVC 都回落到软解。linuxdeploy 将 Ubuntu 24.04 的 libva 2.20 收入 AppDir，[AppRun](../../linux/packaging/AppRun) 又优先搜索应用私有库。旧库无法使用 Freedesktop 25.08 的 iHD 驱动导出的 `__vaDriverInit_1_22`，只改驱动搜索路径仍无法初始化。
+
+[Flatpak 清单](../../linux/packaging/dev.bilisail.bilisail.json) 复制 AppDir 后，仅从 `/app` 副本移除 `libva`、`libva-drm`、`libva-wayland`、`libva-x11` 的共享库和符号链接，同步更新 `packages.tsv`，保留版权文本。AppImage 和 DEB 继续使用原 AppDir。[运行时校验](../../tool/linux-runtime-validation.sh) 要求 Flatpak 内每份 `libmpv.so.2` 的四个依赖全部解析到 `/usr/lib/` 下，防止新旧库混用。
+
+在隔离目录安装原包，再用同一批二进制重新打包并覆盖安装。升级前后分别在 Freedesktop 25.08 Runtime 中加载两份 libmpv，进程映射显示四个库均从 `/app/usr/lib` 的 2.20 切换到 `/usr/lib/x86_64-linux-gnu` 的 2.22。Intel iHD 与 Mesa 26.2.7 radeonsi 驱动均可加载并导出 1.22 入口。验证环境没有 `/dev/dri`，仍需在 Intel 和 AMD 设备上不带临时预加载设置，用自动解码播放受支持的 H.264 和 HEVC，核对播放统计中的实际硬解和像素格式。
+
 ### Linux 自定义下载目录
 
 「下载 → 下载设置」可用系统文件夹选择器更改后续任务的存储根目录。AppImage 和 DEB 还可以填写绝对路径。Flatpak 内手填的宿主路径可能指向临时文件系统，退出后文件会消失，因此只提供系统选择和恢复默认。[文件访问适配器](../../lib/core/platform/file_access_service.dart)通过现有 `file_selector_linux` 的 `GtkFileChooserNative` 请求[桌面授权](https://docs.flatpak.org/en/latest/portals.html)，无需在清单中开放用户主目录。

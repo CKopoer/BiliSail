@@ -14,6 +14,42 @@ SCRIPT = Path(__file__).with_name("linux-appimage.sh")
 PACKAGING = SCRIPT.parents[1] / "linux" / "packaging"
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Flatpak build commands")
+class FlatpakPackagingTests(unittest.TestCase):
+    def test_only_flatpak_drops_the_bundled_vaapi_libraries(self):
+        manifest = json.loads((PACKAGING / "dev.bilisail.bilisail.json").read_text())
+        with tempfile.TemporaryDirectory(prefix="bilisail flatpak ") as temp:
+            source = Path(temp) / "AppDir"
+            app = Path(temp) / "app"
+            app.mkdir()
+            for directory in ("usr/share/applications", "usr/share/icons", "usr/bin/lib", "usr/lib"):
+                (source / directory).mkdir(parents=True)
+            shutil.copy(PACKAGING / "flatpak-launcher", source)
+            packages = Path("usr/share/doc/bilisail/dependencies/packages.tsv")
+            (source / packages).parent.mkdir(parents=True)
+            other = "libvdpau1:amd64\t1\tlibvdpau\t1\n"
+            (source / packages).write_text(other + "libva2:amd64\t2.20\tlibva\t2.20\n")
+            for directory in ("usr/bin/lib", "usr/lib"):
+                for name in ("libva", "libva-drm", "libva-wayland", "libva-x11"):
+                    target = source / directory / f"{name}.so.2.2000.0"
+                    target.write_bytes(b"Ubuntu")
+                    (target.parent / f"{name}.so.2").symlink_to(target.name)
+                    (target.parent / f"{name}.so").symlink_to(f"{name}.so.2")
+            retained = ["libmpv.so.2", "libvala.so.0", "libvdpau.so.1"]
+            for name in retained:
+                (source / "usr/lib" / name).write_bytes(b"keep")
+
+            original = set(source.rglob("*.so*"))
+            commands = manifest["modules"][0]["build-commands"]
+            script = "\n".join(commands).replace("/app/", '"$TEST_APP"/')
+            subprocess.run(["sh", "-ec", script], cwd=source, check=True, timeout=10,
+                           env=dict(os.environ, TEST_APP=str(app)))
+            self.assertEqual(set(source.rglob("*.so*")), original)
+            self.assertEqual(sorted(p.name for p in app.rglob("*.so*")), retained)
+            self.assertEqual((app / packages).read_text(), other)
+            self.assertIn("libva2:amd64", (source / packages).read_text())
+
+
 class DisplayBackendTests(unittest.TestCase):
     def test_flatpak_exposes_wayland_with_x11_fallback(self):
         manifest = json.loads((PACKAGING / "dev.bilisail.bilisail.json").read_text())
