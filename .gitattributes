@@ -9,3 +9,5 @@ android/native/mpv/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof,-s
 android/native/mpv/Dockerfile text eol=lf
 linux/native/mpv/* text eol=lf
 linux/native/mpv/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+ios/native/mpv/* text eol=lf
+ios/native/mpv/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

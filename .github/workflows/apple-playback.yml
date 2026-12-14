@@ -10,6 +10,8 @@ on:
     paths:
       - '.github/workflows/apple-playback.yml'
       - 'apple/**'
+      - 'ios/native/mpv/**'
+      - 'tool/prepare_ios_mpv.py'
       - 'tool/validation/apple_*'
       - 'tool/native_tests/apple_joc_continuity.m'
       - 'tool/native_tests/macos_coreaudio_*.c'
@@ -37,6 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          brew install meson ninja pkg-config
           bash packages/bili_mux/tool/build.sh ios-arm64
           flutter pub get --enforce-lockfile
           flutter build ios --release --no-codesign
@@ -74,6 +77,7 @@ jobs:
       - name: Prepare application dependencies
         run: |
           if [[ -n "$APPLE_SIMULATOR" ]]; then
+            brew install meson ninja pkg-config
             bash packages/bili_mux/tool/build.sh ios-simulator-arm64
           else
             pwsh -NoProfile -File tool/build-download-mux.ps1 -Target macos-arm64
@@ -91,6 +95,9 @@ jobs:
           mkdir -p build/candidate/framework
           platform=${PLATFORM%%-*}
           tar -xf "build/candidate/bilisail-edr-$platform.tar.gz" -C build/candidate/framework
+          if [[ "$platform" == ios ]]; then
+            echo 'BILISAIL_MPV_CANDIDATE = YES' >> ios/Flutter/Debug.xcconfig
+          fi
           cat >> pubspec.yaml <<'YAML'
           hooks:
             user_defines:

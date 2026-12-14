@@ -2,6 +2,11 @@ BiliSail Apple media dependency notices
 
 macOS / iOS: https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-videotoolbox-dovi-2026-12-03
 
+The iOS framework is rebuilt with a shared AudioUnit and JOC session (LGPL-2.1-or-later).
+See ios/native/mpv/ and tool/prepare_ios_mpv.py in the matching BiliSail release source:
+https://github.com/CKopoer/BiliSail
+Base recipe: https://github.com/CKopoer/libmpv-darwin-build/tree/2c868b307e361711f705843dd27e842a275a4f11/bilisail
+
 SOURCES.md
 
 # Corresponding source and third-party notices

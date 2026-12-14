@@ -1,0 +1,152 @@
+diff --git a/audio/out/ao_apple_joc.m b/audio/out/ao_apple_joc.m
+index a7c9594..f57259b 100644
+--- a/audio/out/ao_apple_joc.m
++++ b/audio/out/ao_apple_joc.m
+@@ -14,6 +14,7 @@
+ #include "common/msg.h"
+ #include "osdep/timer.h"
+ #include "joc_dependent.h"
++#include "ios_audio_session.h"
+ 
+ // Notifications may arrive during enqueue or destruction on an AVFoundation
+ // thread. Only the AO, under mpv's push-buffer lock, touches the sample queue.
+@@ -29,6 +30,7 @@
+ @end
+ 
+ struct priv {
++    bool session_held;
+     bool started;
+     int64_t last_clock;
+     int64_t last_progress_ns;
+@@ -363,6 +365,9 @@ static void uninit(struct ao *ao)
+     [p->pending release];
+     [p->sync release];
+     [p->renderer release];
++#if TARGET_OS_IPHONE
++    mp_ios_session_release(&p->session_held);
++#endif
+ }
+ 
+ static int init(struct ao *ao)
+@@ -371,8 +376,7 @@ static int init(struct ao *ao)
+     struct priv *p = ao->priv;
+ #if TARGET_OS_IPHONE
+     AVAudioSession *session = AVAudioSession.sharedInstance;
+-    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback
+-            options:0 error:nil] || ![session setActive:YES error:nil]) return -1;
++    if (!mp_ios_session_acquire(&p->session_held, ao)) return -1;
+ #endif
+     p->renderer = [[AVSampleBufferAudioRenderer alloc] init];
+     p->sync = [[AVSampleBufferRenderSynchronizer alloc] init];
+diff --git a/audio/out/ao_audiounit.m b/audio/out/ao_audiounit.m
+index 944a1ba..4812d47 100644
+--- a/audio/out/ao_audiounit.m
++++ b/audio/out/ao_audiounit.m
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "ao.h"
++#include "ios_audio_session.h"
+ #include "internal.h"
+ #include "audio/format.h"
+ #include "osdep/timer.h"
+@@ -32,6 +33,7 @@
+ 
+ struct priv {
+     AudioUnit audio_unit;
++    bool session_held;
+     double device_latency;
+ };
+ 
+@@ -105,6 +107,34 @@ static OSStatus render_cb_lpcm(void *ctx, AudioUnitRenderActionFlags *aflags,
+     return noErr;
+ }
+ 
++bool mp_ios_session_activate(struct ao *ao)
++{
++    AVAudioSession *session = AVAudioSession.sharedInstance;
++    bool joc = ao->format == AF_FORMAT_APPLE_JOC;
++    AVAudioSessionCategoryOptions options = 0;
++    if (!joc && !(ao->init_flags & AO_INIT_EXCLUSIVE))
++        options = AVAudioSessionCategoryOptionMixWithOthers;
++
++    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback
++                      options:options error:nil] || ![session setActive:YES error:nil]) {
++        MP_ERR(ao, "Unable to activate the iOS playback session.\n");
++        return false;
++    }
++    if (!joc) {
++        NSInteger channels = MIN(session.maximumOutputNumberOfChannels, ao->channels.num);
++        [session setPreferredOutputNumberOfChannels:channels error:nil];
++    }
++    return true;
++}
++
++void mp_ios_session_deactivate(void)
++{
++    [AVAudioSession.sharedInstance
++        setActive:NO
++        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
++        error:nil];
++}
++
+ static bool init_audiounit(struct ao *ao)
+ {
+     AudioStreamBasicDescription asbd;
+@@ -112,20 +142,8 @@ static bool init_audiounit(struct ao *ao)
+     uint32_t size;
+     struct priv *p = ao->priv;
+     AVAudioSession *instance = AVAudioSession.sharedInstance;
+-    NSInteger maxChannels = instance.maximumOutputNumberOfChannels;
+-    NSInteger prefChannels = MIN(maxChannels, ao->channels.num);
+-
+-    MP_VERBOSE(ao, "max channels: %ld, requested: %d\n", maxChannels, (int)ao->channels.num);
+-
+-    AVAudioSessionCategoryOptions options = 0;
+-    if (!(ao->init_flags & AO_INIT_EXCLUSIVE)) {
+-        options |= AVAudioSessionCategoryOptionMixWithOthers;
+-    }
+-
+-    [instance setCategory:AVAudioSessionCategoryPlayback withOptions:options error:nil];
+-    [instance setMode:AVAudioSessionModeMoviePlayback error:nil];
+-    [instance setActive:YES error:nil];
+-    [instance setPreferredOutputNumberOfChannels:prefChannels error:nil];
++    if (!mp_ios_session_acquire(&p->session_held, ao))
++        return false;
+ 
+     AudioComponentDescription desc = (AudioComponentDescription) {
+         .componentType         = kAudioUnitType_Output,
+@@ -184,6 +202,7 @@ coreaudio_error_audiounit:
+ coreaudio_error_component:
+     AudioComponentInstanceDispose(p->audio_unit);
+ coreaudio_error:
++    mp_ios_session_release(&p->session_held);
+     return false;
+ }
+ 
+@@ -211,11 +230,7 @@ static void uninit(struct ao *ao)
+     AudioOutputUnitStop(p->audio_unit);
+     AudioUnitUninitialize(p->audio_unit);
+     AudioComponentInstanceDispose(p->audio_unit);
+-
+-    [AVAudioSession.sharedInstance
+-        setActive:NO
+-        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+-        error:nil];
++    mp_ios_session_release(&p->session_held);
+ }
+ 
+ static int init(struct ao *ao)
+diff --git a/meson.build b/meson.build
+index fb10be5..d2907bd 100644
+--- a/meson.build
++++ b/meson.build
+@@ -812,7 +812,7 @@ audiounit = {
+ features += {'audiounit': audiounit['deps'].found() and audiounit['symbol']}
+ if features['audiounit']
+     dependencies += audiounit['deps']
+-    sources += files('audio/out/ao_audiounit.m')
++    sources += files('audio/out/ao_audiounit.m', 'audio/out/ios_audio_session.c')
+ endif
+ 
+ avfoundation = dependency('appleframeworks', modules: ['CoreMedia', 'AVFoundation'],

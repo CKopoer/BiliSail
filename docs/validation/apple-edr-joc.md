@@ -94,6 +94,18 @@ macOS arm64 的应用 Release 使用新发布的依赖也通过了这组切换�
 
 iPhone 模拟器已用应用内播放器打开分轨的 48 kHz 立体声 AAC，实际输出为 `audiounit / floatp`，并通过暂停与恢复。设备构建已生成未签名 IPA。模拟器未覆盖蓝牙、USB 或 HDMI 实物切换。[模拟器播放回归](https://github.com/CKopoer/BiliSail/actions/runs/46229436550/job/141241731630) · [iOS 安装包](https://github.com/CKopoer/BiliSail/actions/runs/46229740381/job/141243326206)
 
+### iOS 多播放器共用音频会话（[反馈 #236](https://github.com/CKopoer/BiliSail/issues/236)）
+
+精选从 A 切到 B 再切到 C 时，A 的音频输出可能在 C 已经起播后才销毁。旧版 AudioUnit 在每次销毁时都对进程共享的 `AVAudioSession` 调用 `setActive:NO`。这会影响仍在播放的输出。日志未直接记录系统会话的状态变化，原设备还需复测。
+
+[iOS 补丁](../../ios/native/mpv/shared-session.patch)让 PCM AudioUnit 和压缩 JOC 输出共用[同一份计数](../../ios/native/mpv/ios_audio_session.c)。首个输出配置并激活会话，暂停、静音的已打开输出仍持有会话。初始化失败退回本次占用，最后一个输出释放时才由驱动停用会话。互斥锁只覆盖申请和释放，音频回调不加锁。应用层播放焦点、中断处理、精选预加载、上一个引擎保留和播放信息缓存策略均沿用原实现。
+
+iOS 构建机先用 `brew install meson ninja pkg-config` 准备工具。Xcode 嵌入框架前调用[构建脚本](../../tool/prepare_ios_mpv.py)，首次需要联网获取固定源码和静态依赖。脚本按 Flutter 实际架构生成真机或模拟器库，复用 `build/ios-mpv` 下的缓存，仅替换本次构建中的 `Mpv.framework` 二进制。应用构建与 [Darwin 原生库工作流](../../.github/workflows/apple-native.yml) 使用相同补丁。手动指定原生候选包时，模拟器直接验证该包。
+
+- 在 Linux 或 macOS 运行 `python3 -m unittest discover -s tool -p 'test_ios_audio_session.py'`。Linux 已验证三路输出、重复释放、失败回滚和并发交接，系统会话调用以测试替身代替。
+- [Apple 播放回归](../../tool/validation/apple_joc_playback.dart)使用同一个焦点持有者和三个真实的 AudioUnit。A、B 暂停后让 C 播放，释放 A，检查 C 在两秒内至少推进 1.2 秒。纯音频素材可以排除视频时钟的影响。
+- 本次 Linux 环境未运行 Xcode 构建、模拟器和真机。真机需在精选连续上下滑动、回滑并停留，确认音画持续推进、没有叠音，再检查暂停恢复、退出后其他应用音频恢复，以及普通音频与 JOC 的交接。
+
 ## 构建与验证
 
 | 环境 | 实际观测 |

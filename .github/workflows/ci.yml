@@ -303,6 +303,10 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           xcrun --sdk iphoneos --show-sdk-version
           pod --version
+      - name: Install iOS libmpv build tools
+        if: matrix.target == 'ios-arm64'
+        shell: bash
+        run: brew install meson ninja pkg-config
       - uses: ./.github/actions/restore-flutter
         id: flutter
         with:
@@ -424,12 +428,14 @@ jobs:
           MSIX_CERTIFICATE_BASE64: ${{ startsWith(matrix.target, 'windows-') && github.event_name != 'pull_request' && secrets.MSIX_CERTIFICATE_BASE64 || '' }}
           MSIX_CERTIFICATE_PASSWORD: ${{ startsWith(matrix.target, 'windows-') && github.event_name != 'pull_request' && secrets.MSIX_CERTIFICATE_PASSWORD || '' }}
         run: ./tool/build-release.ps1 -Target $env:BUILD_TARGET -Version $env:BUILD_VERSION -AndroidPreviewSigning:($env:ANDROID_PREVIEW_SIGNING -eq 'true')
-      - name: Verify iOS SDK and minimum version in IPA
+      - name: Verify iOS SDK, minimum version and shared audio session in IPA
         if: matrix.target == 'ios-arm64'
         shell: bash
         run: |
           plist="$RUNNER_TEMP/Runner-Info.plist"
           unzip -p artifacts/ios-arm64/release/*-unsigned.ipa Payload/Runner.app/Info.plist > "$plist"
+          unzip -p artifacts/ios-arm64/release/*-unsigned.ipa Payload/Runner.app/Frameworks/Mpv.framework/Mpv > "$RUNNER_TEMP/Mpv"
+          LC_ALL=C grep -aqF 'Unable to activate the iOS playback session.' "$RUNNER_TEMP/Mpv"
           sdk=$(plutil -extract DTSDKName raw -o - "$plist")
           minimum=$(plutil -extract MinimumOSVersion raw -o - "$plist")
           echo "Packaged Runner uses $sdk with deployment target $minimum"

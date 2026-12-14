@@ -64,6 +64,13 @@ Future<void> verifyAppleJoc(MediaKitEngine engine, Uri base) async {
           .pipe(File('${directory.path}/$name').openWrite())
           .timeout(const Duration(seconds: 20));
     }
+    if (Platform.isIOS && focus != null) {
+      if (!await focus.request(focusListener)) {
+        throw StateError('iOS denied audio focus for the multi-player probe');
+      }
+      await _verifyConcurrentAudioUnits(local('stereo48.m4a'));
+      await focus.release(focusListener);
+    }
     for (final (label, source, joc) in <(String, ResolvedMediaSource, bool)>[
       (
         'online DASH',
@@ -170,5 +177,48 @@ Future<void> verifyAppleJoc(MediaKitEngine engine, Uri base) async {
     await focus?.release(focusListener);
     http.close(force: true);
     await directory.delete(recursive: true);
+  }
+}
+
+/// Keep the same focus owner throughout A → B → C. Use an audio-only clock
+/// so video timestamps cannot mask a stopped RemoteIO callback.
+Future<void> _verifyConcurrentAudioUnits(MediaTrack audio) async {
+  final players = <MediaKitEngine>[];
+  final source = ProgressiveSource(audio, isAudioOnly: true);
+  try {
+    for (var i = 0; i < 3; i++) {
+      final player = MediaKitEngine();
+      players.add(player);
+      await player.open(source, const OpenOptions(preload: true, volume: 0));
+      await player.play();
+      for (
+        var j = 0;
+        j < 60 && player.currentSnapshot.position.inMilliseconds < 300;
+        j++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      if ((await player.inspectPlaybackInformation())?.audioOutput !=
+              'audiounit' ||
+          player.currentSnapshot.position.inMilliseconds < 300) {
+        throw StateError('AudioUnit $i did not start');
+      }
+      if (i < 2) await player.pause();
+    }
+
+    final current = players.last;
+    await current.setVolume(28);
+    await players.removeAt(0).dispose();
+    final start = current.currentSnapshot.position;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final elapsed = current.currentSnapshot.position - start;
+    if (elapsed < const Duration(milliseconds: 1200) ||
+        (await current.inspectPlaybackInformation())?.audioOutput !=
+            'audiounit') {
+      throw StateError('AudioUnit stopped after disposing A ($elapsed)');
+    }
+    stdout.writeln('APPLE_AUDIO_SESSION_PASSED afterDisposal=$elapsed');
+  } finally {
+    await Future.wait(players.map((player) => player.dispose()));
   }
 }
