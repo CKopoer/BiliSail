@@ -33,3 +33,11 @@
 | 文档与差异 | 新索引相对链接有效，`git diff --check` 通过 |
 
 检查日志位于本机忽略目录 `build/chat-settings-full-check.log` 和 `build/chat-settings-message-tests.log`。测试均使用虚构消息和账号，没有读取真实私信或执行真实账号置顶、免打扰、拉黑、举报等写操作。没有构建或进行 Android／Windows／macOS 实机验收；DTD 未发现运行中的调试实例，未执行热重载。
+
+## 2026-12-15 会话管理成功提示
+
+在“我的消息”的私信列表中置顶或取消置顶会话后，`MessagesState.writeMessage` 会保留成功文案。列表顶部持续显示这段文字，挤占会话空间。聊天设置和会话正文也会读取同一字段。
+
+置顶、取消置顶、切换免打扰和移除会话成功时，消息页现在通过 [AppNoticeHost](../../lib/shared/ui/app_notice.dart) 显示一次提示，1.5 秒后自动消失。会话排序和开关状态继续保留，失败时仍在原位置显示错误或刷新核对提示。
+
+Flutter 3.50.2 离线测试覆盖[列表菜单](../../test/features/messages/messages_redesign_test.dart)和[聊天设置](../../test/features/messages/message_center_ui_test.dart)。修复前，390 像素宽的列表首行下移了 36 个逻辑像素，390 和 1440 像素宽的聊天设置用例在 1.5 秒后仍能找到成功文案。修复后消息模块与共享提示组件共 206 项测试通过。未使用真实账号写入或做实机验收。

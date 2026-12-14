@@ -445,6 +445,10 @@ void main() {
       for (final value in [true, false]) {
         await tester.tap(find.widgetWithText(SwitchListTile, '置顶会话'));
         await tester.pumpAndSettle();
+        final notice = find.text(value ? '已置顶会话' : '已取消置顶');
+        expect(notice, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1500));
+        expect(notice, findsNothing);
         expect(messages.pinnedValue, value);
         expect(
           container.read(messagesControllerProvider).selected?.pinned,
@@ -525,6 +529,7 @@ void main() {
     await tester.tap(find.widgetWithText(SwitchListTile, '置顶会话'));
     await tester.pumpAndSettle();
     expect(messages.pins, 1);
+    expect(find.text('已置顶会话'), findsNothing);
     expect(
       container.read(messagesControllerProvider).selected?.pinned,
       isFalse,

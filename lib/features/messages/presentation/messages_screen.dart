@@ -7,6 +7,7 @@ import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/television_text_field.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/user.dart';
+import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/page_tab_style.dart';
 import '../../../shared/ui/page_toolbar.dart';
@@ -167,7 +168,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     }
     // Read effects still observe every transition, including visibility changes,
     // while navigation only rebuilds when the selected page actually changes.
-    ref.listen(messagesControllerProvider, (_, state) => _scheduleRead(state));
+    ref.listen(messagesControllerProvider, (_, state) {
+      _scheduleRead(state);
+      final notice = state.managementNotice;
+      if (notice != null && WorkspaceActivity.isActive(context)) {
+        showAppNotice(context, notice);
+      }
+    });
     _scheduleRead(ref.read(messagesControllerProvider));
     final (section, selectedId) = ref.watch(
       messagesControllerProvider.select(

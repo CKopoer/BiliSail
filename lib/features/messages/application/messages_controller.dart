@@ -69,6 +69,7 @@ final class MessagesState {
     this.sending = false,
     this.markingRead = false,
     this.writeMessage,
+    this.managementNotice,
     this.managingIds = const {},
     this.supportsManagement = false,
     this.supportsRichComposition = false,
@@ -82,6 +83,7 @@ final class MessagesState {
   final InboxEntry? selected;
   final bool sending, markingRead;
   final String? writeMessage;
+  final String? managementNotice;
   final Set<String> managingIds;
   final bool supportsManagement;
   final bool supportsRichComposition, emotesLoading;
@@ -97,6 +99,7 @@ final class MessagesState {
     bool? markingRead,
     String? writeMessage,
     bool clearWriteMessage = false,
+    String? managementNotice,
     Set<String>? managingIds,
     List<MessageEmotePackage>? emotePackages,
     bool? emotesLoading,
@@ -110,6 +113,8 @@ final class MessagesState {
     sending: sending ?? this.sending,
     markingRead: markingRead ?? this.markingRead,
     writeMessage: clearWriteMessage ? null : writeMessage ?? this.writeMessage,
+    // Only the successful transition emits a notice. Never replay it on copy.
+    managementNotice: managementNotice,
     managingIds: managingIds ?? this.managingIds,
     supportsManagement: supportsManagement,
     supportsRichComposition: supportsRichComposition,
@@ -826,6 +831,7 @@ class MessagesController extends Notifier<MessagesState> {
   Future<bool> setPinned(InboxEntry entry, bool pinned) => _manage(
     entry,
     pinned: pinned,
+    successNotice: pinned ? '已置顶会话' : '已取消置顶',
     action: (repository, cancellation) =>
         repository.setPinned(entry, pinned, cancellation: cancellation),
   );
@@ -833,6 +839,7 @@ class MessagesController extends Notifier<MessagesState> {
   Future<bool> setMuted(InboxEntry entry, bool muted) => _manage(
     entry,
     muted: muted,
+    successNotice: muted ? '已开启免打扰' : '已关闭免打扰',
     action: (repository, cancellation) =>
         repository.setMuted(entry, muted, cancellation: cancellation),
   );
@@ -840,6 +847,7 @@ class MessagesController extends Notifier<MessagesState> {
   Future<bool> removeConversation(InboxEntry entry) => _manage(
     entry,
     removed: true,
+    successNotice: '已移除会话',
     action: (repository, cancellation) =>
         repository.removeConversation(entry, cancellation: cancellation),
   );
@@ -849,6 +857,7 @@ class MessagesController extends Notifier<MessagesState> {
     bool? pinned,
     bool? muted,
     bool removed = false,
+    required String successNotice,
     required Future<void> Function(
       MessageManagementRepository,
       RequestCancellation,
@@ -924,18 +933,9 @@ class MessagesController extends Notifier<MessagesState> {
                 error: inbox.error,
               )
             : null,
-        writeMessage: state.section == InboxSection.private
-            ? removed
-                  ? '已移除会话'
-                  : pinned != null
-                  ? pinned
-                        ? '已置顶会话'
-                        : '已取消置顶'
-                  : muted == true
-                  ? '已开启免打扰'
-                  : '已关闭免打扰'
+        managementNotice: state.section == InboxSection.private
+            ? successNotice
             : null,
-        clearWriteMessage: state.section != InboxSection.private,
       );
       if (removed && entry.unread > 0) ref.invalidate(unreadMessagesProvider);
       return true;
