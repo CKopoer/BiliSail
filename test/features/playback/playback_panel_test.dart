@@ -3865,6 +3865,7 @@ void main() {
       testWidgets(
         'picture swipes adjust brightness and volume (fullscreen: $fullscreen, enabled: $enabled, target: $target)',
         (tester) async {
+          final brightnessWrites = _mockWindowBrightness(tester);
           final systemVolume = target == SwipeVolumeTarget.system;
           const channel = MethodChannel('bilisail/system_media_volume');
           final messenger = tester.binding.defaultBinaryMessenger;
@@ -3929,11 +3930,15 @@ void main() {
             Offset(0, delta),
           );
           await _pumpFrames(tester);
-          expect(find.text('亮度 90%'), enabled ? findsOneWidget : findsNothing);
-          final dimmer = find.byKey(const ValueKey('player-brightness-dimmer'));
-          expect(dimmer, enabled ? findsOneWidget : findsNothing);
+          expect(find.text('亮度 50%'), enabled ? findsOneWidget : findsNothing);
+          expect(
+            find.byKey(const ValueKey('player-brightness-dimmer')),
+            findsNothing,
+          );
           if (enabled) {
-            expect(tester.widget<ColoredBox>(dimmer).color.a, closeTo(.1, .01));
+            expect(brightnessWrites.last, closeTo(.5, .01));
+          } else {
+            expect(brightnessWrites, isEmpty);
           }
           expect(
             engine.currentSnapshot.volume,
@@ -3951,6 +3956,10 @@ void main() {
           await _pumpFrames(tester);
           expect(tester.takeException(), isNull);
         },
+        variant: TargetPlatformVariant({
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        }),
       );
     }
   }
@@ -3960,6 +3969,7 @@ void main() {
       testWidgets(
         'phone picture swipes work over interactive video after a rate hold fullscreen=$fullscreen controls=$visible',
         (tester) async {
+          final brightnessWrites = _mockWindowBrightness(tester);
           tester.view.physicalSize = const Size(390, 844);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
@@ -4034,12 +4044,14 @@ void main() {
             Offset(0, picture.height * .1),
           );
           await _pumpFrames(tester);
-          expect(find.text('亮度 90%'), findsOneWidget);
+          expect(find.text('亮度 50%'), findsOneWidget);
+          expect(brightnessWrites.last, closeTo(.5, .01));
           await swipe(
             picture.topLeft + Offset(picture.width * .3, picture.height * .4),
             Offset(0, -picture.height * .1),
           );
-          expect(find.text('亮度 100%'), findsOneWidget);
+          expect(find.text('亮度 60%'), findsOneWidget);
+          expect(brightnessWrites.last, closeTo(.6, .01));
           expect(engine.surfaceGestures, 0);
           expect(engine.currentSnapshot.rate, 1);
           expect(engine.currentSnapshot.desiredPlaying, isFalse);
@@ -12883,6 +12895,22 @@ void _expectPlayerSemantics(
   final fullscreenButton = findMaterialTooltip(fullscreenLabel);
   expect(fullscreenButton, findsOneWidget);
   expect(tester.getSemantics(fullscreenButton).tooltip, fullscreenLabel);
+}
+
+List<double> _mockWindowBrightness(WidgetTester tester) {
+  const channel = MethodChannel('bilisail/window_brightness');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  final writes = <double>[];
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method == 'get') return writes.lastOrNull ?? .6;
+    if (call.method == 'set') {
+      final arguments = call.arguments as Map<Object?, Object?>;
+      writes.add(arguments['value'] as double);
+    }
+    return null;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return writes;
 }
 
 Future<TestGesture> _startRateHold(WidgetTester tester) async {

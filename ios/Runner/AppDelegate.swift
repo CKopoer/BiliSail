@@ -12,6 +12,7 @@ import UIKit
   private var liveNetworkChannel: FlutterMethodChannel?
   private var appIconChannel: FlutterMethodChannel?
   private var systemMediaVolume: SystemMediaVolumeHandler?
+  private var windowBrightness: WindowBrightnessHandler?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -38,6 +39,7 @@ import UIKit
     downloads.attach(to: engineBridge.applicationRegistrar.messenger())
     downloadPhotos = DownloadPhotosHandler(messenger: engineBridge.applicationRegistrar.messenger())
     systemMediaVolume = SystemMediaVolumeHandler(messenger: engineBridge.applicationRegistrar.messenger())
+    windowBrightness = WindowBrightnessHandler(messenger: engineBridge.applicationRegistrar.messenger())
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BiliSailAppleVideo") {
       AppleVideoSurface.register(registrar: registrar)
     }
@@ -88,6 +90,76 @@ import UIKit
     liveNetworkChannel = network
     appIconChannel = channel
     deviceOrientation = DeviceOrientationHandler(messenger: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+private final class WindowBrightnessHandler {
+  private let channel: FlutterMethodChannel
+  private var adjustment: (owner: Int64, screen: UIScreen, original: CGFloat, applied: CGFloat)?
+  private var backgroundObserver: NSObjectProtocol?
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "bilisail/window_brightness", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(FlutterMethodNotImplemented); return }
+      let arguments = call.arguments as? [String: Any]
+      let owner = arguments?["owner"] as? Int64
+      switch call.method {
+      case "get", "set":
+        guard let screen = UIApplication.shared.connectedScenes
+          .compactMap({ $0 as? UIWindowScene })
+          .first(where: { $0.activationState == .foregroundActive })?.screen else {
+          result(FlutterError(code: "brightness_unavailable", message: "No active screen", details: nil))
+          return
+        }
+        if call.method == "get" {
+          result(Double(screen.brightness))
+          return
+        }
+        guard let owner, let value = arguments?["value"] as? Double, (0.01...1).contains(value) else {
+          result(FlutterError(code: "invalid_argument", message: "Invalid brightness command", details: nil))
+          return
+        }
+        self.apply(CGFloat(value), to: screen, owner: owner)
+        result(nil)
+      case "reset":
+        guard let owner else {
+          result(FlutterError(code: "invalid_argument", message: "Missing brightness owner", details: nil))
+          return
+        }
+        if self.adjustment?.owner == owner { self.restore() }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    // Flutter may be suspended before its reset reaches the platform thread.
+    backgroundObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.restore() }
+  }
+
+  private func apply(_ value: CGFloat, to screen: UIScreen, owner: Int64) {
+    // A change in Control Center becomes the baseline for the next swipe.
+    var original = screen.brightness
+    if let adjustment, adjustment.screen === screen, adjustment.applied == original {
+      original = adjustment.original
+    }
+    screen.brightness = value
+    adjustment = (owner, screen, original, screen.brightness)
+  }
+
+  private func restore() {
+    guard let adjustment else { return }
+    self.adjustment = nil
+    if adjustment.screen.brightness == adjustment.applied {
+      adjustment.screen.brightness = adjustment.original
+    }
+  }
+
+  deinit {
+    if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+    restore()
   }
 }
 

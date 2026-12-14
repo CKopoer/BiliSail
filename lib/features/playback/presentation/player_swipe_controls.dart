@@ -117,7 +117,11 @@ class _PlayerSwipeControlsState extends State<PlayerSwipeControls>
     setState(() {
       _foreground = state == AppLifecycleState.resumed;
       _cancel();
-      if (!_foreground) _resetBrightness();
+      if (!_foreground &&
+          (state != AppLifecycleState.inactive ||
+              _brightnessService.resetOnInactive)) {
+        _resetBrightness();
+      }
     });
   }
 
@@ -135,7 +139,7 @@ class _PlayerSwipeControlsState extends State<PlayerSwipeControls>
     if (_brightnessService.isNative) {
       unawaited(
         _brightnessService.reset().catchError((Object _) {
-          // Android also restores the window override when the engine detaches.
+          // Native cleanup also runs on Android detach and iOS backgrounding.
         }),
       );
     }

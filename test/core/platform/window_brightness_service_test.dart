@@ -23,6 +23,22 @@ void main() {
     }
   });
 
+  test('only a write owns a reset, even when cleanup is repeated', () async {
+    final service = WindowBrightnessService();
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return call.method == 'get' ? .4 : null;
+    });
+    await service.read();
+    await service.reset();
+    expect(calls, ['get']);
+    await service.set(.6);
+    await service.reset();
+    await service.reset();
+    expect(calls, ['get', 'set', 'reset']);
+  });
+
   test(
     'reset follows pending writes, and failures do not block restoration',
     () async {

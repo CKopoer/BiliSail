@@ -452,11 +452,13 @@ Linux 暂用扫码登录，以显式的 Dart 平台适配禁用实验 WPE WebKit
 
 **更新（2026-12-12）**：Linux x64 在同一构建中增加 DEB。三种格式共用已校验的 AppDir，DEB 将私有库保留在 `/opt/bilisail` 下，由 dpkg 分析其余系统依赖。安装方式和验证范围见 [Linux 打包记录](validation/ios-linux.md#linux)。
 
-## D57：播放器触摸调节使用窗口亮度与可选音量目标
+## D57：播放器触摸调节亮度与可选音量目标
 
 **决定（2026-10-26，按用户后续要求扩展）**：普通／全屏左／右侧纵向滑动分别调整亮度与播放器音量，共用持久化开关，保留原 `fullscreenSwipeControls` 设置字段与有效旧值。Android 使用不需要系统设置权限的 Activity 窗口亮度覆盖，退出全屏／后台／关闭后恢复原值；其他平台用画面遮罩调暗。音量继续通过 `PlaybackSession` 归属当前源并继承应用运行期间的手动选择，不增加第二份播放器状态。实现与验证边界见[专项记录](validation/fullscreen-swipe-controls.md)。
 
 **更新（2026-12-03）**：Android 和 iOS 右侧滑动默认调节系统媒体音量。用户可在播放设置切换到 `PlaybackSession` 管理的应用内播放音量。桌面触屏继续调节应用内播放音量。旧快照缺少有效音量目标时采用新默认值，保留现有滑动开关与播放器音量设置。详见[移动端滑动音量目标](validation/fullscreen-swipe-controls.md#移动端滑动音量目标2026-12-03)。
+
+**更新（2026-12-15）** iOS 左侧滑动通过 `UIScreen.brightness` 调节系统屏幕亮度。打开控制中心时保留当前亮度。播放器退出或应用进入后台时，仅在用户或系统没有另行调整的情况下恢复原亮度。详见[亮度边界](validation/fullscreen-swipe-controls.md#亮度边界)。
 
 ## D58：App 推荐采用独立身份与现有列表控制器
 
