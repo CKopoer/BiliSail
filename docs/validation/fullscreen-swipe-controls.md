@@ -40,3 +40,11 @@ Android 通过 `WindowBrightnessService` 与 `WindowBrightnessHandler` 修改当
 - 系统音量每次起滑时读取当前值，显示滑动目标百分比。Android 通过 `AudioManager.STREAM_MUSIC` 按设备的媒体音量档位设置，iOS 使用 `AVAudioSession.outputVolume` 读取并通过 `MPVolumeView` 滑块调整当前输出。系统音量操作独立于播放器音量记忆，切换到应用内播放音量后继续使用原有会话音量。平台接口见 [Android AudioManager](https://developer.android.com/reference/android/media/AudioManager) 和 [Apple MPVolumeView](https://developer.apple.com/documentation/mediaplayer/mpvolumeview)。
 - 滑动期间合并尚未发出的系统音量更新。快速松手会继续应用本次读数和最终位移。取消、切源、后台、切换音量目标和销毁会放弃尚未执行的手势更新。精选和上下滑观看继续优先处理翻页。
 - 自动测试通过模拟平台通道覆盖普通／全屏音量分流、快速松手、选择持久化、保存失败回退和切换时取消。按用户要求，本轮保留 Android／iOS 应用构建和实机验收由用户执行。
+
+## iOS 冷启动后的首次滑动（2026-12-15）
+
+首次滑动时，[iOS 音量通道](../../ios/Runner/AppDelegate.swift)才把 `MPVolumeView` 加入窗口。原先完成布局就返回系统音量，Flutter 随即写入目标值。如果这时系统尚未创建或启用滑块，写入会返回 `volume_unavailable`，[手势组件](../../lib/features/playback/presentation/player_swipe_controls.dart)随即结束本次滑动并提示“系统音量调节失败”。
+
+现在起滑时先检查滑块，就绪后立即读取当前输出音量。未就绪时在主队列每隔 20 毫秒异步复查，最多等待 1 秒，早于 Dart 通道的 2 秒超时。等待期间 Flutter 继续累计位移，取消手势后丢弃读数。原生层不缓存或重放写入。持续不可用时仍提示失败，停止操作 300 毫秒后移除音量控件，让实体音量键恢复系统提示。
+
+[Swift 回归](../../tool/test_ios_system_media_volume.py)在 Linux 上使用模拟滑块执行实际通道代码。延迟 350 毫秒启用滑块时，原实现首次写入失败，修复后按最新读数写入一次。持续禁用时返回错误，两条路径均会移除控件。[Flutter 测试](../../test/features/playback/player_swipe_controls_test.dart)覆盖快速松手和等待期间取消。真机仍需核对冷启动后首次短滑、连续拖动的实际音量变化及松手后实体键的系统提示。

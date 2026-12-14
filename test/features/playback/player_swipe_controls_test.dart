@@ -147,6 +147,30 @@ void main() {
     }),
   );
 
+  testWidgets(
+    'cancelling while the iOS volume slider is starting discards the swipe',
+    (tester) async {
+      final ready = Completer<double>();
+      final calls = <String>[];
+      _mockSystemVolume(tester, (call) async {
+        calls.add(call.method);
+        return call.method == 'get' ? ready.future : null;
+      });
+      await tester.pumpWidget(_app(target: SwipeVolumeTarget.system));
+      final drag = await tester.startGesture(const Offset(300, 100));
+      await drag.moveBy(const Offset(0, -40));
+      await tester.pump();
+      expect(calls, ['get']);
+      await drag.cancel();
+      ready.complete(.3);
+      await tester.pump();
+      expect(calls, ['get']);
+      expect(find.byKey(const ValueKey('player-swipe-feedback')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   testWidgets('changing targets discards a pending system volume write', (
     tester,
   ) async {

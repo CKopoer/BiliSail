@@ -93,6 +93,8 @@ import UIKit
 
 private final class SystemMediaVolumeHandler {
   private let channel: FlutterMethodChannel
+  private let volumeUnavailable = FlutterError(
+    code: "volume_unavailable", message: "Unable to adjust system media volume", details: nil)
   private var detachVolumeView: DispatchWorkItem?
   private lazy var volumeView: MPVolumeView = {
     // UIKit owns the volume slider while Flutter draws the gesture feedback.
@@ -108,18 +110,14 @@ private final class SystemMediaVolumeHandler {
       guard let self else { result(FlutterMethodNotImplemented); return }
       switch call.method {
       case "get":
-        // Attach on the initial read so the control can follow the active route.
-        _ = self.attachVolumeView()
-        result(Double(AVAudioSession.sharedInstance().outputVolume))
+        self.readVolume(result, deadline: .now() + .seconds(1))
       case "set":
         guard let value = call.arguments as? Double, (0...1).contains(value) else {
           result(FlutterError(code: "invalid_argument", message: "Invalid media volume", details: nil))
           return
         }
-        guard self.attachVolumeView(),
-              let slider = self.volumeView.subviews.compactMap({ $0 as? UISlider }).first,
-              slider.isEnabled else {
-          result(FlutterError(code: "volume_unavailable", message: "Unable to adjust system media volume", details: nil))
+        guard let slider = self.volumeSlider() else {
+          result(self.volumeUnavailable)
           return
         }
         slider.value = Float(value)
@@ -130,10 +128,24 @@ private final class SystemMediaVolumeHandler {
     }
   }
 
-  private func attachVolumeView() -> Bool {
+  private func readVolume(_ result: @escaping FlutterResult, deadline: DispatchTime) {
+    // MediaPlayer can enable the slider asynchronously after the first layout.
+    // Wait on the read so Flutter can coalesce motion or cancel before any write.
+    if volumeSlider() != nil {
+      result(Double(AVAudioSession.sharedInstance().outputVolume))
+    } else if DispatchTime.now() >= deadline {
+      result(volumeUnavailable)
+    } else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(20)) {
+        self.readVolume(result, deadline: deadline)
+      }
+    }
+  }
+
+  private func volumeSlider() -> UISlider? {
     guard let window = UIApplication.shared.connectedScenes
       .compactMap({ $0 as? UIWindowScene })
-      .first(where: { $0.activationState == .foregroundActive })?.keyWindow else { return false }
+      .first(where: { $0.activationState == .foregroundActive })?.keyWindow else { return nil }
     if volumeView.superview !== window {
       window.addSubview(volumeView)
       volumeView.layoutIfNeeded()
@@ -144,6 +156,6 @@ private final class SystemMediaVolumeHandler {
     let detach = DispatchWorkItem { [weak view] in view?.removeFromSuperview() }
     detachVolumeView = detach
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: detach)
-    return true
+    return volumeView.subviews.compactMap { $0 as? UISlider }.first { $0.isEnabled }
   }
 }
