@@ -1,6 +1,8 @@
 package dev.bilisail.bilisail
 
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.res.Configuration
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.AudioServicePlugin
@@ -11,6 +13,7 @@ import io.flutter.util.ViewUtils
 
 class MainActivity : AudioServiceActivity() {
     private var applicationExit: MethodChannel? = null
+    private var playerBattery: MethodChannel? = null
     private var confirmedExit = false
     private var downloadStorage: DownloadStorageHandler? = null
     private var imageExport: ImageExportHandler? = null
@@ -56,6 +59,21 @@ class MainActivity : AudioServiceActivity() {
         textInputSettings = TextInputSettingsHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         appRequestDevice = AppRequestDeviceHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         downloadStorage = DownloadStorageHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        playerBattery = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/player_battery")
+        playerBattery?.setMethodCallHandler { call, result ->
+            if (call.method != "read") {
+                result.notImplemented()
+            } else {
+                // Query the sticky intent once. No receiver survives a hidden toolbar.
+                val state = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val level = state?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = state?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                val charging = state?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING
+                result.success(if (scale > 0 && level in 0..scale) mapOf(
+                    "percent" to (100L * level / scale).toInt(), "charging" to charging
+                ) else null)
+            }
+        }
         imageExport = ImageExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         logExport = LogExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         if (applicationContext.packageName.endsWith(".test")) {
@@ -148,6 +166,8 @@ class MainActivity : AudioServiceActivity() {
         systemMediaVolume = null
         downloadStorage?.close()
         downloadStorage = null
+        playerBattery?.setMethodCallHandler(null)
+        playerBattery = null
         imageExport?.close()
         imageExport = null
         logExport?.close()

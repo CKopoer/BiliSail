@@ -15,12 +15,43 @@ final class SwitchingVideoOutput
         FlutterVideoOutput,
         SystemHdrOutput,
         VideoFrameReadiness,
+        VideoFrameExporter,
         NativeVideoFrameCapture {
   final _output = ValueNotifier<VideoOutput?>(null);
   final _ready = ValueNotifier(false);
   final _retainedFrame = ValueNotifier<ui.Image?>(null);
   final _surfaces = <_SwitchingSurfaceState>{};
   int _captureRevision = 0;
+  int _bindingRevision = 0;
+  final _exportable = ValueNotifier(false);
+
+  @override
+  ValueListenable<bool> get canExportFrame => _exportable;
+
+  void _updateExport() {
+    _exportable.value =
+        _retainedFrame.value == null &&
+        switch (_output.value) {
+          VideoFrameExporter output => output.canExportFrame.value,
+          _ => false,
+        };
+  }
+
+  @override
+  Future<Uint8List?> exportFrame() async {
+    if (!_exportable.value) return null;
+    if (_output.value case VideoFrameExporter output) {
+      final revision = _bindingRevision;
+      final capture = _captureRevision;
+      final bytes = await output.exportFrame();
+      if (revision == _bindingRevision &&
+          capture == _captureRevision &&
+          _exportable.value) {
+        return bytes;
+      }
+    }
+    return null;
+  }
 
   @override
   Future<ui.Image?>? captureNativeFrame() => switch (_output.value) {
@@ -93,6 +124,7 @@ final class SwitchingVideoOutput
   ValueListenable<bool> get frameReady => _ready;
 
   void _updateReady() {
+    _updateExport();
     final current = _output.value;
     _ready.value =
         _retainedFrame.value != null ||
@@ -105,11 +137,18 @@ final class SwitchingVideoOutput
   void bind(VideoOutput? output) {
     final old = _output.value;
     if (identical(old, output)) return;
+    _bindingRevision++;
+    if (old case VideoFrameExporter exporter) {
+      exporter.canExportFrame.removeListener(_updateExport);
+    }
     if (old case VideoFrameReadiness readiness) {
       readiness.frameReady.removeListener(_updateReady);
     }
     if (_owner case final owner?) old?.detach(owner);
     _output.value = output;
+    if (output case VideoFrameExporter exporter) {
+      exporter.canExportFrame.addListener(_updateExport);
+    }
     if (output case VideoFrameReadiness readiness) {
       readiness.frameReady.addListener(_updateReady);
     }
@@ -185,6 +224,7 @@ final class SwitchingVideoOutput
     bind(null);
     _output.dispose();
     _ready.dispose();
+    _exportable.dispose();
     _retainedFrame.dispose();
   }
 }

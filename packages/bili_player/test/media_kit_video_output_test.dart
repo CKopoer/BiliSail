@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:bili_player/bili_player.dart' show VideoDecodingMode;
+import 'package:bili_player/bili_player.dart'
+    show VideoDecodingMode, VideoDimensions;
 import 'package:bili_player/src/media_kit_video_output.dart';
 import 'package:bili_player/src/playback_backend.dart';
 import 'package:flutter/gestures.dart';
@@ -40,6 +42,20 @@ final class _Player extends mk.PlatformPlayer {
 
 final class _SdkPlayer extends Fake implements mk.Player {
   _SdkPlayer(this.platform);
+  Completer<Uint8List?>? pending;
+  int captures = 0;
+
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool includeLibassSubtitles = false,
+  }) async {
+    expect(format, 'image/jpeg');
+    expect(includeLibassSubtitles, isFalse);
+    captures++;
+    return pending?.future ?? Uint8List.fromList([255, 216, 255]);
+  }
+
   @override
   final _Player platform;
   @override
@@ -127,6 +143,48 @@ final class _Harness {
 }
 
 void main() {
+  testWidgets(
+    'frame export waits for a presented SDR source and rejects stale or oversized frames',
+    (tester) async {
+      final player = _Player()..publishDimensions(1920, 1080);
+      final controller = _Controller(player, 44);
+      final sdk = controller.player as _SdkPlayer;
+      final harness = _Harness()..controllers.value = controller;
+      final output = harness.output;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        output.dispose();
+        controller.dispose();
+        await player.dispose();
+      });
+      await output.bindPlayer(
+        sdk,
+        generation: 1,
+        decoding: VideoDecodingMode.automatic,
+      );
+      expect(output.canExportFrame.value, isFalse);
+      await tester.pumpWidget(harness.build());
+      await tester.pump();
+      expect(output.frameReady.value, isTrue);
+      expect(await output.exportFrame(), isNull);
+      output.updateVideoDimensions(const VideoDimensions(7680, 4320));
+      expect(await output.exportFrame(), isNull);
+      expect(sdk.captures, 0);
+      output.updateVideoDimensions(const VideoDimensions(1920, 1080));
+      expect(output.canExportFrame.value, isTrue);
+      expect(await output.exportFrame(), [255, 216, 255]);
+      sdk.pending = Completer();
+      final pending = output.exportFrame();
+      output.advanceGeneration(2);
+      sdk.pending!.complete(Uint8List(8));
+      expect(await pending, isNull);
+      output.resetSource();
+      expect(output.canExportFrame.value, isFalse);
+      expect(await output.exportFrame(), isNull);
+      expect(sdk.captures, 2);
+    },
+  );
+
   testWidgets(
     'mobile video texture leaves the screen lock to the shared surface',
     (tester) async {

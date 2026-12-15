@@ -13,6 +13,7 @@ class PlayerSwipeControls extends StatefulWidget {
     super.key,
     required this.enabled,
     this.yieldVerticalDrag = false,
+    this.locked = false,
     required this.sourceGeneration,
     required this.volumeTarget,
     required this.volume,
@@ -26,7 +27,7 @@ class PlayerSwipeControls extends StatefulWidget {
 
   /// The enclosing pager owns vertical touch drags across the whole picture.
   final bool yieldVerticalDrag;
-  final bool enabled;
+  final bool enabled, locked;
   final int sourceGeneration;
   final SwipeVolumeTarget volumeTarget;
   final double volume;
@@ -76,6 +77,7 @@ class _PlayerSwipeControlsState extends State<PlayerSwipeControls>
       : '音量';
 
   bool get _enabled =>
+      !widget.locked &&
       !widget.yieldVerticalDrag &&
       (widget.enabled || widget.onFullScreen != null) &&
       _foreground;
@@ -97,7 +99,8 @@ class _PlayerSwipeControlsState extends State<PlayerSwipeControls>
   @override
   void didUpdateWidget(covariant PlayerSwipeControls oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.sourceGeneration != widget.sourceGeneration ||
+    if (oldWidget.locked != widget.locked ||
+        oldWidget.sourceGeneration != widget.sourceGeneration ||
         oldWidget.enabled != widget.enabled ||
         oldWidget.volumeTarget != widget.volumeTarget ||
         oldWidget.yieldVerticalDrag != widget.yieldVerticalDrag ||

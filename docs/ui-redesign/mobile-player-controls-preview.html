@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>哔帆 · 移动端播放器控件</title>
+<style>
+  :root { color-scheme:light; --accent:#c63764; --pink:#ff87ae; --fg:#17202d; --muted:#647084; --line:#dfe4eb; }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body { margin:0; background:#f6f8fa; font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--fg) }
+  button,input,select { font:inherit; color:inherit; accent-color:var(--accent) }
+  button,select { cursor:pointer }
+  button { border:0; background:transparent; padding:0 }
+  button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid var(--pink); outline-offset:-2px }
+  button:disabled { opacity:.45; cursor:default }
+  svg { width:21px; height:21px; flex:none; vertical-align:middle }
+  main { max-width:1470px; margin:auto; padding:clamp(14px,3vw,44px) }
+  header,.row,.group,.result,.spread { display:flex; align-items:center }
+  header,.spread { justify-content:space-between; gap:10px }
+  header { margin-bottom:24px; flex-wrap:wrap }
+  h1,h2,p { margin:0 }
+  h1 { font-size:clamp(20px,2vw,28px); letter-spacing:-.04em; font-weight:680 }
+  h2 { font-size:15px }
+  .row { gap:10px }
+  .logo { width:36px; height:36px }
+  .sub { color:var(--muted); font-size:13px }
+  .group { gap:3px; flex-wrap:wrap; padding:4px; background:#e9edf2; border-radius:11px }
+  .group button { padding:7px 14px; color:#536073; border-radius:8px; font-weight:550; white-space:nowrap }
+  .group button[aria-pressed=true] { color:#a92751; background:white; box-shadow:0 1px 4px #132d501c }
+  .columns { display:grid; grid-template-columns:minmax(0,1fr) 304px; gap:20px; align-items:start }
+  article,aside { border-radius:16px; border:1px solid var(--line); background:white; overflow:hidden }
+  article { min-width:0 }
+  .bar { padding:15px 20px; flex-wrap:wrap }
+  .bar button,#reset { font-size:13px; color:var(--accent); font-weight:550 }
+  .bar output { font-weight:600; font-variant-numeric:tabular-nums }
+  #stage { background:radial-gradient(#cdd5e180 1px,transparent 1px) center / 14px 14px,#eef1f5;
+    display:grid; place-items:center; border-block:1px solid var(--line); padding:24px 0; min-height:365px }
+  #scaleBox { position:relative }
+  #player { background:#142435; position:absolute; left:0; top:0; transform-origin:0 0; border-radius:14px; overflow:hidden;
+    color:white; user-select:none; font-size:14px; box-shadow:0 8px 26px #19314d30; font-variant-numeric:tabular-nums; isolation:isolate }
+  #frame,#surface,.layers { position:absolute; inset:0; width:100%; height:100% }
+  #surface { cursor:pointer }
+  .layers { pointer-events:none; transition:opacity .2s ease-in-out }
+  .layers button,.tools,.scroll { pointer-events:auto }
+  .hide .layers { opacity:0 }
+  .hide .layers * { pointer-events:none }
+  .static * { transition:none !important }
+
+  .top,.bottom { position:absolute; left:0; right:0; text-shadow:0 1px 4px #0009 }
+  .top { top:0; background:linear-gradient(#000a, #0004 72%, transparent); padding-bottom:20px }
+  .bottom { bottom:0; background:linear-gradient(transparent,#0006 32%,#000a); display:flex; flex-direction:column; justify-content:end }
+  .nav,.tools,.info,.device,.toolbar,.scroll,.social { display:flex; align-items:center; white-space:nowrap; min-width:0 }
+  .nav { height:52px }
+  .nav button,.toolbar button,.social button,.action { height:40px; width:40px; flex:none; display:grid; place-items:center; border-radius:9px }
+  .nav button:hover,.toolbar button:hover,.social button:hover { background:#ffffff24 }
+  .tools,.scroll { overflow:auto; scrollbar-width:none }
+  .tools { margin-left:auto; flex:none }
+  .info { flex:1; gap:12px; margin:0 8px }
+  .nav .info:empty { margin:0 }
+  .info.own { margin:0 16px }
+  .title { overflow:hidden; flex:1; font-weight:560; letter-spacing:.01em; line-height:1.3 }
+  .title span { display:inline-block }
+  .title.moving { mask-image:linear-gradient(to right,#000 calc(100% - 12px),transparent) }
+  .titleBlock { flex:1; min-width:0; line-height:1.25 }
+  .titleBlock .viewers { display:block; margin-top:1px }
+
+  .toolbar { overflow:hidden }
+  .toolbar .timer { flex:none; line-height:1.35 }
+  .extra { margin:0 6px 4px; font-size:12px; padding:7px 12px; color:#fffd; background:#0005; border-radius:6px; width:fit-content }
+  .title.still { text-overflow:ellipsis }
+  .title.still span { display:inline }
+  .device { gap:10px; font-weight:550; margin-left:auto; flex:none }
+  .charge { display:inline-flex; align-items:center; gap:5px }
+  .cell { width:20px; height:11px; border:1.4px solid; border-radius:3px; padding:1px; position:relative; margin-right:2px }
+  .cell:after { content:""; position:absolute; left:20px; top:2px; width:2px; height:4px; background:currentColor; border-radius:0 2px 2px 0 }
+  .cell i { display:block; width:78%; height:100%; background:currentColor; border-radius:1px }
+  .viewers { margin-left:auto; color:#fffd; white-space:nowrap; flex:none }
+  .action { position:absolute; width:48px; height:48px; background:transparent; border-radius:12px }
+  .action:before { content:""; position:absolute; inset:2px; background:#0006; border-radius:10px }
+  .action svg { z-index:1; width:22px; height:22px }
+  .action:hover:before,.action:active:before { background:#0009 }
+  #unlock { z-index:4 }
+  #edge { position:absolute; width:36px; height:56px; right:0; top:50%; transform:translateY(-50%); border-radius:6px; background:#0007 }
+  .timer { font-size:13px; white-space:nowrap }
+  .track { height:3px; background:#ffffff60; position:relative; margin:0 6px 8px; border-radius:5px }
+  .track:before { content:""; position:absolute; left:0; width:39%; height:100%; background:var(--pink) }
+  .track:after { content:""; position:absolute; left:39%; top:50%; transform:translate(-50%,-50%); background:var(--pink); width:11px; height:11px; border-radius:50% }
+  .scroll { flex:1; gap:4px }
+  .toolbar .quality { width:56px; font-size:12px }
+  .toolbar .input { flex:1; min-width:96px; max-width:420px; padding:6px 14px; border-radius:20px; font-size:12px; background:#ffffff27; color:white; margin:0 10px }
+  .active { color:#ff9ab8 }
+  .social,.identity { position:absolute; background:#0009; border-radius:10px; transition:bottom .2s }
+  .identity { left:12px; padding:7px 10px; line-height:1.45 }
+  .identity b { font-size:13px }
+  .identity div { font-size:14px; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+  .social { right:12px; overflow:auto; scrollbar-width:none }
+  .vertical { flex-direction:column }
+  .social button { font-size:11px; height:48px; width:48px; gap:0; align-content:center }
+  .social.vertical button:last-child { height:44px }
+  #toast,#popup,#liveButtons { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:flex; align-items:center; gap:10px }
+  #liveButtons button { width:56px; height:56px; background:#0006; border-radius:50% }
+  #toast,#popup { padding:12px 18px; border-radius:12px; background:#10151eeb; z-index:6; max-width:90%; white-space:nowrap }
+  #toast { font-size:13px; pointer-events:none }
+  #toast img { width:64px; height:42px; object-fit:cover; border-radius:4px }
+  #popup { box-shadow:0 10px 24px #0003 }
+  #popup button { padding:8px 4px }
+  #feedback { padding:18px 21px 22px }
+  #results { display:grid; grid-template-columns:repeat(4,1fr); gap:15px; margin:14px 0 }
+  .result { gap:9px; font-size:13px }
+  .result i { background:#edf1f5; width:33px; height:33px; border-radius:9px; display:grid; place-items:center; flex:none; color:var(--muted) }
+  .result i svg { width:19px;height:19px }
+  .result.on i { color:#ba315b; background:#fff0f5 }
+  .result b,.result small { display:block }
+  .result small { color:var(--muted); font-size:12px }
+  aside { padding:18px; display:grid; gap:14px }
+  aside .group { background:#f1f4f7 }
+  aside .group button { flex:1; font-size:13px; padding:5px 6px }
+  aside hr { border:none; border-top:1px solid var(--line); width:100%; margin:0 }
+  .size { display:grid; grid-template-columns:29px 1fr 42px; align-items:center; gap:8px; font-size:13px }
+  .size output { text-align:right; font-variant-numeric:tabular-nums }
+  input[type=range] { width:100%; margin:0 }
+  label { cursor:pointer }
+  .check { display:flex; align-items:center; gap:7px; font-size:13px }
+  .checks { display:grid; gap:13px 8px; grid-template-columns:1fr 1fr }
+  input[type=checkbox] { margin:0; width:16px; height:16px }
+  select { border:1px solid var(--line); padding:6px 8px; border-radius:7px; background:white }
+  footer { margin-top:16px }
+  @media(max-width:1040px) {
+    .columns { grid-template-columns:1fr }
+    aside { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center }
+    aside hr { display:none }
+    aside .checks { grid-column:1/-1; grid-template-columns:repeat(4,1fr) }
+  }
+  @media(max-width:650px) {
+    .columns { gap:12px }
+    .group { width:100% }
+    #presets { display:grid; grid-template-columns:repeat(3,1fr) }
+    #presets button { padding:6px 2px; font-size:13px }
+    #stage { min-height:220px; padding:16px 0 }
+    header { margin-bottom:14px }
+    #results { grid-template-columns:1fr 1fr }
+    aside { grid-template-columns:1fr }
+    aside .checks { grid-template-columns:1fr 1fr }
+    .bar,#feedback { padding:14px }
+    #measures { font-size:11px }
+  }
+  @media(prefers-reduced-motion:reduce) { * { transition:none !important } }
+</style>
+<main>
+  <header>
+    <div class="row">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#f25e8a"/><path d="M19 6 7 25l12-3zm3 3 10 16-10-3zM7 28q7 4 14 2t12-3q-12 12-26 1" fill="white"/></svg>
+      <h1>移动端播放器控件</h1>
+    </div>
+    <div class="group" id="presets" aria-label="场景预设"></div>
+  </header>
+  <div class="columns">
+    <article>
+      <div class="bar spread">
+        <div class="row"><output id="scene"></output><span class="sub" id="dimensions"></span></div>
+        <div class="row"><button id="rotate">旋转</button><button id="show">收起控件</button></div>
+      </div>
+      <div id="stage">
+        <div id="scaleBox">
+          <div id="player">
+            <canvas id="frame" aria-hidden="true"></canvas>
+            <button id="surface" aria-label="切换控件显隐"></button>
+            <div id="feed"></div>
+            <div class="layers" id="controls"></div>
+            <button id="edge" hidden aria-label="切换侧栏"></button>
+            <button id="unlock" class="action" aria-label="解锁" hidden></button>
+            <div id="toast" role="status" hidden></div>
+            <div id="popup" hidden></div>
+
+          </div>
+        </div>
+      </div>
+      <div id="feedback">
+        <div class="spread"><h2>当前布局</h2><span class="sub" id="measures"></span></div>
+        <div id="results"></div>
+        <p id="reason" class="sub" aria-live="polite"></p>
+      </div>
+    </article>
+    <aside>
+      <div class="spread"><h2>试调布局</h2><button id="reset">恢复预设</button></div>
+      <div class="group" id="modes" aria-label="播放入口"></div>
+      <div class="size"><label for="width">宽</label><input type="range" id="width" min="240" max="1366" value="844"><output id="w"></output></div>
+      <div class="size"><label for="height">高</label><input type="range" id="height" min="160" max="1366" value="390"><output id="h"></output></div>
+      <div class="spread"><label for="font">文字大小</label><select id="font"><option value="1">标准</option><option value="1.3">130%</option><option value="2">200%</option></select></div>
+      <hr>
+      <div class="checks">
+        <label class="check"><input type="checkbox" id="full">全屏</label>
+        <label class="check"><input type="checkbox" id="cutout">避让刘海</label>
+        <label class="check"><input type="checkbox" id="social">信息和互动</label>
+        <label class="check"><input type="checkbox" id="sidebar">侧栏把手</label>
+        <label class="check"><input type="checkbox" id="tall">加高底栏</label>
+        <label class="check"><input type="checkbox" id="short">短标题</label>
+        <label class="check"><input type="checkbox" id="battery">可读电量</label>
+        <label class="check"><input type="checkbox" id="capture">支持截图</label>
+        <label class="check"><input type="checkbox" id="reduce">减少动效</label>
+        <label class="check"><input type="checkbox" id="auto">5 秒收起</label>
+      </div>
+      <hr>
+      <p class="sub">点击画面收放控件。锁定后轻触画面唤出解锁键，也可按 Esc 解锁。截图仅预览画面，不写入相册。</p>
+    </aside>
+  </div>
+  <footer class="sub">哔帆 · 交互设计稿　示例时间、电量、画面和工具栏仅用于验证布局。尺寸单位为逻辑像素。</footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const paths = {
+  back:'M20 12H4m7-7-7 7 7 7', home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3Z',
+  cast:'M3 8V5h18v14h-6M3 12q7 0 8 7m-8-3q3 0 4 3M3 19v.2',
+  listen:'M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5a2 2 0 0 1-2-2Zm18 0h-4v7h2a2 2 0 0 0 2-2Z',
+  tune:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7Zm6 10h4v4h-4Z',
+  text:'M3 6h13M9 6v13m4-8h8m-4 0v8', details:'M5 3h14v18H5ZM8 8h8m-8 4h8m-8 4h5',
+  settings:'M9 5 10 2h4l1 3 3 1 2 0 2 4-2 2v2l1.5 2-2 3-3-.3-2 1.3-.5 2h-4l-1-3-3-1-2 .4-2-4 2-2V10L2 8l2-3 3 1Z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0',
+  lock:'M6 10h12q2 0 2 2v8H4v-8q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0v3m-4 4v2',
+  open:'M6 10h12q2 0 2 2v8H4v-8q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0m-4 7v2',
+  camera:'M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm12 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  battery:'M2 7h17v10H2Zm20 4v2M6 10v4m3-4v4m3-4v4', clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  timer:'M9 2h6M12 6v7l3 2M19 6l2-2M20 13a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  pause:'M8 5v14M16 5v14', play:'M6 4v16l13-8Z', next:'M5 5v14l11-7Zm14 0v14',
+  vol:'M3 9v6h4l5 4V5L7 9Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
+  expand:'M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5', shrink:'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6',
+  info:'M4 9V4h5m-5 0 6 6m10 5v5h-5m5 0-6-6', more:'M5 12v.1m7-.1v.1m7-.1v.1',
+  dm:'M3 4h18v14h-6l-3 3-3-3H3Zm4 5h10M7 13h5', edit:'M5 15 16 4l4 4-11 11-5 1Zm9-9 4 4',
+  right:'m9 6 6 6-6 6', like:'M6 10H3v10h3zm0 1 5-8q4 0 2 6h6q3 0 2 3l-2 8H6',
+  star:'m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z',
+  coin:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 9h8m-8 4h8m-4-5v9',
+  share:'M3 19q1-11 11-11V4l8 7-8 7v-5q-6 0-11 6Z', close:'M6 6l12 12M6 18 18 6',
+  eye:'M2 12q10-16 20 0-10 16-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  refresh:'M20 10a8 8 0 1 0 0 5M20 4v6h-6'
+};
+function icon(name) {
+  const weight = ['pause','more'].includes(name) ? 3.6 : 1.85;
+  return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+weight+'"><path d="'+paths[name]+'"/></svg>';
+}
+function btn(name, label, action='', cls='') {
+  return '<button class="'+cls+'" aria-label="'+label+'" title="'+label+'" data-act="'+action+'">'+icon(name)+'</button>';
+}
+
+// The illustration is drawn on its own surface so the capture preview never includes controls.
+function paint(w,h) {
+  const canvas=$('frame');
+  if (canvas.width===w*2 && canvas.height===h*2) return;
+  canvas.width=w*2; canvas.height=h*2;
+  const ctx=canvas.getContext('2d');
+  ctx.scale(2,2);
+  let seed=1423;
+  const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+  function grad(y1,y2,colors) {
+    const g=ctx.createLinearGradient(0,y1,0,y2);
+    colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));
+    return g;
+  }
+  function poly(points,color) {
+    ctx.beginPath(); points.forEach(([x,y])=>ctx.lineTo(x,y));
+    ctx.closePath(); ctx.fillStyle=color; ctx.fill();
+  }
+  const horizon=h*.611, unit=Math.min(w*.78,h);
+  ctx.fillStyle=grad(0,horizon,['#325e8b','#74adc4','#b0d2d4','#ffd8b1','#ffb388']);
+  ctx.fillRect(0,0,w,h);
+  const sunX=w*.64,sunY=horizon-unit*.195;
+  const light=ctx.createRadialGradient(sunX,sunY,0,sunX,sunY,unit*.6);
+  light.addColorStop(0,'#fff8bc'); light.addColorStop(.28,'#ffdb9577'); light.addColorStop(1,'#ffc29500');
+  ctx.fillStyle=light; ctx.fillRect(0,0,w,horizon);
+  ctx.beginPath(); ctx.arc(sunX,sunY,unit*.057,0,7); ctx.fillStyle='#fff8d1'; ctx.fill();
+  for(let i=0;i<70;i++) {
+    const x=rand()*w,y=rand()*horizon*.72,span=(rand()*.20+.03)*unit;
+    poly([[x-span,y],[x,y-rand()*unit*.014],[x+span,y],[x+span*.3,y+1]],'#fff3dc28');
+  }
+  // Layered ridges, then a narrow sunlit edge and tree silhouettes.
+  const ridge=(anchors,fill,noise,pines=false)=>{
+    const points=[];
+    function segment(x,y,X,Y,n) {
+      if(X-x<2) { points.push([x,y]); return }
+      const m=(x+X)/2, a=(y+Y)/2+n*(rand()-.5);
+      segment(x,y,m,a,n*.57); segment(m,a,X,Y,n*.57);
+    }
+    for(let i=1;i<anchors.length;i++){
+      const [x,y]=anchors[i-1],[X,Y]=anchors[i];
+      segment(x*w,horizon-unit*y,X*w,horizon-unit*Y,unit*noise);
+    }
+    poly([...points,[w,points.at(-1)[1]],[w,horizon+1],[0,horizon+1]],fill);
+    if(pines) for(const [x,y] of points) {
+      const size=(.002+rand()**3*.041)*unit;
+      poly([[x-2,y+1],[x,y-size],[x+2,y+1]],fill);
+    }
+  };
+  ridge([[0,.29],[.14,.34],[.23,.21],[.36,.30],[.47,.15],[.56,.18],[.63,.10],[.76,.24],[.82,.18],[.95,.37],[1,.28]],'#be9191',.072);
+  ridge([[0,.30],[.1,.2],[.22,.31],[.26,.275],[.32,.405],[.395,.246],[.42,.25],[.55,.095],[.69,.055],[.8,.14],[.9,.08],[1,.19]],grad(horizon-unit*.41,horizon,['#526884','#9d8990']),.054);
+  const snow=(pts,col)=>poly(pts.map(([x,y])=>[w*x,horizon-y*unit]),col);
+  snow([[.32,.405],[.395,.246],[.42,.25],[.475,.16],[.397,.231],[.414,.2],[.371,.25],[.362,.24],[.355,.29],[.346,.277],[.328,.354],[.326,.33]],'#ffcca1');
+  snow([[.32,.405],[.326,.33],[.32,.34],[.303,.292],[.308,.318],[.29,.30],[.303,.355]],'#ded4cb');
+  ridge([[0,.18],[.12,.26],[.28,.16],[.38,.13],[.55,.06],[.62,.033],[.8,.107],[.91,.205],[1,.23]],'#526b81',.052);
+  ridge([[0,.242],[.08,.156],[.19,.135],[.31,.06],[.52,.012],[.63,.02],[.75,.043],[.9,.14],[1,.18]],'#305469',.03,true);
+  ridge([[0,.17],[.08,.084],[.18,.052],[.3,0],[.72,0],[.89,.06],[1,.11]],'#123344',.025,true);
+  ctx.fillStyle=grad(horizon,h,['#b3b4ad','#528397','#245775','#133348']);
+  ctx.fillRect(0,horizon,w,h-horizon);
+  for(let i=0;i<w*1.65;i++) {
+    const x=rand()*w,y=rand()*(h-horizon);
+    ctx.fillStyle=Math.abs(x-sunX)<rand()*(unit*.09+y*.3)?'#ffdf9f88':rand()<.5?'#c1edee38':'#14394c33';
+    ctx.fillRect(x,horizon+y,rand()*unit*.075,.45+rand()*1.1);
+  }
+  ctx.save();ctx.translate(w*.526,horizon+unit*.10);ctx.scale(unit/400,unit/400);
+  poly([[-22,0],[20,0],[14,5],[-14,5]],'#192634');
+  poly([[-4,-73],[-4,-3],[-21,-3]],'#ffbe7c');
+  poly([[-2,-68],[-1,-3],[17,-4]],'#fff3dc');
+  ctx.fillStyle='#4b3d46';ctx.fillRect(-4,-76,1,76);
+  for(let i=0;i<26;i++) {
+    ctx.fillStyle=i%2?'#ffdea79c':'#f8b67366';
+    ctx.fillRect(rand()*10-9,8+i*1.8,rand()*(25-i),1.3);
+  }
+  ctx.restore();
+  for(let i=0;i<6;i++) {
+    const x=w*.49+rand()*unit*.24,y=horizon-unit*(.32+rand()*.12),d=(3+rand()*5)*unit/400;
+    poly([[x-d,y-d*.5],[x,y],[x+d,y-d*.65],[x,y+d*.23]],'#284855');
+  }
+}
+const presets=[
+  ['横屏全屏',844,390,0,true,true], ['竖屏全屏',390,844,0,true,true],
+  ['精简小窗',390,219,0,false,false], ['平板分栏',720,520,0,false,false,true],
+  ['精选',390,750,1,false,false], ['上下滑',360,704,2,false,false]
+];
+const modes=['普通','精选','上下滑','直播'];
+const sample='穿过群山与湖泊，追逐日落前的最后一缕光 · 在阿尔卑斯山脚下度过的七天｜旅行影像 4K';
+const values=['full','cutout','social','sidebar','tall','short','battery','capture','reduce','auto'];
+let scene=0,mode=0,visible=true,locked=false,paused=false,layout;
+let hideTimer,toastTimer,unlockTimer;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+function choices(id,labels,change) {
+  labels.forEach((label,i)=>{
+    const b=document.createElement('button');
+    b.textContent=label; b.onclick=()=>change(i);
+    $(id).appendChild(b);
+  });
+}
+function mark(id,n) {
+  [...$(id).children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===n)));
+}
+function preset(n) {
+  scene=n;
+  const [,w,h,m,full,cutout,sidebar]=presets[n];
+  $('width').value=w; $('height').value=h; mode=m; $('font').value='1';
+  values.forEach(k=>$(k).checked=['social','battery','capture'].includes(k));
+  $('full').checked=full; $('cutout').checked=cutout; $('sidebar').checked=!!sidebar;
+  locked=false; paused=false; mark('presets',n); render();
+}
+const measure=document.createElement('canvas').getContext('2d');
+function textWidth(text,size,weight=550) {
+  measure.font=weight+' '+size+'px '+getComputedStyle($('player')).fontFamily;
+  return Math.ceil(measure.measureText(text).width)+2;
+}
+// Use actual player constraints. The sample transport controls stand in for Flutter's measured bottom bar.
+function resolve(p) {
+  const {w,h,f,full,cutout,live,story,featured}=p;
+  const feed=!full && (story||featured), social=feed && p.social;
+  const landscape=w>h, x=cutout && landscape?32:0, y=cutout&&!landscape?40:0;
+  const bottom=cutout?(landscape?14:24):0;
+  const W=w-2*x, H=h-y-bottom;
+  const compact=W-20<40*(4+1+Number(feed)+1+1)+textWidth(live?'直播中':'18:42 / 18:42',13*f)+
+    textWidth('1080P',12*f)+16+(live?0:textWidth('3.0x',12*f)+16)+12;
+  const small=compact&&!full;
+  const lead=feed?(story?['back','home','details']:['details']):['back','home'];
+  const tools=[...(!compact&&!live?['timer']:[]),'cast',...(!live?['listen']:[]),
+    ...(!small?(live?['tune']:['tune','text']):[]),'settings',...(small?['more']:[])];
+  const B=(live?52:72)+(p.tall?44:0)+(compact&&full&&!live?Math.ceil(18*f):0);
+  const R=H-52-B;
+  const title=p.short?'暮色山湖':sample;
+  const eligible=!social && W>=240 && R>=(full?72:144);
+  const candidate=eligible && (full || !small || R>=192);
+  const sideSpace=W>=280 && R>=112;
+  const lock=full && sideSpace;
+  const edge=!feed && !full && p.sidebar;
+  const sideShot=p.capture && (full?sideSpace:!social && W>=320 && R>=192);
+  const fallback=p.capture && !sideShot;
+  if(fallback&&!compact) tools.push('more');
+  const navWidth=lead.length*40;
+  const toolsWidth=Math.max(0,Math.min(tools.length*40,W-navWidth-6));
+  const A=Math.max(0,W-navWidth-toolsWidth-22);
+  const D=Math.max(30,Math.ceil(1.3*16*f)+8);
+  const M=Math.max(120,Math.ceil(8*16*f));
+  const C=textWidth('88:88',13*f);
+  const E=p.battery?textWidth('100%',13*f)+37:0;
+  const status=eligible && full;
+  const need=M+(status?12+C+E:0);
+  const own=candidate && A<need && R-D>=(full?112:144) && W-32>=M;
+  const budget=own?W-32:A;
+  const hasTitle=candidate && budget>=M;
+  const space=budget-(hasTitle?M+12:0);
+  const clock=status && space>=C;
+  const battery=clock && E>0 && space>=C+E;
+  const deviceWidth=clock?C+(battery?E:0):0;
+  const viewerWidth=textWidth('1,204 人正在看',12*f,400);
+  const underTitle=!own && hasTitle && Math.ceil(1.3*16*f)+Math.ceil(1.25*12*f)+1<=44;
+  const viewers=!small && !live && A>=(own||underTitle?0:(hasTitle?M+12:0)+(clock?deviceWidth+12:0))+viewerWidth;
+  const cy=Math.max(52+(own?D:0)+32,Math.min(H/2,H-B-32))+y;
+  return {...p,feed,social,x,y,bottom,W,H,compact,small,B,R,lead,tools,toolsWidth,A,D,M,own,title,hasTitle,
+    clock,battery,viewers,underTitle,cy,lock,edge,sideShot,fallback};
+}
+const names={back:'返回',home:'主页',cast:'投屏',listen:'听视频',tune:'弹幕配置',text:'字幕样式',settings:'播放配置',
+  more:'更多播放选项',details:'进入视频详情',timer:'定时关闭'};
+function topBar(d) {
+  const tool=name=>btn(name,names[name],name);
+  const title=d.hasTitle?'<div class="title" style="font-size:'+16*d.f+'px"><span>'+d.title+'</span></div>':'';
+  const battery=d.battery?'<span class="charge"><span class="cell"><i></i></span>78%</span>':'';
+  const status=d.clock?'<div class="device" style="font-size:'+13*d.f+'px">'+battery+'<span>20:36</span></div>':'';
+  const viewers=d.viewers?'<span class="viewers" style="font-size:'+12*d.f+'px">1,204 人正在看</span>':'';
+  const block=d.underTitle&&d.viewers?'<div class="titleBlock">'+title+viewers+'</div>':title+(d.own?'':viewers);
+  const more=d.tools.at(-1)==='more';
+  const tools=more?d.tools.slice(0,-1):d.tools;
+  const info='<div class="info'+(d.own?' own':'')+'" style="height:'+(d.own?d.D:52)+'px">'+block+status+'</div>';
+  return '<div class="top" style="padding:'+d.y+'px '+d.x+'px 20px">'+(d.own?info:'')+
+    '<div class="nav" style="padding-right:6px">'+d.lead.map(tool).join('')+
+    (d.own?'<div class="info">'+viewers+'</div>':info)+
+    '<div class="tools" style="width:'+Math.max(0,d.toolsWidth-(more?40:0))+'px">'+tools.map(tool).join('')+'</div>'+
+    (more?tool('more'):'')+'</div></div>';
+}
+function bottomBar(d) {
+  const live=d.live, compact=d.compact&&!d.small;
+  const minimal=d.H<52+d.B+8;
+  const transport=btn(paused?'play':'pause',paused?'播放':'暂停','play');
+  const middle=compact&&live&&d.H>=52+d.B+72;
+  const central=middle?'<div id="liveButtons" style="top:'+d.cy+'px">'+transport+btn('refresh','刷新')+'</div>':'';
+  const seek=live||minimal?'':'<div class="track"></div>';
+  const extra=d.tall&&!minimal&&!live?'<div class="extra">第二章　翻过雪山</div>':'';
+  const quality='<button class="quality">1080P</button>'+(live?'':'<button>1.0x</button>');
+  const tools=d.small?'':quality+(!compact?btn('vol','音量'):'');
+  const send=btn('edit','发送弹幕');
+  const dm=btn('dm','弹幕','dm','active');
+  const trailing=(d.feed?btn('eye','切换信息和互动','toggle'):'')+btn('info','信息栏')+
+    btn(d.full?'shrink':'expand',d.full?'退出全屏':'全屏','full');
+  const wide=!d.compact&&d.W>=750;
+  const pre=middle?'':transport+(live?btn('refresh','刷新'):btn('next','下一条'));
+  const scroll='<div class="scroll">'+(wide?'<span class="input">发个弹幕吧</span>':'')+
+    (compact?tools:(wide?'':send)+dm+tools)+'</div>';
+  const showTimeAbove=compact&&!live&&!minimal;
+  const label=live?'直播中':'07:18 / 18:42';
+  const fixedButtons=(middle?0:2)+(d.feed?3:2)+(compact?3:2);
+  const room=d.W-20-fixedButtons*40;
+  const font=Math.min(13*d.f,13*room/textWidth(label,13,400),18);
+  const time='<div class="timer" style="font-size:'+(showTimeAbove?13*d.f:font)+'px">'+label+'</div>';
+  const shortRow=middle?'':d.W<280?transport:pre;
+  const row=shortRow+(showTimeAbove||font<9?'':time)+scroll+
+    (compact?(d.W>=220?dm:'')+(d.W>318?send:'')+btn('more','更多播放选项','more'):'')+trailing;
+  const padding='padding:0 '+(d.x+(d.W<220?6:10))+'px '+(d.bottom+4)+'px';
+  return central+'<div class="bottom" style="'+padding+';height:'+((minimal?46:d.B)+d.bottom)+
+    'px">'+extra+seek+(showTimeAbove?time:'')+'<div class="toolbar">'+row+'</div></div>';
+}
+function feedLayer(d) {
+  if(!d.social) { $('feed').replaceChildren(); return }
+  const lift=visible?d.B+4:12;
+  const horizontal=d.H-d.B-4<284;
+  const railWidth=horizontal?Math.min(288,d.W-24):56;
+  const stacked=horizontal&&d.W-railWidth-36<190;
+  const width=Math.min(480,d.W-24-(stacked?0:railWidth+12));
+  const actions=['like','coin','star','dm','share','more'].map((name,i)=>
+    '<button aria-label="'+['点赞','投币','收藏','评论','分享','更多'][i]+'">'+icon(name)+
+    ['2.7万','412','831','364','89',''][i]+'</button>').join('');
+  const pos='bottom:'+(lift+d.bottom)+'px;right:'+(12+d.x)+'px;width:'+railWidth+'px';
+  $('feed').innerHTML='<div class="social '+(horizontal?'':'vertical')+'" style="'+pos+'">'+actions+'</div>'+
+    '<div class="identity" style="width:'+width+'px;left:'+(d.x+12)+'px;bottom:'+
+    (d.bottom+lift+(stacked?52:0))+'px"><b>@ 山野放映室</b><div>'+d.title+'</div></div>';
+  const card=$('feed').querySelector('.identity');
+  if (card.offsetTop<d.y+52) card.hidden=true;
+  if ($('feed').firstChild.offsetTop<d.y+52) $('feed').firstChild.hidden=true;
+}
+let animation,fade;
+function marquee(d) {
+  animation?.cancel(); fade?.cancel(); animation=null; fade=null;
+  const title=$('controls').querySelector('.title');
+  if(!title || !visible || locked) return;
+  const span=title.firstChild, distance=span.offsetWidth-title.clientWidth;
+  if(distance<=1) return;
+  if(d.reduce || reduced.matches) { title.classList.add('still');return }
+  title.classList.add('moving');
+  const seconds=distance/30, duration=seconds+2;
+  const end='translateX(-'+distance+'px)';
+  animation=span.animate([
+    {transform:'translateX(0)'},{transform:'translateX(0)',offset:1/duration},
+    {transform:end,offset:1-1/duration},{transform:end}
+  ],{duration:duration*1000,iterations:Infinity});
+  const start='linear-gradient(to right,#000 calc(100% - 12px),transparent)';
+  fade=title.animate([{maskImage:start},{maskImage:start,offset:1/duration},
+    {maskImage:'linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent)',offset:1.01/duration},
+    {maskImage:'linear-gradient(to right,transparent,#000 12px)',offset:1-1/duration},
+    {maskImage:'linear-gradient(to right,transparent,#000 12px)'}],{duration:duration*1000,iterations:Infinity});
+}
+function feedback(d) {
+  const hidden=!visible||locked;
+  const reducedMotion=d.reduce||reduced.matches;
+  const title=$('controls').querySelector('.title');
+  const movement=title&&title.scrollWidth>title.clientWidth+1?(reducedMotion?'省略':'滚动'):'静止';
+  const status=d.battery?'电量和时间':d.clock?'仅时间':'隐藏';
+  const state=hidden?'隐藏':'';
+  const list=[
+    ['text','视频标题',state||(d.hasTitle?(d.own?'独立行 · ':'同行 · ')+movement:'隐藏')],
+    ['battery','设备状态',state||status],
+    ['open','锁定',locked?'已锁定':state||(d.lock?'左侧':'隐藏')],
+    ['camera','截图',state||(d.sideShot?(d.edge?'避让把手':'右侧'):d.fallback?'更多选项':'不可用')]
+  ];
+  $('results').innerHTML=list.map(([name,label,val])=>
+    '<div class="result '+(['隐藏','不可用'].includes(val)?'':'on')+'"><i>'+icon(name)+
+    '</i><div><b>'+label+'</b><small>'+val+'</small></div></div>').join('');
+  $('measures').textContent='顶栏余宽 '+d.A+' · 中部净高 '+Math.max(0,d.R-(d.own?d.D:0));
+  const hints=[];
+  if(locked) hints.push('轻触只唤出解锁键。退出全屏或切换内容会解除锁定。');
+  else if(!visible) hints.push('控件已收起。'+(d.social?'信息卡和互动栏仍可操作。':'轻触画面重新展开。'));
+  else {
+    if(d.social) hints.push('保留下方标题和互动栏，轻触底栏眼睛图标可切换清屏。');
+    else if(d.own) hints.push('导航和工具之间空间不足，标题移至上方独立行。');
+    else if(!d.hasTitle) hints.push('保留导航和播放工具，剩余空间不足以展示标题。');
+    else hints.push('标题利用顶栏余宽，短标题静止，超长标题只在自己的区域内滚动。');
+    if(!d.full) hints.push('系统栏提供时间和电量，进入全屏后可锁定。');
+    else if(!d.lock) hints.push('中部空间不足，收起两侧按钮。');
+    else if(!d.battery) hints.push(d.battery?'顶部优先保留标题，再放时间。':'电量未知时不显示百分比。');
+    if(d.fallback&&d.capture) hints.push('截图移到「更多播放选项」。');
+    if(d.edge&&d.sideShot) hints.push('截图内移，给 36 像素把手留出 8 像素间隔。');
+    if(!d.capture) hints.push('当前输出不能截帧或系统不能保存，移除全部截图入口。');
+  }
+  $('reason').textContent=hints.join('');
+}
+function fit() {
+  const {w,h}=layout;
+  const scale=Math.min(1.2,($('stage').clientWidth-24)/w,Math.max(440,innerHeight*.69)/h);
+  $('scaleBox').style.cssText='width:'+w*scale+'px;height:'+h*scale+'px';
+  $('player').style.transform='scale('+scale+')';
+}
+function render() {
+  clearTimeout(hideTimer); clearTimeout(unlockTimer);
+  $('toast').hidden=true; $('popup').hidden=true;
+  const p=Object.fromEntries(values.map(k=>[k,$(k).checked]));
+  const d=layout=resolve({...p,w:+$('width').value,h:+$('height').value,f:+$('font').value,
+    live:mode===3,story:mode===2,featured:mode===1});
+  if(!p.full) locked=false;
+  visible=!locked;
+  mark('modes',mode);
+  $('social').disabled=!d.feed; $('sidebar').disabled=d.full||d.feed;
+  $('battery').disabled=!d.full;
+  $('w').textContent=d.w; $('h').textContent=d.h;
+  $('scene').textContent=modes[mode]+' · '+(d.full?'全屏':'内嵌')+' · '+(d.compact?'精简':'完整');
+  $('dimensions').textContent=d.w+' × '+d.h;
+  $('player').className=d.reduce?'static':'';
+  $('player').style.cssText='width:'+d.w+'px;height:'+d.h+'px';
+  fit(); paint(d.w,d.h);
+  const actionStyle='top:'+(d.cy-24)+'px;';
+  const lock=d.lock?'<button data-act="lock" class="action" aria-label="锁定" style="'+actionStyle+'left:'+(d.x+12)+'px">'+icon('open')+'</button>':'';
+  const shot=d.sideShot?'<button data-act="shot" class="action" aria-label="截图" style="'+actionStyle+'right:'+(d.x+(d.edge?44:12))+'px">'+icon('camera')+'</button>':'';
+  $('edge').hidden=!d.edge; $('edge').innerHTML=icon('right');
+  $('controls').innerHTML=topBar(d)+bottomBar(d)+lock+shot;
+  $('unlock').innerHTML=icon('lock');
+  $('unlock').style.cssText='top:'+(d.lock?d.cy-24:d.y+(d.H-48)/2)+'px;left:'+(d.x+12)+'px';
+  animation?.cancel(); fade?.cancel(); animation=null; sync();
+}
+function schedule() {
+  clearTimeout(hideTimer);
+  if(visible&&$('auto').checked&&$('popup').hidden) hideTimer=setTimeout(toggle,5000);
+}
+function sync() {
+  $('controls').inert=!visible;
+  $('player').classList.toggle('hide',!visible);
+  $('show').textContent=locked?'解除锁定':visible?'收起控件':'显示控件';
+  $('unlock').hidden=!locked;
+  $('surface').setAttribute('aria-label',locked?'显示解锁键':'切换控件显隐');
+  if(!visible) {
+    $('toast').hidden=true;
+    $('popup').hidden=true;
+    if(animation) { animation.pause(); fade.pause() }
+  } else if(animation) { animation.play(); fade.play() }
+  else marquee(layout);
+  clearTimeout(unlockTimer);
+  if(locked) unlockTimer=setTimeout(()=>$('unlock').hidden=true,2000);
+  feedLayer(layout); feedback(layout); schedule();
+}
+function toggle() {
+  if(!locked) visible=!visible;
+  sync();
+}
+function unlock() { locked=false; visible=true; sync() }
+function toast(text,shot=false) {
+  clearTimeout(toastTimer); $('toast').hidden=false;
+  $('toast').replaceChildren();
+  if(shot) { const img=new Image(); img.alt='纯画面'; img.src=$('frame').toDataURL('image/jpeg',.9); $('toast').append(img) }
+  $('toast').append(text); toastTimer=setTimeout(()=>$('toast').hidden=true,1600);
+}
+function fullScreen() {
+  $('full').checked=!$('full').checked;
+  $('cutout').checked=$('full').checked;
+  if($('full').checked) {
+    if(+$('height').value<300) { $('width').value=844; $('height').value=390 }
+    else if(+$('height').value>+$('width').value) $('height').value=844;
+  } else if(mode===1||mode===2) {
+    $('width').value=390; $('height').value=750;
+  } else { $('width').value=390; $('height').value=219 }
+  mark('presets',-1); render();
+}
+$('player').addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button) return;
+  if(button.id==='surface') {
+    if(!$('popup').hidden) { $('popup').hidden=true; schedule(); return }
+    toggle(); return;
+  }
+  if(button.id==='unlock') { unlock(); return }
+  if(locked) return;
+  schedule();
+  switch(button.dataset.act) {
+    case 'lock': locked=true;visible=false;sync();break;
+    case 'full':fullScreen();break;
+    case 'back':if(layout.full)fullScreen();else toast('返回 · 位置示意');break;
+    case 'shot':
+      $('popup').hidden=true;
+      if(layout.capture) toast('截图预览',true);
+      schedule();break;
+    case 'more':
+      if(!layout.fallback) { toast('更多播放选项 · 位置示意');break }
+      $('popup').innerHTML='<button data-act="shot">'+icon('camera')+'　截取当前画面</button>'+btn('close','关闭','close');
+      $('popup').hidden=false;schedule();break;
+    case 'close':$('popup').hidden=true;schedule();break;
+    case 'toggle':$('social').checked=!$('social').checked; render();break;
+    case 'play':paused=!paused;button.innerHTML=icon(paused?'play':'pause');
+      button.title=paused?'播放':'暂停'; button.setAttribute('aria-label',button.title);break;
+    case 'dm':button.classList.toggle('active');break;
+    default:toast((button.getAttribute('aria-label')||button.textContent)+' · 位置示意');
+  }
+});
+$('show').onclick=()=>locked?unlock():toggle();
+$('rotate').onclick=()=>{
+  const before=$('width').value;
+  $('width').value=$('height').value;$('height').value=before;
+  mark('presets',-1);render();
+};
+$('reset').onclick=()=>preset(scene);
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape') return;
+  if(locked)unlock();
+  else if(!$('popup').hidden){$('popup').hidden=true;schedule()}
+  else if(layout.full)fullScreen();
+});
+for(const key of ['width','height','font',...values]) $(key).oninput=()=>{mark('presets',-1); render()};
+choices('presets',presets.map(p=>p[0]),preset);
+choices('modes',modes,i=>{mode=i;locked=false;mark('presets',-1);render()});
+window.addEventListener('resize',fit);
+reduced.addEventListener('change',render);
+preset(0);
+</script>
+</html>

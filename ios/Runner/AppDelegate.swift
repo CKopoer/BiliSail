@@ -7,6 +7,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private lazy var downloads = BackgroundDownloads()
+  private var playerBattery: FlutterMethodChannel?
   private var downloadPhotos: DownloadPhotosHandler?
   private var deviceOrientation: DeviceOrientationHandler?
   private var liveNetworkChannel: FlutterMethodChannel?
@@ -37,6 +38,20 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     downloads.attach(to: engineBridge.applicationRegistrar.messenger())
+    playerBattery = FlutterMethodChannel(name: "bilisail/player_battery", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    playerBattery?.setMethodCallHandler { call, result in
+      guard call.method == "read" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let device = UIDevice.current
+      let monitoring = device.isBatteryMonitoringEnabled
+      if !monitoring { device.isBatteryMonitoringEnabled = true }
+      defer { if !monitoring { device.isBatteryMonitoringEnabled = false } }
+      let level = device.batteryLevel
+      guard level >= 0, level <= 1 else { result(nil); return }
+      result(["percent": Int((level * 100).rounded()), "charging": device.batteryState == .charging])
+    }
     downloadPhotos = DownloadPhotosHandler(messenger: engineBridge.applicationRegistrar.messenger())
     systemMediaVolume = SystemMediaVolumeHandler(messenger: engineBridge.applicationRegistrar.messenger())
     windowBrightness = WindowBrightnessHandler(messenger: engineBridge.applicationRegistrar.messenger())

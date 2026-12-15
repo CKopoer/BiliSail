@@ -17,7 +17,6 @@ final class NativeImageExportService implements ImageExportService {
       ].contains(defaultTargetPlatform);
 
   Map<String, Object> _arguments(Uint8List bytes) {
-    if (!supported) throw UnsupportedError('Image export unavailable');
     if (bytes.isEmpty || bytes.length > 32 * 1024 * 1024) {
       throw const FormatException('Invalid image size');
     }
@@ -47,8 +46,22 @@ final class NativeImageExportService implements ImageExportService {
 
   @override
   Future<String> save(Uint8List bytes) async {
+    if (!supported) throw UnsupportedError('Image export unavailable');
+    return _save(_arguments(bytes));
+  }
+
+  // iOS supports adding a video frame, but not the viewer's clipboard flow.
+  Future<void> savePlayerFrame(Uint8List bytes) async {
+    final args = _arguments(bytes);
+    if (args['extension'] != 'jpg' && args['extension'] != 'png') {
+      throw const FormatException('Unsupported frame format');
+    }
+    await _save(args);
+  }
+
+  Future<String> _save(Map<String, Object> args) async {
     final path = await channel
-        .invokeMethod<String>('save', _arguments(bytes))
+        .invokeMethod<String>('save', args)
         .timeout(const Duration(seconds: 30));
     if (path == null || path.isEmpty) {
       throw const FormatException('Missing saved image location');
@@ -57,7 +70,10 @@ final class NativeImageExportService implements ImageExportService {
   }
 
   @override
-  Future<void> copy(Uint8List bytes) => channel
-      .invokeMethod<void>('copy', _arguments(bytes))
-      .timeout(const Duration(seconds: 30));
+  Future<void> copy(Uint8List bytes) async {
+    if (!supported) throw UnsupportedError('Image export unavailable');
+    await channel
+        .invokeMethod<void>('copy', _arguments(bytes))
+        .timeout(const Duration(seconds: 30));
+  }
 }

@@ -67,12 +67,14 @@ final class MediaKitVideoOutput
         FlutterVideoOutput,
         SystemHdrOutput,
         VideoFrameReadiness,
+        VideoFrameExporter,
         NativeVideoFrameCapture {
   MediaKitVideoOutput({bool? limitAndroidOutputToViewport})
     : limitAndroidOutputToViewport =
           limitAndroidOutputToViewport ??
           const bool.fromEnvironment('BILISAIL_ANDROID_VIEWPORT') {
     _controller.addListener(_observeFrameReadiness);
+    _frameReady.addListener(_updateExport);
   }
 
   /// Keep this candidate opt-in until device resize/color acceptance completes.
@@ -258,6 +260,44 @@ final class MediaKitVideoOutput
   bool get hasHdrOutput => hasNativeSurface && _hdr.value?.transfer != 'srgb';
   bool get hasHdrSource => _hdrSource;
 
+  final _exportable = ValueNotifier(false);
+  bool _directTexture = false;
+
+  @override
+  ValueListenable<bool> get canExportFrame => _exportable;
+
+  // Native HDR planes need a verified SDR conversion before enabling export.
+  // Bound the transient uncompressed allocation as well as the encoded file.
+  void _updateExport() {
+    final size = _videoDimensions;
+    _exportable.value =
+        !_disposed &&
+        _player != null &&
+        _frameReady.value &&
+        !_preview &&
+        !_directTexture &&
+        !_hdrSource &&
+        _hdr.value == null &&
+        size != null &&
+        size.width * size.height <= 4096 * 2304;
+  }
+
+  @override
+  Future<Uint8List?> exportFrame() async {
+    final player = _player;
+    if (player == null || !_exportable.value) return null;
+    final generation = _sourceGeneration;
+    final revision = _bindingRevision;
+    final bytes = await player.screenshot(includeLibassSubtitles: false);
+    if (_disposed ||
+        generation != _sourceGeneration ||
+        revision != _bindingRevision ||
+        !_exportable.value) {
+      return null;
+    }
+    return bytes;
+  }
+
   @override
   Future<ui.Image?>? captureNativeFrame() {
     final hdr = _hdr.value;
@@ -314,6 +354,7 @@ final class MediaKitVideoOutput
       transfer: player.getProperty('video-params/gamma'),
       hdrHint: hinted,
     );
+    _updateExport();
     _selectingHdr = _hdrSource && !_hdrDisplay.initialized;
     _hdrDolby = profile == '5' || profile == '8' || matrix == 'dolbyvision';
     if (Platform.isAndroid &&
@@ -659,6 +700,10 @@ final class MediaKitVideoOutput
         AndroidVideoOutputMode.renderedTexture,
   }) async {
     if (_disposed) throw StateError('Video output is disposed.');
+    _exportable.value = false;
+    _directTexture =
+        Platform.isAndroid &&
+        androidOutput == AndroidVideoOutputMode.directTexture;
     _player = player;
     _decoding = decoding;
     _sourceGeneration = generation;
@@ -756,6 +801,7 @@ final class MediaKitVideoOutput
   void updateVideoDimensions(VideoDimensions? dimensions) {
     if (_videoDimensions == dimensions) return;
     _videoDimensions = dimensions;
+    _updateExport();
     _updateDecodedSize();
     _updateViewportCap();
   }
@@ -842,6 +888,7 @@ final class MediaKitVideoOutput
     _viewportRevision++;
     _controller.value = null;
     _sourceFrame = null;
+    _exportable.value = false;
     _player = null;
     _videoDimensions = null;
     _androidGpuNext = false;
@@ -860,6 +907,7 @@ final class MediaKitVideoOutput
     cancelPendingViewport();
     clearPlayer();
     _frameReady.dispose();
+    _exportable.dispose();
     _appleLayerVisible.dispose();
     _hdr.dispose();
     _controller.dispose();

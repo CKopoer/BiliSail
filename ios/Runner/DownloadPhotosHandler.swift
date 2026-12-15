@@ -3,9 +3,11 @@ import Photos
 import UIKit
 
 final class DownloadPhotosHandler {
+  private let images: PlayerImageExportHandler
   private let channel: FlutterMethodChannel
 
   init(messenger: FlutterBinaryMessenger) {
+    images = PlayerImageExportHandler(messenger: messenger)
     channel = FlutterMethodChannel(name: "dev.bilisail/download_photos", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else {
@@ -96,5 +98,63 @@ final class DownloadPhotosHandler {
     video.resolvingSymlinksInPath().path == video.path &&
       (try? video.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true &&
       FileManager.default.isReadableFile(atPath: video.path)
+  }
+}
+
+// Frame export deliberately exposes add-only Photos access, not the clipboard
+// or a filesystem path supplied by the caller.
+final class PlayerImageExportHandler {
+  private let channel: FlutterMethodChannel
+  private var saving = false
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "bilisail/image_export", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self, call.method == "save" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard !self.saving else {
+        result(FlutterError(code: "busy", message: nil, details: nil))
+        return
+      }
+      guard let args = call.arguments as? [String: Any],
+            let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data,
+            bytes.count <= 32 * 1024 * 1024,
+            bytes.starts(with: [0xff, 0xd8, 0xff]) ||
+              bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
+        result(FlutterError(code: "invalid_image", message: nil, details: nil))
+        return
+      }
+      self.saving = true
+      let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+      if status == .notDetermined && UIApplication.shared.applicationState == .active {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { decision in
+          DispatchQueue.main.async { self.save(bytes, decision, result) }
+        }
+      } else {
+        self.save(bytes, status, result)
+      }
+    }
+  }
+
+  private func save(_ bytes: Data, _ status: PHAuthorizationStatus, _ result: @escaping FlutterResult) {
+    guard status == .authorized || status == .limited else {
+      saving = false
+      result(FlutterError(code: "permission_denied", message: nil, details: nil))
+      return
+    }
+    PHPhotoLibrary.shared().performChanges({
+      PHAssetCreationRequest.forAsset().addResource(with: .photo, data: bytes, options: nil)
+    }) { success, _ in
+      DispatchQueue.main.async {
+        self.saving = false
+        if success {
+          result("Photos")
+        } else {
+          result(FlutterError(code: "export_failed", message: nil, details: nil))
+        }
+      }
+    }
   }
 }

@@ -7,6 +7,7 @@ class PlaybackInfoScope extends InheritedWidget {
     required this.showInfo,
     required this.tooltip,
     required this.onToggle,
+    this.hasEdgeToggle = false,
     required super.child,
   });
 
@@ -17,7 +18,8 @@ class PlaybackInfoScope extends InheritedWidget {
     required this.onToggle,
     required bool wide,
     required Widget player,
-  }) : super(
+  }) : hasEdgeToggle = wide,
+       super(
          child: Stack(
            fit: StackFit.expand,
            children: [
@@ -34,7 +36,7 @@ class PlaybackInfoScope extends InheritedWidget {
          ),
        );
 
-  final bool showInfo;
+  final bool showInfo, hasEdgeToggle;
   final String tooltip;
   final VoidCallback onToggle;
 
@@ -47,6 +49,7 @@ class PlaybackInfoScope extends InheritedWidget {
   @override
   bool updateShouldNotify(PlaybackInfoScope oldWidget) =>
       showInfo != oldWidget.showInfo ||
+      hasEdgeToggle != oldWidget.hasEdgeToggle ||
       tooltip != oldWidget.tooltip ||
       onToggle != oldWidget.onToggle;
 }

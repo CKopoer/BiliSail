@@ -16,6 +16,13 @@ abstract interface class NativeVideoFrameCapture {
   Future<ui.Image?>? captureNativeFrame();
 }
 
+/// Encodes the current decoded frame, excluding subtitles and UI overlays.
+/// A transition image retained from a previous source is never exportable.
+abstract interface class VideoFrameExporter {
+  ValueListenable<bool> get canExportFrame;
+  Future<Uint8List?> exportFrame();
+}
+
 /// An optional signal that a video surface can present its current source.
 abstract interface class VideoFrameReadiness {
   /// Whether a usable first frame and display dimensions are available.

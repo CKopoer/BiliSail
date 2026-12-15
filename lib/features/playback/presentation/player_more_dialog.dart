@@ -19,9 +19,11 @@ class PlayerMoreDialog extends StatelessWidget {
     required this.showInfo,
     required this.playerBounds,
     required this.onSettings,
+    this.onCapture,
   });
 
   final PlaybackSession session;
+  final VoidCallback? onCapture;
   final bool showInfo;
   final ValueGetter<Rect?> playerBounds;
   final Future<void> Function(int) onSettings;
@@ -147,6 +149,8 @@ class PlayerMoreDialog extends StatelessWidget {
     );
 
     return [
+      if (onCapture case final capture?)
+        action('截取当前画面', Icons.photo_camera_outlined, () => leave(capture)),
       if (!session.isLive)
         ListeningSleepTimerButton(
           session: session,

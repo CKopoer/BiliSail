@@ -68,6 +68,9 @@ import '../features/messages/data/api_message_repository.dart';
 import '../features/image_viewer/application/image_viewer_controller.dart';
 import '../features/image_viewer/data/network_original_image_repository.dart';
 import '../core/platform/image_export_service.dart';
+import '../core/platform/player_battery.dart';
+import '../features/playback/application/player_device_status.dart';
+import '../features/playback/application/player_screenshot.dart';
 import '../features/auth/data/session_repository.dart';
 import '../features/profile/application/profile_controller.dart';
 import '../features/profile/data/api_profile_repository.dart';
@@ -912,6 +915,14 @@ class AppDependencies {
         }),
         if (Platform.isIOS || Platform.isLinux)
           commentImageSaverProvider.overrideWithValue(saveCommentImageFile),
+        if (Platform.isAndroid || Platform.isIOS) ...[
+          playerBatteryReaderProvider.overrideWithValue(readPlayerBattery),
+          playerScreenshotProvider.overrideWith(
+            (ref) => PlayerScreenshot(
+              const NativeImageExportService().savePlayerFrame,
+            ),
+          ),
+        ],
         imageExportServiceProvider.overrideWithValue(
           const NativeImageExportService(),
         ),

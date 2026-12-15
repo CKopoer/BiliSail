@@ -1,6 +1,9 @@
 import '../../support/material_tooltip_finder.dart';
 
 import '../../support/fake_video_output.dart';
+
+import 'package:bilisail/features/playback/application/player_screenshot.dart';
+
 import '../../support/casting_fakes.dart';
 
 import 'package:bilisail/features/playback/application/casting_controller.dart';
@@ -87,6 +90,176 @@ part 'television_playback_cases.dart';
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
+  testWidgets(
+    'mobile controls save from compact menu or side and lock fullscreen gestures',
+    (tester) async {
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      final window = _FakeWindowService(desktop: false, phoneRotation: false);
+      addTearDown(session.close);
+      final saved = <Uint8List>[];
+      await tester.pumpWidget(
+        _app(
+          session,
+          window,
+          const AppSettings.defaults(),
+          screenshot: PlayerScreenshot((bytes) async {
+            saved.add(bytes);
+          }),
+          width: 390,
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      final lock = findMaterialTooltip('锁定播放控件');
+      final unlock = findMaterialTooltip('解锁播放控件');
+      final camera = findMaterialTooltip('截取当前画面');
+      final title = find.byKey(const ValueKey('player-mobile-title'));
+      expect(title, findsNothing);
+      expect(lock, findsNothing);
+      expect(camera, findsNothing);
+      await tester.tap(findMaterialTooltip('更多播放选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('截取当前画面'));
+      await tester.pumpAndSettle();
+      expect(saved, hasLength(1));
+      await _showControls(tester);
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      expect(window.fullScreen, isTrue);
+      expect(title, findsOneWidget);
+      expect(tester.getCenter(lock).dy, tester.getCenter(camera).dy);
+      expect(tester.getCenter(lock).dx, lessThan(tester.getCenter(camera).dx));
+      engine.frameReady.value = false;
+      await tester.pump();
+      expect(camera, findsNothing);
+      engine.frameReady.value = true;
+      await tester.pump();
+      await tester.tap(camera);
+      await _pumpFrames(tester);
+      expect(saved, hasLength(2));
+      final before = (
+        engine.pauses,
+        engine.seeks,
+        engine.currentSnapshot.rate,
+        engine.currentSnapshot.volume,
+      );
+      await tester.tap(lock);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(camera, findsNothing);
+      expect(unlock, findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(unlock, findsNothing);
+      const middle = Offset(400, 300);
+      await tester.dragFrom(middle, const Offset(240, 0));
+      await tester.dragFrom(const Offset(620, 300), const Offset(0, -150));
+      await tester.longPressAt(middle);
+      await tester.tapAt(middle);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(middle);
+      await _pumpFrames(tester);
+      expect(unlock, findsOneWidget);
+      expect((
+        engine.pauses,
+        engine.seeks,
+        engine.currentSnapshot.rate,
+        engine.currentSnapshot.volume,
+      ), before);
+      await tester.binding.handlePopRoute();
+      await _pumpFrames(tester);
+      expect(window.fullScreen, isTrue);
+      expect(lock, findsOneWidget);
+      await tester.tap(lock);
+      await _pumpFrames(tester);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(260, 600);
+      await _pumpFrames(tester);
+      expect(unlock.hitTestable(), findsOneWidget);
+      expect(window.fullScreen, isTrue);
+      tester.view.physicalSize = const Size(390, 844);
+      await _pumpFrames(tester);
+      await tester.tap(unlock);
+      await _pumpFrames(tester);
+      expect(camera, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await _pumpFrames(tester);
+      expect(window.fullScreen, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'mobile controls yield to featured paging and restore the clean overlay after fullscreen',
+    (tester) async {
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      final window = _FakeWindowService(desktop: false, phoneRotation: false);
+      var pages = 0;
+      await tester.pumpWidget(
+        GestureDetector(
+          onVerticalDragStart: (_) => pages++,
+          child: _app(
+            session,
+            window,
+            const AppSettings.defaults(),
+            width: 390,
+            playerHeight: 530,
+            featured: true,
+            screenshot: PlayerScreenshot((_) async {}),
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+      // Featured players retain their toolbar offstage during the fade.
+      if (findMaterialTooltip('隐藏视频信息和互动按钮').hitTestable().evaluate().isEmpty) {
+        await tester.tapAt(_surfacePoint(tester));
+        await _pumpSurfaceTap(tester);
+      }
+      final title = find.byKey(const ValueKey('player-mobile-title'));
+      final camera = findMaterialTooltip('截取当前画面');
+      final lock = findMaterialTooltip('锁定播放控件');
+      expect(title, findsNothing);
+      expect(camera, findsNothing);
+      expect(lock, findsNothing);
+      final volume = engine.currentSnapshot.volume;
+      await tester.dragFrom(
+        tester.getCenter(
+          find.byKey(const ValueKey('player-surface-tap-target')),
+        ),
+        const Offset(0, -130),
+      );
+      expect(pages, 1);
+      await _pumpFrames(tester);
+      expect(engine.currentSnapshot.volume, volume);
+      expect(window.fullScreen, isFalse);
+      await tester.tap(findMaterialTooltip('隐藏视频信息和互动按钮'));
+      await _pumpFrames(tester);
+      expect(title, findsOneWidget);
+      expect(camera, findsOneWidget);
+      expect(lock, findsNothing);
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+      expect(lock, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await _pumpFrames(tester);
+      expect(find.byType(FeaturedVideoOverlay), findsNothing);
+      expect(camera, findsOneWidget);
+      expect(title, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   group('TV player', _televisionPlaybackCases);
   for (final (cloud, mode) in [
     (false, PlaybackMode.continuous),
@@ -13029,6 +13202,7 @@ Widget _app(
   PlaybackSession session,
   WindowService window,
   AppSettings settings, {
+  PlayerScreenshot? screenshot,
   double textScale = 1,
   double width = 800,
   double? playerHeight,
@@ -13055,6 +13229,7 @@ Widget _app(
     settingsRepositoryProvider.overrideWithValue(
       settingsRepository ?? _Settings(),
     ),
+    playerScreenshotProvider.overrideWithValue(screenshot),
     playbackViewerRepositoryProvider.overrideWithValue(viewers),
   ],
   child: InputTestApp(
@@ -13510,6 +13685,7 @@ final class _FakeEngine implements PlayerEngine, VideoOutputSource {
   @override
   late final VideoOutput videoOutput = FakeVideoOutput(
     () => _FakeSurface(this),
+    export: () async => Uint8List.fromList([255, 216, 255]),
     frameReady: frameReady,
   );
 }
