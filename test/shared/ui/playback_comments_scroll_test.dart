@@ -197,6 +197,7 @@ void main() {
       (const VideoDimensions(1080, 1920), 520.0),
       (const VideoDimensions(1080, 1080), 390.0),
       (const VideoDimensions(1000, 1100), 429.0),
+      (const VideoDimensions(1200, 1080), 351.0),
     ]) {
       testWidgets(
         '${pgc ? 'PGC' : 'video'} ${dimensions.width}x${dimensions.height} comments share player collapse and retain offsets',
@@ -260,6 +261,9 @@ void main() {
           await tester.pump();
           expect(scroll.offset, 0);
           expect(_height(tester), greaterThan(390 * 9 / 16));
+          await down.moveBy(const Offset(0, 500));
+          await tester.pump();
+          expect(_height(tester), closeTo(expanded, .01));
           await down.up();
           await tester.pumpAndSettle();
           expect(tester.element(find.byKey(_player)), same(player));

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bili_player/bili_player.dart';
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/workspace_activity.dart';
@@ -11,7 +12,7 @@ import 'playback_split_layout.dart';
 import 'scroll_collapsing_header.dart';
 
 /// Keeps the player mounted while the information lists collapse its extra
-/// square or portrait height before consuming their own scroll distance.
+/// height before consuming their own scroll distance.
 class PlaybackPageLayout extends StatefulWidget {
   const PlaybackPageLayout({
     super.key,
@@ -119,17 +120,18 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
         !widget.listening &&
         dimensions != null &&
         dimensions.width > 0 &&
-        dimensions.height >= dimensions.width &&
+        dimensions.height > 0 &&
         bounds.maxHeight.isFinite) {
-      // Reserve 240 logical pixels for the information tabs and keep the
-      // picture within 65% of the page when expanding a portrait source.
-      expanded = math.max(
-        collapsed,
-        math.min(
-          bounds.maxWidth * dimensions.height / dimensions.width,
-          math.min(bounds.maxHeight * .65, bounds.maxHeight - infoReserve),
-        ),
+      final fullWidthHeight =
+          bounds.maxWidth * dimensions.height / dimensions.width;
+      final maxHeight = math.min(
+        fullWidthHeight,
+        math.min(bounds.maxHeight * .65, bounds.maxHeight - infoReserve),
       );
+      // A rounding difference at 16:9 must not remove the extra info space.
+      if (maxHeight - collapsed > precisionErrorTolerance) {
+        expanded = maxHeight;
+      }
     }
     final sidebarWidth = PlaybackSplitLayout.sidebarWidthFor(
       bounds.maxWidth,
