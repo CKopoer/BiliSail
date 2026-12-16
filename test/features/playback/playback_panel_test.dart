@@ -288,6 +288,67 @@ void main() {
   }
 
   testWidgets(
+    'mobile header aligns device status and tools with their row after rotation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final session = _session(_FakeEngine());
+      addTearDown(session.close);
+      final window = _FakeWindowService(desktop: false, phoneRotation: false);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playerClockProvider.overrideWithValue(
+              () => DateTime(2026, 1, 1, 19, 42),
+            ),
+            playerBatteryReaderProvider.overrideWithValue(
+              () async => (percent: 68, charging: false),
+            ),
+          ],
+          child: _app(
+            session,
+            window,
+            const AppSettings.defaults(),
+            showNavigationInPlayer: true,
+            onBack: () {},
+            onHome: () {},
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+
+      for (final size in [const Size(784, 376), const Size(390, 844)]) {
+        tester.view.physicalSize = size;
+        await _pumpFrames(tester);
+        final navigation = tester
+            .getCenter(find.byIcon(Icons.arrow_back_rounded))
+            .dy;
+        final title = tester
+            .getCenter(find.byKey(const ValueKey('player-mobile-title')))
+            .dy;
+        expect(tester.getCenter(find.byIcon(Icons.tune)).dy, navigation);
+        expect(tester.getCenter(find.byIcon(Icons.battery_5_bar)).dy, title);
+        expect(tester.getCenter(find.text('68%')).dy, title);
+        expect(tester.getCenter(find.text('19:42')).dy, title);
+        expect(
+          title,
+          size.width > size.height ? equals(navigation) : lessThan(navigation),
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
     'mobile title keeps its scrolling position through the fullscreen fade',
     (tester) async {
       final session = _session(_FakeEngine());

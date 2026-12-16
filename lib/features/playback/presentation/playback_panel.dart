@@ -1747,7 +1747,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         viewers: smallWindow ? null : viewers,
         leading: leading,
         buttons: buttons,
-        tools: (items) => _ScrollablePlayerTools(children: items),
+        tools: (items) => _ScrollablePlayerTools(
+          // Balance the scrollbar clearance so icons share the status row's center.
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          children: items,
+        ),
         more:
             smallWindow ||
                 (!compact && capture != null && !geometry.showCapture)
@@ -4547,7 +4551,11 @@ class _ControlBar extends StatelessWidget {
 }
 
 class _ScrollablePlayerTools extends StatefulWidget {
-  const _ScrollablePlayerTools({required this.children});
+  const _ScrollablePlayerTools({
+    required this.children,
+    this.padding = const EdgeInsets.only(bottom: 4),
+  });
+  final EdgeInsets padding;
   final List<Widget> children;
 
   @override
@@ -4574,7 +4582,7 @@ class _ScrollablePlayerToolsState extends State<_ScrollablePlayerTools> {
           key: const ValueKey('small-window-tools'),
           controller: _scroll,
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(bottom: 4),
+          padding: widget.padding,
           child: ConstrainedBox(
             constraints: BoxConstraints(minWidth: constraints.maxWidth),
             child: Row(
