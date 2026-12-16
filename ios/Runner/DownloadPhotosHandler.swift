@@ -53,13 +53,19 @@ final class DownloadPhotosHandler {
 
     // Dart verifies the completed task and its owner. Rebuild the path from
     // the system's Documents directory and reject links below that anchor.
-    let video = documents.resolvingSymlinksInPath()
+    let folderName = args["taskDirectory"] ?? task
+    guard folderName == task || isSafeComponent(folderName) else {
+      result(FlutterError(code: "missing", message: nil, details: nil))
+      return
+    }
+    let folder = documents.resolvingSymlinksInPath()
       .appendingPathComponent("BiliSail", isDirectory: true)
       .appendingPathComponent("offline", isDirectory: true)
       .appendingPathComponent(scope, isDirectory: true)
-      .appendingPathComponent(task, isDirectory: true)
-      .appendingPathComponent(name, isDirectory: false)
-    guard isReadableVideo(video) else {
+      .appendingPathComponent(folderName, isDirectory: true)
+    let video = folder.appendingPathComponent(name, isDirectory: false)
+    guard isReadableVideo(video),
+          folderName == task || ownsFolder(folder, task: task) else {
       result(FlutterError(code: "missing", message: nil, details: nil))
       return
     }
@@ -96,10 +102,23 @@ final class DownloadPhotosHandler {
   }
 
   private func isVideoFileName(_ name: String) -> Bool {
-    (name.hasSuffix(".mp4") || name.hasSuffix(".mkv")) &&
-      !name.hasPrefix(".") && name.utf8.count <= 255 &&
+    (name.hasSuffix(".mp4") || name.hasSuffix(".mkv")) && isSafeComponent(name)
+  }
+
+  private func isSafeComponent(_ name: String) -> Bool {
+    !name.isEmpty && !name.hasPrefix(".") && name.utf8.count <= 255 &&
       !name.contains("/") && !name.contains("\\") &&
       name.unicodeScalars.allSatisfy { $0.value >= 32 && !(127...159).contains($0.value) }
+  }
+
+  private func ownsFolder(_ folder: URL, task: String) -> Bool {
+    let marker = folder.appendingPathComponent(".bilisail-task", isDirectory: false)
+    guard marker.resolvingSymlinksInPath().path == marker.path,
+          (try? marker.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+          let data = try? Data(contentsOf: marker),
+          let owner = try? JSONDecoder().decode([String: String].self, from: data)
+    else { return false }
+    return owner["id"] == task
   }
 
   private func isReadableVideo(_ video: URL) -> Bool {

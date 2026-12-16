@@ -156,6 +156,7 @@ void main() {
       (t) => t.id != original.id,
     );
     expect(p.isWithin(custom, added.directory), isTrue);
+    expect(p.basename(added.directory), 'Fixture - P2');
     await repository.updatePreferences(const DownloadPreferences());
     expect(repository.current.preferences.directory, isNull);
     expect(
@@ -580,6 +581,7 @@ void main() {
       await repository.close();
       final task = repository.current.tasks.single;
       expect(task.publicDestination, 'downloads');
+      expect(p.basename(task.directory), task.id);
       expect(task.publicFiles.length, 2);
       expect(await File('${task.directory}/video.m4s').exists(), isFalse);
       expect(await File('${task.directory}/audio.m4s').exists(), isFalse);
@@ -639,6 +641,7 @@ void main() {
       final task = repository.current.tasks.single;
       expect(task.tracks.length, 2);
       expect(task.tracks.every((track) => track.complete), isTrue);
+      expect(p.basename(task.directory), 'Fixture');
       expect(task.tracks.map((t) => t.fileName), [
         'Fixture.video.m4s',
         'Fixture.audio.m4s',
@@ -704,7 +707,8 @@ void main() {
         releaseResponse.complete();
       }
       final id = task.id;
-      final directory = task.directory;
+      final directory = p.join(p.dirname(task.directory), task.id);
+      await Directory(task.directory).rename(directory);
       final row = await db
           .customSelect('SELECT record_json FROM download_tasks')
           .getSingle();
@@ -732,6 +736,24 @@ void main() {
         ? 'Creating Windows symlinks requires additional privileges.'
         : false,
   );
+
+  test('previous title-named files still open in a task ID folder', () async {
+    await repository.enqueue([item], const DownloadSelection());
+    await _waitFor(repository, DownloadStatus.completed);
+    await repository.close();
+    final task = repository.current.tasks.single;
+    final legacy = p.join(p.dirname(task.directory), task.id);
+    await Directory(task.directory).rename(legacy);
+    await db.customStatement(
+      r"UPDATE download_tasks SET record_json=json_set(record_json,'$.directory',?)",
+      [legacy],
+    );
+    await db.close();
+    await openRepository();
+    expect((await repository.offlineTask(task.id)).directory, legacy);
+    await repository.remove(task.id, deleteFiles: true);
+    expect(await Directory(legacy).exists(), isFalse);
+  });
 
   test(
     'modified media remains playable across refresh and process restart',
@@ -815,9 +837,20 @@ void main() {
       expect(await unrelated.readAsString(), 'keep');
       await repository.enqueue([item], const DownloadSelection());
       await _waitFor(repository, DownloadStatus.completed);
-      await repository.remove(
-        repository.current.tasks.single.id,
-        deleteFiles: true,
+      final second = repository.current.tasks.single;
+      expect(p.basename(second.directory), 'Fixture (2)');
+      await repository.close();
+      await db.close();
+      await openRepository();
+      expect(
+        (await repository.offlineTask(second.id)).directory,
+        second.directory,
+      );
+      await repository.remove(second.id, deleteFiles: true);
+      expect(await Directory(second.directory).exists(), isFalse);
+      expect(
+        await File(p.join(task.directory, 'Fixture.video.m4s')).readAsBytes(),
+        media,
       );
       expect(await unrelated.readAsString(), 'keep');
     },
@@ -1272,6 +1305,7 @@ void main() {
           expect(native.calls, 1);
           expect(native.outputs, [output]);
           expect(task.mergedMedia?.bytes, media.length * 2);
+          expect(p.basename(task.directory), 'Fixture');
           expect(task.mergedFileName, mergedName);
           final manifest = jsonDecode(
             await File('${task.directory}/manifest.json').readAsString(),
@@ -1467,7 +1501,10 @@ void main() {
             jsonDecode(row.read<String>('record_json')) as Map<String, Object?>;
         record['version'] = 1;
         record.remove('fileStem');
-        final directory = record['directory'] as String;
+        final original = record['directory'] as String;
+        final directory = p.join(p.dirname(original), record['id'] as String);
+        await Directory(original).rename(directory);
+        record['directory'] = directory;
         for (final track
             in (record['tracks'] as List).cast<Map<String, Object?>>()) {
           final legacyName = '${track['kind']}.m4s';
@@ -1503,8 +1540,11 @@ void main() {
           final legacyName = '${task.directory}/${output.fileName}';
           await File('${task.directory}/$mergedName').rename(legacyName);
           await File(legacyName).writeAsBytes(List.filled(media.length * 2, 0));
+          final legacyDirectory = p.join(p.dirname(task.directory), task.id);
+          await Directory(task.directory).rename(legacyDirectory);
           await db.customStatement(
-            r"UPDATE download_tasks SET record_json=json_remove(record_json,'$.fileStem')",
+            r"UPDATE download_tasks SET record_json=json_set(json_remove(record_json,'$.fileStem'),'$.directory',?)",
+            [legacyDirectory],
           );
           await db.close();
           await openRepository();
@@ -1512,8 +1552,8 @@ void main() {
             (await repository.offlineTask(task.id)).status,
             DownloadStatus.completed,
           );
-          expect(await File('${task.directory}/video.m4s').exists(), isFalse);
-          expect(await File('${task.directory}/audio.m4s').exists(), isFalse);
+          expect(await File('$legacyDirectory/video.m4s').exists(), isFalse);
+          expect(await File('$legacyDirectory/audio.m4s').exists(), isFalse);
         },
       );
 

@@ -367,13 +367,19 @@ final class SqliteDownloadRepository implements DownloadRepository {
       for (final item in pending) {
         if (!_batchCurrent(scope, epoch)) return;
         final id = _newId();
-        final directory = await _files.createTaskDirectory(root, scope, id);
+        final fileNames = DownloadFileNames.forItem(item);
+        final directory = await _files.createTaskDirectory(
+          root,
+          scope,
+          id,
+          fileNames: destination == null ? fileNames : DownloadFileNames.legacy,
+        );
         final now = _clock();
         final task = DownloadTask(
           id: id,
           scope: scope,
           item: item,
-          fileNames: DownloadFileNames.forItem(item),
+          fileNames: fileNames,
           selection: selection,
           status: DownloadStatus.queued,
           directory: directory,

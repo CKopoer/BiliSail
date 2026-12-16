@@ -40,6 +40,7 @@ final class IosDownloadPhotosExporter {
           .invokeMethod<void>('saveVideo', {
             'scopeDirectory': p.basename(p.dirname(task.directory)),
             'taskId': task.id,
+            'taskDirectory': p.basename(task.directory),
             'fileName': task.mergedFileName,
           })
           .timeout(const Duration(minutes: 2));

@@ -125,8 +125,9 @@ final class DownloadFileStore {
   Future<String> createTaskDirectory(
     String rootPath,
     String scope,
-    String id,
-  ) async {
+    String id, {
+    DownloadFileNames fileNames = DownloadFileNames.legacy,
+  }) async {
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) {
       throw const AppFailure(AppFailureKind.storage, '下载任务标识无效');
     }
@@ -137,17 +138,63 @@ final class DownloadFileStore {
         .substring(0, 16);
     final scopeDirectory = Directory(p.join(root.path, scopeName));
     await _requireDirectory(scopeDirectory.path, create: true);
-    final taskDirectory = Directory(p.join(scopeDirectory.path, id));
-    await _requireDirectory(taskDirectory.path, create: true);
-    await _atomicWrite(
-      File(p.join(taskDirectory.path, '.bilisail-task')),
-      utf8.encode(jsonEncode({'id': id, 'scope': scope})),
+    final stem = fileNames.stem;
+    final base = stem ?? id;
+    for (var index = 1; index <= _maxFolderIndex; index++) {
+      final name = index == 1 ? base : '$base ($index)';
+      final path = p.join(scopeDirectory.path, name);
+      if (stem != null &&
+          await FileSystemEntity.type(path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        continue;
+      }
+      await _requireDirectory(path, create: true);
+      final marker = File(p.join(path, '.bilisail-task'));
+      // Directory.create also succeeds for an existing directory. Only one
+      // concurrent enqueue may claim its marker, even for identical titles.
+      try {
+        await marker.create(exclusive: true);
+      } on PathExistsException {
+        if (stem != null) continue;
+        throw const AppFailure(AppFailureKind.storage, '下载任务目录已存在');
+      }
+      // The task is not visible in SQLite until this write has been flushed.
+      // Keep the exclusive marker in place for the entire claim.
+      if (await FileSystemEntity.type(marker.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const AppFailure(AppFailureKind.storage, '下载目录归属标记无效');
+      }
+      await marker.writeAsString(
+        jsonEncode({'id': id, 'scope': scope}),
+        flush: true,
+      );
+      return path;
+    }
+    throw const AppFailure(AppFailureKind.storage, '同名文件夹过多，请更换下载目录');
+  }
+
+  static const _maxFolderIndex = 1000;
+
+  static bool _matchesTaskDirectory(DownloadTask task, String name) {
+    // Older downloads and Android's private staging use the opaque task ID.
+    if (name == task.id) return true;
+    final stem = task.fileNames.stem;
+    if (stem == null || task.publicDestination != null) return false;
+    if (name == stem) return true;
+    if (!name.startsWith('$stem (') || !name.endsWith(')')) return false;
+    final index = int.tryParse(
+      name.substring(stem.length + 2, name.length - 1),
     );
-    return taskDirectory.path;
+    return index != null &&
+        index >= 2 &&
+        index <= _maxFolderIndex &&
+        name == '$stem ($index)';
   }
 
   Future<Directory> ownedDirectory(DownloadTask task) async {
-    final parent = p.dirname(p.normalize(task.directory));
+    final recorded = p.normalize(task.directory);
+    final parent = p.dirname(recorded);
+    final name = p.basename(recorded);
     final expectedScope = sha256
         .convert(utf8.encode(task.scope))
         .toString()
@@ -155,12 +202,12 @@ final class DownloadFileStore {
     if (!p.isAbsolute(task.directory) ||
         p.split(task.directory).contains('..') ||
         !RegExp(r'^[0-9a-f]{32}$').hasMatch(task.id) ||
-        p.basename(p.normalize(task.directory)) != task.id ||
+        !_matchesTaskDirectory(task, name) ||
         p.basename(parent) != expectedScope) {
       throw const AppFailure(AppFailureKind.storage, '下载目录无效');
     }
     final root = await _rootDirectory(p.dirname(parent));
-    final directory = Directory(p.join(root.path, expectedScope, task.id));
+    final directory = Directory(p.join(root.path, expectedScope, name));
     await _requireDirectoryChain(directory.path, boundary: root.path);
     final marker = File(p.join(directory.path, '.bilisail-task'));
     if (await FileSystemEntity.type(marker.path, followLinks: false) !=

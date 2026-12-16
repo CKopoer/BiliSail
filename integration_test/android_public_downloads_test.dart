@@ -34,7 +34,9 @@ void main() {
         '${docs.path}/BiliSail/offline/storage-test/$id',
       ).create(recursive: true);
       final stem = '测试 视频 $id';
-      final sentinel = File('$selectedFolder/$stem.audio.m4s');
+      final existing = Directory('$selectedFolder/$stem');
+      final sentinel = File('${existing.path}/keep');
+      final expected = Directory('$selectedFolder/$stem (2)');
       final args = <String, Object?>{
         'id': id,
         'scope': 'storage-test',
@@ -42,6 +44,7 @@ void main() {
         'fileStem': stem,
       };
       try {
+        await existing.create();
         await sentinel.writeAsString('unrelated');
         final files = <String, String>{};
         for (final name in ['video.m4s', 'audio.m4s']) {
@@ -57,7 +60,7 @@ void main() {
         await channel.invokeMethod<void>('verify', {...args, 'uris': uris});
         for (final entry in uris.entries) {
           final file = File.fromUri(Uri.parse(entry.value));
-          expect(file.path, '$selectedFolder/$stem (2).${entry.key}');
+          expect(file.path, '${expected.path}/$stem.${entry.key}');
           expect(await file.readAsBytes(), [1, 2, 3]);
         }
         expect(
@@ -78,10 +81,12 @@ void main() {
         for (final uri in uris.values) {
           expect(await File.fromUri(Uri.parse(uri)).exists(), false);
         }
+        expect(await expected.exists(), isFalse);
         expect(await sentinel.readAsString(), 'unrelated');
       } finally {
         await channel.invokeMethod<void>('delete', args);
         if (await sentinel.exists()) await sentinel.delete();
+        if (await existing.exists()) await existing.delete();
         await staging.delete(recursive: true);
       }
     },

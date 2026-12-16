@@ -242,12 +242,20 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
         return document
     }
 
+    private fun downloadFolder(record: JSONObject): File {
+        val parent = externalDirectory(Uri.parse(record.getString("destination")).path!!)
+        if (!record.has("folderIndex")) return parent // Legacy flat publication.
+        val folder = File(parent, downloadFolderName(record.getString("fileStem"), record.getInt("folderIndex")))
+        if (!folder.exists()) throw java.io.FileNotFoundException()
+        return externalDirectory(folder.path)
+    }
+
     private fun checkBoundary(record: JSONObject, uri: Uri) {
         val destination = record.getString("destination")
         require(items(record).containsValue(uri.toString()))
         if (destination.startsWith("file:")) {
             require(uri.scheme == "file")
-            val folder = externalDirectory(Uri.parse(destination).path!!)
+            val folder = downloadFolder(record)
             val name = items(record).entries.first { it.value == uri.toString() }.key
             val expected = if (record.has("fileStem")) {
                 downloadFileName(record.getString("fileStem"), name)
@@ -308,6 +316,10 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
             if (!key.startsWith("task_") || value !is String) continue
             val record = JSONObject(value)
             if (record.getString("destination") != destination) continue
+            if (record.has("folderIndex")) {
+                reserved.add(downloadFolderName(record.getString("fileStem"), record.getInt("folderIndex")))
+                continue
+            }
             for (uri in items(record).values) {
                 Uri.parse(uri).lastPathSegment?.let { reserved.add(it) }
             }
@@ -354,21 +366,16 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
                 require(!OsConstants.S_ISLNK(Os.lstat(component.path).st_mode))
                 component = component.parentFile ?: throw IllegalArgumentException()
             }
-            if (destination.startsWith("file:") && stem != null && !record.has("fileStem")) {
-                val folder = externalDirectory(Uri.parse(destination).path!!)
-                val chosen = reserveDownloadStem(folder, stem, files.keys, reservedNames(destination))
-                record.put("fileStem", chosen)
-                for (mediaKey in files.keys) {
-                    val target = File(folder, downloadFileName(chosen, mediaKey))
-                    record.getJSONObject("items").put(mediaKey, Uri.fromFile(target).toString())
-                }
-                save(key, record)
-            }
             val mime = downloadMimeType(name)
-            val uri = if (record.has("fileStem")) {
-                Uri.parse(record.getJSONObject("items").getString(name))
-            } else if (destination.startsWith("file:")) {
-                val target = File(externalDirectory(Uri.parse(destination).path!!), "${id}_$name")
+            val uri = if (destination.startsWith("file:")) {
+                if (stem != null && !record.has("folderIndex")) {
+                    val parent = externalDirectory(Uri.parse(destination).path!!)
+                    val index = reserveDownloadFolder(parent, stem, reservedNames(destination))
+                    record.put("fileStem", stem).put("folderIndex", index)
+                    save(key, record)
+                }
+                val filename = if (stem == null) "${id}_$name" else downloadFileName(stem, name)
+                val target = File(downloadFolder(record), filename)
                 if (!target.createNewFile()) throw IOException("目标文件已存在，请更换文件夹后重试")
                 Uri.fromFile(target)
             } else if (destination == "downloads") {
@@ -384,10 +391,8 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
                 DocumentsContract.createDocument(resolver, root(destination, write = true), mime, "${id}_$name")
                     ?: throw IOException("无法创建下载文件")
             }
-            if (!record.has("fileStem")) {
-                record.getJSONObject("items").put(name, uri.toString())
-                save(key, record)
-            }
+            record.getJSONObject("items").put(name, uri.toString())
+            save(key, record)
             checkBoundary(record, uri)
             source.inputStream().use { input ->
                 val outputStream = if (uri.scheme == "file") File(uri.path!!).outputStream()
@@ -487,6 +492,14 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
             }
             record.getJSONObject("items").remove(name)
             save(key, record)
+        }
+        if (record.has("folderIndex")) {
+            try {
+                // File.delete only removes empty directories. Leave user additions intact.
+                downloadFolder(record).delete()
+            } catch (_: java.io.FileNotFoundException) {
+                // The selected parent is accessible but the task folder was moved.
+            }
         }
         if (!prefs.edit().remove(key).commit()) throw IOException("保存删除结果失败")
     }

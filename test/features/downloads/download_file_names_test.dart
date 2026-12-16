@@ -106,7 +106,7 @@ void main() {
     DownloadTask task({String? destination}) => DownloadTask(
       id: 'a' * 32,
       scope: 'guest',
-      directory: '/private/scope/task',
+      directory: '/private/scope/标题_示例 (2)',
       item: video,
       fileNames: DownloadFileNames.forItem(video),
       selection: const DownloadSelection(output: DownloadOutput.mp4),
@@ -123,6 +123,7 @@ void main() {
     }, RequestCancellation());
     expect(calls.single.arguments, containsPair('fileStem', '标题_示例'));
     await IosDownloadPhotosExporter(null).save(task());
+    expect(calls.last.arguments, containsPair('taskDirectory', '标题_示例 (2)'));
     expect(calls.last.arguments, containsPair('fileName', '标题_示例.mp4'));
   });
 }
