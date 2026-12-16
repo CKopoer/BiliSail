@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../../domain/responsive_layout_settings.dart';
 import '../../domain/user.dart';
@@ -846,7 +847,7 @@ final class _CoverMetadata extends StatefulWidget {
   State<_CoverMetadata> createState() => _CoverMetadataState();
 }
 
-typedef _CoverTextMetricsKey = ({
+typedef _CardTextMetricsKey = ({
   String label,
   TextStyle style,
   TextScaler textScaler,
@@ -854,10 +855,28 @@ typedef _CoverTextMetricsKey = ({
   Locale? locale,
 });
 
+TextStyle _cardTextStyle(BuildContext context, TextStyle? style) {
+  final effective = DefaultTextStyle.of(context).style.merge(style);
+  return MediaQuery.boldTextOf(context)
+      ? effective.copyWith(fontWeight: FontWeight.bold)
+      : effective;
+}
+
+double _cardTextWidth(_CardTextMetricsKey key, TextMeasurementCache? cache) {
+  double measure() => TextPainter.computeWidth(
+    text: TextSpan(text: key.label, style: key.style),
+    textDirection: key.direction,
+    textScaler: key.textScaler,
+    locale: key.locale,
+    maxLines: 1,
+  );
+  return cache?.width(key, measure) ?? measure();
+}
+
 final class _CoverMetadataState extends State<_CoverMetadata> {
   // Three labels across three width tiers; changing data cannot grow the cache.
   static const _maximumCachedWidths = 9;
-  final _textWidths = <_CoverTextMetricsKey, double>{};
+  final _textWidths = <_CardTextMetricsKey, double>{};
   TextMeasurementCache? _measurements;
 
   @override
@@ -882,29 +901,13 @@ final class _CoverMetadataState extends State<_CoverMetadata> {
     super.dispose();
   }
 
-  double _textWidth(_CoverTextMetricsKey key) {
+  double _textWidth(_CardTextMetricsKey key) {
     final cached = _textWidths.remove(key);
     if (cached != null) {
       _textWidths[key] = cached;
       return cached;
     }
-    double measure() {
-      final painter = TextPainter(
-        text: TextSpan(text: key.label, style: key.style),
-        textDirection: key.direction,
-        textScaler: key.textScaler,
-        locale: key.locale,
-        maxLines: 1,
-      );
-      try {
-        painter.layout();
-        return painter.width;
-      } finally {
-        painter.dispose();
-      }
-    }
-
-    final width = _measurements?.width(key, measure) ?? measure();
+    final width = _cardTextWidth(key, _measurements);
     if (_textWidths.length == _maximumCachedWidths) {
       _textWidths.remove(_textWidths.keys.first);
     }
@@ -947,12 +950,7 @@ final class _CoverMetadataState extends State<_CoverMetadata> {
       if (!widget.showCounts) {
         return Align(alignment: Alignment.centerRight, child: duration);
       }
-      var effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
-      if (MediaQuery.boldTextOf(context)) {
-        effectiveStyle = effectiveStyle.merge(
-          const TextStyle(fontWeight: FontWeight.bold),
-        );
-      }
+      final effectiveStyle = _cardTextStyle(context, style);
       final textScaler = MediaQuery.textScalerOf(context);
       final direction = Directionality.of(context);
       final locale = Localizations.maybeLocaleOf(context);
@@ -1073,6 +1071,8 @@ final class _AuthorMetadata extends StatelessWidget {
       if (reasonText.isNotEmpty) reasonText,
       if (showFollowed && !const {'已关注', '新关注'}.contains(reasonText)) '已关注',
     ];
+    const upSize = 16.0;
+    const upGap = 4.0;
     Widget author() => ScrollAwareHoverRegion(
       onHover: onHover,
       child: InkWell(
@@ -1084,8 +1084,8 @@ final class _AuthorMetadata extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (showUpBadge) ...[
-              const BiliUpBadge(size: 16),
-              const SizedBox(width: 4),
+              const BiliUpBadge(size: upSize),
+              const SizedBox(width: upGap),
             ],
             Flexible(
               child: Text(
@@ -1121,6 +1121,52 @@ final class _AuthorMetadata extends StatelessWidget {
         ),
       ),
     );
+    final byline = switch (subtitle) {
+      final text? => Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: metadataStyle,
+      ),
+      null => Align(alignment: Alignment.centerLeft, child: author()),
+    };
+    Widget withBadges() {
+      final textWidth = _cardTextWidth((
+        label: subtitle ?? video.author,
+        style: _cardTextStyle(context, metadataStyle),
+        textScaler: MediaQuery.textScalerOf(context),
+        direction: Directionality.of(context),
+        locale: Localizations.maybeLocaleOf(context),
+      ), TextMeasurementCacheScope.maybeOf(context));
+      final bylineWidth =
+          textWidth + (subtitle == null && showUpBadge ? upSize + upGap : 0);
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          // The outer row has already reserved the date or menu. Let badges
+          // use all spare space, but keep them visible for very long names.
+          const gap = 6.0;
+          final available = math.max(0.0, constraints.maxWidth - gap);
+          final badgeWidth = math.max(available - bylineWidth, available * .35);
+          return Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: badgeWidth),
+                child: labels.length == 1
+                    ? badge(labels.single)
+                    : Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: [for (final label in labels) badge(label)],
+                      ),
+              ),
+              const SizedBox(width: gap),
+              Expanded(child: byline),
+            ],
+          );
+        },
+      );
+    }
+
     final published = Text(
       dateText,
       maxLines: 1,
@@ -1131,34 +1177,7 @@ final class _AuthorMetadata extends StatelessWidget {
       builder: (context, constraints) {
         return Row(
           children: [
-            if (labels.isNotEmpty) ...[
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * .35,
-                ),
-                child: labels.length == 1
-                    ? badge(labels.single)
-                    : Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: [for (final label in labels) badge(label)],
-                      ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            if (subtitle case final text?)
-              Expanded(
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: metadataStyle,
-                ),
-              )
-            else
-              Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: author()),
-              ),
+            Expanded(child: labels.isEmpty ? byline : withBadges()),
             if (showPublishTime && dateText.isNotEmpty) ...[
               const SizedBox(width: 6),
               ConstrainedBox(

@@ -596,6 +596,53 @@ void main() {
   });
 
   testWidgets(
+    'recommendation reasons use spare space beside the author before ellipsizing',
+    (tester) async {
+      const reason = '因为你关注了相关内容而推荐';
+      const menu = VideoCardMenu(actions: [VideoCardMenuAction.notInterested]);
+      RenderParagraph paragraph(String label) => tester.renderObject(
+        find.descendant(of: find.text(label), matching: find.byType(RichText)),
+      );
+
+      for (final ratio in [
+        CardCoverRatio.widescreen,
+        CardCoverRatio.standard,
+      ]) {
+        for (final scale in [1.0, 1.3]) {
+          for (final width in [300.0, 180.0, 300.0]) {
+            await tester.pumpWidget(
+              _app(
+                width: width * scale,
+                scale: scale,
+                ratio: ratio,
+                showReason: true,
+                reason: reason,
+                publishText: '9-29',
+                menu: menu,
+              ),
+            );
+            final author = tester.getRect(find.text('测试UP'));
+            final trailing = ratio == CardCoverRatio.standard
+                ? find.byKey(const ValueKey('video-card-title-menu'))
+                : find.text('9-29');
+            expect(paragraph(reason).didExceedMaxLines, width == 180);
+            expect(paragraph('测试UP').didExceedMaxLines, isFalse);
+            expect(
+              author.left,
+              greaterThan(tester.getRect(find.text(reason)).right),
+            );
+            expect(
+              author.right,
+              lessThanOrEqualTo(tester.getRect(trailing).left),
+            );
+            expect(tester.takeException(), isNull);
+          }
+        }
+      }
+    },
+  );
+
+  testWidgets(
     'recommendation badges fit narrow windows and large text in both themes',
     (tester) async {
       for (final width in [220.0, 300.0, 360.0]) {
