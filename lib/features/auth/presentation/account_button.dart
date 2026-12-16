@@ -29,8 +29,8 @@ class AccountButton extends ConsumerWidget {
     return IconButton(
       tooltip: auth.isSignedIn ? '我的账号' : '登录',
       icon: Badge(
-        isLabelVisible: count > 0,
-        label: Text(count > 99 ? '99+' : '$count'),
+        isLabelVisible: count > 0 || indicator.dot,
+        label: count == 0 ? null : Text(count > 99 ? '99+' : '$count'),
         child: NetworkAvatar(
           url: auth.avatarUrl,
           name: auth.userName ?? '',

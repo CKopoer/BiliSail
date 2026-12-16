@@ -92,6 +92,23 @@ void main() {
       BiliApiClient(transport: transport, cookieJar: cookies()),
     );
   });
+  test('Web unread uses only the displayed categories', () async {
+    transport.handler = (_) => {
+      'chat': 3,
+      'reply': 1,
+      'at': 2,
+      'like': 4,
+      'sys_msg': 5,
+      'biz_msg_unfollow': 8,
+      'dustbin': 9,
+      'total': 55,
+    };
+    final result = await client.unread();
+    expect(result.sections[ApiInboxSection.private]?.count, 3);
+    expect(result.total.count, 15);
+    expect(result.total.dot, isFalse);
+  });
+
   test(
     'sessions keep microsecond cursor, large IDs and keyed user cards',
     () async {

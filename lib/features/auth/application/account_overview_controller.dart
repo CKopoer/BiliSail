@@ -12,10 +12,12 @@ final accountMessageIndicatorProvider = Provider<AccountMessageIndicator>(
 final class AccountMessageIndicator {
   const AccountMessageIndicator({
     this.count = 0,
+    this.dot = false,
     this.failed = false,
     this.refresh,
   });
   final int count;
+  final bool dot;
   final bool failed;
   final void Function()? refresh;
 }

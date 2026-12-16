@@ -43,6 +43,10 @@ class FakePassportController extends PlatformWebViewController {
   final FakePassportPlatform owner;
   final channels = <String, JavaScriptChannelParams>{};
   String? html;
+  Uri? target;
+  @override
+  Future<void> loadRequest(LoadRequestParams params) async =>
+      target = params.uri;
   late FakePassportNavigation navigation;
   int closes = 0;
 
@@ -90,6 +94,12 @@ class FakePassportNavigation extends PlatformNavigationDelegate {
 }
 
 class FakePassportCookies extends PlatformWebViewCookieManager {
+  final written = <WebViewCookie>[];
+  @override
+  Future<WebViewCookieCapabilities> getCapabilities() async =>
+      const WebViewCookieCapabilities(setHttpOnly: true);
+  @override
+  Future<void> setCookie(WebViewCookie cookie) async => written.add(cookie);
   FakePassportCookies()
     : super.implementation(const PlatformWebViewCookieManagerCreationParams());
 }

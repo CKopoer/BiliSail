@@ -24,6 +24,40 @@ void main() {
   }
 
   test(
+    'creator links unwrap once and preserve the destination query and hash',
+    () async {
+      const url = 'https://member.bilibili.com/platform?from=im&tab=1#/home';
+      String wrap(String url) =>
+          'bilibili://browser/?url=${Uri.encodeQueryComponent(url)}';
+      final message = await parse(10, {
+        'jump_uri': wrap(url),
+        'jump_url_2': '//message.bilibili.com/#/whisper',
+        'jump_uri_3': 'http://www.bilibili.com/blackboard/creator.html',
+      });
+      expect(message.links.map((e) => e.url.toString()), [
+        url,
+        'https://message.bilibili.com/#/whisper',
+        'https://www.bilibili.com/blackboard/creator.html',
+      ]);
+      final item = await parse(16, {
+        'sub_cards': [
+          {'jump_uri': wrap(url)},
+          for (final bad in [
+            wrap(url),
+            'javascript:alert(1)',
+            'https://member.bilibili.com.invalid/',
+            'https://bad@member.bilibili.com/',
+            'https://member.bilibili.com:444/',
+          ])
+            {'jump_url': wrap(bad)},
+        ],
+      });
+      expect(item.cards.first.targetUrl.toString(), url);
+      expect(item.cards.skip(1).every((e) => e.targetUrl == null), isTrue);
+    },
+  );
+
+  test(
     'image and custom face preserve dimensions without using image as target',
     () async {
       for (final type in [2, 6]) {

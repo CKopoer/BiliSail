@@ -66,7 +66,7 @@ class _CaptchaDialog extends StatefulWidget {
 }
 
 class _CaptchaDialogState extends State<_CaptchaDialog> {
-  PassportWebViewEnvironment? _environment;
+  PrivateWebViewEnvironment? _environment;
   WebViewController? _controller;
   WebViewWidget? _webView;
   String? _error;
@@ -101,7 +101,7 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
 
   Future<void> _initialize() async {
     try {
-      final environment = await PassportWebViewEnvironment.create();
+      final environment = await PrivateWebViewEnvironment.create();
       _environment = environment;
       if (!mounted || _finished) return;
       final controller = environment.session.controller;

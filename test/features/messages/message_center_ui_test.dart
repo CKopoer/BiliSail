@@ -714,6 +714,8 @@ class _RichMessages extends ManagementMessageRepositoryFake
 }
 
 class _CenterFake extends Fake implements MessageCenterRepository {
+  @override
+  bool get supportsAppFolders => true;
   bool uncertainRead = false;
   final reports = <(int, String)>[];
   @override

@@ -4,6 +4,7 @@ import '../features/playback/application/recommendation_playback_registry.dart';
 import '../shared/ui/recommendation_playback_scope.dart';
 import '../domain/recommendation_playback_context.dart';
 
+import 'package:bili_api/bili_api.dart' show messageWebTarget;
 import 'package:material_ui/material_ui.dart' hide SearchController;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,7 @@ import '../features/downloads/presentation/downloads_screen.dart';
 import '../features/downloads/presentation/offline_screen.dart';
 import '../domain/user.dart';
 import '../core/platform/external_links.dart';
+import '../core/platform/message_webview.dart';
 import '../core/platform/window_size_policy.dart';
 import '../core/presentation/page_back_scope.dart';
 import '../features/profile/domain/profile_repository.dart';
@@ -649,14 +651,44 @@ final class _WorkspacePage extends ConsumerWidget {
       builder: (_) => const AccountDialog(),
     ),
     onOpenUser: (user) => context.openWorkspaceLink('/user/${user.value}'),
-    onOpenTarget: (target) => context.openBilibiliLink(
-      target,
-      openExternal: ProviderScope.containerOf(
-        context,
-        listen: false,
-      ).read(externalLinkOpenerProvider),
-    ),
+    onOpenTarget: (target) => _openMessageTarget(context, target),
   );
+
+  void _openMessageTarget(BuildContext context, Uri target) {
+    // Inline rich text may carry the same browser scheme as a card.
+    final link = target.scheme == 'bilibili' && target.host == 'browser'
+        ? messageWebTarget(target.toString())
+        : target;
+    if (link == null) return;
+    unawaited(
+      context.openBilibiliLink(
+        link,
+        openExternal: (uri) => _openMessagePage(context, uri),
+      ),
+    );
+  }
+
+  Future<bool> _openMessagePage(BuildContext context, Uri uri) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (!isMessagePage(uri)) {
+      return container.read(externalLinkOpenerProvider)(uri);
+    }
+    final repository = container.read(messageRepositoryProvider);
+    final account = (repository.accountScope, repository.sessionEpoch);
+    final opened = await container.read(messagePageOpenerProvider)(
+      context,
+      uri,
+    );
+    if (opened &&
+        context.mounted &&
+        identical(repository, container.read(messageRepositoryProvider)) &&
+        account == (repository.accountScope, repository.sessionEpoch)) {
+      await container
+          .read(messagesControllerProvider.notifier)
+          .refreshAfterMessagePage();
+    }
+    return opened;
+  }
 
   Widget _settingsPage(BuildContext context, Uri uri) {
     final origin = Uri.tryParse(uri.queryParameters['returnTo'] ?? '');

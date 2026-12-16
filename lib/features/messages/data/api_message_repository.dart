@@ -47,15 +47,40 @@ class ApiMessageRepository
   }
 
   @override
-  Future<Map<InboxSection, int>> unread({
-    required RequestCancellation cancellation,
-  }) => _run((context) async {
-    final counts = await client.unread(context: context);
-    return Map.unmodifiable({
-      for (final entry in counts.entries)
-        InboxSection.values.byName(entry.key.name): entry.value,
-    });
-  }, cancellation);
+  Future<InboxUnread> unread({required RequestCancellation cancellation}) =>
+      _run((context) async {
+        final result = await client.unread(context: context);
+        final unread = InboxUnread(
+          {
+            for (final entry in result.sections.entries)
+              InboxSection.values.byName(entry.key.name): entry.value.count,
+          },
+          dots: {
+            for (final entry in result.sections.entries)
+              if (entry.value.dot) InboxSection.values.byName(entry.key.name),
+          },
+          fans: InboxBadge(count: result.fans.count, dot: result.fans.dot),
+          huaHuo: InboxBadge(
+            count: result.huaHuo.count,
+            dot: result.huaHuo.dot,
+          ),
+          total: result.total.count,
+          totalDot: result.total.dot,
+        );
+        requests.diagnostics?.messageUnread(
+          total: unread.total,
+          dot: unread.totalDot,
+          private: unread[InboxSection.private],
+          fans: unread.fans.count,
+          huaHuo: unread.huaHuo.count,
+          pendingBreakdown: unread.pendingBreakdown,
+          replies: unread[InboxSection.replies],
+          mentions: unread[InboxSection.mentions],
+          likes: unread[InboxSection.likes],
+          system: unread[InboxSection.system],
+        );
+        return unread;
+      }, cancellation);
 
   @override
   Future<MessagePage<InboxEntry>> inbox(
@@ -88,6 +113,7 @@ class ApiMessageRepository
             },
             system: e.system,
             unread: e.unread,
+            unreadDot: e.unreadDot,
             lastSequence: e.lastSequence,
             canClearSessionUnread: e.canClearSessionUnread,
             readCursor: e.readCursor,

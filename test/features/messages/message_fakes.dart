@@ -80,18 +80,25 @@ class MessageRepositoryFake implements MessageRepository {
   Object? inboxFailure;
   Object? threadFailure;
   Object? unreadFailure;
+  InboxUnread? summary;
+  Set<InboxSection> dots = {};
   Map<InboxSection, int> counts = {InboxSection.private: 3};
   RequestCancellation? inboxRead, threadRead, writeRead;
   int sends = 0, marks = 0, reads = 0, systemMarks = 0, unreadReads = 0;
   String? lastText, lastAck, lastSystemCursor;
   InboxEntry? lastThread, lastSend;
   @override
-  Future<Map<InboxSection, int>> unread({
+  Future<InboxUnread> unread({
     required RequestCancellation cancellation,
   }) async {
     unreadReads++;
     if (unreadFailure case final error?) throw error;
-    return unreadPending?.future ?? Map.unmodifiable(counts);
+    final pending = unreadPending;
+    return summary ??
+        InboxUnread(
+          pending == null ? counts : await pending.future,
+          dots: dots,
+        );
   }
 
   @override

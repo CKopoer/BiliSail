@@ -319,9 +319,7 @@ void main() {
           messageRepositoryProvider.overrideWithValue(repo),
           accountMessageIndicatorProvider.overrideWith((ref) {
             final unread = ref.watch(unreadMessagesProvider);
-            return AccountMessageIndicator(
-              count: unread.value?.values.fold<int>(0, (a, b) => a + b) ?? 0,
-            );
+            return AccountMessageIndicator(count: unread.value?.total ?? 0);
           }),
         ],
         child: MaterialApp(

@@ -100,6 +100,7 @@ void main() {
     double scale = 1,
     EdgeInsets safeArea = EdgeInsets.zero,
     bool settleOpen = true,
+    AccountMessageIndicator indicator = const AccountMessageIndicator(count: 3),
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -115,9 +116,7 @@ void main() {
               coins: 9,
             ),
           ),
-          accountMessageIndicatorProvider.overrideWithValue(
-            const AccountMessageIndicator(count: 3),
-          ),
+          accountMessageIndicatorProvider.overrideWithValue(indicator),
         ],
         child: RepaintBoundary(
           key: const ValueKey('preview'),
@@ -147,6 +146,22 @@ void main() {
     if (settleOpen) await tester.pumpAndSettle();
   }
 
+  testWidgets('the avatar and My Messages both show a dot without a number', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      (_) {},
+      indicator: const AccountMessageIndicator(dot: true),
+    );
+    for (final type in [AccountButton, AccountMenu]) {
+      final badge = tester.widget<Badge>(
+        find.descendant(of: find.byType(type), matching: find.byType(Badge)),
+      );
+      expect(badge.isLabelVisible, isTrue);
+      expect(badge.label, isNull);
+    }
+  });
   testWidgets(
     'account panel shows metadata, destinations and closes before navigation',
     (tester) async {

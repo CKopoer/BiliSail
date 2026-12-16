@@ -19,13 +19,42 @@ class MessageFansButton extends ConsumerWidget {
   const MessageFansButton({super.key, this.onOpenUser});
   final ValueChanged<UserId>? onOpenUser;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => IconButton(
-    tooltip: '新增粉丝',
-    onPressed: ref.watch(messageCenterRepositoryProvider) == null
-        ? null
-        : () => _showPeople(context, ref, MessagePeopleKind.fans, onOpenUser),
-    icon: const Icon(Icons.person_add_alt_outlined),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final badge = ref.watch(unreadMessagesProvider).visible?.fans;
+    final repository = ref.watch(messageCenterRepositoryProvider);
+    return IconButton(
+      tooltip: '新增粉丝',
+      onPressed: repository == null
+          ? null
+          : () async {
+              final account = (
+                repository.accountScope,
+                repository.sessionEpoch,
+              );
+              await _showPeople(
+                context,
+                ref,
+                MessagePeopleKind.fans,
+                onOpenUser,
+              );
+              if (context.mounted &&
+                  (badge?.visible ?? false) &&
+                  identical(
+                    repository,
+                    ref.read(messageCenterRepositoryProvider),
+                  ) &&
+                  account ==
+                      (repository.accountScope, repository.sessionEpoch)) {
+                ref.invalidate(unreadMessagesProvider);
+              }
+            },
+      icon: Badge(
+        isLabelVisible: badge?.visible ?? false,
+        label: unreadLabel(badge?.count ?? 0),
+        child: const Icon(Icons.person_add_alt_outlined),
+      ),
+    );
+  }
 }
 
 class MessageReadAllButton extends ConsumerWidget {
@@ -50,7 +79,7 @@ class MessageReadAllButton extends ConsumerWidget {
                           (entry) =>
                               entry.sessionType == 1 &&
                               entry.userId != null &&
-                              entry.unread > 0 &&
+                              entry.hasUnread &&
                               (entry.lastSequence != null ||
                                   entry.canClearSessionUnread),
                         )
@@ -90,7 +119,7 @@ class MessageReadAllButton extends ConsumerWidget {
               if (latest.section != InboxSection.private) return;
               final unreadIds = {
                 for (final entry in latest.inbox.items)
-                  if (entry.unread > 0) entry.id,
+                  if (entry.hasUnread) entry.id,
               };
               // A refresh during confirmation must not widen a Web
               // acknowledgement or switch it to a whole-session operation.
@@ -127,17 +156,38 @@ class MessageReadAllButton extends ConsumerWidget {
   }
 }
 
-enum _CenterAction { settings, clear, up, contacts, groups, refresh }
+Text? unreadLabel(int count) =>
+    count > 0 ? Text(count > 99 ? '99+' : '$count') : null;
+
+sealed class _MenuAction {}
+
+enum _CenterAction implements _MenuAction { settings, clear, contacts, refresh }
+
+final class _OpenFolder implements _MenuAction {
+  const _OpenFolder(this.folder);
+  final MessageAssistantKind folder;
+}
 
 class MessageCenterMoreButton extends ConsumerWidget {
-  const MessageCenterMoreButton({super.key, this.onOpenUser});
+  const MessageCenterMoreButton({
+    super.key,
+    this.onOpenUser,
+    this.onOpenTarget,
+  });
+  final ValueChanged<Uri>? onOpenTarget;
   final ValueChanged<UserId>? onOpenUser;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final enabled = ref.watch(messageCenterRepositoryProvider) != null;
-    return PopupMenuButton<_CenterAction>(
+    final repository = ref.watch(messageCenterRepositoryProvider);
+    final enabled = repository != null;
+    final huaHuo = ref.watch(unreadMessagesProvider).visible?.huaHuo;
+    return PopupMenuButton<_MenuAction>(
       tooltip: '更多消息操作',
-      icon: const Icon(Icons.more_horiz_rounded),
+      icon: Badge(
+        isLabelVisible: huaHuo?.visible ?? false,
+        label: unreadLabel(huaHuo?.count ?? 0),
+        child: const Icon(Icons.more_horiz_rounded),
+      ),
       itemBuilder: (_) => [
         PopupMenuItem(
           value: _CenterAction.settings,
@@ -149,16 +199,28 @@ class MessageCenterMoreButton extends ConsumerWidget {
           enabled: enabled,
           child: const Text('通讯录'),
         ),
-        PopupMenuItem(
-          value: _CenterAction.up,
-          enabled: enabled,
-          child: const Text('UP 助手'),
-        ),
-        PopupMenuItem(
-          value: _CenterAction.groups,
-          enabled: enabled,
-          child: const Text('粉丝团助手'),
-        ),
+        for (final folder in [
+          MessageAssistantKind.up,
+          MessageAssistantKind.fanGroups,
+          if (repository?.supportsAppFolders ?? false) ...[
+            MessageAssistantKind.customer,
+            MessageAssistantKind.ai,
+            MessageAssistantKind.huaHuo,
+            MessageAssistantKind.dustbin,
+          ],
+        ])
+          PopupMenuItem<_MenuAction>(
+            value: _OpenFolder(folder),
+            enabled: enabled,
+            child:
+                folder == MessageAssistantKind.huaHuo &&
+                    (huaHuo?.visible ?? false)
+                ? Badge(
+                    label: unreadLabel(huaHuo?.count ?? 0),
+                    child: Text(folder.label),
+                  )
+                : Text(folder.label),
+          ),
         const PopupMenuDivider(),
         const PopupMenuItem(
           value: _CenterAction.refresh,
@@ -184,13 +246,12 @@ class MessageCenterMoreButton extends ConsumerWidget {
               MessagePeopleKind.contacts,
               onOpenUser,
             );
-          case _CenterAction.up:
-            await showSessionFolder(context, ref, MessageAssistantKind.up);
-          case _CenterAction.groups:
+          case _OpenFolder(:final folder):
             await showSessionFolder(
               context,
               ref,
-              MessageAssistantKind.fanGroups,
+              folder,
+              onOpenTarget: onOpenTarget,
             );
           case _CenterAction.refresh:
             await ref.read(messagesControllerProvider.notifier).refresh();
@@ -655,11 +716,37 @@ class _People extends ConsumerWidget {
   }
 }
 
+void openInboxEntry(
+  BuildContext context,
+  WidgetRef ref,
+  InboxEntry entry,
+  ValueChanged<Uri>? onOpenTarget,
+) {
+  if (entry.folder case final folder?) {
+    unawaited(
+      showSessionFolder(context, ref, folder, onOpenTarget: onOpenTarget),
+    );
+    return;
+  }
+  if (entry.targetUrl case final target?) {
+    onOpenTarget?.call(target);
+    return;
+  }
+  final messages = ref.read(messagesControllerProvider.notifier);
+  if (entry.sessionType == null && entry.system) {
+    messages.selectSection(InboxSection.system);
+    return;
+  }
+  messages.selectSection(InboxSection.private);
+  messages.selectConversation(entry);
+}
+
 Future<void> showSessionFolder(
   BuildContext context,
   WidgetRef ref,
-  MessageAssistantKind kind,
-) async {
+  MessageAssistantKind kind, {
+  ValueChanged<Uri>? onOpenTarget,
+}) async {
   final repository = ref.read(messageRepositoryProvider);
   final account = (repository.accountScope, repository.sessionEpoch);
   unawaited(
@@ -669,12 +756,7 @@ Future<void> showSessionFolder(
   );
   await _show(
     context,
-    switch (kind) {
-      MessageAssistantKind.up => 'UP 助手',
-      MessageAssistantKind.fanGroups => '粉丝团助手',
-      MessageAssistantKind.unfollowed => '未关注人消息',
-      MessageAssistantKind.stranger => '陌生人消息',
-    },
+    kind.label,
     _Assistants(
       kind: kind,
       onOpenConversation: (entry) {
@@ -684,15 +766,7 @@ Future<void> showSessionFolder(
             (current.accountScope, current.sessionEpoch) != account) {
           return;
         }
-        if (entry.folder case final folder?) {
-          unawaited(showSessionFolder(context, ref, folder));
-          return;
-        }
-        // Dialogs are above the workspace page's ProviderScope. Resolve this
-        // controller from the caller rather than the dialog's root scope.
-        final messages = ref.read(messagesControllerProvider.notifier);
-        messages.selectSection(InboxSection.private);
-        messages.selectConversation(entry);
+        openInboxEntry(context, ref, entry, onOpenTarget);
       },
     ),
   );
@@ -719,10 +793,14 @@ class _Assistants extends ConsumerWidget {
                   itemBuilder: (context, index) {
                     final entry = state.assistants[index];
                     return ListTile(
-                      leading: NetworkAvatar(
-                        url: entry.avatarUrl,
-                        name: entry.title,
-                        radius: 20,
+                      leading: Badge(
+                        isLabelVisible: entry.hasUnread,
+                        label: unreadLabel(entry.unread),
+                        child: NetworkAvatar(
+                          url: entry.avatarUrl,
+                          name: entry.title,
+                          radius: 20,
+                        ),
                       ),
                       title: Text(entry.title),
                       trailing: entry.folder == null

@@ -60,7 +60,55 @@ void main() {
     );
   }
 
+  testWidgets(
+    'inconsistent shortcuts show the official total and refresh without a read receipt',
+    (tester) async {
+      final repository = MessageRepositoryFake()
+        ..summary = InboxUnread(
+          const {},
+          dots: {InboxSection.replies},
+          total: 2,
+        )
+        ..counts = {InboxSection.private: 2};
+      await mount(tester, width: 390, repository: repository);
+      expect(find.byKey(const ValueKey('private-unread')), findsNothing);
+      repository.summary = null;
+      await tester.tap(find.text('共 2 条未读，刷新分类'));
+      await tester.pumpAndSettle();
+      expect(find.text('共 2 条未读，刷新分类'), findsNothing);
+      expect(find.byKey(const ValueKey('private-unread')), findsOneWidget);
+      expect(repository.unreadReads, 2);
+      expect(repository.marks, 0);
+    },
+  );
+
   for (final width in [320.0, 390.0]) {
+    testWidgets(
+      'private header at $width shows private count and dot without treating dots as one',
+      (tester) async {
+        final repository = MessageRepositoryFake()
+          ..counts = {InboxSection.private: 7}
+          ..dots = {InboxSection.mentions};
+        final container = await mount(
+          tester,
+          width: width,
+          repository: repository,
+        );
+        final badge = find.byKey(const ValueKey('private-unread'));
+        expect(
+          find.descendant(of: badge, matching: find.text('7')),
+          findsOneWidget,
+        );
+        expect(container.read(unreadMessagesProvider).value?.total, 7);
+        repository.counts = {};
+        repository.dots = {InboxSection.private};
+        container.invalidate(unreadMessagesProvider);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Badge>(badge).label, isNull);
+        expect(container.read(unreadMessagesProvider).value?.totalDot, isTrue);
+      },
+    );
+
     testWidgets(
       'narrow inbox exposes four shortcuts and category Back at $width',
       (tester) async {

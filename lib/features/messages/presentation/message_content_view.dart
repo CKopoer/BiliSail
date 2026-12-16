@@ -24,6 +24,10 @@ class MessageContentView extends StatelessWidget {
         message.kind == MessageContentKind.image ||
         message.type == 2 ||
         message.type == 6;
+    final pictureTarget =
+        message.kind == MessageContentKind.pictureCard && onOpenTarget != null
+        ? message.targetUrl
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -71,11 +75,20 @@ class MessageContentView extends StatelessWidget {
         if (message.imageUrl case final image?)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: PrivateMessageImage(
-              url: image,
-              aspectRatio: message.imageAspectRatio,
-              label: imageOnly ? '查看私信图片' : '查看消息图片',
-            ),
+            child: pictureTarget == null
+                ? PrivateMessageImage(
+                    url: image,
+                    aspectRatio: message.imageAspectRatio,
+                    label: imageOnly ? '查看私信图片' : '查看消息图片',
+                  )
+                : InkWell(
+                    onTap: () => onOpenTarget?.call(pictureTarget),
+                    child: PrivateMessageImage(
+                      url: image,
+                      aspectRatio: message.imageAspectRatio,
+                      preview: false,
+                    ),
+                  ),
           ),
         for (final detail in message.details)
           Padding(

@@ -20,6 +20,8 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
   String get accountScope => _scope();
   @override
   int get sessionEpoch => requests.sessionEpoch;
+  @override
+  bool get supportsAppFolders => client.api.hasGrpcIdentity;
 
   Future<T> _run<T>(
     Future<T> Function(ApiRequestContext) action,
@@ -132,7 +134,11 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
         context: context,
       ),
       MessageAssistantKind.unfollowed ||
-      MessageAssistantKind.stranger => await client.foldedSessions(
+      MessageAssistantKind.stranger ||
+      MessageAssistantKind.customer ||
+      MessageAssistantKind.ai ||
+      MessageAssistantKind.huaHuo ||
+      MessageAssistantKind.dustbin => await client.foldedSessions(
         ApiSessionFolder.values.byName(kind.name),
         cursor: cursor,
         context: context,
@@ -148,6 +154,7 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
             userId: UserId.tryParse(e.userMid),
             avatarUrl: e.avatarUrl,
             sessionType: e.sessionType,
+            targetUrl: e.targetUrl,
             folder: switch (e.folder) {
               final folder? => MessageAssistantKind.values.byName(folder.name),
               null => null,
@@ -155,6 +162,7 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
             system: e.system,
             time: e.time,
             unread: e.unread,
+            unreadDot: e.unreadDot,
             lastSequence: e.lastSequence,
             canClearSessionUnread: e.canClearSessionUnread,
             pinned: e.pinned,

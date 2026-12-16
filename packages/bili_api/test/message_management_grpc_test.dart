@@ -6,48 +6,143 @@ import 'support/grpc_fixture.dart';
 
 const _service = '/bilibili.app.im.v1.im';
 void main() {
+  ProtoWriter badge(int style, int count) => ProtoWriter()
+    ..integer(1, style)
+    ..integer(2, count);
+  ProtoWriter shortcut(int kind, int count, {int style = 2}) => ProtoWriter()
+    ..integer(1, kind)
+    ..message(2, badge(style, count));
+
   test(
-    'unread maps notification keys and excludes duplicate and dustbin totals',
+    'one official total, migrated shortcuts and the private remainder',
     () async {
       final fixture = GrpcFixture((path, body) {
-        expect(path, '/bilibili.im.interface.v1.ImInterface/GetTotalUnread');
-        expect(body.integer(1), 2);
-        expect(body.integer(2), 1);
-        final feed = ProtoWriter();
-        for (final name in [
-          'reply',
-          'at',
-          'like',
-          'sys_msg',
-          'chat',
-          'unknown',
-        ]) {
-          feed.message(
-            1,
-            ProtoWriter()
-              ..string(1, name)
-              ..integer(2, 3),
-          );
+        expect(body.has(1) || body.has(2), isFalse);
+        if (path == '$_service/GetTotalUnread') {
+          return ProtoWriter()
+            ..message(1, badge(2, 12))
+            ..integer(4, 999);
         }
+        expect(path, '$_service/GetQuickLinkUnread');
         return ProtoWriter()
-          ..message(
-            1,
-            ProtoWriter()
-              ..integer(1, 1)
-              ..integer(2, 2)
-              ..integer(5, 50)
-              ..integer(7, 4),
-          )
-          ..message(2, feed)
-          ..integer(4, 100);
+          ..message(1, shortcut(1, 50))
+          ..message(1, shortcut(101, 3))
+          ..message(1, shortcut(100, 2))
+          ..message(1, shortcut(2, 65))
+          ..message(1, shortcut(3, 1))
+          ..message(1, shortcut(4, 66, style: 1))
+          ..message(1, shortcut(5, 2))
+          ..message(1, shortcut(6, 1))
+          ..message(1, shortcut(99, 99));
       });
       addTearDown(fixture.api.close);
       final result = await MessageClient(fixture.api).unread();
-      expect(result, {
-        for (final section in ApiInboxSection.values)
-          section: section == ApiInboxSection.private ? 7 : 3,
+      expect(result.total.count, 12);
+      expect(result.fans.count, 1);
+      expect(result.huaHuo.count, 2);
+      expect(result.sections.map((k, b) => MapEntry(k, b.count)), {
+        ApiInboxSection.private: 3,
+        ApiInboxSection.mentions: 1,
+        ApiInboxSection.replies: 2,
+        ApiInboxSection.likes: 3,
+        ApiInboxSection.system: 0,
       });
-      expect(fixture.paths, hasLength(1));
+      expect(result.sections[ApiInboxSection.system]?.dot, isTrue);
+      expect(
+        fixture.paths,
+        unorderedEquals([
+          '$_service/GetQuickLinkUnread',
+          '$_service/GetTotalUnread',
+        ]),
+      );
+    },
+  );
+
+  for (final style in [0, 1, 2]) {
+    test('total style $style wins over stale shortcut counts', () async {
+      final fixture = GrpcFixture(
+        (path, body) => path.endsWith('/GetTotalUnread')
+            ? (ProtoWriter()..message(1, badge(style, 1)))
+            : (ProtoWriter()..message(1, shortcut(2, 5))),
+      );
+      addTearDown(fixture.api.close);
+      final result = await MessageClient(fixture.api).unread();
+      expect(result.total.count, style == 2 ? 1 : 0);
+      expect(result.total.dot, style == 1);
+      expect(result.sections[ApiInboxSection.private]?.count, 0);
+      expect(result.sections[ApiInboxSection.replies]?.dot, style != 0);
+      expect(result.sections[ApiInboxSection.replies]?.count, 0);
+    });
+  }
+
+  test(
+    'dot with no quick links lands on private without inventing a count',
+    () async {
+      final fixture = GrpcFixture(
+        (path, body) => path.endsWith('/GetTotalUnread')
+            ? (ProtoWriter()..message(1, badge(1, 99)))
+            : ProtoWriter(),
+      );
+      addTearDown(fixture.api.close);
+      final result = await MessageClient(fixture.api).unread();
+      expect(result.sections[ApiInboxSection.private]?.dot, isTrue);
+      expect(result.total.count, 0);
+    },
+  );
+
+  for (final category in [
+    ApiFailureCategory.network,
+    ApiFailureCategory.cancelled,
+    ApiFailureCategory.authentication,
+  ]) {
+    test(
+      'shortcut failure $category preserves only confirmed, current totals',
+      () async {
+        final fixture = GrpcFixture((path, body) {
+          if (path.endsWith('/GetTotalUnread')) {
+            return ProtoWriter()..message(1, badge(2, 6));
+          }
+          throw ApiFailure(category, 'message_quick_unread');
+        });
+        addTearDown(fixture.api.close);
+        final request = MessageClient(fixture.api).unread();
+        if (category == ApiFailureCategory.network) {
+          final result = await request;
+          expect(result.total.count, 6);
+          expect(result.sections, isEmpty);
+        } else {
+          await expectLater(
+            request,
+            throwsA(
+              isA<ApiFailure>().having((e) => e.category, 'category', category),
+            ),
+          );
+        }
+        expect(fixture.paths, hasLength(2));
+      },
+    );
+  }
+
+  test(
+    'malformed unread item fails without retrying or switching to Web',
+    () async {
+      final fixture = GrpcFixture(
+        (path, body) => path.endsWith('/GetTotalUnread')
+            ? ProtoWriter()
+            : (ProtoWriter()..integer(1, 2)),
+      );
+      addTearDown(fixture.api.close);
+      await expectLater(
+        MessageClient(fixture.api).unread(),
+        throwsA(
+          isA<ApiFailure>().having(
+            (e) => e.category,
+            'category',
+            ApiFailureCategory.protocol,
+          ),
+        ),
+      );
+      expect(fixture.paths, hasLength(2));
     },
   );
 

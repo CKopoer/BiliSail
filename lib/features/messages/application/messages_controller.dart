@@ -14,18 +14,23 @@ final messageRepositoryProvider = Provider<MessageRepository>(
   (ref) => throw UnimplementedError('MessageRepository'),
 );
 final unreadMessagesProvider =
-    AsyncNotifierProvider.autoDispose<
-      UnreadMessagesController,
-      Map<InboxSection, int>
-    >(UnreadMessagesController.new, retry: (_, _) => null);
+    AsyncNotifierProvider.autoDispose<UnreadMessagesController, InboxUnread>(
+      UnreadMessagesController.new,
+      retry: (_, _) => null,
+    );
 
-class UnreadMessagesController extends AsyncNotifier<Map<InboxSection, int>> {
+extension VisibleUnread on AsyncValue<InboxUnread> {
+  // Never project the previous account or an in-flight refresh into a badge.
+  InboxUnread? get visible => isLoading || hasError ? null : value;
+}
+
+class UnreadMessagesController extends AsyncNotifier<InboxUnread> {
   @override
-  Future<Map<InboxSection, int>> build() async {
+  Future<InboxUnread> build() async {
     final account = ref.watch(
       authControllerProvider.select((s) => (s.isSignedIn, s.mid)),
     );
-    if (!account.$1) return const {};
+    if (!account.$1) return InboxUnread(const {});
     final cancellation = RequestCancellation();
     ref.onDispose(cancellation.cancel);
     return ref
@@ -35,10 +40,10 @@ class UnreadMessagesController extends AsyncNotifier<Map<InboxSection, int>> {
 
   void markLikesRead() {
     final counts = state.value;
-    if (counts == null || (counts[InboxSection.likes] ?? 0) == 0) return;
+    if (counts == null || !counts.has(InboxSection.likes)) return;
     // Like-list reads acknowledge the category. The Web client also clears
     // its local count instead of waiting for another unread response.
-    state = AsyncData(Map.unmodifiable({...counts, InboxSection.likes: 0}));
+    state = AsyncData(counts.clear(InboxSection.likes));
   }
 }
 
@@ -134,7 +139,7 @@ class MessagesController extends Notifier<MessagesState> {
   MessageListState<PrivateMessage>? _threadReadAttempt;
   (String, int)? _inboxAccount;
   (String, int)? _threadAccount;
-  final Map<InboxSection, Map<InboxSection, int>> _readUnreadSnapshots = {};
+  final Map<InboxSection, InboxUnread> _readUnreadSnapshots = {};
   int _managementRevision = 0;
   final Map<String, ({int revision, bool? pinned, bool? muted, bool removed})>
   _managementChanges = {};
@@ -200,7 +205,7 @@ class MessagesController extends Notifier<MessagesState> {
       ref.read(messageRepositoryProvider).accountScope == scope &&
       ref.read(messageRepositoryProvider).sessionEpoch == epoch;
 
-  Future<Map<InboxSection, int>?> _unreadSnapshot() async {
+  Future<InboxUnread?> _unreadSnapshot() async {
     try {
       return await ref.read(unreadMessagesProvider.future);
     } catch (_) {
@@ -212,7 +217,7 @@ class MessagesController extends Notifier<MessagesState> {
 
   Future<void> _refreshUnreadAfterRead(
     InboxSection section,
-    Future<Map<InboxSection, int>?> snapshot,
+    Future<InboxUnread?> snapshot,
     int generation,
     String scope,
     int epoch,
@@ -220,14 +225,14 @@ class MessagesController extends Notifier<MessagesState> {
     final counts = await snapshot;
     if (!_current(generation, scope, epoch) ||
         counts == null ||
-        (counts[section] ?? 0) == 0 ||
+        !counts.has(section) ||
         identical(_readUnreadSnapshots[section], counts)) {
       return;
     }
     // Rapid tab switches can finish against the same unread snapshot.
     // Each category needs only one reconciliation for that snapshot.
     _readUnreadSnapshots[section] = counts;
-    if (section == InboxSection.likes) {
+    if (section == InboxSection.likes && !counts.pendingBreakdown) {
       ref.read(unreadMessagesProvider.notifier).markLikesRead();
     } else {
       ref.invalidate(unreadMessagesProvider);
@@ -260,6 +265,15 @@ class MessagesController extends Notifier<MessagesState> {
       clearWriteMessage: true,
     );
     unawaited(loadInbox());
+  }
+
+  /// A customer page may acknowledge its own session. Refresh the private
+  /// list without reopening a conversation or reading a notification feed.
+  Future<void> refreshAfterMessagePage() async {
+    ref.invalidate(unreadMessagesProvider);
+    if (state.section == InboxSection.private) {
+      await loadInbox(refresh: true);
+    }
   }
 
   Future<void> refresh() async {
@@ -695,7 +709,7 @@ class MessagesController extends Notifier<MessagesState> {
         thread.error != null ||
         _threadAccount != (repository.accountScope, repository.sessionEpoch) ||
         (automatic &&
-            (entry.unread <= 0 || identical(thread, _threadReadAttempt)))) {
+            (!entry.hasUnread || identical(thread, _threadReadAttempt)))) {
       return false;
     }
     // Acknowledge only a sequence that was actually displayed, not the session's unseen latest one.
@@ -816,6 +830,7 @@ class MessagesController extends Notifier<MessagesState> {
         folder: entry.folder,
         system: entry.system,
         unread: entry.unread,
+        unreadDot: entry.unreadDot,
         lastSequence: entry.lastSequence,
         canClearSessionUnread: entry.canClearSessionUnread,
         readCursor: entry.readCursor,
@@ -937,7 +952,7 @@ class MessagesController extends Notifier<MessagesState> {
             ? successNotice
             : null,
       );
-      if (removed && entry.unread > 0) ref.invalidate(unreadMessagesProvider);
+      if (removed && entry.hasUnread) ref.invalidate(unreadMessagesProvider);
       return true;
     } catch (error) {
       if (_current(generation, scope, epoch) &&
@@ -988,7 +1003,7 @@ class MessagesController extends Notifier<MessagesState> {
             : null,
         clearWriteMessage: state.selected?.id != entry.id || !notifySuccess,
       );
-      if (!send && entry.unread > 0) {
+      if (!send && entry.hasUnread) {
         ref.invalidate(unreadMessagesProvider);
       }
       if (state.selected?.id == entry.id && send) {

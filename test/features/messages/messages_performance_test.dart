@@ -238,10 +238,10 @@ void main() {
 
 class _UnreadProbeController extends UnreadMessagesController {
   @override
-  Future<Map<InboxSection, int>> build() async => const {};
+  Future<InboxUnread> build() async => InboxUnread(const {});
 
   void setCount(int value) {
-    state = AsyncData({InboxSection.private: value + 1});
+    state = AsyncData(InboxUnread({InboxSection.private: value + 1}));
   }
 }
 

@@ -129,6 +129,29 @@ final class ApiCookieJar {
     }
   }
 
+  /// Only root-domain Web credentials may be installed in a temporary
+  /// Bilibili site store. Never broaden host-only or path-scoped cookies.
+  Iterable<Cookie> messagePageCookies({DateTime? now}) sync* {
+    final clock = now ?? DateTime.now().toUtc();
+    const allowed = {'SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5'};
+    for (final entry in _cookies) {
+      final name = entry.cookie.name;
+      if (!allowed.contains(name) ||
+          entry.hostOnly ||
+          entry.domain != 'bilibili.com' ||
+          entry.path != '/' ||
+          (entry.expiry?.isAfter(clock) == false)) {
+        continue;
+      }
+      yield Cookie(name, entry.cookie.value)
+        ..domain = '.bilibili.com'
+        ..path = '/'
+        ..secure = true
+        ..httpOnly = name == 'SESSDATA'
+        ..expires = entry.expiry;
+    }
+  }
+
   String? headerFor(Uri target, {DateTime? now}) {
     if (target.scheme != 'https' || !_isBilibiliHost(target.host)) return null;
     final clock = now ?? DateTime.now().toUtc();

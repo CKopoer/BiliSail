@@ -15,22 +15,36 @@
 - 所有 RPC 均为 HTTPS POST `app.bilibili.com`、TLS ALPN `h2`、`application/grpc`。固定主机和[方法白名单](../../packages/bili_api/lib/src/grpc/client.dart)，使用系统证书校验，不跟随重定向。并发流复用连接，空闲 30 秒后关闭。连接超时 10 秒，应用层沿用整个操作 25 秒的 deadline，绑定请求取消与账号 epoch，在发出前和响应后核对身份。
 - 触发 HTTP 412/429、服务端风控业务码或 gRPC 资源耗尽时，按账号会话和方法冷却。HTTP 遵循有效的 `Retry-After`，默认 30 秒。需要验证时交给用户处理。写入结果不明时由用户刷新核对。
 
-## 已接入的 11 个方法
+## 已接入的 12 个方法
 
 下表中 `im` 代表 `/bilibili.app.im.v1.im/`，`ImInterface` 代表 `/bilibili.im.interface.v1.ImInterface/`。后者服务路径包含单数 `interface`。
 
 | 服务 | 方法 | 调用与分页 |
 | --- | --- | --- |
-| ImInterface | `GetTotalUnread` | `unread_type=2`、`show_unfollow_list=1`，分别读取通知分项与私信计数，无分页 |
+| im | `GetTotalUnread` | 空请求，回复字段 1 为总提醒 `Unread`，无分页 |
+| im | `GetQuickLinkUnread` | 空请求，回复字段 1 为重复的 `QuickLinkUnreadItem`，含入口类型和各自的 `Unread`，无分页 |
 | im | `SessionMain` | 首页直接读取昵称、头像、摘要及助手入口，省去批量资料请求。保留各分区的普通和置顶偏移。纯菜单页最多连续读取 3 个有进展的页面 |
-| im | `SessionSecondary` | 未关注人、陌生人、粉丝团使用各自的页类型及偏移。折叠入口不能充当聊天 UID |
+| im | `SessionSecondary` | 按页类型和独立游标读取未关注人 2、陌生人 3、垃圾箱 4、粉丝团 5、花火 6、AI 7、客服 8。折叠入口不能充当聊天 UID |
 | ImInterface | `SyncFetchSessionMsgs` | 单聊和群聊按 `end_seqno` 向前读取，每页 20 条，保留 64 位序号、表情及撤回语义 |
 | ImInterface | `SendMsg` | 显式发送单人文本、图片或分享卡片。校验发送方身份，图片先走已有 Web 上传 |
 | im | `PinSession`、`UnpinSession` | 单个私聊置顶或取消置顶，检查置顶回复内的业务状态 |
 | im | `ClearUnread` | 用户确认后仅对已加载且符合条件的私聊逐个提交会话 ID。以服务端处理时的会话未读为准，不清空整页或其他会话 |
 | im | `KeywordBlockingList`、`KeywordBlockingAdd`、`KeywordBlockingDelete` | 读取完整屏蔽词列表，显式增删，无分页 |
 
-PiliPlus 的[消息页](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/whisper/controller.dart)读 `GetTotalUnread`，其[首页角标](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/main/controller.dart)分两次读取 HTTP 接口。BiliSail 的消息页和角标共用一个未读数 Provider，使用同一次 RPC 的私信和通知分项，排除垃圾箱并避免重复加总。
+## 头像、消息页和折叠入口
+
+对照官方 Android 客户端 9.24.0 的 `IMServerUnreadBadge`、`IMHomeUnreadBadge` 两条读取路径。BiliSail 在同一账号、取消信号和期限下并行请求总提醒和分类提醒，各一次。两者合成一份 [未读状态](../../lib/features/messages/application/messages_controller.dart)，供首页头像、账号菜单、私信和通知入口共用。旧版 `ImInterface/GetTotalUnread` 中的业务、推送、客服等计数不再手工相加。只有 Web Cookie 时沿用 `/x/msgfeed/unread` 中的 `chat/reply/at/like/sys_msg`。
+
+- `Unread.style` 为 0 时隐藏，1 显示红点，2 使用 `number`。红点不参与加总。回复和赞优先使用新入口 100、101，缺失时分别取 2、1。提及、系统、花火、新增粉丝分别使用 3、4、5、6。
+- 在 [App 未读解码](../../packages/bili_api/lib/src/clients/grpc_unread.dart) 中，私信数字取总数扣除上述入口数字的非负余量。这是客户端估算，接口没有返回独立的私信总数。分类数字超过总数时，数字退为分类红点，保留官方总数并提供刷新。分类请求暂时失败时仍显示总提醒和手动刷新入口，避免将未知数量全部归入私信。总提醒关闭时隐藏入口汇总，单个会话仍遵循自己的提醒样式。仅总提醒为红点且无分类提示时，在私信入口显示红点。
+- [会话读取](../../packages/bili_api/lib/src/clients/grpc_sessions.dart) 区分单聊、群聊、折叠、系统和店铺身份。折叠类型 2/3、4、5、6、7/10、9 分别打开粉丝团、未关注人、陌生人、垃圾箱、客服、AI。系统类型 8 进入系统通知。店铺没有可用网页链接时，按官方消息站的 `#/whisper/customer/shop{shopId}` 路由打开。系统、店铺和折叠入口不生成私信 UID 或回执。App 身份有效时“更多消息操作”也提供分类入口。私信有提醒但已加载列表无未读会话时，可直接查看网页版消息中心。
+- 诊断事件 `messageUnread` 和 `messageSessionPage` 只记聚合数量、提醒样式及主列表跳过的行数与其中未读行数，不记用户、店铺、消息正文、链接或登录凭据。
+
+## 助手网页
+
+创作助手等消息支持通知按钮、图片卡片、子卡片和单层 `bilibili://browser/?url=…`。能识别的视频、动态、评论等优先进入原生工作区。其余受支持的 B 站 HTTPS 地址使用[应用内 WebView](../../lib/core/platform/message_webview.dart)，按页面白名单限制首跳及后续导航，不把短链或任意外站放进登录会话。官方网页自行处理站内业务请求，应用不拦截正文或代发操作。
+
+WebView 使用独立临时会话，Android 与极验共用互斥锁，打开前和关闭后清理共享站点存储。只向原生 Cookie 管理器传递未过期、域为 `.bilibili.com`、路径为根的 Web 登录 Cookie 白名单，强制 Secure，`SESSDATA` 强制 HttpOnly。无 App token、脚本桥或 Cookie 回写。切换账号或重登时关闭网页。正常返回后重新读取未读状态及当前私信列表，不自动确认未显示的消息。
 
 自动已读仍使用正文中实际显示的序号提交 Web 回执。`Session.sequence_number` 不能作为最后一条正文的序号。既有免打扰、删除、联系人和举报保留 Web 路径。PiliPlus 的 `GetImSettings` 和 `SetImSettings` 依赖服务端下发的嵌套开关、选项和跳转项，当前页面的七个 Web 设置缺少可靠的一一映射，继续用原设置接口，避免误写。
 
@@ -43,8 +57,10 @@ PiliPlus 的[消息页](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f5
 
 ## 验证边界
 
+本轮离线回归使用 [gRPC 合成响应](../../packages/bili_api/test/message_management_grpc_test.dart)、[会话测试](../../packages/bili_api/test/message_sessions_grpc_test.dart)、[卡片测试](../../packages/bili_api/test/message_content_test.dart)、[工作区路由](../../test/app/account_workspace_test.dart)和[模拟 WebView](../../test/core/platform/message_webview_test.dart)。上线前需在真实账号核对客服与 AI 二级列表、创作中心登录态、网页已读同步和重启后角标。没有把模拟测试作为线上验收。
+
 2026-12-12 在 Windows 上运行 `tool/check.ps1 -EnforceLockfile` 通过。根应用 6721 项通过、14 项跳过，bili_api 1175 项通过，bili_player 312 项通过、9 项跳过，bili_danmaku 171 项通过，bili_mux 5 项通过、14 项跳过。跳过项涉及 Windows 符号链接权限、原生播放、HTTP 音频和未配置的 `BILI_MUX_LIBRARY`。收紧设备标识校验、压缩格式和系统通知空值处理后，另跑静态分析、53 项协议测试和 244 项 Flutter 定向测试，均通过。没有运行中的 Flutter 调试实例，未热重载、构建或安装。
 
 [传输测试](../../packages/bili_api/test/grpc_transport_test.dart)使用本地 HTTP/2 双端和合成响应，覆盖复用、分片、状态尾部、压缩、取消、超时及身份变化。[会话](../../packages/bili_api/test/message_sessions_grpc_test.dart)、[正文与发送](../../packages/bili_api/test/message_thread_grpc_test.dart)、[管理](../../packages/bili_api/test/message_management_grpc_test.dart)和[收藏夹](../../packages/bili_api/test/favorites_client_test.dart)测试使用替身，Flutter 测试覆盖仓储、分页、已读和折叠入口。
 
-匿名只读检查中，`SessionMain` 和 `GetTotalUnread` 返回 HTTP 200、`application/grpc`、`grpc-status=2`，分别解析出业务码 `-101` 和 `-6`。这只验证路由、传输及错误处理。公开收藏夹的 `folder/info` 可解析，`created/list` 首屏 20 项和 `created/list-all` 的 39 项均带 `attr`，样本中没有可见的默认夹标记。未读取真实账号消息或私有收藏夹，未执行线上写入。登录态响应、实际风控频率和各端交互仍待验收。
+此前匿名只读检查中，`SessionMain` 和旧版 `ImInterface/GetTotalUnread` 返回 HTTP 200、`application/grpc`、`grpc-status=2`，分别解析出业务码 `-101` 和 `-6`。这只验证路由、传输及错误处理。公开收藏夹的 `folder/info` 可解析，`created/list` 首屏 20 项和 `created/list-all` 的 39 项均带 `attr`，样本中没有可见的默认夹标记。未读取真实账号消息或私有收藏夹，未执行线上写入。登录态响应、实际风控频率和各端交互仍待验收。

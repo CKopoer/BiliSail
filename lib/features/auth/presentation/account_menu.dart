@@ -219,6 +219,8 @@ class AccountMenu extends ConsumerWidget {
                       '/messages',
                       trailing: count > 0
                           ? Badge(label: Text(count > 99 ? '99+' : '$count'))
+                          : unread.dot
+                          ? const Badge()
                           : null,
                     ),
                     if (unread.failed)

@@ -1,6 +1,32 @@
 enum ApiInboxSection { private, replies, mentions, likes, system }
 
-enum ApiSessionFolder { unfollowed, stranger, fanGroups }
+final class ApiUnreadBadge {
+  const ApiUnreadBadge({this.count = 0, this.dot = false});
+  final int count;
+  final bool dot;
+}
+
+final class ApiUnreadSummary {
+  const ApiUnreadSummary(
+    this.total,
+    this.sections, {
+    this.fans = const ApiUnreadBadge(),
+    this.huaHuo = const ApiUnreadBadge(),
+  });
+  final ApiUnreadBadge fans, huaHuo;
+  final ApiUnreadBadge total;
+  final Map<ApiInboxSection, ApiUnreadBadge> sections;
+}
+
+enum ApiSessionFolder {
+  unfollowed,
+  stranger,
+  fanGroups,
+  customer,
+  ai,
+  dustbin,
+  huaHuo,
+}
 
 enum ApiMessageContentKind {
   text,
@@ -80,6 +106,7 @@ final class ApiInboxEntry {
     this.folder,
     this.system = false,
     this.unread = 0,
+    this.unreadDot = false,
     this.lastSequence,
     this.canClearSessionUnread = false,
     this.readCursor,
@@ -100,6 +127,7 @@ final class ApiInboxEntry {
   final ApiSessionFolder? folder;
   final bool system;
   final int unread;
+  final bool unreadDot;
   final String sourceText, sourceTitle;
   final Uri? sourceImageUrl;
   final bool pinned, muted;

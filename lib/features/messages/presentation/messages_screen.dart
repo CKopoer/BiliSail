@@ -101,7 +101,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     final active = WorkspaceActivity.isActive(context);
     if (active &&
         state.section == InboxSection.private &&
-        (state.selected?.unread ?? 0) > 0 &&
+        (state.selected?.hasUnread ?? false) &&
         !state.thread.loading &&
         state.thread.error == null &&
         state.thread.items.isNotEmpty) {
@@ -185,7 +185,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     final actions = [
       MessageFansButton(onOpenUser: widget.onOpenUser),
       const MessageReadAllButton(),
-      MessageCenterMoreButton(onOpenUser: widget.onOpenUser),
+      MessageCenterMoreButton(
+        onOpenUser: widget.onOpenUser,
+        onOpenTarget: widget.onOpenTarget,
+      ),
     ];
     final headerBack =
         integrated && PageToolbarLeading.hasHeaderBackOf(context);
@@ -209,6 +212,23 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                   return PageToolbar(title: '我的消息', actions: actions);
                 },
               ),
+            Consumer(
+              builder: (context, ref, _) {
+                final unread = ref.watch(unreadMessagesProvider).visible;
+                if (unread == null || !unread.pendingBreakdown) {
+                  return const SizedBox.shrink();
+                }
+                return TextButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: Text(
+                    unread.totalDot
+                        ? '有新消息，刷新分类'
+                        : '共 ${unread.total} 条未读，刷新分类',
+                  ),
+                  onPressed: () => ref.invalidate(unreadMessagesProvider),
+                );
+              },
+            ),
             Expanded(
               child: WidthLayoutBuilder(
                 builder: (context, width) {
@@ -248,6 +268,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                               builder: (context, width) {
                                 final wide = width >= 720;
                                 final list = _InboxList(
+                                  showPrivateBadge: narrow,
                                   section: tab,
                                   filter: tab == InboxSection.private
                                       ? _privateFilter
@@ -428,10 +449,7 @@ class _MessageSections extends ConsumerWidget {
     final section = ref.watch(
       messagesControllerProvider.select((state) => state.section),
     );
-    final unreadState = ref.watch(unreadMessagesProvider);
-    final unread = unreadState.isLoading || unreadState.hasError
-        ? const <InboxSection, int>{}
-        : unreadState.value ?? const {};
+    final unread = ref.watch(unreadMessagesProvider).visible;
     final controller = ref.read(messagesControllerProvider.notifier);
     if (sidebar) {
       return SingleChildScrollView(
@@ -471,13 +489,9 @@ class _MessageSections extends ConsumerWidget {
                       Icon(_icon(tab), size: 21),
                       const SizedBox(width: 10),
                       Expanded(child: Text(tab.label)),
-                      if ((unread[tab] ?? 0) > 0) ...[
+                      if (unread?.has(tab) ?? false) ...[
                         const SizedBox(width: 8),
-                        Badge(
-                          label: Text(
-                            (unread[tab] ?? 0) > 99 ? '99+' : '${unread[tab]}',
-                          ),
-                        ),
+                        Badge(label: unreadLabel(unread?[tab] ?? 0)),
                       ],
                     ],
                   ),
@@ -509,12 +523,8 @@ class _MessageSections extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Badge(
-                          isLabelVisible: (unread[tab] ?? 0) > 0,
-                          label: Text(
-                            (unread[tab] ?? 0) > 99
-                                ? '99+'
-                                : '${unread[tab] ?? 0}',
-                          ),
+                          isLabelVisible: unread?.has(tab) ?? false,
+                          label: unreadLabel(unread?[tab] ?? 0),
                           child: CircleAvatar(
                             radius: 23,
                             backgroundColor: Theme.of(context)
@@ -574,11 +584,14 @@ class _MessageSections extends ConsumerWidget {
                 : null,
             labelBuilder: (context, tab) {
               final label = integrated ? tab.label : _label(tab);
-              final count = unread[tab] ?? 0;
-              return PageTabStyle.label(
+              final count = unread?[tab] ?? 0;
+              final text = PageTabStyle.label(
                 count > 0 ? '$label · $count' : label,
                 icon: integrated ? null : _icon(tab),
               );
+              return (unread?.dots.contains(tab) ?? false)
+                  ? Badge(child: text)
+                  : text;
             },
           ),
         ),
@@ -656,12 +669,14 @@ class _ConversationFilter {
 
 class _InboxList extends ConsumerStatefulWidget {
   const _InboxList({
+    required this.showPrivateBadge,
     required this.section,
     this.filter,
     this.onOpenUser,
     this.onOpenTarget,
   });
   final InboxSection section;
+  final bool showPrivateBadge;
   final _ConversationFilter? filter;
   final ValueChanged<UserId>? onOpenUser;
   final ValueChanged<Uri>? onOpenTarget;
@@ -723,7 +738,7 @@ class _InboxListState extends ConsumerState<_InboxList> {
         ? items
               .where(
                 (entry) =>
-                    (!_unreadOnly || entry.unread > 0) &&
+                    (!_unreadOnly || entry.hasUnread) &&
                     (_query.isEmpty ||
                         '${entry.title} ${entry.text}'.toLowerCase().contains(
                           _query.toLowerCase(),
@@ -763,13 +778,8 @@ class _InboxListState extends ConsumerState<_InboxList> {
                 return _ConversationRow(
                   entry: entry,
                   selected: entry.id == selected,
-                  onOpen: () {
-                    if (entry.folder case final folder?) {
-                      showSessionFolder(context, ref, folder);
-                    } else {
-                      controller.selectConversation(entry);
-                    }
-                  },
+                  onOpen: () =>
+                      openInboxEntry(context, ref, entry, widget.onOpenTarget),
                 );
               }
               return _NotificationRow(
@@ -793,6 +803,19 @@ class _InboxListState extends ConsumerState<_InboxList> {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
+              if (widget.showPrivateBadge)
+                Consumer(
+                  builder: (context, ref, _) {
+                    final unread = ref.watch(unreadMessagesProvider).visible;
+                    if (unread == null || !unread.has(InboxSection.private)) {
+                      return const SizedBox.shrink();
+                    }
+                    return Badge(
+                      key: const ValueKey('private-unread'),
+                      label: unreadLabel(unread[InboxSection.private]),
+                    );
+                  },
+                ),
               if (tv)
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 112),
@@ -850,6 +873,27 @@ class _InboxListState extends ConsumerState<_InboxList> {
             ),
           ),
         const _InboxWriteMessage(),
+        if (widget.onOpenTarget != null && !items.any((item) => item.hasUnread))
+          Consumer(
+            builder: (context, ref, _) {
+              final unread = ref.watch(unreadMessagesProvider).visible;
+              if (!(unread?.has(InboxSection.private) ?? false)) {
+                return const SizedBox.shrink();
+              }
+              // A Web-only login or an unsupported server row can leave the
+              // private total without a visible conversation in this list.
+              return TextButton.icon(
+                icon: const Icon(Icons.language),
+                label: const Text('在消息中心网页查看未读'),
+                onPressed: () => widget.onOpenTarget?.call(
+                  Uri.https(
+                    'message.bilibili.com',
+                    '/',
+                  ).replace(fragment: '/whisper'),
+                ),
+              );
+            },
+          ),
         Expanded(child: list),
       ],
     );
@@ -1044,8 +1088,8 @@ class _ConversationRow extends ConsumerWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           leading: Badge(
-            isLabelVisible: entry.unread > 0,
-            label: Text(entry.unread > 99 ? '99+' : '${entry.unread}'),
+            isLabelVisible: entry.hasUnread,
+            label: unreadLabel(entry.unread),
             child: NetworkAvatar(
               url: entry.avatarUrl,
               name: entry.title,

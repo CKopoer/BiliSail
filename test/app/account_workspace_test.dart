@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/external_links.dart';
+import 'package:bilisail/core/platform/message_webview.dart';
 import 'package:bilisail/core/presentation/app_image_provider.dart';
 import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/article_address.dart';
@@ -96,6 +97,7 @@ void main() {
     AppImageCache? imageCache,
     (CommentTargetType, CommentsRepository)? articleComments,
     Future<bool> Function(Uri)? externalOpener,
+    Future<bool> Function(BuildContext, Uri)? messageOpener,
     BilibiliLinkRepository? links,
   }) async {
     tester.view.devicePixelRatio = 1;
@@ -142,6 +144,8 @@ void main() {
             ),
           if (articleComments case (final type, final repository))
             commentsRepositoryProvider(type).overrideWithValue(repository),
+          if (messageOpener != null)
+            messagePageOpenerProvider.overrideWithValue(messageOpener),
           if (externalOpener != null)
             externalLinkOpenerProvider.overrideWithValue(externalOpener),
           if (links != null)
@@ -159,6 +163,61 @@ void main() {
     await tester.pumpAndSettle();
     return router;
   }
+
+  testWidgets(
+    'creator cards use the message WebView, return to the same chat and reconcile badges',
+    (tester) async {
+      final target = Uri.parse(
+        'https://member.bilibili.com/platform/home?from=im#/home',
+      );
+      final opened = <Uri>[], external = <Uri>[];
+      messages.entries = [
+        InboxEntry(
+          id: '1:2',
+          title: '创作助手',
+          text: '查看数据',
+          userId: privateMessage.senderId,
+          sessionType: 1,
+          system: true,
+        ),
+      ];
+      messages.messages = [
+        PrivateMessage(
+          id: 'card',
+          sequence: '10',
+          senderId: privateMessage.senderId,
+          text: '',
+          type: 16,
+          kind: MessageContentKind.commonCard,
+          cards: [MessageCard(title: '查看创作数据', targetUrl: target)],
+        ),
+      ];
+      final router = await mount(
+        tester,
+        initialLocation: '/messages',
+        externalOpener: (uri) async {
+          external.add(uri);
+          return true;
+        },
+        messageOpener: (context, uri) async {
+          opened.add(uri);
+          messages.counts = {};
+          return true;
+        },
+      );
+      await tester.tap(find.text('创作助手').first);
+      await tester.pumpAndSettle();
+      final reads = messages.unreadReads;
+      await tester.tap(find.text('查看创作数据'));
+      await tester.pumpAndSettle();
+      expect(opened, [target]);
+      expect(external, isEmpty);
+      expect(messages.unreadReads, reads + 1);
+      expect(messages.marks, 0);
+      expect(router.routeInformationProvider.value.uri.path, '/messages');
+      expect(find.text('查看创作数据'), findsOneWidget);
+    },
+  );
 
   for (final (section, mode, width, address, target) in [
     (

@@ -1,5 +1,7 @@
 # 参考项目、证据与采用边界
 
+消息提醒和助手跳转只读对照[官方 Android 客户端](https://dl.hdslb.com/mobile/latest/android64/iBiliPlayer-bili.apk) 9.24.0（9240300，SHA-256 `640808d91a9b8c51efe9056a984cddba3a67a99e2509dce52eb6b91dc0c1d09d`）的提醒模型、[官方消息站前端](https://s1.hdslb.com/bfs/static/2233-monorepo/message-pc/static/js/index.24d6ff5c.js)的客服路由和 [PiliPlus `b361d3e8`](https://github.com/bggRGjQaUbCoE/PiliPlus/tree/b361d3e80baaa4471d06229574159303a4929a19/lib) 的 `grpc/bilibili/app/im/v1`、`pages/whisper/widgets/item.dart`、`utils/extension/three_dot_ext.dart`、`pages/whisper_detail/widget/chat_item.dart`、`utils/app_scheme.dart` 和 `pages/webview/view.dart`。仅核对协议字段、折叠页类型和链接分发行为，使用已有 Protobuf 读取器和 WebView 依赖独立实现。未引入参考项目源码、生成文件、资源或二进制。见[未读状态与助手网页](validation/grpc-messages-and-favorites.md)。
+
 2026-11-28 只读核对 Bili-Space 的独立 SVG、内联路径、官网资源快照、SVGA 与本地交互动效。视频详情、精选和动态的首批互动图标使用独立绘制的 Flutter 图形。具体来源和实现见 [Bili-Space 图标来源与 BiliSail 互动图标](ui-redesign/bili-space-icons-2026-11-28.md)。
 
 2026-11-17 播放底层对齐只读核对 PiliPlus `217fb54f51f6764176319bbdedab2a7522d75401` 的 `lib/plugin/pl_player/controller.dart`、`lib/utils/storage_pref.dart`、`models/hwdec_type.dart` 及其锁定的 media-kit 核心 `73771ec38176be2d984a3049c28177bce23b54a0`；核对本机两应用实际 libmpv／FFmpeg 版本与固定 mpv 的 curl／lavf 源码。独立实现 HTTP 路径、同步、音频、seek 和解码队列行为对齐；无 GPLv3 应用源码／资源复制、相邻仓库／Pub 缓存修改或依赖替换。逐项采用边界及受控失声复现见[底层对齐记录](validation/piliplus-playback-parity-2026-11-17.md)。

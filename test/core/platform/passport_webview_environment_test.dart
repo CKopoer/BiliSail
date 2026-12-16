@@ -23,7 +23,7 @@ void main() {
     TargetPlatform.linux,
   ]) {
     test('$target requests an isolated session and closes once', () async {
-      final environment = await PassportWebViewEnvironment.create(
+      final environment = await PrivateWebViewEnvironment.create(
         platform: target,
       );
       expect(environment.session.mode, WebViewSessionMode.isolatedIncognito);
@@ -35,27 +35,27 @@ void main() {
   test('unsupported isolation does not open an ordinary store', () async {
     platform.modes = {WebViewSessionMode.shared};
     await expectLater(
-      PassportWebViewEnvironment.create(platform: TargetPlatform.linux),
+      PrivateWebViewEnvironment.create(platform: TargetPlatform.linux),
       throwsUnsupportedError,
     );
     expect(platform.controllers, isEmpty);
   });
   test('Android cleans shared data before and after login and reserves through cleanup', () async {
-    final environment = await PassportWebViewEnvironment.create(
+    final environment = await PrivateWebViewEnvironment.create(
       platform: TargetPlatform.android,
     );
     expect(platform.data.clears, 1);
     platform.data.pending = Completer<void>();
     final closing = environment.dispose();
     await expectLater(
-      PassportWebViewEnvironment.create(platform: TargetPlatform.android),
+      PrivateWebViewEnvironment.create(platform: TargetPlatform.android),
       throwsStateError,
     );
     platform.data.pending!.complete();
     await closing;
     expect(platform.data.clears, 2);
     expect(platform.controller.closes, 1);
-    final next = await PassportWebViewEnvironment.create(
+    final next = await PrivateWebViewEnvironment.create(
       platform: TargetPlatform.android,
     );
     await next.dispose();
@@ -65,12 +65,12 @@ void main() {
     () async {
       platform.data.fail = true;
       await expectLater(
-        PassportWebViewEnvironment.create(platform: TargetPlatform.android),
+        PrivateWebViewEnvironment.create(platform: TargetPlatform.android),
         throwsStateError,
       );
       expect(platform.controller.closes, 1);
       platform.data.fail = false;
-      final next = await PassportWebViewEnvironment.create(
+      final next = await PrivateWebViewEnvironment.create(
         platform: TargetPlatform.android,
       );
       await next.dispose();

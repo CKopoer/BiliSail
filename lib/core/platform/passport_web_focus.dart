@@ -8,7 +8,12 @@ import 'package:webview_all_android/webview_all_android.dart';
 /// Keep the page, form contents and authentication state in the native view.
 /// Only an explicit action in the topmost dialog may transfer focus to it.
 class PassportWebFocus extends StatefulWidget {
-  const PassportWebFocus({super.key, required this.controller});
+  const PassportWebFocus({
+    super.key,
+    required this.controller,
+    this.messagePage = false,
+  });
+  final bool messagePage;
 
   final WebViewController controller;
 
@@ -56,7 +61,9 @@ class _PassportWebFocusState extends State<PassportWebFocus> {
     children: [
       Expanded(
         child: Text(
-          _failed
+          widget.messagePage
+              ? (_failed ? '网页未获得焦点，请重试' : '使用方向键浏览，按返回键退出。')
+              : _failed
               ? '网页未获得焦点。可重试或按返回键改用扫码。'
               : '进入网页后使用方向键，按返回键退出。若网页需要触摸，可改用扫码。',
         ),

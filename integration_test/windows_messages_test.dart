@@ -43,7 +43,7 @@ void main() {
         );
         final client = MessageClient(api);
         final counts = await client.unread();
-        debugPrint('message_unread: categories=${counts.length}');
+        debugPrint('message_unread: categories=${counts.sections.length}');
         final sessions = await client.sessions();
         debugPrint(
           'message_sessions: count=${sessions.items.length}, hasMore=${sessions.hasMore}',

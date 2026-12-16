@@ -25,7 +25,7 @@ void main() {
   testWidgets('native captcha document loads, accepts input and returns proof', (
     tester,
   ) async {
-    final environment = await PassportWebViewEnvironment.create();
+    final environment = await PrivateWebViewEnvironment.create();
     final controller = environment.session.controller;
     addTearDown(() async {
       await tester.pumpWidget(const MaterialApp(home: Scaffold()));
@@ -123,7 +123,7 @@ libraryReady();BiliSailCaptchaConfiguration({status:'success',data:{}});
   testWidgets(
     'private WebView accepts clicks and editing inside the input host',
     (tester) async {
-      final environment = await PassportWebViewEnvironment.create();
+      final environment = await PrivateWebViewEnvironment.create();
       final controller = environment.session.controller;
       var loaded = false;
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
@@ -209,7 +209,7 @@ libraryReady();BiliSailCaptchaConfiguration({status:'success',data:{}});
     tester,
   ) async {
     final url = Uri.https('api.bilibili.com', '/');
-    final sessions = <PassportWebViewEnvironment>[];
+    final sessions = <PrivateWebViewEnvironment>[];
     addTearDown(() async {
       await tester.pumpWidget(const MaterialApp(home: Scaffold()));
       await tester.pumpAndSettle();
@@ -218,7 +218,7 @@ libraryReady();BiliSailCaptchaConfiguration({status:'success',data:{}});
       }
     });
     for (var attempt = 0; attempt < 2; attempt++) {
-      final environment = await PassportWebViewEnvironment.create();
+      final environment = await PrivateWebViewEnvironment.create();
       sessions.add(environment);
       final session = environment.session;
       var loaded = false;

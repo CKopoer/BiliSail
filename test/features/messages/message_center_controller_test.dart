@@ -15,6 +15,8 @@ import 'message_fakes.dart';
 
 class CenterFake implements MessageCenterRepository {
   @override
+  bool get supportsAppFolders => true;
+  @override
   String accountScope = 'user:1';
   @override
   int sessionEpoch = 1;

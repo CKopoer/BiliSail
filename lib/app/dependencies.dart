@@ -7,6 +7,7 @@ import 'dart:async';
 import '../core/platform/app_request_device.dart';
 import '../core/platform/casting_support.dart';
 import '../core/platform/live_network.dart';
+import '../core/platform/message_webview.dart';
 import '../core/platform/playback_network.dart';
 import '../features/playback/application/vod_route_health.dart';
 import '../core/platform/playback_audio_focus.dart';
@@ -643,10 +644,10 @@ class AppDependencies {
         ),
         accountMessageIndicatorProvider.overrideWith((ref) {
           final unread = ref.watch(unreadMessagesProvider);
+          final snapshot = unread.visible;
           return AccountMessageIndicator(
-            count: unread.isLoading || unread.hasError
-                ? 0
-                : unread.value?.values.fold<int>(0, (a, b) => a + b) ?? 0,
+            count: snapshot?.total ?? 0,
+            dot: snapshot?.totalDot ?? false,
             failed: unread.hasError,
             refresh: () => ref.invalidate(unreadMessagesProvider),
           );
@@ -654,9 +655,20 @@ class AppDependencies {
         accountOverviewRepositoryProvider.overrideWithValue(
           ApiAccountOverviewRepository(AccountClient(api), requests),
         ),
+        messagePageOpenerProvider.overrideWithValue(
+          (context, uri) => showMessagePage(
+            context,
+            uri,
+            requests: requests,
+            jar: api.cookieJar,
+          ),
+        ),
         messageRepositoryProvider.overrideWithValue(
           ApiMessageRepository(
-            MessageClient(api),
+            MessageClient(
+              api,
+              onSessionPage: requests.diagnostics?.messageSessionPage,
+            ),
             requests,
             accountScope: () => session.accountScope,
           ),

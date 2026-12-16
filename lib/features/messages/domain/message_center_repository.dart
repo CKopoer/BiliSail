@@ -92,6 +92,7 @@ final class ClearConversationsResult {
 abstract interface class MessageCenterRepository {
   String get accountScope;
   int get sessionEpoch;
+  bool get supportsAppFolders;
   Future<MessageCenterSettings> settings({
     required RequestCancellation cancellation,
   });

@@ -361,11 +361,7 @@ void main() {
     () async {
       repo.counts = {InboxSection.private: 3, InboxSection.replies: 2};
       container.listen(unreadMessagesProvider, (_, _) {});
-      expect(
-        (await container.read(unreadMessagesProvider.future)).values
-            .fold(0, (a, b) => a + b),
-        5,
-      );
+      expect((await container.read(unreadMessagesProvider.future)).total, 5);
       final page = ProviderContainer(
         parent: container,
         overrides: [
@@ -378,7 +374,7 @@ void main() {
       await flush();
       scoped.selectSection(InboxSection.replies);
       await flush();
-      expect(await container.read(unreadMessagesProvider.future), {
+      expect((await container.read(unreadMessagesProvider.future)).counts, {
         InboxSection.private: 3,
         InboxSection.replies: 0,
       });
@@ -439,7 +435,7 @@ void main() {
           .read(messagesControllerProvider.notifier)
           .selectSection(InboxSection.likes);
       await flush();
-      expect(await container.read(unreadMessagesProvider.future), {
+      expect((await container.read(unreadMessagesProvider.future)).counts, {
         InboxSection.private: 3,
         InboxSection.likes: 0,
       });
@@ -457,7 +453,7 @@ void main() {
       expect(state().inbox.loading, isFalse);
       pending.complete(const {InboxSection.private: 3, InboxSection.likes: 2});
       await flush();
-      expect(await container.read(unreadMessagesProvider.future), {
+      expect((await container.read(unreadMessagesProvider.future)).counts, {
         InboxSection.private: 3,
         InboxSection.likes: 0,
       });

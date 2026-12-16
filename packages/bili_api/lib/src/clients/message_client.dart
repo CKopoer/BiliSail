@@ -6,10 +6,14 @@ import '../models.dart';
 import '../models/message_models.dart';
 import '../video_identifiers.dart';
 import 'grpc_sessions.dart';
+import 'grpc_unread.dart';
+import 'message_links.dart';
 
 /// IDs, sequences and microsecond cursors stay decimal strings.
 final class MessageClient {
-  const MessageClient(this.api);
+  const MessageClient(this.api, {this.onSessionPage});
+  final void Function(int rows, int folds, int skipped, int skippedUnread)?
+  onSessionPage;
   final BiliApiClient api;
   static const _vc = 'api.vc.bilibili.com';
   static const _im = '/bilibili.im.interface.v1.ImInterface';
@@ -33,58 +37,30 @@ final class MessageClient {
           context: context,
         );
 
-  Future<Map<ApiInboxSection, int>> unread({ApiRequestContext? context}) async {
-    const e = 'message_unread';
-    if (api.hasGrpcIdentity) {
-      final response = await api.requestGrpc(
-        '$_im/GetTotalUnread',
-        e,
-        ProtoWriter()
-          ..integer(1, 2)
-          ..integer(2, 1),
-        context: context,
-      );
-      if (response != null) {
-        try {
-          final feed = response.message(2);
-          final sessions = response.message(1);
-          if (feed == null && sessions == null && !response.has(4)) _fail(e);
-          final counts = <String, int>{
-            if (feed != null)
-              for (final entry in feed.messages(1))
-                entry.string(1): _count(entry.integer(2)),
-          };
-          if (sessions != null) {
-            // Followed, unfollowed, push, business and custom inboxes. Do
-            // not include dustbin counters or add the aggregate a second time.
-            counts['chat'] = const [1, 2, 3, 6, 7, 9].fold<int>(
-              0,
-              (sum, field) =>
-                  sum + _count(sessions.integer(field).clamp(0, 0x7fffffff)),
-            );
-          }
-          return _unreadCounts(counts);
-        } on FormatException {
-          _fail(e);
-        }
-      }
-    }
-    final data = await _get('api.bilibili.com', '/x/msgfeed/unread', e, {
-      'build': '0',
-      'mobi_app': 'web',
-      'web_location': '333.1365',
-    }, context);
-    return _unreadCounts(data);
+  Future<ApiUnreadSummary> unread({ApiRequestContext? context}) async {
+    if (api.hasGrpcIdentity) return grpcUnread(api, context: context);
+    final data = await _get(
+      'api.bilibili.com',
+      '/x/msgfeed/unread',
+      'message_unread',
+      {'build': '0', 'mobi_app': 'web', 'web_location': '333.1365'},
+      context,
+    );
+    final sections = {
+      for (final entry in const {
+        ApiInboxSection.private: 'chat',
+        ApiInboxSection.replies: 'reply',
+        ApiInboxSection.mentions: 'at',
+        ApiInboxSection.likes: 'like',
+        ApiInboxSection.system: 'sys_msg',
+      }.entries)
+        entry.key: ApiUnreadBadge(count: _count(data[entry.value])),
+    };
+    return ApiUnreadSummary(
+      ApiUnreadBadge(count: sections.values.fold(0, (sum, b) => sum + b.count)),
+      Map.unmodifiable(sections),
+    );
   }
-
-  Map<ApiInboxSection, int> _unreadCounts(Map<String, Object?> data) =>
-      Map.unmodifiable({
-        ApiInboxSection.private: _count(data['chat']),
-        ApiInboxSection.replies: _count(data['reply']),
-        ApiInboxSection.mentions: _count(data['at']),
-        ApiInboxSection.likes: _count(data['like']),
-        ApiInboxSection.system: _count(data['sys_msg']),
-      });
 
   Future<ApiPage<ApiInboxEntry>> sessions({
     String? cursor,
@@ -92,7 +68,12 @@ final class MessageClient {
   }) async {
     const e = 'message_sessions';
     if (api.hasGrpcIdentity || cursor?.startsWith('im:') == true) {
-      final page = await grpcSessions(api, cursor: cursor, context: context);
+      final page = await grpcSessions(
+        api,
+        cursor: cursor,
+        context: context,
+        onPage: onSessionPage,
+      );
       if (page != null) return page;
     }
     if (cursor != null) _decimal(cursor, e);
@@ -691,7 +672,8 @@ final class MessageClient {
               card['desc'],
             ]),
             imageUrl: _uri(card['cover_url'] ?? card['cover']),
-            targetUrl: _targetUri(card['jump_url']),
+            targetUrl:
+                _targetUri(card['jump_url']) ?? _targetUri(card['jump_uri']),
           ),
     ];
     final image = switch (kind) {
@@ -708,7 +690,9 @@ final class MessageClient {
     final target = revoked ? null : _messageTarget(content, type);
     final links = <ApiMessageLink>[
       for (final suffix in ['', '_2', '_3'])
-        if (_targetUri(content['jump_uri$suffix']) case final url?)
+        if ((_targetUri(content['jump_uri$suffix']) ??
+                (type == 10 ? _targetUri(content['jump_url$suffix']) : null))
+            case final url?)
           ApiMessageLink(
             label: _firstText([content['jump_text$suffix'], '查看详情']),
             url: url,
@@ -1010,9 +994,10 @@ final class MessageClient {
 
   Uri? _messageTarget(Map<String, Object?> content, int type) {
     if (type == 2 || type == 6 || type == 3) return null;
-    final direct = _targetUri(
-      content['jump_url'] ?? content['jump_uri'] ?? content['uri'],
-    );
+    final direct =
+        _targetUri(content['jump_url']) ??
+        _targetUri(content['jump_uri']) ??
+        _targetUri(content['uri']);
     if (direct != null) return direct;
     final bvid = _text(content['bvid']);
     if (RegExp(r'^BV[0-9A-Za-z]{10}$').hasMatch(bvid)) {
@@ -1047,7 +1032,9 @@ final class MessageClient {
   Uri? _targetUri(Object? value) {
     if (value is! String || value.length > 8192) return null;
     final parsed = Uri.tryParse(value);
-    if (parsed?.scheme == 'bilibili' && parsed != null) {
+    if (parsed != null &&
+        parsed.scheme == 'bilibili' &&
+        parsed.host != 'browser') {
       if (parsed.userInfo.isNotEmpty || parsed.hasPort) return null;
       final parts = parsed.pathSegments
           .where((part) => part.isNotEmpty)
@@ -1134,9 +1121,9 @@ final class MessageClient {
       }
       return null;
     }
-    final uri = _uri(value);
+    final uri = messageWebTarget(value);
     if (uri == null) return null;
-    final host = uri.host.toLowerCase();
+    final host = uri.host;
     if (const {'bilibili.com', 'www.bilibili.com'}.contains(host) &&
         uri.userInfo.isEmpty &&
         uri.port == 443) {
@@ -1171,11 +1158,7 @@ final class MessageClient {
         }
       }
     }
-    return host == 'bilibili.com' ||
-            host.endsWith('.bilibili.com') ||
-            host == 'b23.tv'
-        ? uri
-        : null;
+    return uri;
   }
 
   Uri _foldedDynamicTarget(Uri notification, String subject) {
