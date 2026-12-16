@@ -61,7 +61,7 @@ class MobilePlayerLayout {
   );
 }
 
-class MobilePlayerControls extends ConsumerWidget {
+class MobilePlayerControls extends ConsumerStatefulWidget {
   const MobilePlayerControls({
     super.key,
     required this.layout,
@@ -91,7 +91,18 @@ class MobilePlayerControls extends ConsumerWidget {
   final bool sidebar, active, editing;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MobilePlayerControls> createState() =>
+      _MobilePlayerControlsState();
+}
+
+class _MobilePlayerControlsState extends ConsumerState<MobilePlayerControls> {
+  AsyncValue<PlayerBattery?>? _lastBattery;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = widget.layout;
+    final insets = widget.insets;
+    final title = widget.title;
     final scaler = MediaQuery.textScalerOf(context);
     final style = DefaultTextStyle.of(context).style.copyWith(
       color: Colors.white,
@@ -118,14 +129,15 @@ class MobilePlayerControls extends ConsumerWidget {
     }
 
     final width = layout.size.width;
-    final fixed = (leading.length + (more == null ? 0 : 1)) * 40.0;
+    final fixed =
+        (widget.leading.length + (widget.more == null ? 0 : 1)) * 40.0;
     final free = math.max(0.0, width - fixed - 6);
-    final toolWidth = math.min(free, buttons.length * 40.0);
+    final toolWidth = math.min(free, widget.buttons.length * 40.0);
     final inlineWidth = free - toolWidth - 16;
-    final wantsTitle = !editing && layout.showInfo && title.isNotEmpty;
+    final wantsTitle = !widget.editing && layout.showInfo && title.isNotEmpty;
     final titleMin = math.max(120.0, 8 * scaler.scale(16));
     final titleSize = wantsTitle ? measure(title, style) : Size.zero;
-    final wantsTime = !editing && layout.fullScreen && layout.showInfo;
+    final wantsTime = !widget.editing && layout.fullScreen && layout.showInfo;
     final clockWidth = wantsTime
         ? measure('88:88', statusStyle).width.ceilToDouble() + 2
         : 0.0;
@@ -146,14 +158,19 @@ class MobilePlayerControls extends ConsumerWidget {
         wantsTitle && budget >= titleMin && (ownRow || titleSize.height <= 44);
     final room = budget - (showTitle ? titleMin + 12 : 0);
     final showTime = wantsTime && room >= clockWidth;
-    final sample = showTime && active && room >= clockWidth + batteryWidth
-        ? ref.watch(playerBatteryProvider)
-        : null;
+    // Keep the last slot width while the toolbar fades. Releasing it early
+    // changes the title's travel distance and restarts its animation.
+    final fitsBattery = showTime && room >= clockWidth + batteryWidth;
+    if (widget.active) {
+      _lastBattery = fitsBattery ? ref.watch(playerBatteryProvider) : null;
+    }
+    final sample = fitsBattery ? _lastBattery : null;
     final battery = sample?.value;
     final reserveBattery = battery != null || sample?.isLoading == true;
     final statusWidth = showTime
         ? clockWidth + (reserveBattery ? batteryWidth : 0)
         : 0.0;
+    final viewers = widget.viewers;
     final viewerLabel = viewers == null ? '' : '$viewers 人正在看';
     final viewerSize = viewers == null
         ? Size.zero
@@ -190,7 +207,7 @@ class MobilePlayerControls extends ConsumerWidget {
                   style: style,
                   width: titleSize.width,
                   height: titleSize.height,
-                  active: active,
+                  active: widget.active,
                 ),
                 if (below && viewer != null) viewer,
               ],
@@ -216,7 +233,7 @@ class MobilePlayerControls extends ConsumerWidget {
                       ),
                     ),
             ),
-          _PlayerClock(active: active, style: statusStyle),
+          _PlayerClock(active: widget.active, style: statusStyle),
         ],
       ],
     );
@@ -270,7 +287,7 @@ class MobilePlayerControls extends ConsumerWidget {
                   height: MobilePlayerLayout.navigationHeight,
                   child: Row(
                     children: [
-                      ...leading,
+                      ...widget.leading,
                       Expanded(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -283,8 +300,11 @@ class MobilePlayerControls extends ConsumerWidget {
                         ),
                       ),
                       if (toolWidth > 0)
-                        SizedBox(width: toolWidth, child: tools(buttons)),
-                      ?more,
+                        SizedBox(
+                          width: toolWidth,
+                          child: widget.tools(widget.buttons),
+                        ),
+                      ?widget.more,
                       const SizedBox(width: 6),
                     ],
                   ),
@@ -293,25 +313,25 @@ class MobilePlayerControls extends ConsumerWidget {
             ),
           ),
         ),
-        if (layout.showLock && onLock != null)
+        if (layout.showLock && widget.onLock != null)
           Positioned(
             left: insets.left + 12,
             top: insets.top + center - 24,
             child: _SideButton(
               label: '锁定播放控件',
               icon: Icons.lock_open_rounded,
-              onPressed: onLock!,
+              onPressed: widget.onLock!,
             ),
           ),
-        if (layout.showCapture && onCapture != null)
+        if (layout.showCapture && widget.onCapture != null)
           Positioned(
-            right: insets.right + (sidebar ? 44 : 12),
+            right: insets.right + (widget.sidebar ? 44 : 12),
             top: insets.top + center - 24,
             child: _SideButton(
-              key: captureKey,
+              key: widget.captureKey,
               label: '截取当前画面',
               icon: Icons.photo_camera_outlined,
-              onPressed: onCapture!,
+              onPressed: widget.onCapture!,
             ),
           ),
       ],
@@ -388,7 +408,12 @@ class _PlayerClockState extends ConsumerState<_PlayerClock> {
   @override
   void didUpdateWidget(_PlayerClock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active) _sync();
+    if (widget.active == oldWidget.active) return;
+    if (widget.active) {
+      _sync();
+    } else {
+      _timer?.cancel();
+    }
   }
 
   @override
@@ -570,53 +595,18 @@ class _SideButton extends StatelessWidget {
 
 /// This layer owns pointer input while locked. It remains reachable even
 /// when rotating or resizing makes the original lock action ineligible.
-class PlayerUnlockLayer extends StatefulWidget {
-  const PlayerUnlockLayer({super.key, required this.onUnlock});
-  final VoidCallback onUnlock;
-  @override
-  State<PlayerUnlockLayer> createState() => _PlayerUnlockLayerState();
-}
+class PlayerUnlockLayer extends StatelessWidget {
+  const PlayerUnlockLayer({
+    super.key,
+    required this.onUnlock,
+    required this.onSurfaceTap,
+    required this.buttonVisibility,
+    required this.onAccessibilityFocusChanged,
+  });
 
-class _PlayerUnlockLayerState extends State<PlayerUnlockLayer>
-    with WidgetsBindingObserver {
-  Timer? _timer;
-  bool _visible = true;
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _schedule();
-  }
-
-  void _schedule() {
-    _timer?.cancel();
-    _timer = Timer(const Duration(seconds: 2), () {
-      if (mounted && !MediaQuery.accessibleNavigationOf(context)) {
-        setState(() => _visible = false);
-      }
-    });
-  }
-
-  void _show() {
-    setState(() => _visible = true);
-    _schedule();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _show();
-    } else {
-      _timer?.cancel();
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
-    super.dispose();
-  }
+  final VoidCallback onUnlock, onSurfaceTap;
+  final Widget Function(Widget button) buttonVisibility;
+  final ValueChanged<bool> onAccessibilityFocusChanged;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -624,7 +614,7 @@ class _PlayerUnlockLayerState extends State<PlayerUnlockLayer>
       builder: (context, bounds) {
         if (bounds.maxWidth < 48 || bounds.maxHeight < 48) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) widget.onUnlock();
+            if (context.mounted) onUnlock();
           });
         }
         return Stack(
@@ -633,30 +623,37 @@ class _PlayerUnlockLayerState extends State<PlayerUnlockLayer>
               child: Semantics(
                 label: '解锁播放控件',
                 button: true,
-                onTap: widget.onUnlock,
+                onTap: onUnlock,
+                onDidGainAccessibilityFocus: () =>
+                    onAccessibilityFocusChanged(true),
+                onDidLoseAccessibilityFocus: () =>
+                    onAccessibilityFocusChanged(false),
                 excludeSemantics: true,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _show,
+                  onTap: onSurfaceTap,
+                  // A held touch must not count as a tap when released.
+                  onLongPress: () {},
                 ),
               ),
             ),
-            if (_visible)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: (bounds.maxWidth - 48).clamp(0.0, 12.0),
-                  ),
-                  child: ExcludeSemantics(
-                    child: _SideButton(
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: (bounds.maxWidth - 48).clamp(0.0, 12.0),
+                ),
+                child: ExcludeSemantics(
+                  child: buttonVisibility(
+                    _SideButton(
                       label: '解锁播放控件',
                       icon: Icons.lock_rounded,
-                      onPressed: widget.onUnlock,
+                      onPressed: onUnlock,
                     ),
                   ),
                 ),
               ),
+            ),
           ],
         );
       },

@@ -1622,13 +1622,34 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     with WidgetsBindingObserver {
   final _captureKey = GlobalKey();
 
+  bool _unlockFocused = false;
+
   void _lock() {
     if (!widget.active || !widget.fullScreen || widget.locked.value) return;
     widget.shortcuts.cancel();
     _doubleTapKind = null;
     _swipeSeekPreview.value = null;
-    widget.controlsVisible.value = false;
     widget.locked.value = true;
+  }
+
+  void _onLockChanged() {
+    _unlockFocused = false;
+    _syncHighEnergyVisibility();
+    _scheduleControlsHide();
+  }
+
+  void _onLockedTap() {
+    if (!widget.active || !widget.locked.value) return;
+    widget.controlsVisible.value =
+        _dynamicControls || !widget.controlsVisible.value;
+    _scheduleControlsHide();
+  }
+
+  void _onUnlockFocusChanged(bool focused) {
+    if (!widget.locked.value) return;
+    _unlockFocused = focused;
+    if (focused) widget.controlsVisible.value = true;
+    _scheduleControlsHide();
   }
 
   VideoFrameExporter? get _exporter => switch (widget.session.engine) {
@@ -1813,7 +1834,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     widget.settings.addListener(_onSettingsChanged);
     widget.session.addListener(_onSessionChanged);
     widget.controlsVisible.addListener(_syncHighEnergyVisibility);
-    widget.locked.addListener(_scheduleControlsHide);
+    widget.locked.addListener(_onLockChanged);
     FocusManager.instance.addListener(_onControlsFocusChanged);
     WidgetsBinding.instance.addObserver(this);
     _scheduleControlsHide();
@@ -1855,6 +1876,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
             widget.active &&
             !_television &&
             _appVisible &&
+            !widget.locked.value &&
             widget.controlsVisible.value,
       );
 
@@ -1933,6 +1955,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appLifecycleState = state;
+    if (state == AppLifecycleState.resumed && widget.locked.value) {
+      widget.controlsVisible.value = true;
+    }
     if (mounted) setState(() {});
     _syncHighEnergyVisibility();
     _pressedPointers.clear();
@@ -1952,7 +1977,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     widget.settings.removeListener(_onSettingsChanged);
     widget.session.removeListener(_onSessionChanged);
     widget.controlsVisible.removeListener(_syncHighEnergyVisibility);
-    widget.locked.removeListener(_scheduleControlsHide);
+    widget.locked.removeListener(_onLockChanged);
     widget.session.setHighEnergySurfaceVisible(this, false);
     FocusManager.instance.removeListener(_onControlsFocusChanged);
     widget.shortcuts.endTouchHold();
@@ -1971,6 +1996,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         !widget.active ||
         !_canAutoHideControls ||
         !widget.controlsVisible.value ||
+        _unlockFocused ||
         _pressedPointers.isNotEmpty ||
         _hoveredControlRegions.isNotEmpty ||
         // PopupMenuButton must stay mounted until its route returns a selection.
@@ -3590,6 +3616,15 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                 child: BlockSemantics(
                                   child: PlayerUnlockLayer(
                                     onUnlock: widget.onUnlock,
+                                    onSurfaceTap: _onLockedTap,
+                                    onAccessibilityFocusChanged:
+                                        _onUnlockFocusChanged,
+                                    buttonVisibility: (button) =>
+                                        _controlsVisibility(
+                                          visible: widget.controlsVisible.value,
+                                          retainDynamicPress: true,
+                                          child: button,
+                                        ),
                                   ),
                                 ),
                               ),

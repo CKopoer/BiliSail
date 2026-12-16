@@ -2,6 +2,7 @@ import '../../support/material_tooltip_finder.dart';
 
 import '../../support/fake_video_output.dart';
 
+import 'package:bilisail/features/playback/application/player_device_status.dart';
 import 'package:bilisail/features/playback/application/player_screenshot.dart';
 
 import '../../support/casting_fakes.dart';
@@ -31,7 +32,8 @@ import 'dart:io';
 
 import 'package:bilisail/features/playback/presentation/live_stream_picker.dart';
 
-import 'dart:ui' show PointerDeviceKind, Tristate, ImageByteFormat;
+import 'dart:ui'
+    show PointerDeviceKind, Tristate, ImageByteFormat, SemanticsAction;
 
 import 'package:bili_danmaku/bili_danmaku.dart';
 import 'package:bilisail/features/playback/application/listening_sleep_timer.dart';
@@ -149,17 +151,24 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       expect(camera, findsNothing);
       expect(unlock, findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
-      expect(unlock, findsNothing);
       const middle = Offset(400, 300);
+      await tester.tapAt(middle);
+      await tester.pump();
+      expect(unlock.hitTestable(), findsNothing);
+      await tester.pump(const Duration(milliseconds: 216));
+      expect(unlock, findsNothing);
       await tester.dragFrom(middle, const Offset(240, 0));
       await tester.dragFrom(const Offset(620, 300), const Offset(0, -150));
       await tester.longPressAt(middle);
+      await tester.pump();
+      expect(unlock, findsNothing);
       await tester.tapAt(middle);
       await tester.pump(const Duration(milliseconds: 80));
+      expect(unlock.hitTestable(), findsOneWidget);
       await tester.tapAt(middle);
-      await _pumpFrames(tester);
-      expect(unlock, findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 216));
+      expect(unlock, findsNothing);
       expect((
         engine.pauses,
         engine.seeks,
@@ -194,6 +203,132 @@ void main() {
       TargetPlatform.android,
       TargetPlatform.iOS,
     }),
+  );
+
+  for (final mode in PlayerControlsMode.values) {
+    testWidgets(
+      'mobile lock follows ${mode.name} visibility without toggling playback',
+      (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(accessibleNavigation: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        addTearDown(session.close);
+        final window = _FakeWindowService(desktop: false, phoneRotation: false);
+        await tester.pumpWidget(
+          _app(session, window, AppSettings(playerControlsMode: mode)),
+        );
+        await _pumpFrames(tester);
+        await _showControls(tester);
+        await tester.tap(findMaterialTooltip('全屏（F）'));
+        await _pumpFrames(tester);
+        final lock = findMaterialTooltip('锁定播放控件');
+        final unlock = findMaterialTooltip('解锁播放控件');
+        final controls = find.byKey(const ValueKey('player-controls'));
+        final playing = engine.currentSnapshot.desiredPlaying;
+        final pauses = engine.pauses;
+        await tester.tap(lock);
+        await tester.pump();
+        expect(unlock.hitTestable(), findsOneWidget);
+        const middle = Offset(400, 300);
+        final dynamicMode = mode == PlayerControlsMode.dynamic;
+        final delay = Duration(milliseconds: dynamicMode ? 2500 : 5000);
+        await tester.pump(delay - const Duration(milliseconds: 100));
+        expect(unlock.hitTestable(), findsOneWidget);
+        if (dynamicMode) {
+          // A second tap renews the timeout, even with accessible navigation.
+          await tester.tapAt(middle);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(unlock.hitTestable(), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 2300));
+        } else {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(unlock.hitTestable(), findsNothing);
+        await tester.pump(const Duration(milliseconds: 216));
+        expect(unlock, findsNothing);
+        final action = find.semantics.byLabel('解锁播放控件');
+        expect(action, findsOne);
+        expect(controls, findsNothing);
+        await tester.tapAt(middle);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 216));
+        expect(unlock.hitTestable(), findsOneWidget);
+        expect(controls, findsNothing);
+        expect(engine.currentSnapshot.desiredPlaying, playing);
+        expect(engine.pauses, pauses);
+        tester.semantics.performAction(
+          action,
+          SemanticsAction.didGainAccessibilityFocus,
+        );
+        await tester.pump(delay);
+        expect(unlock.hitTestable(), findsOneWidget);
+        tester.semantics.performAction(
+          action,
+          SemanticsAction.didLoseAccessibilityFocus,
+        );
+        await tester.pump(delay);
+        await tester.pump(const Duration(milliseconds: 216));
+        expect(unlock, findsNothing);
+        tester.semantics.tap(action);
+        await _pumpFrames(tester);
+        expect(lock, findsOneWidget);
+        expect(controls, findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
+  testWidgets(
+    'mobile title keeps its scrolling position through the fullscreen fade',
+    (tester) async {
+      final session = _session(_FakeEngine());
+      addTearDown(session.close);
+      final window = _FakeWindowService(desktop: false, phoneRotation: false);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playerBatteryReaderProvider.overrideWithValue(
+              () async => (percent: 68, charging: false),
+            ),
+          ],
+          child: _app(session, window, const AppSettings.defaults()),
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      session.contentTitle = '正在滚动的视频标题' * 15;
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+      final title = find.byKey(const ValueKey('player-mobile-title'));
+      final start = tester.getTopLeft(title).dx;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 500));
+      final scrolled = tester.getTopLeft(title).dx;
+      expect(scrolled, lessThan(start));
+      expect(find.text('68%'), findsOneWidget);
+
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump(const Duration(milliseconds: 350));
+      final fading = tester.getTopLeft(title).dx;
+      expect(fading, lessThanOrEqualTo(scrolled));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getTopLeft(title).dx, fading);
+      expect(find.text('68%'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 116));
+      expect(title, findsNothing);
+      expect(find.text('68%'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
   );
 
   testWidgets(

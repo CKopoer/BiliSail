@@ -201,7 +201,7 @@
         <label class="check"><input type="checkbox" id="auto">5 秒收起</label>
       </div>
       <hr>
-      <p class="sub">点击画面收放控件。锁定后轻触画面唤出解锁键，也可按 Esc 解锁。截图仅预览画面，不写入相册。</p>
+      <p class="sub">此处演示点击模式。锁定后轻触画面切换解锁键显隐，也可按 Esc 解锁。截图仅预览画面，不写入相册。</p>
     </aside>
   </div>
   <footer class="sub">哔帆 · 交互设计稿　示例时间、电量、画面和工具栏仅用于验证布局。尺寸单位为逻辑像素。</footer>
@@ -328,7 +328,7 @@ const modes=['普通','精选','上下滑','直播'];
 const sample='穿过群山与湖泊，追逐日落前的最后一缕光 · 在阿尔卑斯山脚下度过的七天｜旅行影像 4K';
 const values=['full','cutout','social','sidebar','tall','short','battery','capture','reduce','auto'];
 let scene=0,mode=0,visible=true,locked=false,paused=false,layout;
-let hideTimer,toastTimer,unlockTimer;
+let hideTimer,toastTimer;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function choices(id,labels,change) {
   labels.forEach((label,i)=>{
@@ -506,7 +506,7 @@ function feedback(d) {
     '</i><div><b>'+label+'</b><small>'+val+'</small></div></div>').join('');
   $('measures').textContent='顶栏余宽 '+d.A+' · 中部净高 '+Math.max(0,d.R-(d.own?d.D:0));
   const hints=[];
-  if(locked) hints.push('轻触只唤出解锁键。退出全屏或切换内容会解除锁定。');
+  if(locked) hints.push('轻触画面可显示或隐藏解锁键。退出全屏或切换内容会解除锁定。');
   else if(!visible) hints.push('控件已收起。'+(d.social?'信息卡和互动栏仍可操作。':'轻触画面重新展开。'));
   else {
     if(d.social) hints.push('保留下方标题和互动栏，轻触底栏眼睛图标可切换清屏。');
@@ -529,13 +529,13 @@ function fit() {
   $('player').style.transform='scale('+scale+')';
 }
 function render() {
-  clearTimeout(hideTimer); clearTimeout(unlockTimer);
+  clearTimeout(hideTimer);
   $('toast').hidden=true; $('popup').hidden=true;
   const p=Object.fromEntries(values.map(k=>[k,$(k).checked]));
   const d=layout=resolve({...p,w:+$('width').value,h:+$('height').value,f:+$('font').value,
     live:mode===3,story:mode===2,featured:mode===1});
   if(!p.full) locked=false;
-  visible=!locked;
+  visible=true;
   mark('modes',mode);
   $('social').disabled=!d.feed; $('sidebar').disabled=d.full||d.feed;
   $('battery').disabled=!d.full;
@@ -559,23 +559,22 @@ function schedule() {
   if(visible&&$('auto').checked&&$('popup').hidden) hideTimer=setTimeout(toggle,5000);
 }
 function sync() {
-  $('controls').inert=!visible;
-  $('player').classList.toggle('hide',!visible);
+  const hidden=!visible||locked;
+  $('controls').inert=hidden;
+  $('player').classList.toggle('hide',hidden);
   $('show').textContent=locked?'解除锁定':visible?'收起控件':'显示控件';
-  $('unlock').hidden=!locked;
-  $('surface').setAttribute('aria-label',locked?'显示解锁键':'切换控件显隐');
-  if(!visible) {
+  $('unlock').hidden=!locked||!visible;
+  $('surface').setAttribute('aria-label',locked?'切换解锁键显隐':'切换控件显隐');
+  if(hidden) {
     $('toast').hidden=true;
     $('popup').hidden=true;
     if(animation) { animation.pause(); fade.pause() }
   } else if(animation) { animation.play(); fade.play() }
   else marquee(layout);
-  clearTimeout(unlockTimer);
-  if(locked) unlockTimer=setTimeout(()=>$('unlock').hidden=true,2000);
   feedLayer(layout); feedback(layout); schedule();
 }
 function toggle() {
-  if(!locked) visible=!visible;
+  visible=!visible;
   sync();
 }
 function unlock() { locked=false; visible=true; sync() }
@@ -607,7 +606,7 @@ $('player').addEventListener('click',event=>{
   if(locked) return;
   schedule();
   switch(button.dataset.act) {
-    case 'lock': locked=true;visible=false;sync();break;
+    case 'lock': locked=true;sync();break;
     case 'full':fullScreen();break;
     case 'back':if(layout.full)fullScreen();else toast('返回 · 位置示意');break;
     case 'shot':
