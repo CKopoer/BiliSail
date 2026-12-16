@@ -417,6 +417,107 @@ void main() {
     },
   );
   test(
+    'mentions load while app counts are pending and confirm once visible',
+    () async {
+      repo.summary = InboxUnread(
+        {InboxSection.mentions: 2},
+        shortcuts: {MessageShortcut.mentions},
+      );
+      final pending = repo.summaryPending = Completer<void>();
+      container.listen(unreadMessagesProvider, (_, _) {});
+      controller.selectSection(InboxSection.mentions);
+      await flush();
+      expect(state().inbox.loading, isFalse);
+      expect(state().inbox.items, isNotEmpty);
+      final ack = controller.markVisibleFeedRead();
+      expect(repo.shortcutsRead, isEmpty);
+      pending.complete();
+      await ack;
+      await flush();
+      expect(repo.shortcutsRead, [MessageShortcut.mentions]);
+      expect(controller.hasPendingFeedRead, isFalse);
+    },
+  );
+
+  test(
+    'an App receipt cannot outlive its session or clear a new account',
+    () async {
+      repo.summary = InboxUnread(
+        {InboxSection.likes: 2},
+        shortcuts: {MessageShortcut.likes, MessageShortcut.fans},
+        fans: const InboxBadge(count: 2),
+      );
+      container.listen(unreadMessagesProvider, (_, _) {});
+      await container.read(unreadMessagesProvider.future);
+      final oldDialog = controller.dialogReceipt(MessageShortcut.fans);
+      final pending = repo.shortcutPending = Completer<void>();
+      controller.selectSection(InboxSection.likes);
+      await flush();
+      expect(repo.shortcutsRead, isEmpty);
+      final ack = controller.markVisibleFeedRead();
+      await flush();
+      await controller.markVisibleFeedRead();
+      expect(repo.shortcutsRead, [MessageShortcut.likes]);
+      repo.accountScope = 'user:9';
+      repo.sessionEpoch++;
+      repo.summary = InboxUnread(
+        {InboxSection.likes: 4},
+        shortcuts: {MessageShortcut.likes},
+      );
+      auth.emit(const AuthState(status: AuthStatus.signedIn, mid: '9'));
+      await flush();
+      expect(repo.shortcutWrite?.isCancelled, isTrue);
+      final reads = repo.unreadReads;
+      pending.complete();
+      await ack;
+      await oldDialog();
+      await flush();
+      expect(repo.unreadReads, reads);
+      expect((await container.read(unreadMessagesProvider.future)).total, 4);
+    },
+  );
+
+  test(
+    'a superseded first page cannot acknowledge a hidden shortcut',
+    () async {
+      repo.summary = InboxUnread(
+        {InboxSection.likes: 2},
+        shortcuts: {MessageShortcut.likes},
+      );
+      container.listen(unreadMessagesProvider, (_, _) {});
+      final pending = repo.inboxPending = Completer<MessagePage<InboxEntry>>();
+      controller.selectSection(InboxSection.likes);
+      await flush();
+      repo.inboxPending = null;
+      controller.selectSection(InboxSection.private);
+      pending.complete(const MessagePage([], hasMore: false));
+      await flush();
+      await controller.markVisibleFeedRead();
+      expect(repo.shortcutsRead, isEmpty);
+      expect(repo.unreadReads, 1);
+    },
+  );
+
+  test(
+    'system shortcut preview waits for a successful cursor confirmation',
+    () async {
+      repo.summary = InboxUnread(
+        {InboxSection.system: 1},
+        shortcuts: {MessageShortcut.system},
+      );
+      repo.entries = const [systemNotification];
+      repo.writeFailure = const AppFailure(AppFailureKind.network, 'offline');
+      container.listen(unreadMessagesProvider, (_, _) {});
+      controller.selectSection(InboxSection.system);
+      await flush();
+      expect(await controller.markSystemNotificationsRead(), isFalse);
+      expect(repo.systemMarks, 1);
+      expect(repo.shortcutsRead, isEmpty);
+      expect(repo.unreadReads, 1);
+    },
+  );
+
+  test(
     'likes clear shared unread state without changing other categories',
     () async {
       repo.counts = {InboxSection.private: 3, InboxSection.likes: 2};

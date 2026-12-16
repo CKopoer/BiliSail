@@ -26,28 +26,7 @@ class MessageFansButton extends ConsumerWidget {
       tooltip: '新增粉丝',
       onPressed: repository == null
           ? null
-          : () async {
-              final account = (
-                repository.accountScope,
-                repository.sessionEpoch,
-              );
-              await _showPeople(
-                context,
-                ref,
-                MessagePeopleKind.fans,
-                onOpenUser,
-              );
-              if (context.mounted &&
-                  (badge?.visible ?? false) &&
-                  identical(
-                    repository,
-                    ref.read(messageCenterRepositoryProvider),
-                  ) &&
-                  account ==
-                      (repository.accountScope, repository.sessionEpoch)) {
-                ref.invalidate(unreadMessagesProvider);
-              }
-            },
+          : () => _showPeople(context, ref, MessagePeopleKind.fans, onOpenUser),
       icon: Badge(
         isLabelVisible: badge?.visible ?? false,
         label: unreadLabel(badge?.count ?? 0),
@@ -610,12 +589,29 @@ class _BlockedWordsState extends ConsumerState<_BlockedWords> {
   }
 }
 
+void _scheduleDialogRead(
+  BuildContext context,
+  Future<void> Function()? onViewed,
+) {
+  if (onViewed == null || ModalRoute.isCurrentOf(context) != true) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+      unawaited(onViewed());
+    }
+  });
+}
+
 Future<void> _showPeople(
   BuildContext context,
   WidgetRef ref,
   MessagePeopleKind kind,
   ValueChanged<UserId>? onOpenUser,
 ) async {
+  final onViewed = kind == MessagePeopleKind.fans
+      ? ref
+            .read(messagesControllerProvider.notifier)
+            .dialogReceipt(MessageShortcut.fans)
+      : null;
   unawaited(
     ref
         .read(messageCenterControllerProvider.notifier)
@@ -625,17 +621,23 @@ Future<void> _showPeople(
     MessagePeopleKind.fans => '新增粉丝',
     MessagePeopleKind.contacts => '通讯录',
     MessagePeopleKind.blocked => '黑名单',
-  }, _People(kind: kind, onOpenUser: onOpenUser));
+  }, _People(kind: kind, onOpenUser: onOpenUser, onViewed: onViewed));
 }
 
 class _People extends ConsumerWidget {
-  const _People({required this.kind, this.onOpenUser});
+  const _People({required this.kind, this.onOpenUser, this.onViewed});
+  final Future<void> Function()? onViewed;
   final MessagePeopleKind kind;
   final ValueChanged<UserId>? onOpenUser;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(messageCenterControllerProvider);
     final controller = ref.read(messageCenterControllerProvider.notifier);
+    if (state.peopleKind == kind &&
+        !state.loadingPeople &&
+        state.error == null) {
+      _scheduleDialogRead(context, onViewed);
+    }
     return Column(
       children: [
         if (state.error case final error?)
@@ -749,6 +751,11 @@ Future<void> showSessionFolder(
 }) async {
   final repository = ref.read(messageRepositoryProvider);
   final account = (repository.accountScope, repository.sessionEpoch);
+  final onViewed = kind == MessageAssistantKind.huaHuo
+      ? ref
+            .read(messagesControllerProvider.notifier)
+            .dialogReceipt(MessageShortcut.huaHuo)
+      : null;
   unawaited(
     ref
         .read(messageCenterControllerProvider.notifier)
@@ -759,6 +766,7 @@ Future<void> showSessionFolder(
     kind.label,
     _Assistants(
       kind: kind,
+      onViewed: onViewed,
       onOpenConversation: (entry) {
         if (!context.mounted) return;
         final current = ref.read(messageRepositoryProvider);
@@ -773,13 +781,23 @@ Future<void> showSessionFolder(
 }
 
 class _Assistants extends ConsumerWidget {
-  const _Assistants({required this.kind, required this.onOpenConversation});
+  const _Assistants({
+    required this.kind,
+    required this.onOpenConversation,
+    this.onViewed,
+  });
+  final Future<void> Function()? onViewed;
   final MessageAssistantKind kind;
   final ValueChanged<InboxEntry> onOpenConversation;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(messageCenterControllerProvider);
     final controller = ref.read(messageCenterControllerProvider.notifier);
+    if (state.assistantKind == kind &&
+        !state.loadingAssistants &&
+        state.error == null) {
+      _scheduleDialogRead(context, onViewed);
+    }
     return Column(
       children: [
         if (state.error case final error?) _Status(text: error),

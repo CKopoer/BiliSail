@@ -12,6 +12,22 @@ enum InboxSection {
   final String label;
 }
 
+enum MessageShortcut {
+  legacyLikes(InboxSection.likes),
+  legacyReplies(InboxSection.replies),
+  mentions(InboxSection.mentions),
+  system(InboxSection.system),
+  huaHuo(null),
+  fans(null),
+  replies(InboxSection.replies),
+  likes(InboxSection.likes);
+
+  const MessageShortcut(this.section);
+  final InboxSection? section;
+
+  bool get usesAppFeed => this == likes || this == replies;
+}
+
 enum MessageAssistantKind {
   up('UP 助手'),
   fanGroups('粉丝团助手'),
@@ -38,47 +54,47 @@ final class InboxUnread {
   InboxUnread(
     Map<InboxSection, int> counts, {
     Set<InboxSection> dots = const {},
+    Set<MessageShortcut> shortcuts = const {},
     this.fans = const InboxBadge(),
     this.huaHuo = const InboxBadge(),
-    int? total,
-    this._totalDot,
+    this.pendingBreakdown = false,
   }) : counts = Map.unmodifiable(counts),
        dots = Set.unmodifiable(dots),
-       total =
-           total ??
-           counts.values.fold<int>(fans.count + huaHuo.count, (a, b) => a + b);
+       shortcuts = Set.unmodifiable(shortcuts),
+       total = _homeSections.fold<int>(
+         0,
+         (sum, section) => sum + (counts[section] ?? 0),
+       );
+
+  // Keep auxiliary, Web-only and future categories local to their own entries.
+  static const _homeSections = {
+    InboxSection.private,
+    InboxSection.replies,
+    InboxSection.mentions,
+    InboxSection.likes,
+    InboxSection.system,
+  };
 
   final Map<InboxSection, int> counts;
   final Set<InboxSection> dots;
+  final Set<MessageShortcut> shortcuts;
+  MessageShortcut? shortcutFor(InboxSection section) =>
+      shortcuts.where((s) => s.section == section).firstOrNull;
   final int total;
-  final bool? _totalDot;
-  bool get totalDot =>
-      total == 0 && (_totalDot ?? (dots.isNotEmpty || fans.dot || huaHuo.dot));
+  bool get totalDot => total == 0 && dots.any(_homeSections.contains);
   final InboxBadge fans, huaHuo;
-  bool get pendingBreakdown =>
-      (totalDot && dots.isEmpty && !fans.dot && !huaHuo.dot) ||
-      (total > 0 &&
-          fans.count == 0 &&
-          huaHuo.count == 0 &&
-          !counts.values.any((n) => n > 0));
+  final bool pendingBreakdown;
   int operator [](InboxSection section) => counts[section] ?? 0;
   bool has(InboxSection section) => this[section] > 0 || dots.contains(section);
 
-  InboxUnread clear(InboxSection section) {
-    final remaining = {...dots}..remove(section);
-    final next = (total - this[section]).clamp(0, total);
-    return InboxUnread(
-      {...counts, section: 0},
-      dots: remaining,
-      fans: fans,
-      huaHuo: huaHuo,
-      total: next,
-      totalDot:
-          next == 0 &&
-          (remaining.isNotEmpty || fans.dot || huaHuo.dot) &&
-          (totalDot || total > 0),
-    );
-  }
+  InboxUnread clear(InboxSection section) => InboxUnread(
+    {...counts, section: 0},
+    dots: {...dots}..remove(section),
+    shortcuts: shortcuts,
+    fans: fans,
+    huaHuo: huaHuo,
+    pendingBreakdown: pendingBreakdown,
+  );
 }
 
 enum MessageContentKind {
@@ -272,8 +288,14 @@ abstract interface class MessageRepository {
   String get accountScope;
   int get sessionEpoch;
   Future<InboxUnread> unread({required RequestCancellation cancellation});
+  bool get usesAppUnread;
+  Future<void> acknowledgeShortcut(
+    MessageShortcut shortcut, {
+    required RequestCancellation cancellation,
+  });
   Future<MessagePage<InboxEntry>> inbox(
     InboxSection section, {
+    MessageShortcut? shortcut,
     String? cursor,
     required RequestCancellation cancellation,
   });

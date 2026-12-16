@@ -28,8 +28,11 @@ final class GrpcClient {
 
   static const _im = '/bilibili.im.interface.v1.ImInterface';
   static const _app = '/bilibili.app.im.v1.im';
+  static const gateway = '/bilibili.im.gateway.interface.v1.ImGatewayApi';
   static const _methods = {
-    '$_app/GetTotalUnread',
+    '$gateway/MsgFeedMsgList',
+    '$gateway/ClearBubbleMsg',
+    '$_im/GetTotalUnread',
     '$_app/GetQuickLinkUnread',
     '$_im/SyncFetchSessionMsgs',
     '$_im/SendMsg',

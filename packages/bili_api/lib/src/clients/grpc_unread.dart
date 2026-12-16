@@ -4,6 +4,9 @@ import '../models.dart';
 import '../models/message_models.dart';
 
 const _service = '/bilibili.app.im.v1.im';
+final _knownQuickIds = ApiMessageShortcut.values
+    .map((type) => type.quickId)
+    .toSet();
 
 ApiUnreadBadge decodeUnread(ProtoMessage? badge) {
   switch (badge?.integer(1)) {
@@ -18,87 +21,130 @@ ApiUnreadBadge decodeUnread(ProtoMessage? badge) {
   }
 }
 
-/// The home total is already filtered by the server. Business, push and
-/// customer counters from ImInterface are not additive home notifications.
+/// Both transports fetch native conversations and notifications in parallel.
+/// Keep confirmed categories on transient failure. Never use a global count
+/// to fill in missing categories, or hide authentication and cancellation.
+Future<(T?, T?)> unreadParts<T extends Object>(
+  Future<T?> sessions,
+  Future<T?> notifications,
+) async {
+  ApiFailure? failure;
+  Future<T?> read(Future<T?> request) async {
+    try {
+      final reply = await request;
+      if (reply == null) {
+        throw const ApiFailure(
+          ApiFailureCategory.authentication,
+          'message_unread',
+        );
+      }
+      return reply;
+    } on ApiFailure catch (error) {
+      if (!const {
+        ApiFailureCategory.network,
+        ApiFailureCategory.timeout,
+        ApiFailureCategory.http,
+        ApiFailureCategory.rateLimited,
+        ApiFailureCategory.unavailable,
+      }.contains(error.category)) {
+        rethrow;
+      }
+      failure ??= error;
+      return null;
+    }
+  }
+
+  final parts = await Future.wait([read(sessions), read(notifications)]);
+  if (parts.first == null && parts.last == null) {
+    throw failure ??
+        const ApiFailure(ApiFailureCategory.unavailable, 'message_unread');
+  }
+  return (parts.first, parts.last);
+}
+
+/// SessionSingleUnreadRsp and Web single_unread expose separate counters.
+/// Only followed and unfollowed conversations have native read receipts.
+/// Exclude push, business, customer, dustbin, aggregate and unknown fields.
+ApiUnreadBadge privateUnread(Object? followed, Object? unfollowed) {
+  int count(Object? value) => value is int ? value.clamp(0, 0x7fffffff) : 0;
+  return ApiUnreadBadge(count: count(followed) + count(unfollowed));
+}
+
 Future<ApiUnreadSummary> grpcUnread(
   BiliApiClient api, {
   ApiRequestContext? context,
 }) async {
   const endpoint = 'message_unread';
   final active = api.boundedReadContext(context);
-  final replies = await Future.wait([
+  final (detail, quick) = await unreadParts<ProtoMessage>(
     api.requestGrpc(
-      '$_service/GetTotalUnread',
+      '/bilibili.im.interface.v1.ImInterface/GetTotalUnread',
       endpoint,
+      ProtoWriter()
+        ..integer(1, 2)
+        ..integer(2, 1),
+      context: active,
+    ),
+    api.requestGrpc(
+      '$_service/GetQuickLinkUnread',
+      'message_quick_unread',
       ProtoWriter(),
       context: active,
     ),
-    api
-        .requestGrpc(
-          '$_service/GetQuickLinkUnread',
-          'message_quick_unread',
-          ProtoWriter(),
-          context: active,
-        )
-        .onError<ApiFailure>((error, stack) {
-          if (const {
-            ApiFailureCategory.network,
-            ApiFailureCategory.timeout,
-            ApiFailureCategory.http,
-            ApiFailureCategory.rateLimited,
-            ApiFailureCategory.unavailable,
-          }.contains(error.category)) {
-            return null;
-          }
-          Error.throwWithStackTrace(error, stack);
-        }),
-  ]);
-  final totalReply = replies.first, quick = replies.last;
-  if (totalReply == null) {
-    throw const ApiFailure(ApiFailureCategory.authentication, endpoint);
-  }
+  );
   try {
-    final total = decodeUnread(totalReply.message(1));
-    // Preserve a confirmed total on transient shortcut failure. An empty
-    // breakdown is distinct from a successful list with no notifications.
-    if (quick == null) return ApiUnreadSummary(total, const {});
+    final sessions = detail?.message(1);
+    final sections = <ApiInboxSection, ApiUnreadBadge>{
+      if (detail != null)
+        ApiInboxSection.private: privateUnread(
+          sessions?.integer(2),
+          sessions?.integer(1),
+        ),
+    };
+    if (quick == null) {
+      return ApiUnreadSummary(
+        Map.unmodifiable(sections),
+        pendingBreakdown: true,
+      );
+    }
     final items = <int, ApiUnreadBadge>{};
     for (final item in quick.messages(1)) {
-      items[item.integer(1)] = decodeUnread(item.message(2));
+      final id = item.integer(1);
+      if (_knownQuickIds.contains(id)) {
+        items[id] = decodeUnread(item.message(2));
+      }
     }
     // Old and new IDs can coexist during a rollout. Each shortcut has
     // only one badge. Never count both versions of a shortcut.
     const none = ApiUnreadBadge();
-    final sections = {
-      ApiInboxSection.replies: items[100] ?? items[2] ?? none,
-      ApiInboxSection.mentions: items[3] ?? none,
-      ApiInboxSection.likes: items[101] ?? items[1] ?? none,
-      ApiInboxSection.system: items[4] ?? none,
-    };
-    final fans = items[6] ?? none, huaHuo = items[5] ?? none;
-    final shortcuts = [...sections.values, fans, huaHuo];
-    final notifications = shortcuts.fold<int>(0, (sum, b) => sum + b.count);
-    // Two independent reads may straddle a read receipt. If shortcut
-    // numbers exceed the server total, retain their locations as dots.
-    // The UI shows the exact total separately until the next reconciliation.
-    ApiUnreadBadge reconcile(ApiUnreadBadge b) {
-      if (total.count == 0 && !total.dot) return none;
-      if (notifications > total.count && b.count > 0) {
-        return const ApiUnreadBadge(dot: true);
-      }
-      return b;
+    final selected = <ApiMessageShortcut>{};
+    ApiUnreadBadge pick(ApiMessageShortcut type, [ApiMessageShortcut? legacy]) {
+      final key = items.containsKey(type.quickId) ? type : legacy;
+      if (key == null || !items.containsKey(key.quickId)) return none;
+      selected.add(key);
+      return items[key.quickId] ?? none;
     }
 
-    sections.updateAll((_, badge) => reconcile(badge));
-    sections[ApiInboxSection.private] = ApiUnreadBadge(
-      count: (total.count - notifications).clamp(0, total.count),
-      dot: total.dot && !shortcuts.any((b) => b.dot || b.count > 0),
-    );
+    sections.addAll({
+      ApiInboxSection.replies: pick(
+        ApiMessageShortcut.replies,
+        ApiMessageShortcut.legacyReplies,
+      ),
+      ApiInboxSection.mentions: pick(ApiMessageShortcut.mentions),
+      ApiInboxSection.likes: pick(
+        ApiMessageShortcut.likes,
+        ApiMessageShortcut.legacyLikes,
+      ),
+      ApiInboxSection.system: pick(ApiMessageShortcut.system),
+    });
+    final fans = pick(ApiMessageShortcut.fans),
+        huaHuo = pick(ApiMessageShortcut.huaHuo);
     return ApiUnreadSummary(
-      total,
       Map.unmodifiable(sections),
-      fans: reconcile(fans),
-      huaHuo: reconcile(huaHuo),
+      pendingBreakdown: detail == null,
+      shortcuts: Set.unmodifiable(selected),
+      fans: fans,
+      huaHuo: huaHuo,
     );
   } on FormatException {
     throw const ApiFailure(ApiFailureCategory.protocol, endpoint);

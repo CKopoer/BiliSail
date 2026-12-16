@@ -1,5 +1,20 @@
 enum ApiInboxSection { private, replies, mentions, likes, system }
 
+/// QuickLinkItemType and MsgTabType are different wire enums.
+enum ApiMessageShortcut {
+  legacyLikes(1, 0),
+  legacyReplies(2, 1),
+  mentions(3, 2),
+  system(4, 3),
+  huaHuo(5, 4),
+  fans(6, 5),
+  replies(100, 100),
+  likes(101, 101);
+
+  const ApiMessageShortcut(this.quickId, this.tabType);
+  final int quickId, tabType;
+}
+
 final class ApiUnreadBadge {
   const ApiUnreadBadge({this.count = 0, this.dot = false});
   final int count;
@@ -8,14 +23,29 @@ final class ApiUnreadBadge {
 
 final class ApiUnreadSummary {
   const ApiUnreadSummary(
-    this.total,
     this.sections, {
+    this.pendingBreakdown = false,
+    this.shortcuts = const {},
     this.fans = const ApiUnreadBadge(),
     this.huaHuo = const ApiUnreadBadge(),
   });
+  final Set<ApiMessageShortcut> shortcuts;
   final ApiUnreadBadge fans, huaHuo;
-  final ApiUnreadBadge total;
+  final bool pendingBreakdown;
   final Map<ApiInboxSection, ApiUnreadBadge> sections;
+
+  /// Only the native inbox categories contribute to the avatar. Additional
+  /// shortcuts have their own indicators in the message center.
+  ApiUnreadBadge get total {
+    final count = sections.values.fold<int>(
+      0,
+      (sum, badge) => sum + badge.count,
+    );
+    return ApiUnreadBadge(
+      count: count,
+      dot: count == 0 && sections.values.any((badge) => badge.dot),
+    );
+  }
 }
 
 enum ApiSessionFolder {

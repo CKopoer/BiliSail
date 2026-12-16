@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../api_client.dart';
+import '../grpc/client.dart';
 import '../grpc/proto.dart';
 import '../models.dart';
 import '../models/message_models.dart';
@@ -8,6 +9,8 @@ import '../video_identifiers.dart';
 import 'grpc_sessions.dart';
 import 'grpc_unread.dart';
 import 'message_links.dart';
+
+part 'grpc_message_feed.dart';
 
 /// IDs, sequences and microsecond cursors stay decimal strings.
 final class MessageClient {
@@ -39,26 +42,45 @@ final class MessageClient {
 
   Future<ApiUnreadSummary> unread({ApiRequestContext? context}) async {
     if (api.hasGrpcIdentity) return grpcUnread(api, context: context);
-    final data = await _get(
-      'api.bilibili.com',
-      '/x/msgfeed/unread',
-      'message_unread',
-      {'build': '0', 'mobi_app': 'web', 'web_location': '333.1365'},
-      context,
+    const query = {'build': '0', 'mobi_app': 'web', 'web_location': '333.1365'};
+    final active = api.boundedReadContext(context);
+    final (sessions, feed) = await unreadParts<Map<String, Object?>>(
+      _get(
+        _vc,
+        '/session_svr/v1/session_svr/single_unread',
+        'message_private_unread',
+        {...query, 'unread_type': '0'},
+        active,
+      ),
+      _get(
+        'api.bilibili.com',
+        '/x/msgfeed/unread',
+        'message_unread',
+        query,
+        active,
+      ),
     );
+    // The feed's chat field may contain categories with no native receipt.
     final sections = {
-      for (final entry in const {
-        ApiInboxSection.private: 'chat',
-        ApiInboxSection.replies: 'reply',
-        ApiInboxSection.mentions: 'at',
-        ApiInboxSection.likes: 'like',
-        ApiInboxSection.system: 'sys_msg',
-      }.entries)
-        entry.key: ApiUnreadBadge(count: _count(data[entry.value])),
+      if (sessions != null)
+        ApiInboxSection.private: privateUnread(
+          sessions['follow_unread'],
+          sessions['unfollow_unread'],
+        ),
+      if (feed != null)
+        for (final entry in const {
+          ApiInboxSection.replies: 'reply',
+          ApiInboxSection.mentions: 'at',
+          ApiInboxSection.likes: 'like',
+          ApiInboxSection.system: 'sys_msg',
+        }.entries)
+          entry.key: ApiUnreadBadge(
+            count: _count(feed[entry.value]).clamp(0, 0x7fffffff),
+          ),
     };
     return ApiUnreadSummary(
-      ApiUnreadBadge(count: sections.values.fold(0, (sum, b) => sum + b.count)),
       Map.unmodifiable(sections),
+      pendingBreakdown: sessions == null || feed == null,
     );
   }
 
@@ -269,12 +291,34 @@ final class MessageClient {
     return _page(messages, hasMore, next, cursor);
   }
 
+  /// Only clears the matching shortcut preview. Never clears private sessions.
+  Future<void> acknowledgeShortcut(
+    ApiMessageShortcut shortcut, {
+    ApiRequestContext? context,
+  }) async {
+    const endpoint = 'message_shortcut_read';
+    final result = await api.requestGrpc(
+      '${GrpcClient.gateway}/ClearBubbleMsg',
+      endpoint,
+      ProtoWriter()..integer(1, shortcut.tabType),
+      context: context,
+    );
+    if (result == null) {
+      throw const ApiFailure(ApiFailureCategory.authentication, endpoint);
+    }
+  }
+
   Future<ApiPage<ApiInboxEntry>> notifications(
     ApiInboxSection section, {
+    bool useAppFeed = false,
     String? cursor,
     ApiRequestContext? context,
   }) async {
     if (section == ApiInboxSection.private) throw ArgumentError('Use sessions');
+    // A continuation stays on its original protocol even if unread is refreshed.
+    if (cursor == null ? useAppFeed : cursor.startsWith('feed:')) {
+      return _appFeed(section, cursor, context);
+    }
     final name = switch (section) {
       ApiInboxSection.replies => 'reply',
       ApiInboxSection.mentions => 'at',
@@ -297,17 +341,24 @@ final class MessageClient {
       query['id'] = _decimal(parts[0], e, zero: true);
       query['${name}_time'] = _decimal(parts[1], e, zero: true);
     }
-    final data = await _get(
-      section == ApiInboxSection.system
-          ? 'message.bilibili.com'
-          : 'api.bilibili.com',
-      section == ApiInboxSection.system
-          ? '/x/sys-msg/query_notify_list'
-          : '/x/msgfeed/$name',
-      e,
-      query,
-      context,
-    );
+    final data = cursor == null && section != ApiInboxSection.system
+        ? await api.openMessageList(
+            '/x/msgfeed/$name',
+            e,
+            query: query,
+            context: context,
+          )
+        : await _get(
+            section == ApiInboxSection.system
+                ? 'message.bilibili.com'
+                : 'api.bilibili.com',
+            section == ApiInboxSection.system
+                ? '/x/sys-msg/query_notify_list'
+                : '/x/msgfeed/$name',
+            e,
+            query,
+            context,
+          );
     if (section == ApiInboxSection.system) {
       // The live Web endpoint returns an empty data object at the end.
       if (data.isEmpty) return const ApiPage([], hasMore: false);

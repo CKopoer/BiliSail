@@ -92,22 +92,60 @@ void main() {
       BiliApiClient(transport: transport, cookieJar: cookies()),
     );
   });
-  test('Web unread uses only the displayed categories', () async {
-    transport.handler = (_) => {
-      'chat': 3,
-      'reply': 1,
-      'at': 2,
-      'like': 4,
-      'sys_msg': 5,
-      'biz_msg_unfollow': 8,
-      'dustbin': 9,
-      'total': 55,
-    };
-    final result = await client.unread();
-    expect(result.sections[ApiInboxSection.private]?.count, 3);
-    expect(result.total.count, 15);
-    expect(result.total.dot, isFalse);
-  });
+  test(
+    'Web combines ordinary private counters and four feed categories without chat or business totals',
+    () async {
+      transport.handler = (uri) {
+        expect(uri.queryParameters['web_location'], '333.1365');
+        if (uri.host == 'api.vc.bilibili.com') {
+          expect(uri.path, '/session_svr/v1/session_svr/single_unread');
+          expect(uri.queryParameters['unread_type'], '0');
+          return {
+            'follow_unread': 1,
+            'unfollow_unread': 2,
+            'biz_msg_unfollow_unread': 7,
+            'biz_msg_follow_unread': 9,
+            'custom_unread': 99,
+            'dustbin_unread': 1,
+            'unfollow_push_msg': 17,
+          };
+        }
+        expect(uri.host, 'api.bilibili.com');
+        expect(uri.path, '/x/msgfeed/unread');
+        return {
+          'chat': 30,
+          'reply': 1,
+          'at': 2,
+          'like': 4,
+          'sys_msg': 5,
+          'new_type': 6,
+          'total': 55,
+        };
+      };
+      final result = await client.unread();
+      expect(transport.gets, 2);
+      expect(result.sections[ApiInboxSection.private]?.count, 3);
+      expect(result.total.count, 15);
+      expect(result.total.dot, isFalse);
+      expect(result.pendingBreakdown, isFalse);
+    },
+  );
+
+  test(
+    'Web ignores a chat aggregate when ordinary private counters are missing',
+    () async {
+      transport.handler = (_) => {
+        'chat': 12,
+        'total': 44,
+        'custom_unread': 5,
+        'like': -4,
+      };
+      final result = await client.unread();
+      expect(result.total.count, 0);
+      expect(result.total.dot, isFalse);
+      expect(result.shortcuts, isEmpty);
+    },
+  );
 
   test(
     'sessions keep microsecond cursor, large IDs and keyed user cards',

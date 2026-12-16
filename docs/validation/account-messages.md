@@ -14,7 +14,7 @@
 | --- | --- |
 | 个人中心 | 打开自己的独立用户标签 |
 | 关注、粉丝、动态统计 | 打开自己的用户页并选中对应列表 |
-| 我的消息 | 打开可复用的消息标签，头像和菜单显示未读总数 |
+| 我的消息 | 打开可复用的消息标签，头像和菜单仅显示普通私信、回复、提及、赞与系统通知的合计 |
 | 历史记录、稍后再看、我的收藏 | 跳转“我的”页对应内容标签，复用已保留的列表与筛选状态 |
 | 直播中心 | 跳转现有直播“我的关注”；未扩展 UWP 的装扮/签到能力 |
 | 退出登录 | 复用现有凭据清理与账号任务取消 |
@@ -38,7 +38,8 @@
 | host | method / path | 参数、响应与分页 |
 | --- | --- | --- |
 | `api.bilibili.com` | GET `/x/web-interface/nav`、`/x/web-interface/nav/stat` | 校验 `isLogin` 和当前 MID；读取 `level_info`、`vip_label`、`money`、`wallet.bcoin_balance` 与三类统计 |
-| `api.bilibili.com` | GET `/x/msgfeed/unread` | `chat/reply/at/like/sys_msg`；缺失计数按 0 处理 |
+| `api.bilibili.com` | GET `/x/msgfeed/unread` | 仅读取 `reply/at/like/sys_msg`，忽略 `chat` 和全局总数 |
+| `api.vc.bilibili.com` | GET `/session_svr/v1/session_svr/single_unread` | 仅累加 `follow_unread` 和 `unfollow_unread`，详见[头像计数规则](grpc-messages-and-favorites.md#头像消息页和折叠入口) |
 | `api.vc.bilibili.com` | GET `/session_svr/v1/session_svr/get_sessions` | `session_type=1`、折叠和排序参数；`session_list/has_more`，`end_ts` 为十进制微秒游标 |
 | `api.bilibili.com` | GET `/x/polymer/pc-electron/v1/user/cards` | `uids` 为逗号分隔十进制 ID；读取按 MID 键控的资料对象，兼容列表形态 |
 | `api.vc.bilibili.com` | GET `/svr_sync/v1/svr_sync/fetch_session_msgs` | `talker_id/session_type/size=30`；`messages/has_more`，`end_seqno` 为十进制序号 |
@@ -131,6 +132,8 @@ Windows 原生只读测试 [windows_messages_test.dart](../../integration_test/w
 本次 `tool/check.ps1 -SkipPub` 完整通过：根应用 2049、API 437、播放器 81、弹幕 93、封装包 2 项测试通过，共 2662 项；格式、静态分析及打包边界检查通过。封装包 10 项原生测试仍因未配置 `BILI_MUX_LIBRARY` 跳过。日志为 `build/message-unread-refresh-check.log`；当前没有可连接的 Flutter 调试进程，未执行热重载。
 
 ## 2026-10-25：收到的赞已读与头像同步
+
+以下描述纯 Web 会话。App 的新版赞、回复、入口气泡和新增粉丝详情见[查看消息和确认已读](grpc-messages-and-favorites.md#查看消息和确认已读)。
 
 收到的赞列表加载成功后，将共享未读状态中的点赞数置为 0，其他分类数量保留；分类角标、左上头像与账号菜单立即使用同一份更新后的计数。成功返回空列表也视为已经查看，加载失败不清除未读。已读分类反复切换不重复查询未读数；初始计数迟到时仍能完成同步，账号／epoch 变化后的旧响应不能清除新账号计数。
 

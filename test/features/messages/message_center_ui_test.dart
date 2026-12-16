@@ -224,6 +224,89 @@ void main() {
     },
   );
 
+  testWidgets(
+    'new fans reconciles its own badge before the dialog closes, including an empty detail',
+    (tester) async {
+      final messages = _RichMessages()
+        ..summary = InboxUnread(
+          {InboxSection.private: 2},
+          shortcuts: {MessageShortcut.fans},
+          fans: const InboxBadge(dot: true),
+        )
+        ..afterReceipt = InboxUnread({InboxSection.private: 2});
+      final center = _CenterFake();
+      final container = await mount(
+        tester,
+        messages,
+        center,
+        workspaceScope: true,
+      );
+      await tester.tap(findMaterialTooltip('新增粉丝'));
+      await tester.pumpAndSettle();
+      expect(center.peopleKind, MessagePeopleKind.fans);
+      expect(find.text('暂无记录'), findsOneWidget);
+      expect(messages.shortcutsRead, [MessageShortcut.fans]);
+      expect(
+        container.read(unreadMessagesProvider).visible?.fans.visible,
+        isFalse,
+      );
+      expect(container.read(unreadMessagesProvider).visible?.total, 2);
+      await tester.tap(find.text('关闭').last);
+      await tester.pumpAndSettle();
+      expect(messages.unreadReads, 2);
+      expect(messages.marks, 0);
+    },
+  );
+
+  testWidgets('a failed or dismissed new fans list never clears a preview', (
+    tester,
+  ) async {
+    final messages = _RichMessages()
+      ..summary = InboxUnread(
+        {},
+        shortcuts: {MessageShortcut.fans},
+        fans: const InboxBadge(count: 2),
+      );
+    final center = _CenterFake()..failPeople = true;
+    await mount(tester, messages, center);
+    await tester.tap(findMaterialTooltip('新增粉丝'));
+    await tester.pumpAndSettle();
+    expect(messages.shortcutsRead, isEmpty);
+    await tester.tap(find.text('关闭').last);
+    await tester.pumpAndSettle();
+    center.failPeople = false;
+    final pending = center.peoplePending = Completer<void>();
+    await tester.tap(findMaterialTooltip('新增粉丝'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('关闭').last);
+    await tester.pumpAndSettle();
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(messages.shortcutsRead, isEmpty);
+    expect(messages.unreadReads, 1);
+  });
+
+  testWidgets(
+    'HuaHuo folder only confirms its preview and leaves child conversations unread',
+    (tester) async {
+      final messages = _RichMessages()
+        ..summary = InboxUnread(
+          {InboxSection.private: 3},
+          shortcuts: {MessageShortcut.huaHuo},
+          huaHuo: const InboxBadge(count: 1),
+        );
+      final center = _CenterFake();
+      await mount(tester, messages, center);
+      await tester.tap(findMaterialTooltip('更多消息操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('花火消息'));
+      await tester.pumpAndSettle();
+      expect(messages.shortcutsRead, [MessageShortcut.huaHuo]);
+      expect(messages.marks, 0);
+      expect(center.acknowledgements, isEmpty);
+    },
+  );
+
   testWidgets('outer actions expose native message settings and contacts', (
     tester,
   ) async {
@@ -716,7 +799,15 @@ class _RichMessages extends ManagementMessageRepositoryFake
 class _CenterFake extends Fake implements MessageCenterRepository {
   @override
   bool get supportsAppFolders => true;
-  bool uncertainRead = false;
+  bool uncertainRead = false, failPeople = false;
+  Completer<void>? peoplePending;
+
+  @override
+  Future<MessagePage<InboxEntry>> assistantSessions(
+    MessageAssistantKind kind, {
+    String? cursor,
+    required RequestCancellation cancellation,
+  }) async => const MessagePage([conversation], hasMore: false);
   final reports = <(int, String)>[];
   @override
   Future<void> reportConversation(
@@ -777,6 +868,8 @@ class _CenterFake extends Fake implements MessageCenterRepository {
     required RequestCancellation cancellation,
   }) async {
     peopleKind = kind;
+    if (failPeople) throw const AppFailure(AppFailureKind.network, 'offline');
+    await peoplePending?.future;
     return const MessagePage([], hasMore: false);
   }
 

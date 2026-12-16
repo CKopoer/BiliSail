@@ -59,13 +59,16 @@ class ApiMessageRepository
             for (final entry in result.sections.entries)
               if (entry.value.dot) InboxSection.values.byName(entry.key.name),
           },
+          shortcuts: {
+            for (final shortcut in result.shortcuts)
+              MessageShortcut.values.byName(shortcut.name),
+          },
           fans: InboxBadge(count: result.fans.count, dot: result.fans.dot),
           huaHuo: InboxBadge(
             count: result.huaHuo.count,
             dot: result.huaHuo.dot,
           ),
-          total: result.total.count,
-          totalDot: result.total.dot,
+          pendingBreakdown: result.pendingBreakdown,
         );
         requests.diagnostics?.messageUnread(
           total: unread.total,
@@ -83,8 +86,24 @@ class ApiMessageRepository
       }, cancellation);
 
   @override
+  bool get usesAppUnread => client.api.hasGrpcIdentity;
+
+  @override
+  Future<void> acknowledgeShortcut(
+    MessageShortcut shortcut, {
+    required RequestCancellation cancellation,
+  }) => _run(
+    (context) => client.acknowledgeShortcut(
+      ApiMessageShortcut.values.byName(shortcut.name),
+      context: context,
+    ),
+    cancellation,
+  );
+
+  @override
   Future<MessagePage<InboxEntry>> inbox(
     InboxSection section, {
+    MessageShortcut? shortcut,
     String? cursor,
     required RequestCancellation cancellation,
   }) => _run((context) async {
@@ -92,6 +111,7 @@ class ApiMessageRepository
         ? await client.sessions(cursor: cursor, context: context)
         : await client.notifications(
             ApiInboxSection.values.byName(section.name),
+            useAppFeed: shortcut?.usesAppFeed ?? false,
             cursor: cursor,
             context: context,
           );

@@ -140,6 +140,8 @@ class MessagesController extends Notifier<MessagesState> {
   (String, int)? _inboxAccount;
   (String, int)? _threadAccount;
   final Map<InboxSection, InboxUnread> _readUnreadSnapshots = {};
+  final Map<MessageShortcut, RequestCancellation> _shortcutWrites = {};
+  Future<void> Function()? _visibleFeedRead;
   int _managementRevision = 0;
   final Map<String, ({int revision, bool? pinned, bool? muted, bool removed})>
   _managementChanges = {};
@@ -186,6 +188,8 @@ class MessagesController extends Notifier<MessagesState> {
     _inboxAccount = null;
     _threadAccount = null;
     _readUnreadSnapshots.clear();
+    _visibleFeedRead = null;
+    _shortcutWrites.clear();
     _managementChanges.clear();
     _privateOrder.clear();
     _managementRevision = 0;
@@ -215,6 +219,77 @@ class MessagesController extends Notifier<MessagesState> {
     }
   }
 
+  bool get hasPendingFeedRead => _visibleFeedRead != null;
+
+  // Consume a successful first page once, after the active tab paints it.
+  // Scrolling, enrichment and unread refreshes must not replay a receipt.
+  Future<void> markVisibleFeedRead() async {
+    final confirm = _visibleFeedRead;
+    _visibleFeedRead = null;
+    if (confirm != null) await confirm();
+  }
+
+  /// The dialog lives in the root navigator. Capture its originating page
+  /// and account before loading, not a possibly different account on close.
+  Future<void> Function() dialogReceipt(MessageShortcut shortcut) {
+    final repository = ref.read(messageRepositoryProvider);
+    final generation = _generation,
+        scope = repository.accountScope,
+        epoch = repository.sessionEpoch;
+    final before = _unreadSnapshot();
+    var attempted = false;
+    return () async {
+      if (attempted) return;
+      attempted = true;
+      final counts = await before;
+      if (!_current(generation, scope, epoch) || counts == null) return;
+      final hasBadge = switch (shortcut) {
+        MessageShortcut.fans => counts.fans.visible,
+        MessageShortcut.huaHuo => counts.huaHuo.visible,
+        _ => false,
+      };
+      if (hasBadge && counts.shortcuts.contains(shortcut)) {
+        await _confirmShortcut(shortcut, counts, generation, scope, epoch);
+      } else if (hasBadge || counts.pendingBreakdown) {
+        ref.invalidate(unreadMessagesProvider);
+      }
+    };
+  }
+
+  Future<void> _confirmShortcut(
+    MessageShortcut shortcut,
+    InboxUnread counts,
+    int generation,
+    String scope,
+    int epoch,
+  ) async {
+    if (_shortcutWrites.containsKey(shortcut)) return;
+    // Never clear a newer preview that arrived while loading this list.
+    if (!identical(ref.read(unreadMessagesProvider).visible, counts)) {
+      ref.invalidate(unreadMessagesProvider);
+      return;
+    }
+    final cancellation = RequestCancellation();
+    _writes.add(cancellation);
+    _shortcutWrites[shortcut] = cancellation;
+    try {
+      await ref
+          .read(messageRepositoryProvider)
+          .acknowledgeShortcut(shortcut, cancellation: cancellation);
+    } on AppFailure {
+      // The list or system cursor may already have advanced. An uncertain
+      // bubble write can only be reconciled by reading the server state.
+    } finally {
+      _writes.remove(cancellation);
+      if (_shortcutWrites[shortcut] == cancellation) {
+        _shortcutWrites.remove(shortcut);
+      }
+      if (_current(generation, scope, epoch)) {
+        ref.invalidate(unreadMessagesProvider);
+      }
+    }
+  }
+
   Future<void> _refreshUnreadAfterRead(
     InboxSection section,
     Future<InboxUnread?> snapshot,
@@ -225,14 +300,20 @@ class MessagesController extends Notifier<MessagesState> {
     final counts = await snapshot;
     if (!_current(generation, scope, epoch) ||
         counts == null ||
-        !counts.has(section) ||
+        (!counts.has(section) && !counts.pendingBreakdown) ||
         identical(_readUnreadSnapshots[section], counts)) {
       return;
     }
     // Rapid tab switches can finish against the same unread snapshot.
     // Each category needs only one reconciliation for that snapshot.
     _readUnreadSnapshots[section] = counts;
-    if (section == InboxSection.likes && !counts.pendingBreakdown) {
+    final shortcut = counts.shortcutFor(section);
+    if (shortcut != null && counts.has(section)) {
+      await _confirmShortcut(shortcut, counts, generation, scope, epoch);
+    } else if (section == InboxSection.likes &&
+        !counts.pendingBreakdown &&
+        !ref.read(messageRepositoryProvider).usesAppUnread &&
+        identical(counts, ref.read(unreadMessagesProvider).visible)) {
       ref.read(unreadMessagesProvider.notifier).markLikesRead();
     } else {
       ref.invalidate(unreadMessagesProvider);
@@ -318,8 +399,11 @@ class MessagesController extends Notifier<MessagesState> {
     }
     _inboxRead?.cancel();
     final read = _inboxRead = RequestCancellation();
+    if (old.cursor == null) _visibleFeedRead = null;
     final unreadBefore =
-        section != InboxSection.private && section != InboxSection.system
+        old.cursor == null &&
+            section != InboxSection.private &&
+            section != InboxSection.system
         ? _unreadSnapshot()
         : null;
     state = state.copy(
@@ -331,8 +415,24 @@ class MessagesController extends Notifier<MessagesState> {
       ),
     );
     try {
+      final appFeed = unreadBefore != null && repository.usesAppUnread;
+      // Pick the variant whose unread badge was actually returned. Never
+      // send a Web request as a fallback after an App list has been sent.
+      MessageShortcut? shortcut;
+      if (appFeed) {
+        // Mentions always use the same list. Their first page can load in
+        // parallel with the badge, which is only needed for the receipt.
+        final counts = section == InboxSection.mentions
+            ? ref.read(unreadMessagesProvider).visible
+            : await unreadBefore;
+        if (!_current(generation, scope, epoch) || version != _inboxVersion) {
+          return;
+        }
+        shortcut = counts?.shortcutFor(section);
+      }
       final page = await repository.inbox(
         section,
+        shortcut: shortcut,
         cursor: old.cursor,
         cancellation: read,
       );
@@ -353,6 +453,15 @@ class MessagesController extends Notifier<MessagesState> {
         _applyManagementChanges(unique, managementRevision);
       }
       _inboxAccount = (scope, epoch);
+      if (appFeed) {
+        _visibleFeedRead = () => _refreshUnreadAfterRead(
+          section,
+          unreadBefore,
+          generation,
+          scope,
+          epoch,
+        );
+      }
       state = state.copy(
         selected: unique[state.selected?.id],
         inbox: MessageListState(
@@ -379,7 +488,8 @@ class MessagesController extends Notifier<MessagesState> {
       }
       // These reads acknowledge notifications, but revisiting a read category
       // must not refresh the account badge.
-      if (unreadBefore != null &&
+      if (!appFeed &&
+          unreadBefore != null &&
           (page.items.isNotEmpty || section == InboxSection.likes)) {
         await _refreshUnreadAfterRead(
           section,

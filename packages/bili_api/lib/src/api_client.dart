@@ -947,6 +947,36 @@ final class BiliApiClient {
     );
   }
 
+  /// Opening these first pages can advance the server's last-view time.
+  /// A lost GET response is not safe to replay.
+  Future<Map<String, Object?>> openMessageList(
+    String path,
+    String endpoint, {
+    Map<String, String>? query,
+    ApiRequestContext? context,
+  }) async {
+    const fans = '/x/relation/followers/Unread/detail';
+    if (!const {
+      fans,
+      '/x/msgfeed/like',
+      '/x/msgfeed/reply',
+      '/x/msgfeed/at',
+    }.contains(path)) {
+      throw ArgumentError('Invalid message list');
+    }
+    final response = await _request(
+      Uri.https('api.bilibili.com', path, query),
+      endpoint,
+      context,
+      maxAttempts: 1,
+      readOnly: false,
+      referer: path == fans
+          ? 'https://www.bilibili.com/h5/follow/newFans'
+          : 'https://message.bilibili.com/',
+    );
+    return _map(_decodeJson(response, endpoint), endpoint);
+  }
+
   /// The message site's read acknowledgement uses a single authenticated GET.
   Future<void> acknowledgeSystemNotifications(
     String cursor, {

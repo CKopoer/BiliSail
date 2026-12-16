@@ -119,15 +119,20 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
       WidgetsBinding.instance.ensureVisualUpdate();
     }
     if (active &&
-        state.section == InboxSection.system &&
+        (state.section == InboxSection.system ||
+            controller.hasPendingFeedRead) &&
         !state.inbox.loading &&
         state.inbox.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !WorkspaceActivity.isActive(context)) return;
         final current = ref.read(messagesControllerProvider);
-        if (current.section == InboxSection.system &&
+        if (current.section == state.section &&
             identical(current.inbox, state.inbox)) {
-          controller.markSystemNotificationsRead();
+          if (current.section == InboxSection.system) {
+            controller.markSystemNotificationsRead();
+          } else {
+            controller.markVisibleFeedRead();
+          }
         }
       });
       WidgetsBinding.instance.ensureVisualUpdate();
@@ -220,11 +225,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 }
                 return TextButton.icon(
                   icon: const Icon(Icons.refresh),
-                  label: Text(
-                    unread.totalDot
-                        ? '有新消息，刷新分类'
-                        : '共 ${unread.total} 条未读，刷新分类',
-                  ),
+                  label: const Text('部分未读分类加载失败，点击重试'),
                   onPressed: () => ref.invalidate(unreadMessagesProvider),
                 );
               },

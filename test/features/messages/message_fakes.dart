@@ -81,6 +81,7 @@ class MessageRepositoryFake implements MessageRepository {
   Object? threadFailure;
   Object? unreadFailure;
   InboxUnread? summary;
+  Completer<void>? summaryPending;
   Set<InboxSection> dots = {};
   Map<InboxSection, int> counts = {InboxSection.private: 3};
   RequestCancellation? inboxRead, threadRead, writeRead;
@@ -93,6 +94,7 @@ class MessageRepositoryFake implements MessageRepository {
   }) async {
     unreadReads++;
     if (unreadFailure case final error?) throw error;
+    if (summaryPending case final wait?) await wait.future;
     final pending = unreadPending;
     return summary ??
         InboxUnread(
@@ -102,12 +104,35 @@ class MessageRepositoryFake implements MessageRepository {
   }
 
   @override
+  bool get usesAppUnread => summary?.shortcuts.isNotEmpty ?? false;
+  final shortcutsRead = <MessageShortcut>[];
+  MessageShortcut? feedShortcut;
+  InboxUnread? afterReceipt;
+  Completer<void>? shortcutPending;
+  Object? shortcutFailure;
+  RequestCancellation? shortcutWrite;
+
+  @override
+  Future<void> acknowledgeShortcut(
+    MessageShortcut shortcut, {
+    required RequestCancellation cancellation,
+  }) async {
+    shortcutWrite = cancellation;
+    shortcutsRead.add(shortcut);
+    if (shortcutPending case final pending?) await pending.future;
+    if (shortcutFailure case final error?) throw error;
+    summary = afterReceipt ?? summary;
+  }
+
+  @override
   Future<MessagePage<InboxEntry>> inbox(
     InboxSection section, {
+    MessageShortcut? shortcut,
     String? cursor,
     required RequestCancellation cancellation,
   }) async {
     reads++;
+    feedShortcut = shortcut;
     inboxRead = cancellation;
     if (inboxFailure case final error?) throw error;
     if (section == InboxSection.replies || section == InboxSection.mentions) {

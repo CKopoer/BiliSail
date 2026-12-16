@@ -61,21 +61,21 @@ void main() {
   }
 
   testWidgets(
-    'inconsistent shortcuts show the official total and refresh without a read receipt',
+    'a partial unread response offers a retry without inventing a total or acknowledging messages',
     (tester) async {
       final repository = MessageRepositoryFake()
         ..summary = InboxUnread(
           const {},
           dots: {InboxSection.replies},
-          total: 2,
+          pendingBreakdown: true,
         )
         ..counts = {InboxSection.private: 2};
       await mount(tester, width: 390, repository: repository);
       expect(find.byKey(const ValueKey('private-unread')), findsNothing);
       repository.summary = null;
-      await tester.tap(find.text('共 2 条未读，刷新分类'));
+      await tester.tap(find.text('部分未读分类加载失败，点击重试'));
       await tester.pumpAndSettle();
-      expect(find.text('共 2 条未读，刷新分类'), findsNothing);
+      expect(find.text('部分未读分类加载失败，点击重试'), findsNothing);
       expect(find.byKey(const ValueKey('private-unread')), findsOneWidget);
       expect(repository.unreadReads, 2);
       expect(repository.marks, 0);

@@ -319,7 +319,10 @@ void main() {
           messageRepositoryProvider.overrideWithValue(repo),
           accountMessageIndicatorProvider.overrideWith((ref) {
             final unread = ref.watch(unreadMessagesProvider);
-            return AccountMessageIndicator(count: unread.value?.total ?? 0);
+            return AccountMessageIndicator(
+              count: unread.visible?.total ?? 0,
+              dot: unread.visible?.totalDot ?? false,
+            );
           }),
         ],
         child: MaterialApp(
@@ -484,6 +487,135 @@ void main() {
       expect(repo.unreadReads, expectedReads);
     });
   }
+
+  testWidgets('local shortcut badges cannot light up the account avatar', (
+    tester,
+  ) async {
+    repo.summary = InboxUnread(
+      {},
+      fans: const InboxBadge(count: 8),
+      huaHuo: const InboxBadge(dot: true),
+      shortcuts: {MessageShortcut.fans, MessageShortcut.huaHuo},
+    );
+    await mountWithAccount(tester);
+    expect(accountBadge(tester).isLabelVisible, isFalse);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MessagesScreen)),
+    );
+    final snapshot = container.read(unreadMessagesProvider).visible;
+    expect(snapshot?.fans.count, 8);
+    expect(snapshot?.huaHuo.dot, isTrue);
+    expect(snapshot?.pendingBreakdown, isFalse);
+    repo.summary = InboxUnread({}, dots: {InboxSection.mentions});
+    container.invalidate(unreadMessagesProvider);
+    await tester.pumpAndSettle();
+    expect(accountBadge(tester).isLabelVisible, isTrue);
+    expect(accountBadge(tester).label, isNull);
+  });
+
+  for (final shortcut in MessageShortcut.values) {
+    final section = shortcut.section;
+    if (section == null) continue;
+    testWidgets(
+      'App ${shortcut.name} confirms only the displayed shortcut and reads back the total',
+      (tester) async {
+        repo.summary = InboxUnread(
+          {InboxSection.private: 3, section: 2},
+          shortcuts: {shortcut, MessageShortcut.fans},
+          fans: const InboxBadge(count: 1),
+        );
+        repo.afterReceipt = InboxUnread(
+          {InboxSection.private: 3},
+          fans: const InboxBadge(count: 1),
+          shortcuts: {shortcut, MessageShortcut.fans},
+        );
+        await mountWithAccount(tester);
+        expect((accountBadge(tester).label as Text).data, '5');
+        if (section == InboxSection.system) {
+          repo.entries = const [systemNotification];
+        }
+        await tester.tap(
+          find.byKey(ValueKey('message-section-${section.name}')),
+        );
+        await tester.pumpAndSettle();
+        if (section != InboxSection.system) expect(repo.feedShortcut, shortcut);
+        expect(repo.shortcutsRead, [shortcut]);
+        expect(repo.systemMarks, section == InboxSection.system ? 1 : 0);
+        expect(repo.unreadReads, 2);
+        expect((accountBadge(tester).label as Text).data, '3');
+        expect(repo.marks + repo.sends, 0);
+      },
+    );
+  }
+
+  testWidgets(
+    'App feed waits for visibility and never acknowledges pagination or a failed page',
+    (tester) async {
+      final active = ValueNotifier(true);
+      addTearDown(active.dispose);
+      repo.summary = InboxUnread(
+        {},
+        dots: {InboxSection.likes},
+        shortcuts: {MessageShortcut.likes},
+      );
+      await mount(tester, active: active);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MessagesScreen)),
+      );
+      final controller = container.read(messagesControllerProvider.notifier);
+      repo.inboxFailure = const AppFailure(AppFailureKind.network, 'offline');
+      controller.selectSection(InboxSection.likes);
+      await tester.pumpAndSettle();
+      expect(repo.shortcutsRead, isEmpty);
+      active.value = false;
+      await tester.pumpAndSettle();
+      repo.inboxFailure = null;
+      repo.shortcutFailure = const AppFailure(
+        AppFailureKind.timeout,
+        'timeout',
+      );
+      await controller.loadInbox(refresh: true);
+      await tester.pumpAndSettle();
+      expect(repo.shortcutsRead, isEmpty);
+      active.value = true;
+      await tester.pumpAndSettle();
+      expect(repo.shortcutsRead, [MessageShortcut.likes]);
+      expect(
+        container.read(unreadMessagesProvider).visible?.has(InboxSection.likes),
+        isTrue,
+      );
+      await controller.loadInbox();
+      await tester.pumpAndSettle();
+      expect(repo.shortcutsRead, [MessageShortcut.likes]);
+      expect(repo.unreadReads, 2);
+    },
+  );
+
+  testWidgets('App likes never erase a newer badge while the list loads', (
+    tester,
+  ) async {
+    repo.summary = InboxUnread(
+      {InboxSection.likes: 1},
+      shortcuts: {MessageShortcut.likes},
+    );
+    await mountWithAccount(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MessagesScreen)),
+    );
+    final pending = repo.inboxPending = Completer<MessagePage<InboxEntry>>();
+    await tester.tap(find.byKey(const ValueKey('message-section-likes')));
+    await tester.pump();
+    repo.summary = InboxUnread(
+      {InboxSection.likes: 3},
+      shortcuts: {MessageShortcut.likes},
+    );
+    container.invalidate(unreadMessagesProvider);
+    await tester.pump();
+    pending.complete(const MessagePage([], hasMore: false));
+    await tester.pumpAndSettle();
+    expect(repo.shortcutsRead, isEmpty);
+    expect((accountBadge(tester).label as Text).data, '3');
+  });
 
   testWidgets('an empty likes list clears the tab and avatar unread count', (
     tester,
