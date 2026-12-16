@@ -373,6 +373,7 @@ final class SqliteDownloadRepository implements DownloadRepository {
           id: id,
           scope: scope,
           item: item,
+          fileNames: DownloadFileNames.forItem(item),
           selection: selection,
           status: DownloadStatus.queued,
           directory: directory,
@@ -536,9 +537,7 @@ final class SqliteDownloadRepository implements DownloadRepository {
       while (index < 2) {
         if (!_valid(id, run)) return;
         final source = index == 0 ? resolved.video : resolved.audio;
-        final name = source.kind == DownloadTrackKind.video
-            ? 'video.m4s'
-            : 'audio.m4s';
+        final name = task.trackFileName(source.kind);
         var track =
             task.tracks.where((t) => t.kind == source.kind).firstOrNull ??
             DownloadTrackProgress(
@@ -549,6 +548,9 @@ final class SqliteDownloadRepository implements DownloadRepository {
               bandwidth: source.bandwidth,
               audioQuality: source.audioQuality,
             );
+        if (track.fileName != name) {
+          throw const AppFailure(AppFailureKind.storage, '下载轨道文件名无效');
+        }
         if (track.complete &&
             track.identity == source.identity &&
             await _files.verifyTrack(task, track)) {
@@ -781,7 +783,11 @@ final class SqliteDownloadRepository implements DownloadRepository {
       return;
     }
     // Only after durable public URI + completed index commit. Retain metadata.
-    for (final name in ['video.m4s', 'audio.m4s', 'media.mp4', 'media.mkv']) {
+    for (final name in [
+      'video.m4s',
+      'audio.m4s',
+      if (task.selection.output.isMerged) task.mergedFileName,
+    ]) {
       final file = await _files.taskFile(task, name);
       if (await file.exists()) await file.delete();
     }
@@ -1314,6 +1320,7 @@ final class _Run {
 
 String _encodeTask(DownloadTask task) => jsonEncode({
   'version': 3,
+  'fileStem': ?task.fileNames.stem,
   'id': task.id,
   'scope': task.scope,
   'directory': task.directory,
@@ -1428,6 +1435,7 @@ DownloadTask _decodeTask(String text, Map<String, DownloadWork> works) {
       id: value['id'] as String,
       scope: value['scope'] as String,
       directory: value['directory'] as String,
+      fileNames: DownloadFileNames.restore(value['fileStem'] as String?),
       publicDestination: value['publicDestination'] as String?,
       publicFiles: (value['publicFiles'] as Map<String, dynamic>? ?? {})
           .cast<String, String>(),

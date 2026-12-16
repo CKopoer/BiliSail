@@ -44,7 +44,7 @@ final class DownloadPhotosHandler {
     guard let args = call.arguments as? [String: String],
           let scope = args["scopeDirectory"], isHex(scope, length: 16),
           let task = args["taskId"], isHex(task, length: 32),
-          let name = args["fileName"], name == "media.mp4" || name == "media.mkv",
+          let name = args["fileName"], isVideoFileName(name),
           let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     else {
       result(FlutterError(code: "missing", message: nil, details: nil))
@@ -70,6 +70,7 @@ final class DownloadPhotosHandler {
     PHPhotoLibrary.shared().performChanges({
       let options = PHAssetResourceCreationOptions()
       options.shouldMoveFile = false
+      options.originalFilename = name
       PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: video, options: options)
     }) { success, _ in
       DispatchQueue.main.async {
@@ -92,6 +93,13 @@ final class DownloadPhotosHandler {
     value.utf8.count == length && value.utf8.allSatisfy {
       (UInt8(48)...UInt8(57)).contains($0) || (UInt8(97)...UInt8(102)).contains($0)
     }
+  }
+
+  private func isVideoFileName(_ name: String) -> Bool {
+    (name.hasSuffix(".mp4") || name.hasSuffix(".mkv")) &&
+      !name.hasPrefix(".") && name.utf8.count <= 255 &&
+      !name.contains("/") && !name.contains("\\") &&
+      name.unicodeScalars.allSatisfy { $0.value >= 32 && !(127...159).contains($0.value) }
   }
 
   private func isReadableVideo(_ video: URL) -> Bool {

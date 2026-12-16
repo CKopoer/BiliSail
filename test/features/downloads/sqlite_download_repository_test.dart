@@ -639,8 +639,23 @@ void main() {
       final task = repository.current.tasks.single;
       expect(task.tracks.length, 2);
       expect(task.tracks.every((track) => track.complete), isTrue);
-      expect(await File('${task.directory}/video.m4s').length(), media.length);
-      expect(await File('${task.directory}/audio.m4s').length(), media.length);
+      expect(task.tracks.map((t) => t.fileName), [
+        'Fixture.video.m4s',
+        'Fixture.audio.m4s',
+      ]);
+      for (final track in task.tracks) {
+        expect(
+          await File('${task.directory}/${track.fileName}').readAsBytes(),
+          media,
+        );
+      }
+      final manifest = jsonDecode(
+        await File('${task.directory}/manifest.json').readAsString(),
+      ) as Map<String, Object?>;
+      expect((manifest['tracks'] as List).map((entry) => entry['fileName']), [
+        'Fixture.video.m4s',
+        'Fixture.audio.m4s',
+      ]);
       expect(await File('${task.directory}/extras.json').exists(), isTrue);
       expect(
         (await File(
@@ -697,6 +712,7 @@ void main() {
           jsonDecode(row.read<String>('record_json')) as Map<String, dynamic>;
       final legacyPath = directory.replaceFirst(documents.path, alias.path);
       record['directory'] = legacyPath;
+      record.remove('fileStem');
       await db.customStatement('UPDATE download_tasks SET record_json = ?', [
         jsonEncode(record),
       ]);
@@ -731,7 +747,7 @@ void main() {
         (await repository.offlineTask(id)).status,
         DownloadStatus.completed,
       );
-      await File('$directory/video.m4s').writeAsBytes([1, 2, 3]);
+      await File('$directory/Fixture.video.m4s').writeAsBytes([1, 2, 3]);
       expect(
         (await repository.offlineTask(id)).status,
         DownloadStatus.completed,
@@ -748,7 +764,7 @@ void main() {
         repository.current.tasks.single.tracks.every((t) => t.sha256 == null),
         isTrue,
       );
-      await File('$directory/audio.m4s').delete();
+      await File('$directory/Fixture.audio.m4s').delete();
       await expectLater(
         repository.offlineTask(id),
         throwsA(
@@ -919,7 +935,7 @@ void main() {
       await _waitFor(repository, DownloadStatus.completed);
       expect(videoRange, 'bytes=1024-');
       expect(
-        await File('${original.directory}/video.m4s').readAsBytes(),
+        await File('${original.directory}/Fixture.video.m4s').readAsBytes(),
         media,
       );
     },
@@ -1147,6 +1163,7 @@ void main() {
   for (final output in [DownloadOutput.mp4, DownloadOutput.mkv]) {
     group(output.name, () {
       final mergedSelection = DownloadSelection(output: output);
+      final mergedName = 'Fixture.${output.name}';
 
       test(
         'imports committed output once and keeps it if Photos fails',
@@ -1166,7 +1183,7 @@ void main() {
             final record = jsonDecode(
               row.read<String>('record_json'),
             ) as Map<String, Object?>;
-            final media = File('${task.directory}/${output.fileName}');
+            final media = File('${task.directory}/$mergedName');
             imported.complete((
               task,
               record['status'] as String,
@@ -1255,10 +1272,12 @@ void main() {
           expect(native.calls, 1);
           expect(native.outputs, [output]);
           expect(task.mergedMedia?.bytes, media.length * 2);
-          expect(
-            await File('${task.directory}/${output.fileName}').exists(),
-            isTrue,
-          );
+          expect(task.mergedFileName, mergedName);
+          final manifest = jsonDecode(
+            await File('${task.directory}/manifest.json').readAsString(),
+          ) as Map<String, Object?>;
+          expect(manifest['merged'], containsPair('fileName', mergedName));
+          expect(await File('${task.directory}/$mergedName').exists(), isTrue);
           expect(await File('${task.directory}/video.m4s').exists(), isFalse);
           expect(await File('${task.directory}/audio.m4s').exists(), isFalse);
           await db.customStatement('CREATE TABLE writes (id TEXT)');
@@ -1281,13 +1300,13 @@ void main() {
             task.mergedMedia?.sha256,
           );
           expect(repository.current.tasks.single.selection.output, output);
-          await File('${task.directory}/${output.fileName}')
+          await File('${task.directory}/$mergedName')
               .writeAsBytes(List.filled(media.length * 2, 0));
           expect(
             (await repository.offlineTask(task.id)).status,
             DownloadStatus.completed,
           );
-          await File('${task.directory}/${output.fileName}').delete();
+          await File('${task.directory}/$mergedName').delete();
           await repository.refresh();
           expect(repository.current.tasks.single.status, DownloadStatus.failed);
           expect(
@@ -1358,10 +1377,7 @@ void main() {
           sources.epoch++;
           await repository.sessionChanged();
           expect(repository.current.tasks, isEmpty);
-          expect(
-            await File('${task.directory}/${output.fileName}').exists(),
-            isFalse,
-          );
+          expect(await File('${task.directory}/$mergedName').exists(), isFalse);
           expect(
             await File('${task.directory}/${output.fileName}.part').exists(),
             isFalse,
@@ -1450,6 +1466,15 @@ void main() {
         final record =
             jsonDecode(row.read<String>('record_json')) as Map<String, Object?>;
         record['version'] = 1;
+        record.remove('fileStem');
+        final directory = record['directory'] as String;
+        for (final track
+            in (record['tracks'] as List).cast<Map<String, Object?>>()) {
+          final legacyName = '${track['kind']}.m4s';
+          await File('$directory/${track['fileName']}')
+              .rename('$directory/$legacyName');
+          track['fileName'] = legacyName;
+        }
         (record['selection'] as Map<String, Object?>).remove('output');
         await db.customStatement('UPDATE download_tasks SET record_json = ?', [
           jsonEncode(record),
@@ -1474,8 +1499,13 @@ void main() {
           final task = repository.current.tasks.single;
           await File('${task.directory}/video.m4s').writeAsBytes(media);
           await File('${task.directory}/audio.m4s').writeAsBytes(media);
-          await File('${task.directory}/${output.fileName}')
-              .writeAsBytes(List.filled(media.length * 2, 0));
+          // Simulate a pre-title record and its original on-disk layout.
+          final legacyName = '${task.directory}/${output.fileName}';
+          await File('${task.directory}/$mergedName').rename(legacyName);
+          await File(legacyName).writeAsBytes(List.filled(media.length * 2, 0));
+          await db.customStatement(
+            r"UPDATE download_tasks SET record_json=json_remove(record_json,'$.fileStem')",
+          );
           await db.close();
           await openRepository();
           expect(

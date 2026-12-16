@@ -177,19 +177,8 @@ final class DownloadFileStore {
   }
 
   Future<File> taskFile(DownloadTask task, String name) async {
-    if (!const {
-      'video.m4s',
-      'audio.m4s',
-      'video.m4s.part',
-      'audio.m4s.part',
-      'extras.json',
-      'cover.img',
-      'manifest.json',
-      'media.mp4',
-      'media.mp4.part',
-      'media.mkv',
-      'media.mkv.part',
-    }.contains(name)) {
+    if (!const {'extras.json', 'cover.img', 'manifest.json'}.contains(name) &&
+        !_mediaFiles(task).contains(name)) {
       throw const AppFailure(AppFailureKind.storage, '下载文件名无效');
     }
     final directory = await ownedDirectory(task);
@@ -221,11 +210,7 @@ final class DownloadFileStore {
     DownloadTask task,
     DownloadTrackProgress track,
   ) async {
-    if (!track.complete ||
-        track.fileName !=
-            (track.kind == DownloadTrackKind.video
-                ? 'video.m4s'
-                : 'audio.m4s')) {
+    if (!track.complete || track.fileName != task.trackFileName(track.kind)) {
       return false;
     }
     final file = await taskFile(task, track.fileName);
@@ -302,7 +287,7 @@ final class DownloadFileStore {
             'audioQuality': audioQuality.name,
           if (task.selection.output.isMerged)
             'merged': {
-              'fileName': task.mergedMedia?.fileName,
+              'fileName': task.mergedFileName,
               'bytes': task.mergedMedia?.bytes,
               'sha256': task.mergedMedia?.sha256,
             },
@@ -366,7 +351,7 @@ final class DownloadFileStore {
     } finally {
       await handle.close();
     }
-    final output = await taskFile(task, task.selection.output.fileName);
+    final output = await taskFile(task, task.mergedFileName);
     if (await output.exists()) await output.delete();
     await part.rename(output.path);
     return DownloadMergedMedia(bytes: length, output: task.selection.output);
@@ -379,7 +364,7 @@ final class DownloadFileStore {
         media.output != task.selection.output) {
       return false;
     }
-    return _canOpen(await taskFile(task, media.fileName));
+    return _canOpen(await taskFile(task, task.mergedFileName));
   }
 
   /// Call only after the merged file, manifest and SQLite commit succeeded.
@@ -413,18 +398,21 @@ final class DownloadFileStore {
     await directory.delete(recursive: true);
   }
 
+  // Allow only this task's exact file names, never an arbitrary media suffix.
+  static Iterable<String> _mediaFiles(DownloadTask task) sync* {
+    for (final kind in DownloadTrackKind.values) {
+      final name = task.trackFileName(kind);
+      yield name;
+      yield '$name.part';
+    }
+    if (task.selection.output.isMerged) {
+      yield task.mergedFileName;
+      yield '${task.selection.output.fileName}.part';
+    }
+  }
+
   Future<void> resetMedia(DownloadTask task) async {
-    for (final name in const [
-      'video.m4s',
-      'audio.m4s',
-      'video.m4s.part',
-      'audio.m4s.part',
-      'manifest.json',
-      'media.mp4',
-      'media.mp4.part',
-      'media.mkv',
-      'media.mkv.part',
-    ]) {
+    for (final name in ['manifest.json', ..._mediaFiles(task)]) {
       final file = await taskFile(task, name);
       if (await file.exists()) await file.delete();
     }

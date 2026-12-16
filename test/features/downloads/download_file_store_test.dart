@@ -49,6 +49,29 @@ void main() {
       expect(await Directory(directory).exists(), isFalse);
     });
 
+    test('only the exact title paths can be used or reset', () async {
+      final directory = await files.createTaskDirectory(root, 'guest', _id);
+      final task = _task(directory, fileNames: DownloadFileNames.restore('标题'));
+      for (final name in [
+        '../标题.video.m4s',
+        'video.m4s',
+        '其他.video.m4s',
+        '标题.mp4',
+      ]) {
+        await expectLater(files.taskFile(task, name), _failure('文件名无效'));
+      }
+      final keep = await File(p.join(directory, '其他.video.m4s'))
+          .writeAsString('keep');
+      final file = await files.taskFile(task, '标题.audio.m4s');
+      final part = await files.taskFile(task, '标题.video.m4s.part');
+      await file.create();
+      await part.create();
+      await files.resetMedia(task);
+      expect(await file.exists(), isFalse);
+      expect(await part.exists(), isFalse);
+      expect(await keep.readAsString(), 'keep');
+    });
+
     test(
       'cancellation before publishing extras preserves the previous file',
       () async {
@@ -238,6 +261,8 @@ void main() {
           'video.m4s.part',
           'media.mp4',
           'media.mkv.part',
+          '标题.video.m4s',
+          '标题.mp4',
           'extras.json.tmp',
           '.bilisail-task',
         ]) {
@@ -249,7 +274,17 @@ void main() {
                 'guest',
                 _id,
               );
-              final task = _task(directory);
+              final task = _task(
+                directory,
+                fileNames: name.startsWith('标题')
+                    ? DownloadFileNames.restore('标题')
+                    : DownloadFileNames.legacy,
+                output: name.endsWith('.mp4')
+                    ? DownloadOutput.mp4
+                    : name.startsWith('media.mkv')
+                    ? DownloadOutput.mkv
+                    : DownloadOutput.separate,
+              );
               final target = await File(p.join(sandbox.path, 'outside'))
                   .writeAsString('safe');
               final child = File(p.join(directory, name));
@@ -385,7 +420,12 @@ Matcher _failure(String message) => throwsA(
   isA<AppFailure>().having((e) => e.message, 'message', contains(message)),
 );
 
-DownloadTask _task(String directory) => DownloadTask(
+DownloadTask _task(
+  String directory, {
+  DownloadOutput output = DownloadOutput.separate,
+  DownloadFileNames fileNames = DownloadFileNames.legacy,
+}) => DownloadTask(
+  fileNames: fileNames,
   id: _id,
   scope: 'guest',
   item: DownloadItem(
@@ -403,7 +443,7 @@ DownloadTask _task(String directory) => DownloadTask(
       duration: Duration(seconds: 1),
     ),
   ),
-  selection: const DownloadSelection(),
+  selection: DownloadSelection(output: output),
   status: DownloadStatus.paused,
   directory: directory,
   createdAt: DateTime(2026),

@@ -139,8 +139,7 @@ final class OfflinePlaybackRepository
       throw const AppFailure(AppFailureKind.storage, '离线音视频不完整，请重新下载');
     }
     PlaybackTrack localTrack(DownloadTrackProgress track) {
-      if (path.basename(track.fileName) != track.fileName ||
-          !const ['video.m4s', 'audio.m4s'].contains(track.fileName)) {
+      if (track.fileName != task.trackFileName(track.kind)) {
         throw const AppFailure(AppFailureKind.storage, '离线文件索引无效');
       }
       return PlaybackTrack(
@@ -166,9 +165,9 @@ final class OfflinePlaybackRepository
       video: task.selection.output.isMerged && merged != null
           ? PlaybackTrack(
               urls: [
-                task.publicFiles.containsKey(merged.fileName)
-                    ? Uri.parse(task.publicFiles[merged.fileName]!)
-                    : File(path.join(task.directory, merged.fileName)).uri,
+                task.publicFiles.containsKey(task.mergedFileName)
+                    ? Uri.parse(task.publicFiles[task.mergedFileName]!)
+                    : File(path.join(task.directory, task.mergedFileName)).uri,
               ],
               codec: video.codec,
               embeddedAudioCodec: audio.codec,

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../../domain/app_failure.dart';
@@ -17,7 +18,12 @@ enum DownloadStatus {
   completed,
 }
 
-enum DownloadTrackKind { video, audio }
+enum DownloadTrackKind {
+  video,
+  audio;
+
+  String get fileName => '$name.m4s';
+}
 
 enum DownloadOutput {
   separate,
@@ -167,6 +173,74 @@ final class DownloadItem {
   }
 }
 
+/// Freeze the name at enqueue time. Shared work metadata can change when
+/// another part is downloaded, and old tasks must keep their original paths.
+final class DownloadFileNames {
+  const DownloadFileNames._(this.stem);
+  static const legacy = DownloadFileNames._(null);
+  final String? stem;
+
+  factory DownloadFileNames.forItem(DownloadItem item) {
+    final title = item.video.title.trim();
+    final part = item.displayPartTitle.trim();
+    var label = '';
+    if (item.episodeId != null) {
+      if (part != title) label = part;
+    } else if ((item.work?.partCount ?? 1) > 1 || item.part.page > 1) {
+      final page = 'P${item.part.page}';
+      label = part.isEmpty || part == page || part == title
+          ? page
+          : '$page $part';
+    }
+    final base = title.isEmpty ? item.video.id.value : title;
+    final detail = label.isEmpty ? '' : ' - ${_safeStem(label, 72)}';
+    final main = _safeStem(base, _maxBytes - utf8.encode(detail).length);
+    return DownloadFileNames._('$main$detail');
+  }
+
+  static const _maxBytes = 180;
+
+  factory DownloadFileNames.restore(String? value) {
+    if (value == null) return legacy;
+    if (value != _safeStem(value, _maxBytes)) {
+      throw const FormatException('Invalid download file stem');
+    }
+    return DownloadFileNames._(value);
+  }
+
+  static final _reserved = RegExp(
+    r'^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)',
+    caseSensitive: false,
+  );
+
+  static String _safeStem(String title, int limit) {
+    final clean = title
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]+'), '_')
+        .replaceFirst(RegExp(r'^[.\s]+'), '');
+    // Leave room for track, collision and temporary suffixes on byte-limited
+    // filesystems. Cut only at a UTF-8 character boundary.
+    final bytes = utf8.encode(_reserved.hasMatch(clean) ? '_$clean' : clean);
+    var end = bytes.length;
+    if (end > limit) {
+      end = limit;
+      while (bytes[end] & 0xc0 == 0x80) {
+        end--;
+      }
+    }
+    final value = utf8.decoder
+        .convert(bytes, 0, end)
+        .replaceFirst(RegExp(r'[.\s]+$'), '');
+    if (value.isEmpty) return '视频';
+    return _reserved.hasMatch(value) ? '_$value' : value;
+  }
+
+  String track(DownloadTrackKind kind) =>
+      stem == null ? kind.fileName : '$stem.${kind.fileName}';
+
+  String merged(DownloadOutput output) =>
+      stem == null ? output.fileName : '$stem.${output.name}';
+}
+
 /// A collection row can exist before its CIDs are known. Only resolved parts
 /// have download identities and can enter the queue.
 final class DownloadVideoGroup {
@@ -313,7 +387,6 @@ final class DownloadMergedMedia {
   final int bytes;
   final String? sha256;
   final DownloadOutput output;
-  String get fileName => output.fileName;
 }
 
 final class DownloadPreferences {
@@ -433,6 +506,7 @@ final class DownloadTask {
     required this.directory,
     required this.createdAt,
     required this.updatedAt,
+    this.fileNames = DownloadFileNames.legacy,
     List<DownloadTrackProgress> tracks = const [],
     this.failure,
     List<String> warnings = const [],
@@ -446,6 +520,17 @@ final class DownloadTask {
        tracks = List.unmodifiable(tracks),
        warnings = List.unmodifiable(warnings);
   final String id, scope, directory;
+  final DownloadFileNames fileNames;
+
+  // Mux inputs and Android's private staging files use stable internal names.
+  String trackFileName(DownloadTrackKind kind) =>
+      publicDestination != null || selection.output.isMerged
+      ? kind.fileName
+      : fileNames.track(kind);
+  String get mergedFileName => publicDestination != null
+      ? selection.output.fileName
+      : fileNames.merged(selection.output);
+
   final String? publicDestination;
   final Map<String, String> publicFiles;
   final DownloadItem item;
@@ -500,6 +585,7 @@ final class DownloadTask {
     selection: selection,
     status: status ?? this.status,
     directory: directory,
+    fileNames: fileNames,
     publicDestination: publicDestination,
     publicFiles: publicFiles ?? this.publicFiles,
     createdAt: createdAt,

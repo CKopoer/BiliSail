@@ -134,6 +134,7 @@ final class AndroidPublicDownloadStorage implements PagedDownloadDirectories {
       final result = await _call<Map<Object?, Object?>>('publish', {
         ..._task(task),
         'files': files,
+        'fileStem': ?task.fileNames.stem,
       });
       return result!.cast<String, String>();
     } finally {

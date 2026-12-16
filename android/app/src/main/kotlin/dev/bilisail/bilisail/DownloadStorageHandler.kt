@@ -249,7 +249,10 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
             require(uri.scheme == "file")
             val folder = externalDirectory(Uri.parse(destination).path!!)
             val name = items(record).entries.first { it.value == uri.toString() }.key
-            val file = File(folder, "${record.getString("taskId")}_$name")
+            val expected = if (record.has("fileStem")) {
+                downloadFileName(record.getString("fileStem"), name)
+            } else "${record.getString("taskId")}_$name"
+            val file = File(folder, expected)
             require(uri == Uri.fromFile(file))
             if (!file.exists()) throw java.io.FileNotFoundException()
             require(!OsConstants.S_ISLNK(Os.lstat(file.path).st_mode) && file.isFile)
@@ -297,6 +300,21 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
         }
     }
 
+    // A file moved out of the folder can still be referenced by an older task.
+    // Reusing its path would allow deleting the new file via that old task.
+    private fun reservedNames(destination: String): Set<String> {
+        val reserved = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith("task_") || value !is String) continue
+            val record = JSONObject(value)
+            if (record.getString("destination") != destination) continue
+            for (uri in items(record).values) {
+                Uri.parse(uri).lastPathSegment?.let { reserved.add(it) }
+            }
+        }
+        return reserved
+    }
+
     private fun publish(call: MethodCall, cancelled: AtomicBoolean): Map<String, String> {
         val key = key(call)
         val destination = call.argument<String>("destination") ?: throw IllegalArgumentException()
@@ -318,6 +336,7 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
         val relative = "${Environment.DIRECTORY_DOWNLOADS}/BiliSail/$id/"
         record = JSONObject().put("destination", destination).put("relativePath", relative)
             .put("taskId", id).put("ready", false).put("items", JSONObject())
+        val stem = call.argument<String>("fileStem")
         save(key, record)
         for ((name, path) in files) {
             if (cancelled.get()) throw IOException("保存已暂停，临时文件已保留")
@@ -335,8 +354,20 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
                 require(!OsConstants.S_ISLNK(Os.lstat(component.path).st_mode))
                 component = component.parentFile ?: throw IllegalArgumentException()
             }
+            if (destination.startsWith("file:") && stem != null && !record.has("fileStem")) {
+                val folder = externalDirectory(Uri.parse(destination).path!!)
+                val chosen = reserveDownloadStem(folder, stem, files.keys, reservedNames(destination))
+                record.put("fileStem", chosen)
+                for (mediaKey in files.keys) {
+                    val target = File(folder, downloadFileName(chosen, mediaKey))
+                    record.getJSONObject("items").put(mediaKey, Uri.fromFile(target).toString())
+                }
+                save(key, record)
+            }
             val mime = downloadMimeType(name)
-            val uri = if (destination.startsWith("file:")) {
+            val uri = if (record.has("fileStem")) {
+                Uri.parse(record.getJSONObject("items").getString(name))
+            } else if (destination.startsWith("file:")) {
                 val target = File(externalDirectory(Uri.parse(destination).path!!), "${id}_$name")
                 if (!target.createNewFile()) throw IOException("目标文件已存在，请更换文件夹后重试")
                 Uri.fromFile(target)
@@ -353,8 +384,10 @@ internal class DownloadStorageHandler(private val activity: Activity, messenger:
                 DocumentsContract.createDocument(resolver, root(destination, write = true), mime, "${id}_$name")
                     ?: throw IOException("无法创建下载文件")
             }
-            record.getJSONObject("items").put(name, uri.toString())
-            save(key, record)
+            if (!record.has("fileStem")) {
+                record.getJSONObject("items").put(name, uri.toString())
+                save(key, record)
+            }
             checkBoundary(record, uri)
             source.inputStream().use { input ->
                 val outputStream = if (uri.scheme == "file") File(uri.path!!).outputStream()

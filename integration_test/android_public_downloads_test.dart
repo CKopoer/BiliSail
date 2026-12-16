@@ -33,11 +33,13 @@ void main() {
       final staging = await Directory(
         '${docs.path}/BiliSail/offline/storage-test/$id',
       ).create(recursive: true);
-      final sentinel = File('$selectedFolder/.bilisail-test-$id');
+      final stem = '测试 视频 $id';
+      final sentinel = File('$selectedFolder/$stem.audio.m4s');
       final args = <String, Object?>{
         'id': id,
         'scope': 'storage-test',
         'destination': destination,
+        'fileStem': stem,
       };
       try {
         await sentinel.writeAsString('unrelated');
@@ -53,8 +55,10 @@ void main() {
         });
         expect(uris!.keys, containsAll(['video.m4s', 'audio.m4s']));
         await channel.invokeMethod<void>('verify', {...args, 'uris': uris});
-        for (final uri in uris.values) {
-          expect(await File.fromUri(Uri.parse(uri)).readAsBytes(), [1, 2, 3]);
+        for (final entry in uris.entries) {
+          final file = File.fromUri(Uri.parse(entry.value));
+          expect(file.path, '$selectedFolder/$stem (2).${entry.key}');
+          expect(await file.readAsBytes(), [1, 2, 3]);
         }
         expect(
           await channel.invokeMapMethod<String, String>('publish', {
