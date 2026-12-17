@@ -46,6 +46,8 @@ import 'video_episode_list.dart';
 
 enum _Info { description, comments }
 
+const _pageScrollThreshold = 24.0;
+
 class FeaturedVideoScreen extends StatelessWidget {
   const FeaturedVideoScreen({
     super.key,
@@ -202,15 +204,18 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       if (!position.hasViewportDimension) pages.jumpToPage(feed.selected);
     },
   );
-  late final _scrollBehavior = _FeaturedScrollBehavior(_wheel)
-      .copyWith(scrollbars: false);
+  late final _scrollBehavior = _FeaturedScrollBehavior(
+    _wheel,
+    _step,
+  ).copyWith(scrollbars: false);
   final _visitedParts = <(VideoId, String?)>{};
   bool _showVideoOverlays = true;
   _FeaturedTouchDrag? _touchDrag;
   _Info? panel;
   Timer? wheelIdle;
   double wheelDelta = 0;
-  bool wheelConsumed = false, moving = false, active = false;
+  int? _stepTarget;
+  bool wheelConsumed = false, active = false;
   bool presented = false;
   bool resettingPage = false;
   int? selectionRevision;
@@ -303,7 +308,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       _settle(target);
       pages.jumpToPage(target);
     } else {
-      moving = true;
+      _stepTarget = target;
       try {
         await pages.animateToPage(
           target,
@@ -311,7 +316,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
           curve: Curves.easeOutCubic,
         );
       } finally {
-        moving = false;
+        _stepTarget = null;
       }
     }
   }
@@ -324,7 +329,26 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       ((widget.wide && !_television) || panel == null);
 
   bool get _canStep =>
-      _canPage && !moving && (!pages.hasClients || pages.page == feed.selected);
+      _canPage &&
+      _stepTarget == null &&
+      (!pages.hasClients || pages.page == feed.selected);
+
+  int? _landingPage(ScrollMetrics position, double velocity) {
+    if (!_canPage) return null;
+    final drag = _touchDrag;
+    if (drag != null) {
+      return drag.targetPage ??= drag.releasePage(
+        position.pixels,
+        position.viewportDimension,
+        velocity,
+      );
+    }
+    // Scrollable calls goBallistic(0) on trackpad inertia cancellation. Keep
+    // the destination while the step is active, but never restart an idle page.
+    return position is ScrollPosition && position.isScrollingNotifier.value
+        ? _stepTarget
+        : null;
+  }
 
   void _settle(int index, {bool fromTouchDrag = false}) {
     final selected = feed.at(index);
@@ -357,7 +381,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       wheelIdle?.cancel();
       wheelDelta += event.scrollDelta.dy;
-      if (!wheelConsumed && wheelDelta.abs() >= 24) {
+      if (!wheelConsumed && wheelDelta.abs() >= _pageScrollThreshold) {
         wheelConsumed = true;
         unawaited(_step(wheelDelta.sign.toInt()));
       }
@@ -531,8 +555,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                           controller: pages,
                           scrollBehavior: _scrollBehavior,
                           scrollDirection: Axis.vertical,
-                          // Our physics selects the page for finger drags
-                          // and delegates other input to PageScrollPhysics.
+                          // Our physics keeps the chosen page for touch drags
+                          // and interrupted animated steps.
                           pageSnapping: false,
                           // Keep one viewport on either side so a prepared
                           // texture is attached before the first drag frame.
@@ -540,7 +564,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                           physics: _canPage
                               ? _FeaturedScrollPhysics(
                                   feed.first,
-                                  () => _touchDrag,
+                                  _landingPage,
                                   reduceMotion: shouldReduceMotion(context),
                                 )
                               : const NeverScrollableScrollPhysics(),
@@ -984,22 +1008,74 @@ final class _FeaturedSlotState extends State<_FeaturedSlot> {
 }
 
 class _FeaturedScrollBehavior extends MaterialScrollBehavior {
-  const _FeaturedScrollBehavior(this.onWheel);
+  const _FeaturedScrollBehavior(this.onWheel, this.onTrackpadStep);
 
   final void Function(PointerSignalEvent) onWheel;
+  final ValueChanged<int> onTrackpadStep;
+
+  // A trackpad pan should never start a competing PageView drag or hold.
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      super.dragDevices.difference(const {PointerDeviceKind.trackpad});
 
   @override
   Widget buildOverscrollIndicator(
     BuildContext context,
     Widget child,
     ScrollableDetails details,
-  ) => ScrollableWheelListener(
-    // Driven page animations temporarily ignore pointer hits on the cards.
-    onEvent: (event) {
-      if (event is PointerSignalEvent) onWheel(event);
+  ) => RawGestureDetector(
+    excludeFromSemantics: true,
+    gestures: {
+      _FeaturedTrackpadDrag:
+          GestureRecognizerFactoryWithHandlers<_FeaturedTrackpadDrag>(
+            _FeaturedTrackpadDrag.new,
+            (drag) => drag.onStep = onTrackpadStep,
+          ),
     },
-    child: super.buildOverscrollIndicator(context, child, details),
+    child: ScrollableWheelListener(
+      // Driven page animations temporarily ignore pointer hits on the cards.
+      onEvent: (event) {
+        if (event is PointerSignalEvent) onWheel(event);
+      },
+      child: super.buildOverscrollIndicator(context, child, details),
+    ),
   );
+}
+
+/// Start once per pan, even if the fingers keep moving after the page lands.
+final class _FeaturedTrackpadDrag extends VerticalDragGestureRecognizer {
+  _FeaturedTrackpadDrag()
+    : super(supportedDevices: const {PointerDeviceKind.trackpad}) {
+    onlyAcceptDragOnThreshold = true;
+    onStart = (_) => onStep(-globalDistanceMoved.sign.toInt());
+  }
+
+  late ValueChanged<int> onStep;
+  bool _ignored = false;
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerPanZoomStartEvent) _ignored = false;
+    if (event is PointerPanZoomUpdateEvent) {
+      if (_ignored) return;
+      final pan = event.pan;
+      if ((event.scale - 1).abs() > .02 ||
+          event.rotation.abs() > .02 ||
+          (pan.dx.abs() >= _pageScrollThreshold &&
+              pan.dx.abs() >= pan.dy.abs())) {
+        _ignored = true;
+        resolve(GestureDisposition.rejected);
+        return;
+      }
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind kind,
+    double? deviceTouchSlop,
+  ) => globalDistanceMoved.abs() >= _pageScrollThreshold;
 }
 
 /// Retain the release target if Flutter restarts the simulation on resize.
@@ -1027,14 +1103,14 @@ final class _FeaturedTouchDrag {
 class _FeaturedScrollPhysics extends PageScrollPhysics {
   const _FeaturedScrollPhysics(
     this.first,
-    this.touchDrag, {
+    this.landingPage, {
     required this.reduceMotion,
     super.parent,
   });
   final int first;
-  final _FeaturedTouchDrag? Function() touchDrag;
+  final int? Function(ScrollMetrics position, double velocity) landingPage;
   final bool reduceMotion;
-  static final _touchSpring = SpringDescription.withDurationAndBounce(
+  static final _landingSpring = SpringDescription.withDurationAndBounce(
     duration: const Duration(milliseconds: 110),
   );
 
@@ -1042,7 +1118,7 @@ class _FeaturedScrollPhysics extends PageScrollPhysics {
   _FeaturedScrollPhysics applyTo(ScrollPhysics? ancestor) =>
       _FeaturedScrollPhysics(
         first,
-        touchDrag,
+        landingPage,
         reduceMotion: reduceMotion,
         parent: buildParent(ancestor),
       );
@@ -1058,22 +1134,23 @@ class _FeaturedScrollPhysics extends PageScrollPhysics {
     ScrollMetrics position,
     double velocity,
   ) {
-    final drag = touchDrag();
     final extent = position.viewportDimension;
-    if (drag == null || extent <= 0 || position.outOfRange) {
+    final page = extent > 0 && !position.outOfRange
+        ? landingPage(position, velocity)
+        : null;
+    if (page == null) {
       return super.createBallisticSimulation(position, velocity);
     }
     final from = position.pixels;
-    final page = drag.targetPage ??= drag.releasePage(from, extent, velocity);
     final to = (page * extent).clamp(first * extent, position.maxScrollExtent);
     if (from == to) return null;
     // A fast fling released just before the target must not overshoot and
     // briefly preview the card beyond it. Limit the critically damped spring's
     // initial speed to the remaining distance times its natural frequency.
     final maxSpeed =
-        (to - from).abs() * _touchSpring.damping / (2 * _touchSpring.mass);
+        (to - from).abs() * _landingSpring.damping / (2 * _landingSpring.mass);
     return ScrollSpringSimulation(
-      _touchSpring,
+      _landingSpring,
       reduceMotion ? to : from,
       to,
       reduceMotion ? 0 : velocity.clamp(-maxSpeed, maxSpeed),

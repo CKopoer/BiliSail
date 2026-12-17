@@ -19,7 +19,7 @@ import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/playback_page_commands.dart';
 import 'package:bilisail/shared/ui/smooth_scroll_behavior.dart';
 import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, PointerScrollEvent;
+    show PointerDeviceKind, PointerScrollEvent, PointerScrollInertiaCancelEvent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -177,6 +177,12 @@ Future<void> _pumpTouchLanding(WidgetTester tester) async {
   }
   await tester.pump(const Duration(milliseconds: 12));
   await tester.pump();
+}
+
+Future<TestGesture> _startTrackpadPan(WidgetTester tester) async {
+  final gesture = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+  await gesture.panZoomStart(tester.getCenter(find.byType(PageView)));
+  return gesture;
 }
 
 void main() {
@@ -539,38 +545,115 @@ void main() {
     },
   );
 
-  testWidgets('macOS trackpad pan keeps the PageView landing threshold', (
+  testWidgets(
+    'trackpad pages at 24 px before release and only once per pan',
+    (tester) async {
+      final controller = await _pumpFeaturedPager(tester);
+      for (final target in [1, 0]) {
+        final direction = target == 1 ? -1.0 : 1.0;
+        final gesture = await _startTrackpadPan(tester);
+        await gesture.moveBy(Offset(0, 23 * direction));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(controller.page, 1 - target);
+
+        await gesture.moveBy(Offset(0, direction));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(controller.page, inExclusiveRange(0, 1));
+        expect(find.byKey(ValueKey('playing-${1 - target}')), findsOneWidget);
+        await gesture.moveBy(Offset(0, -120 * direction));
+        await tester.pump(const Duration(milliseconds: 140));
+        expect(controller.page, target);
+        await tester.pumpAndSettle(const Duration(milliseconds: 16));
+        expect(find.byKey(ValueKey('playing-$target')), findsOneWidget);
+
+        // Further motion in this gesture must not page again after landing.
+        await gesture.moveBy(Offset(0, 1200 * direction));
+        await gesture.panZoomEnd();
+        await tester.pumpAndSettle();
+        expect(controller.page, target);
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets('a second trackpad pan cannot interrupt a page in flight', (
+    tester,
+  ) async {
+    final controller = await _pumpFeaturedPager(tester);
+    final forward = await _startTrackpadPan(tester);
+    await forward.moveBy(const Offset(0, -120));
+    await forward.panZoomEnd();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(controller.page, inExclusiveRange(0, .5));
+
+    // Touching a trackpad again during momentum cancels native inertia.
+    await tester.sendEventToBinding(
+      PointerScrollInertiaCancelEvent(
+        kind: PointerDeviceKind.trackpad,
+        position: tester.getCenter(find.byType(PageView)),
+      ),
+    );
+    final reverse = await _startTrackpadPan(tester);
+    await reverse.moveBy(const Offset(0, 120));
+    await reverse.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(controller.page, 1);
+    expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('short, horizontal, pinch and rotation gestures do not page', (
     tester,
   ) async {
     final controller = await _pumpFeaturedPager(tester);
     final origin = tester.getCenter(find.byType(PageView));
-    Future<void> pan(double distance) async {
-      final gesture = await tester.createGesture(
-        kind: PointerDeviceKind.trackpad,
+    for (final (pan, scale, rotation) in [
+      (const Offset(0, -23), 1.0, 0.0),
+      (const Offset(100, -50), 1.0, 0.0),
+      (const Offset(0, -50), 1.2, 0.0),
+      (const Offset(0, -50), 1.0, .3),
+    ]) {
+      final gesture = await _startTrackpadPan(tester);
+      await gesture.panZoomUpdate(
+        origin,
+        pan: pan,
+        scale: scale,
+        rotation: rotation,
       );
-      await gesture.panZoomStart(origin);
-      const interval = Duration(milliseconds: 50);
-      for (var sample = 1; sample <= 4; sample++) {
-        await tester.pump(interval);
-        await gesture.panZoomUpdate(
-          origin,
-          pan: Offset(0, -distance * sample / 4),
-          timeStamp: interval * sample,
-        );
-      }
-      expect(controller.position.pixels, greaterThan(0));
-      await tester.pump(interval);
-      await gesture.panZoomEnd(timeStamp: interval * 5);
+      if (pan.dy.abs() >= 24) await gesture.moveBy(const Offset(0, -150));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(controller.page, 0);
+      await gesture.panZoomEnd();
       await tester.pumpAndSettle();
+      expect(controller.page, 0);
     }
+    final next = await _startTrackpadPan(tester);
+    await next.moveBy(const Offset(0, -120));
+    await next.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(controller.page, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    await pan(120);
-    expect(controller.position.pixels, 0);
-    expect(find.byKey(const ValueKey('playing-0')), findsOneWidget);
-    await pan(560);
-    expect(controller.position.pixels, 800);
+  testWidgets('Reduce Motion lands a short trackpad pan immediately', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(reduceMotion: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final controller = await _pumpFeaturedPager(tester);
+    final gesture = await _startTrackpadPan(tester);
+    await gesture.moveBy(const Offset(0, -120));
+    await tester.pump();
+    expect(controller.page, 1);
+    await tester.pump();
     expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
-  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
+    await gesture.panZoomEnd();
+  });
 
   testWidgets('Reduce Motion lands a touch swipe without a timed animation', (
     tester,
