@@ -117,6 +117,11 @@ class MainActivity : AudioServiceActivity() {
         mobileWindow?.reapplyFullScreen()
     }
 
+    override fun onMultiWindowModeChanged(active: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(active, newConfig)
+        mobileWindow?.reportMultiWindowMode(active)
+    }
+
     override fun onPictureInPictureModeChanged(active: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(active, newConfig)
         pictureInPicture?.changed(active)

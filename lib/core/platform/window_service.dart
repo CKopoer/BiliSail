@@ -484,6 +484,7 @@ class WindowService {
   }
 
   final _fullScreen = ValueNotifier(false);
+  ValueNotifier<bool>? _multiWindowMode;
   bool? _browsePortrait;
   AppOrientationPreference _orientationPreference =
       AppOrientationPreference.automatic;
@@ -492,6 +493,8 @@ class WindowService {
   FullScreenOrientation? _appliedMobileOrientation;
   Future<void> _orientationCommands = Future<void>.value();
   ValueListenable<bool> get fullScreenListenable => _fullScreen;
+  ValueListenable<bool> get multiWindowMode =>
+      _multiWindowMode ?? const AlwaysStoppedAnimation(false);
   Size? _desktopWindowSize;
   Size? _desktopDisplaySize;
   (Size, Size, AppOrientationPreference)? _lastDesktopResize;
@@ -648,7 +651,18 @@ class WindowService {
     // particular, window_manager's macOS initialization would look up a
     // nonexistent implicit view and replace the SDK's NSWindow delegate.
     if (viewId != null) return;
-    if (!hasDesktopWindow) return;
+    if (!hasDesktopWindow) {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final mode = _multiWindowMode ??= ValueNotifier(false);
+        _mobileWindowChannel.setMethodCallHandler((call) async {
+          if (call.method == 'multiWindowModeChanged' &&
+              call.arguments is bool) {
+            mode.value = call.arguments as bool;
+          }
+        });
+      }
+      return;
+    }
     await windowManager.ensureInitialized();
     if (Platform.isWindows && !_handlesMainWindowClose) {
       // The runner intercepts only its engine-owning implicit main HWND. Global
@@ -677,6 +691,11 @@ class WindowService {
   }
 
   Future<void> dispose() async {
+    if (_multiWindowMode case final mode?) {
+      _mobileWindowChannel.setMethodCallHandler(null);
+      mode.dispose();
+      _multiWindowMode = null;
+    }
     if (_handlesMainWindowClose) {
       _applicationExitChannel.setMethodCallHandler(null);
       _handlesMainWindowClose = false;

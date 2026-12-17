@@ -7287,6 +7287,93 @@ void main() {
     );
   }
 
+  for (final mode in [DanmakuMode.top, DanmakuMode.scroll]) {
+    testWidgets(
+      'Android multi-window preserves first-row ${mode.name} danmaku',
+      (tester) async {
+        const landscape = Size(932, 430);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = landscape;
+        tester.view.display.size = landscape;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.resetSize);
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        addTearDown(session.close);
+        final window = _FakeWindowService(desktop: false);
+        await window.initialize();
+        addTearDown(window.dispose);
+        final boundary = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: boundary,
+            child: _app(
+              session,
+              window,
+              const AppSettings.defaults(),
+              onBack: () {},
+              onHome: () {},
+              showNavigationInPlayer: true,
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        await _showControls(tester);
+        await session.pause();
+        await tester.tap(findMaterialTooltip('全屏（F）'));
+        await _pumpFrames(tester);
+        await tester.tapAt(_surfacePoint(tester));
+        await _pumpSurfaceTap(tester);
+        await tester.pumpAndSettle();
+        session.danmaku.replaceEvents([
+          DanmakuEvent(id: 'first', at: Duration.zero, text: 'Top', mode: mode),
+        ]);
+        // Freeze a scrolling comment halfway across the screen.
+        session.danmaku.seekConfirmed(
+          mode == DanmakuMode.scroll
+              ? const Duration(seconds: 4)
+              : Duration.zero,
+        );
+        await _pumpFrames(tester);
+        final surface = tester.state(find.byType(VideoSurface));
+        final opens = engine.opens;
+        const inset = FakeViewPadding(top: 20);
+        tester.view.padding = tester.view.viewPadding = inset;
+        await _pumpFrames(tester);
+        // A transient system bar on a normal fullscreen video stays black.
+        expect(await _litTopPixels(tester, boundary), 0);
+
+        tester.view.physicalSize = const Size(640, 400);
+        tester.view.padding = tester.view.viewPadding = const FakeViewPadding();
+        await _sendMultiWindowMode(tester, true);
+        final visible = await _litTopPixels(tester, boundary);
+        expect(visible, greaterThan(0));
+        tester.view.padding = tester.view.viewPadding = inset;
+        await _pumpFrames(tester);
+        expect(await _litTopPixels(tester, boundary), visible);
+        expect(session.danmaku.frame().single.y, 0);
+        final style = tester.binding.renderViews.single.debugLayer!
+            .find<SystemUiOverlayStyle>(const Offset(320, 0));
+        expect(style?.statusBarIconBrightness, Brightness.light);
+        expect(style?.statusBarBrightness, Brightness.dark);
+
+        // Mode can change independently of window metrics.
+        await _sendMultiWindowMode(tester, false);
+        expect(await _litTopPixels(tester, boundary), 0);
+        await _sendMultiWindowMode(tester, true);
+        expect(await _litTopPixels(tester, boundary), visible);
+        await _showControls(tester);
+        final back = find.byKey(const ValueKey('player-back'));
+        expect(tester.getTopLeft(back).dy, greaterThanOrEqualTo(inset.top));
+        expect(tester.state(find.byType(VideoSurface)), same(surface));
+        expect(engine.opens, opens);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
   testWidgets('iOS landscape fullscreen keeps top danmaku above the inset', (
     tester,
   ) async {
@@ -7333,33 +7420,7 @@ void main() {
     session.danmaku.seekConfirmed(Duration.zero);
     await _pumpFrames(tester);
 
-    Future<int> topDanmakuPixels() async {
-      final render =
-          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      return (await tester.runAsync(() async {
-        final image = await render.toImage();
-        try {
-          final pixels = (await image.toByteData(
-            format: ImageByteFormat.rawRgba,
-          ))!;
-          var lit = 0;
-          for (var y = 0; y < 20; y++) {
-            for (
-              var x = image.width ~/ 2 - 100;
-              x < image.width ~/ 2 + 100;
-              x++
-            ) {
-              if (pixels.getUint8((y * image.width + x) * 4) > 0) lit++;
-            }
-          }
-          return lit;
-        } finally {
-          image.dispose();
-        }
-      }))!;
-    }
-
-    final visiblePixels = await topDanmakuPixels();
+    final visiblePixels = await _litTopPixels(tester, boundary);
     expect(visiblePixels, greaterThan(0));
     const reportedInsets = FakeViewPadding(
       top: 20,
@@ -7369,7 +7430,7 @@ void main() {
     );
     tester.view.padding = tester.view.viewPadding = reportedInsets;
     await _pumpFrames(tester);
-    expect(await topDanmakuPixels(), visiblePixels);
+    expect(await _litTopPixels(tester, boundary), visiblePixels);
     expect(
       tester.binding.renderViews.single.debugLayer!
           .find<SystemUiOverlayStyle>(const Offset(466, 0))
@@ -7386,7 +7447,7 @@ void main() {
     await _pumpFrames(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  for (final action in ['button', 'back', 'escape', 'swipe']) {
+  for (final action in ['button', 'back', 'escape', 'swipe', 'multi-window']) {
     for (final dark in [false, true]) {
       testWidgets(
         'mobile fullscreen exit waits for portrait insets action=$action dark=$dark',
@@ -7406,6 +7467,10 @@ void main() {
             keepPortrait: true,
             exitGate: exitGate,
           )..gate.complete();
+          if (action == 'multi-window') {
+            await window.initialize();
+            addTearDown(window.dispose);
+          }
           addTearDown(() async {
             if (!exitGate.isCompleted) exitGate.complete();
             await session.close();
@@ -7458,6 +7523,13 @@ void main() {
           switch (action) {
             case 'button':
               await tester.tap(findMaterialTooltip('退出全屏（Esc）'));
+            case 'multi-window':
+              tester.view.physicalSize = const Size(640, 400);
+              tester.view.padding = tester.view.viewPadding =
+                  const FakeViewPadding(top: 24);
+              await _sendMultiWindowMode(tester, true);
+              expect(await _litTopPixels(tester, boundary), greaterThan(0));
+              await tester.binding.handlePopRoute();
             case 'back':
               await tester.binding.handlePopRoute();
             case 'escape':
@@ -7475,6 +7547,14 @@ void main() {
           expect(window.fullScreen, isTrue);
           expect(find.byType(Dialog), findsOneWidget);
           await expectBlackFrame();
+          if (action == 'multi-window') {
+            // Dismissing the floating window removes its caption before
+            // portrait status-bar insets arrive. The exit cover must persist.
+            tester.view.padding = tester.view.viewPadding =
+                const FakeViewPadding();
+            await _sendMultiWindowMode(tester, false);
+            await expectBlackFrame();
+          }
           // A second Back cannot remove the cover or enqueue another restore.
           await tester.binding.handlePopRoute();
           await _pumpFrames(tester);
@@ -7512,7 +7592,7 @@ void main() {
         },
         variant: TargetPlatformVariant({
           TargetPlatform.android,
-          TargetPlatform.iOS,
+          if (action != 'multi-window') TargetPlatform.iOS,
         }),
       );
     }
@@ -13293,6 +13373,38 @@ Future<void> _pinTouchRate(WidgetTester tester) async {
   await gesture.moveBy(const Offset(0, -60));
   await gesture.up();
   await _pumpFrames(tester);
+}
+
+Future<void> _sendMultiWindowMode(WidgetTester tester, bool active) async {
+  const channel = MethodChannel('bilisail/mobile_window');
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    channel.name,
+    channel.codec.encodeMethodCall(
+      MethodCall('multiWindowModeChanged', active),
+    ),
+    null,
+  );
+  await _pumpFrames(tester);
+}
+
+Future<int> _litTopPixels(WidgetTester tester, GlobalKey boundary) async {
+  final render =
+      boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  return (await tester.runAsync(() async {
+    final image = await render.toImage();
+    try {
+      final pixels = (await image.toByteData(format: ImageByteFormat.rawRgba))!;
+      var lit = 0;
+      for (var y = 0; y < 20; y++) {
+        for (var x = image.width ~/ 2 - 100; x < image.width ~/ 2 + 100; x++) {
+          if (pixels.getUint8((y * image.width + x) * 4) > 0) lit++;
+        }
+      }
+      return lit;
+    } finally {
+      image.dispose();
+    }
+  }))!;
 }
 
 Future<void> _pumpFrames(WidgetTester tester) async {

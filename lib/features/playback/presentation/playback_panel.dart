@@ -1171,9 +1171,13 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
               ],
             ),
             child: ListenableBuilder(
-              listenable: _session,
+              listenable: Listenable.merge([
+                _session,
+                widget.window.multiWindowMode,
+              ]),
               builder: (_, child) => MobilePlaybackStatusBar(
                 enabled: true,
+                androidMultiWindow: widget.window.multiWindowMode.value,
                 fullScreenVideo:
                     !_session.audioOnly && !_session.isCastingRemotely,
                 builder: (_) => child!,

@@ -44,3 +44,9 @@
 - 截图中播放器顶部的黑色区域盖住了视频和第一行弹幕。全屏路由复用了普通播放页的状态栏背景，iOS 横屏仍报告顶部安全区时，背景会按该高度覆盖已经铺满视口的内容。见 [#142](https://github.com/CKopoer/BiliSail/issues/142)。
 - iOS 横屏全屏播放视频时只提供系统状态栏样式，视频和弹幕正常绘制至视口顶边。播放器控件仍读取原始安全区。见[状态栏适配](../../lib/core/presentation/mobile_playback_status_bar.dart)。
 - 使用 iPhone 14 Pro Max 的横屏逻辑尺寸，在顶部安全区出现前后对比首行固定弹幕的实际绘制像素，并检查系统状态栏样式。iOS 真机显示仍待验证。见[播放面板回归](../../test/features/playback/playback_panel_test.dart)。
+
+## 2026-12-17 Android 系统小窗顶部弹幕
+
+- [#240](https://github.com/CKopoer/BiliSail/issues/240) 反馈在 HyperOS 中把全屏视频切到系统小窗后，顶部弹幕被遮挡。此时应用仍显示全屏播放路由。窗口上报顶部安全区时，状态栏黑色背景会覆盖已绘制的视频和首行弹幕。
+- [Android 窗口适配](../../android/app/src/main/kotlin/dev/bilisail/bilisail/MobileWindowHandler.kt)通过现有窗口通道报告 Activity 的多窗口状态。[全屏播放器](../../lib/features/playback/presentation/playback_panel.dart)仅在 Android 多窗口内播放本地画面时取消状态栏黑底，保留图标样式、控件安全区和退出全屏的独立黑色遮罩。普通全屏临时唤起系统栏时仍绘制黑底。应用内的画中画入口、听视频和远程投屏逻辑不变。
+- [组件回归](../../test/features/playback/playback_panel_test.dart)模拟多窗口通知和顶部安全区分别变化，对比滚动与顶部固定弹幕的首行像素，检查返回按钮避让、视频画面复用、恢复普通全屏，以及浅色和深色主题下从小窗退出全屏的过渡帧。HyperOS 真机的多窗口回调和系统合成效果仍待验证。

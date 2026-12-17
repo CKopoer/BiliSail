@@ -11,12 +11,14 @@ class MobilePlaybackStatusBar extends StatefulWidget {
     required this.enabled,
     required this.builder,
     this.fullScreenVideo = false,
+    this.androidMultiWindow = false,
     this.compactDisplayOnly = true,
   });
 
   final bool enabled;
   final WidgetBuilder builder;
   final bool fullScreenVideo;
+  final bool androidMultiWindow;
   final bool compactDisplayOnly;
 
   @override
@@ -71,13 +73,17 @@ class _MobilePlaybackStatusBarState extends State<MobilePlaybackStatusBar>
     final usePlaybackStyle =
         widget.enabled && (!widget.compactDisplayOnly || _compactDisplay);
     if (!WindowSizePolicy.isMobile(platform)) return child;
-    // iOS can report a top inset in landscape fullscreen. Keep the status
-    // style while letting the video and danmaku paint to the top edge.
-    final paintBackground =
-        usePlaybackStyle &&
-        (!widget.fullScreenVideo ||
-            platform != TargetPlatform.iOS ||
-            MediaQuery.orientationOf(context) != Orientation.landscape);
+    // A floating Android window can retain a caption inset even in immersive
+    // mode. Keep the style and control insets without covering the picture.
+    final edgeToEdgeVideo =
+        widget.fullScreenVideo &&
+        switch (platform) {
+          TargetPlatform.android => widget.androidMultiWindow,
+          TargetPlatform.iOS =>
+            MediaQuery.orientationOf(context) == Orientation.landscape,
+          _ => false,
+        };
+    final paintBackground = usePlaybackStyle && !edgeToEdgeVideo;
     // iOS keeps the last style when the top sample has no annotation.
     final style = usePlaybackStyle
         ? const SystemUiOverlayStyle(
