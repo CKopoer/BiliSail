@@ -36,6 +36,32 @@ ProtoWriter _avatar(int kind) {
 }
 
 void main() {
+  test(
+    'a read-all action belongs only to the page that advertised it',
+    () async {
+      final fixture = GrpcFixture(
+        (path, body) => path == _main
+            ? (ProtoWriter()..message(6, ProtoWriter()..integer(4, 1)))
+            : (ProtoWriter()..message(
+                4,
+                ProtoWriter()..integer(4, body.integer(3) == 8 ? 1 : 2),
+              )),
+      );
+      addTearDown(fixture.api.close);
+      final home = await MessageClient(fixture.api).sessions();
+      final center = MessageCenterClient(fixture.api);
+      final customer = await center.foldedSessions(ApiSessionFolder.customer);
+      final ai = await center.foldedSessions(ApiSessionFolder.ai);
+      expect((home as ApiSessionPage).canReadAll, isTrue);
+      expect((customer as ApiSessionPage).canReadAll, isTrue);
+      expect((ai as ApiSessionPage).canReadAll, isFalse);
+      expect(
+        await center.assistantSessions(fanGroups: false),
+        isNot(isA<ApiSessionPage>()),
+      );
+    },
+  );
+
   final protocol = isA<ApiFailure>().having(
     (e) => e.category,
     'category',
@@ -157,7 +183,6 @@ void main() {
     (ApiSessionFolder.customer, 8),
     (ApiSessionFolder.ai, 7),
     (ApiSessionFolder.dustbin, 4),
-    (ApiSessionFolder.huaHuo, 6),
   ]) {
     test(
       'SessionSecondary isolates $kind and preserves group identity',
@@ -214,6 +239,7 @@ void main() {
           ..message(
             5,
             _session(1, 844424930131957)
+              ..string(9, creator)
               ..message(3, ProtoWriter()..integer(1, 1)),
           )
           ..message(
@@ -238,6 +264,8 @@ void main() {
         fixture.api,
       ).assistantSessions(fanGroups: false);
       expect(assistants.items.first.unreadDot, isTrue);
+      expect(assistants.items.first.targetUrl, isNull);
+      expect(page.items.last.targetUrl, isNull);
       expect(assistants.items.last.targetUrl, Uri.parse(creator));
       expect(assistants.items.last.sessionType, isNull);
     },

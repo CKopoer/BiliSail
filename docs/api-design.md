@@ -109,7 +109,7 @@ App/TV token 按功能独立接入。App 推荐可使用游客身份，个性化
 | Web REST / JSON | 主通道 | 先完成 Cookie 登录、搜索、详情、播放链路 |
 | HTTP / Protobuf | 点播弹幕必需 | 元信息和分段解码，生成最小 schema |
 | WebSocket / 二进制包 | M3 直播必需，M0 提前验证 | 分离聊天室连接与媒体播放 |
-| gRPC | App 未读数、互动列表、入口气泡、私信与部分会话管理 | 固定服务和方法，按账号选择身份，见[接入记录](validation/grpc-messages-and-favorites.md) |
+| gRPC | 消息页四类通知未读数、私信与部分会话管理 | 固定服务和方法，按账号选择身份，见[接入记录](validation/grpc-messages-and-favorites.md) |
 | App/TV REST | App 推荐及其扫码授权已接入，独立 profile | 游客只读烟测与登录/反馈实测分别记录；其他 App 能力继续按需评估 |
 
 ## 3. 请求契约与流水线
@@ -187,7 +187,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | 应用内话题页 | Web `/x/topic/web/details/top`、`/x/polymer/web-dynamic/v1/feed/topic`、`/x/topic/web/details/fold` | PiliPlus 同一固定提交的话题页、HTTP 端点与模型 | 简介使用 `app.bilibili.com` 的单路径白名单，动态／折叠使用 `api.bilibili.com`；Cookie JSON 只读、服务端排序／游标、500 条上限及会话隔离，见[话题协议登记](validation/dynamic-topics-and-text-2026-11-09.md) |
 | 动态发布与话题操作 | Web `topic/pub/search`、`upload_bfs`、`create/dyn`、`topic/fav/sub/*`、`topic/report` | PiliPlus 同一固定提交的发布／话题页面及官方 H5 举报脚本 | 具体 host/path 白名单；文字／图片／话题草稿、显式单次写、结果不明锁定与账号隔离，见[协议和验证](validation/dynamic-publishing-and-topic-page-2026-11-10.md) |
 | 动态分享/评论/点赞（提前实现） | Web `/x/dynamic/feed/dyn/thumb`、`/x/dynamic/feed/create/dyn`，复用 `/x/v2/reply/*` | U DynamicAPI / 动态详情；K MomentAdapter / CommentTargetType；官网动态 Web 脚本 | 独立 DynamicRepository、共用 CommentsRepository；按 basic 评论身份隔离，JSON query CSRF 单次写，见 [动态交互登记](validation/dynamic-interactions.md) |
-| 账号摘要与消息（提前实现） | `/x/web-interface/nav/stat`、`/x/msgfeed/*`、App IM 或 Web VC、`/x/sys-msg/query_notify_list` | PiliPlus ImGrpc、MsgHttp，U HomePage、MessageApi | 头像加总普通私信、回复、提及、赞和系统通知。App 读取 `ImInterface/GetTotalUnread` 的普通私信明细与 `im/GetQuickLinkUnread`，Web 读取 `single_unread` 和 `/x/msgfeed/unread`。新版赞和回复使用 `ImGatewayApi/MsgFeedMsgList`，入口气泡使用 `ClearBubbleMsg`。新增粉丝通过 Web Cookie GET `/x/relation/followers/Unread/detail` 查看。首屏确认操作不重放，折叠列表分协议及页类型隔离游标。助手网页只使用受限的 Web Cookie。见[消息端点登记](validation/grpc-messages-and-favorites.md) |
+| 账号摘要与消息（提前实现） | `/x/web-interface/nav/stat`、`/x/msgfeed/*`、App IM 或 Web VC、`/x/sys-msg/query_notify_list` | PiliPlus ImGrpc、MsgHttp，U HomePage、MessageApi | 头像按 Web `single_unread` 六项加 `/x/msgfeed/unread` 四项计数。页内 App 读取 `ImInterface/GetTotalUnread` 的通知映射，纯 Cookie 读取 Web 通知分类。互动首屏、系统游标和 WBI GET `update_ack` 各自单次执行。新增粉丝进入官方 H5。手动标记 App 单聊时先通过 `SessionDetail` 获取确认序号。服务端提供一键已读时，经确认后按页发送 `ClearUnread`。见[消息端点登记](validation/grpc-messages-and-favorites.md) |
 | PGC M4 | GetPgcPageDetailAsync / GetPgcPlayDetailAsync | K PlayerClient、PgcClient | PgcRepository；season/episode、权益和区域结果 |
 
 每个实际接入的端点必须记录：host/method、参数、profile、鉴权/签名、脱敏响应 fixture、最后验证期期、失败码、降级策略。文件名中出现 Web 或 BiliApis 常量存在都不足以证明某种登录态能使用它。

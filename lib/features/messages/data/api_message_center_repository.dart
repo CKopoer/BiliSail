@@ -137,7 +137,6 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
       MessageAssistantKind.stranger ||
       MessageAssistantKind.customer ||
       MessageAssistantKind.ai ||
-      MessageAssistantKind.huaHuo ||
       MessageAssistantKind.dustbin => await client.foldedSessions(
         ApiSessionFolder.values.byName(kind.name),
         cursor: cursor,
@@ -170,6 +169,7 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
           ),
         ),
       ),
+      canReadAll: result is ApiSessionPage && result.canReadAll,
       hasMore: result.hasMore,
       cursor: result.nextCursor,
     );
@@ -233,6 +233,23 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
   }
 
   @override
+  Future<void> clearPageUnread(
+    MessageAssistantKind? folder, {
+    required RequestCancellation cancellation,
+  }) {
+    if (folder == MessageAssistantKind.up) {
+      throw ArgumentError('Not a session page');
+    }
+    return _run(
+      (context) => MessageManagementClient(client.api).clearPageUnread(
+        folder == null ? null : ApiSessionFolder.values.byName(folder.name),
+        context: context,
+      ),
+      cancellation,
+    );
+  }
+
+  @override
   Future<MarkPrivateReadResult> markAllPrivateRead(
     List<InboxEntry> entries, {
     required RequestCancellation cancellation,
@@ -253,16 +270,16 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
       targets.add((mid: mid.value, sequence: sequence));
     }
     return _run((context) async {
+      final messages = MessageClient(client.api);
       var acknowledged = 0;
       for (final target in targets) {
+        var submitting = false;
         try {
-          if (target.sequence case final sequence?) {
-            await MessageClient(client.api)
-                .markRead(target.mid, 1, sequence, context: context);
-          } else {
-            await MessageManagementClient(client.api)
-                .clearPrivateUnread(target.mid, context: context);
-          }
+          final sequence =
+              target.sequence ??
+              await messages.sessionAckSequence(target.mid, context: context);
+          submitting = true;
+          await messages.markRead(target.mid, 1, sequence, context: context);
           acknowledged++;
         } on ApiFailure catch (error) {
           if (error.category == ApiFailureCategory.cancelled) rethrow;
@@ -271,12 +288,12 @@ final class ApiMessageCenterRepository implements MessageCenterRepository {
             acknowledged: acknowledged,
             failed: 1,
             uncertain:
-                error.category == ApiFailureCategory.network ||
-                error.category == ApiFailureCategory.timeout ||
-                (target.sequence == null &&
-                    (error.category == ApiFailureCategory.protocol ||
-                        error.category == ApiFailureCategory.unavailable)) ||
-                (error.httpStatus ?? 0) >= 500,
+                submitting &&
+                (error.category == ApiFailureCategory.network ||
+                    error.category == ApiFailureCategory.timeout ||
+                    error.category == ApiFailureCategory.protocol ||
+                    error.category == ApiFailureCategory.unavailable ||
+                    (error.httpStatus ?? 0) >= 500),
           );
         }
       }

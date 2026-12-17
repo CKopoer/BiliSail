@@ -142,6 +142,10 @@ abstract interface class MessageCenterRepository {
     String text, {
     required RequestCancellation cancellation,
   });
+  Future<void> clearPageUnread(
+    MessageAssistantKind? folder, {
+    required RequestCancellation cancellation,
+  });
   Future<MarkPrivateReadResult> markAllPrivateRead(
     List<InboxEntry> entries, {
     required RequestCancellation cancellation,

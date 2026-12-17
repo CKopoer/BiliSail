@@ -165,7 +165,7 @@ void main() {
   }
 
   testWidgets(
-    'creator cards use the message WebView, return to the same chat and reconcile badges',
+    'creator cards open the WebView after the native ACK and never replay it',
     (tester) async {
       final target = Uri.parse(
         'https://member.bilibili.com/platform/home?from=im#/home',
@@ -212,8 +212,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, [target]);
       expect(external, isEmpty);
-      expect(messages.unreadReads, reads + 1);
-      expect(messages.marks, 0);
+      expect(messages.unreadReads, reads);
+      expect(messages.marks, 1);
       expect(router.routeInformationProvider.value.uri.path, '/messages');
       expect(find.text('查看创作数据'), findsOneWidget);
     },
@@ -1188,10 +1188,9 @@ void main() {
     final beforeMessageMarks = messages.marks;
     await tester.sendKeyEvent(LogicalKeyboardKey.f5);
     await tester.pumpAndSettle();
-    // The fake still reports unread messages, so reloading the thread also
-    // acknowledges it and reconciles the inbox once more.
+    // Explicit refresh reloads the displayed thread. Its ACK does not reload the inbox.
     expect(messages.marks, beforeMessageMarks + 1);
-    expect(messages.reads, messageReads + 2);
+    expect(messages.reads, messageReads + 1);
     expect(home.queries.length, beforeMessagesRefresh);
     expect(downloads.refreshes, downloadRefreshes);
     router.go('/downloads');
@@ -1205,7 +1204,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.f5);
     await tester.pumpAndSettle();
     expect(downloads.refreshes, downloadRefreshes + 1);
-    expect(messages.reads, messageReads + 2);
+    expect(messages.reads, messageReads + 1);
     await tester.tap(find.byKey(const ValueKey('workspace-nav-settings')));
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(SettingsScreen)), same(settingsState));

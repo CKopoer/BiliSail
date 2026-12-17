@@ -3,11 +3,6 @@ import '../grpc/proto.dart';
 import '../models.dart';
 import '../models/message_models.dart';
 
-const _service = '/bilibili.app.im.v1.im';
-final _knownQuickIds = ApiMessageShortcut.values
-    .map((type) => type.quickId)
-    .toSet();
-
 ApiUnreadBadge decodeUnread(ProtoMessage? badge) {
   switch (badge?.integer(1)) {
     case 1:
@@ -21,7 +16,7 @@ ApiUnreadBadge decodeUnread(ProtoMessage? badge) {
   }
 }
 
-/// Both transports fetch native conversations and notifications in parallel.
+/// The home badge combines two independent Web requests.
 /// Keep confirmed categories on transient failure. Never use a global count
 /// to fill in missing categories, or hide authentication and cancellation.
 Future<(T?, T?)> unreadParts<T extends Object>(
@@ -62,90 +57,30 @@ Future<(T?, T?)> unreadParts<T extends Object>(
   return (parts.first, parts.last);
 }
 
-/// SessionSingleUnreadRsp and Web single_unread expose separate counters.
-/// Only followed and unfollowed conversations have native read receipts.
-/// Exclude push, business, customer, dustbin, aggregate and unknown fields.
-ApiUnreadBadge privateUnread(Object? followed, Object? unfollowed) {
-  int count(Object? value) => value is int ? value.clamp(0, 0x7fffffff) : 0;
-  return ApiUnreadBadge(count: count(followed) + count(unfollowed));
-}
-
-Future<ApiUnreadSummary> grpcUnread(
+/// The message page reads just the msg_feed_unread map. Session rows carry
+/// their own badges. Neither the aggregate nor the chat field is a feed.
+Future<Map<String, Object?>> grpcFeedUnread(
   BiliApiClient api, {
   ApiRequestContext? context,
 }) async {
   const endpoint = 'message_unread';
-  final active = api.boundedReadContext(context);
-  final (detail, quick) = await unreadParts<ProtoMessage>(
-    api.requestGrpc(
-      '/bilibili.im.interface.v1.ImInterface/GetTotalUnread',
-      endpoint,
-      ProtoWriter()
-        ..integer(1, 2)
-        ..integer(2, 1),
-      context: active,
-    ),
-    api.requestGrpc(
-      '$_service/GetQuickLinkUnread',
-      'message_quick_unread',
-      ProtoWriter(),
-      context: active,
-    ),
+  final detail = await api.requestGrpc(
+    '/bilibili.im.interface.v1.ImInterface/GetTotalUnread',
+    endpoint,
+    ProtoWriter()
+      ..integer(1, 2)
+      ..integer(2, 1),
+    context: context,
   );
+  if (detail == null) {
+    throw const ApiFailure(ApiFailureCategory.authentication, endpoint);
+  }
   try {
-    final sessions = detail?.message(1);
-    final sections = <ApiInboxSection, ApiUnreadBadge>{
-      if (detail != null)
-        ApiInboxSection.private: privateUnread(
-          sessions?.integer(2),
-          sessions?.integer(1),
-        ),
+    return {
+      for (final item
+          in detail.message(2)?.messages(1) ?? const <ProtoMessage>[])
+        item.string(1): item.integer(2),
     };
-    if (quick == null) {
-      return ApiUnreadSummary(
-        Map.unmodifiable(sections),
-        pendingBreakdown: true,
-      );
-    }
-    final items = <int, ApiUnreadBadge>{};
-    for (final item in quick.messages(1)) {
-      final id = item.integer(1);
-      if (_knownQuickIds.contains(id)) {
-        items[id] = decodeUnread(item.message(2));
-      }
-    }
-    // Old and new IDs can coexist during a rollout. Each shortcut has
-    // only one badge. Never count both versions of a shortcut.
-    const none = ApiUnreadBadge();
-    final selected = <ApiMessageShortcut>{};
-    ApiUnreadBadge pick(ApiMessageShortcut type, [ApiMessageShortcut? legacy]) {
-      final key = items.containsKey(type.quickId) ? type : legacy;
-      if (key == null || !items.containsKey(key.quickId)) return none;
-      selected.add(key);
-      return items[key.quickId] ?? none;
-    }
-
-    sections.addAll({
-      ApiInboxSection.replies: pick(
-        ApiMessageShortcut.replies,
-        ApiMessageShortcut.legacyReplies,
-      ),
-      ApiInboxSection.mentions: pick(ApiMessageShortcut.mentions),
-      ApiInboxSection.likes: pick(
-        ApiMessageShortcut.likes,
-        ApiMessageShortcut.legacyLikes,
-      ),
-      ApiInboxSection.system: pick(ApiMessageShortcut.system),
-    });
-    final fans = pick(ApiMessageShortcut.fans),
-        huaHuo = pick(ApiMessageShortcut.huaHuo);
-    return ApiUnreadSummary(
-      Map.unmodifiable(sections),
-      pendingBreakdown: detail == null,
-      shortcuts: Set.unmodifiable(selected),
-      fans: fans,
-      huaHuo: huaHuo,
-    );
   } on FormatException {
     throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
   }

@@ -93,7 +93,7 @@ void main() {
     );
   });
   test(
-    'Web combines ordinary private counters and four feed categories without chat or business totals',
+    'home combines six private counters and four feed categories, excluding chat, dustbin and total',
     () async {
       transport.handler = (uri) {
         expect(uri.queryParameters['web_location'], '333.1365');
@@ -124,26 +124,31 @@ void main() {
       };
       final result = await client.unread();
       expect(transport.gets, 2);
-      expect(result.sections[ApiInboxSection.private]?.count, 3);
-      expect(result.total.count, 15);
+      expect(result.sections[ApiInboxSection.private]?.count, 135);
+      expect(result.total.count, 147);
       expect(result.total.dot, isFalse);
       expect(result.pendingBreakdown, isFalse);
     },
   );
 
   test(
-    'Web ignores a chat aggregate when ordinary private counters are missing',
+    'Web counts customer once and ignores aggregates, dustbin and invalid numbers',
     () async {
       transport.handler = (_) => {
         'chat': 12,
+        'follow_unread': -4,
+        'dustbin_push_msg': 12,
         'total': 44,
         'custom_unread': 5,
         'like': -4,
       };
       final result = await client.unread();
-      expect(result.total.count, 0);
+      expect(result.total.count, 5);
       expect(result.total.dot, isFalse);
-      expect(result.shortcuts, isEmpty);
+      final feed = await client.inboxUnread();
+      expect(feed.sections.containsKey(ApiInboxSection.private), isFalse);
+      expect(feed.total.count, 0);
+      expect(transport.gets, 3);
     },
   );
 
@@ -314,11 +319,7 @@ void main() {
       expect(transport.uri?.path, '/x/sys-msg/update_cursor');
       expect(transport.uri?.queryParameters, {
         'cursor': '1705288500000000001',
-        'has_up': '0',
-        'build': '0',
-        'mobi_app': 'web',
         'csrf': 'csrf-fixture',
-        'csrf_token': 'csrf-fixture',
       });
       expect(transport.headers['Referer'], 'https://message.bilibili.com/');
       expect(transport.headers['Cookie'], contains('SESSDATA=fixture'));
@@ -576,8 +577,43 @@ void main() {
   });
   test('ack preserves sequence and is sent once', () async {
     await client.markRead('123', 1, '9007199254740993123');
-    expect(transport.fields['ack_seqno'], '9007199254740993123');
-    expect(transport.posts, 1);
+    expect(transport.uri?.path, '/session_svr/v1/session_svr/update_ack');
+    final fields = transport.uri!.queryParameters;
+    expect(fields['ack_seqno'], '9007199254740993123');
+    expect(fields['talker_id'], '123');
+    expect(fields['session_type'], '1');
+    expect(fields['csrf'], 'csrf-fixture');
+    expect(fields['csrf_token'], fields['csrf']);
+    expect(fields['w_rid'], isNotEmpty);
+    expect(transport.gets, 2); // WBI key and one signed acknowledgement.
+    expect(transport.posts, 0);
+  });
+  test('a lost signed ACK is never replayed', () async {
+    transport.getResult = response(null, status: 503);
+    await expectLater(
+      client.markRead('123', 1, '77'),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(transport.gets, 2);
+    expect(transport.posts, 0);
+  });
+  test('switching accounts while acquiring WBI keys cancels the ACK', () async {
+    final session = _Session();
+    final api = BiliApiClient(
+      transport: transport,
+      cookieJar: cookies(),
+      sessionProvider: session,
+    );
+    addTearDown(api.close);
+    final keys = Completer<ApiHttpResponse>();
+    transport.pendingWbiKeys = keys.future;
+    final result = MessageClient(api).markRead('123', 1, '77');
+    await Future<void>.delayed(Duration.zero);
+    session.sessionEpoch++;
+    keys.complete(response(wbiKeyData()));
+    await expectLater(result, throwsA(isA<ApiFailure>()));
+    expect(transport.gets, 1);
+    expect(transport.posts, 0);
   });
   test('overview handles full level and unavailable next experience', () async {
     transport.provideWbiKeys = false;

@@ -643,13 +643,12 @@ class AppDependencies {
           (ref) => ref.watch(externalLinkOpenerProvider),
         ),
         accountMessageIndicatorProvider.overrideWith((ref) {
-          final unread = ref.watch(unreadMessagesProvider);
-          final snapshot = unread.visible;
+          final count = ref.watch(homeMessageCountProvider);
           return AccountMessageIndicator(
-            count: snapshot?.total ?? 0,
-            dot: snapshot?.totalDot ?? false,
-            failed: unread.hasError,
-            refresh: () => ref.invalidate(unreadMessagesProvider),
+            count: count.isLoading || count.hasError ? 0 : count.value ?? 0,
+            failed: count.hasError,
+            refresh: () =>
+                ref.read(homeMessageCountProvider.notifier).check(retry: true),
           );
         }),
         accountOverviewRepositoryProvider.overrideWithValue(

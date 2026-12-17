@@ -4,7 +4,7 @@
 
 日期：2026-10-06。环境：Windows x64，Flutter 3.47.6 / Dart 3.13.5。按用户要求参考相邻 UWP 客户端和 C# API 内核提前接入，不代表完整阶段或三端验收。
 
-2026-11-14：下文“不需要 WBI”、私信每页 30 条及刷新取消旧读取为当时实现。当前会话列表／聊天记录改为 WBI 签名、聊天每页 20 条，用户刷新在已有读取结束前不重复发起；请求上下文、风控分析与本轮验证见[私信风控修复](message-risk-control-2026-11-14.md)。
+2026-11-14 起，Web 会话列表和聊天记录使用 WBI 签名，聊天每页 20 条。用户刷新在已有读取结束前不重复发起。请求上下文和风控分析见[私信风控修复](message-risk-control-2026-11-14.md)。
 
 ## 交互与范围
 
@@ -14,14 +14,14 @@
 | --- | --- |
 | 个人中心 | 打开自己的独立用户标签 |
 | 关注、粉丝、动态统计 | 打开自己的用户页并选中对应列表 |
-| 我的消息 | 打开可复用的消息标签，头像和菜单仅显示普通私信、回复、提及、赞与系统通知的合计 |
+| 我的消息 | 打开可复用的消息标签，头像和菜单按 PiliPlus 默认规则加总私信、回复、提及、赞与系统通知。进入消息页清除本地首页提示 |
 | 历史记录、稍后再看、我的收藏 | 跳转“我的”页对应内容标签，复用已保留的列表与筛选状态 |
 | 直播中心 | 跳转现有直播“我的关注”；未扩展 UWP 的装扮/签到能力 |
 | 退出登录 | 复用现有凭据清理与账号任务取消 |
 
-消息页包含私信、回复我的、@我的、收到的赞和系统通知。消息页属于独立页面，不显示顶部推荐、热门等首页频道；内部五类消息采用与搜索、设置分类一致的文字按钮、主题色和选中下划线，保留未读数量，支持横向拖动和桌面鼠标滚轮。宽窗口使用会话/正文双栏，窄窗口在列表与会话间切换；作者可打开用户页，支持的视频、番剧、直播、用户主页和动态链接在应用内打开，其他允许的 B 站链接交由系统浏览器。
+消息页包含私信、回复我的、@我的、收到的赞和系统通知。消息页属于独立页面，不显示顶部推荐、热门等首页频道；内部五类消息采用与搜索、设置分类一致的文字按钮、主题色和选中下划线，保留未读数量，支持横向拖动和桌面鼠标滚轮。宽窗口使用会话/正文双栏，窄窗口在列表与会话间切换；作者可打开用户页，支持的视频、番剧、直播、用户主页和动态链接在应用内打开，创作助手等受支持的 B 站网页使用应用内 WebView。
 
-私信支持会话列表分页、加载更早消息、文本发送和独立的“标为已读”按钮。打开未读会话并成功显示正文后自动提交已读回执，具体条件见下方 2026-10-25 补充记录。发送限 1–1000 个 Unicode 字符，失败保留草稿；网络/超时导致结果不明时提示刷新核对，不自动重发。系统/群组会话关闭文本发送。图片消息可阅读；撤回内容不解析或展示，暂不支持的富消息显示类型提示。系统通知实测没有可用翻页游标，当前仅显示最近 20 条，并提供官方消息页入口。
+私信支持会话列表分页、加载更早消息、文本发送和独立的“标为已读”按钮。打开私聊并成功显示正文后按实际序号确认，具体条件见[查看消息和确认已读](grpc-messages-and-favorites.md#查看消息和确认已读)。发送限 1–1000 个 Unicode 字符，失败保留草稿；网络/超时导致结果不明时提示刷新核对，不自动重发。系统/群组会话关闭文本发送。图片消息可阅读；撤回内容不解析或展示，暂不支持的富消息显示类型提示。系统通知每页 20 条，按游标加载历史通知。
 
 ## 动态通知跳转（2026-11-18）
 
@@ -33,22 +33,22 @@
 
 ## 端点登记
 
-均使用 Web Cookie profile；以下读取不需要 WBI。所有 JSON 经协议包映射为不可变领域模型，页面不解析响应。
+下表列出 Web Cookie 登录路径。会话列表、私信正文与单聊回执使用 WBI。App 身份下的请求和完整参数见[消息端点登记](grpc-messages-and-favorites.md)。
 
 | host | method / path | 参数、响应与分页 |
 | --- | --- | --- |
 | `api.bilibili.com` | GET `/x/web-interface/nav`、`/x/web-interface/nav/stat` | 校验 `isLogin` 和当前 MID；读取 `level_info`、`vip_label`、`money`、`wallet.bcoin_balance` 与三类统计 |
 | `api.bilibili.com` | GET `/x/msgfeed/unread` | 仅读取 `reply/at/like/sys_msg`，忽略 `chat` 和全局总数 |
-| `api.vc.bilibili.com` | GET `/session_svr/v1/session_svr/single_unread` | 仅累加 `follow_unread` 和 `unfollow_unread`，详见[头像计数规则](grpc-messages-and-favorites.md#头像消息页和折叠入口) |
+| `api.vc.bilibili.com` | GET `/session_svr/v1/session_svr/single_unread` | 累加普通私信、业务消息、未关注推送和客服的六项明细，详见[头像计数规则](grpc-messages-and-favorites.md#头像消息页和折叠入口) |
 | `api.vc.bilibili.com` | GET `/session_svr/v1/session_svr/get_sessions` | `session_type=1`、折叠和排序参数；`session_list/has_more`，`end_ts` 为十进制微秒游标 |
 | `api.bilibili.com` | GET `/x/polymer/pc-electron/v1/user/cards` | `uids` 为逗号分隔十进制 ID；读取按 MID 键控的资料对象，兼容列表形态 |
-| `api.vc.bilibili.com` | GET `/svr_sync/v1/svr_sync/fetch_session_msgs` | `talker_id/session_type/size=30`；`messages/has_more`，`end_seqno` 为十进制序号 |
+| `api.vc.bilibili.com` | GET `/svr_sync/v1/svr_sync/fetch_session_msgs` | `talker_id/session_type/size=20`；`messages/has_more`，`end_seqno` 为十进制序号 |
 | `api.bilibili.com` | GET `/x/msgfeed/reply`、`/at`、`/like` | `id` 与 `reply_time/at_time/like_time`；`cursor.is_end`，点赞合并 `latest/total` 并去重 |
-| `message.bilibili.com` | GET `/x/sys-msg/query_user_notify` | `page_size=20/build=0/mobi_app=web`；`system_notify_list`，`time_at` 可为日期字符串；空 `data` 是有效空列表 |
+| `message.bilibili.com` | GET `/x/sys-msg/query_notify_list`、`/x/sys-msg/update_cursor` | 按 `cursor` 翻页，首屏可见时使用最新有效游标和 CSRF 确认一次 |
 | `api.vc.bilibili.com` | POST `/web_im/v1/web_im/send_msg` | 单人文本私信；原始 JSON 文本交传输层编码一次，携带 `csrf` 和 `csrf_token`；仅显式发送触发 |
-| `api.vc.bilibili.com` | POST `/session_svr/v1/session_svr/update_ack` | `talker_id/session_type/ack_seqno`；确认已显示的最新序号，携带 CSRF；打开未读会话后自动触发，也保留显式按钮 |
+| `api.vc.bilibili.com` | GET `/session_svr/v1/session_svr/update_ack` | Web Cookie、WBI 和 CSRF，按 `talker_id/session_type/ack_seqno` 确认会话。自动已读使用已显示的最新序号，只发送一次 |
 
-VC 写入口只允许上述两个固定路径，Cookie 按目标 host/domain/path/secure/expiry 筛选，Origin/Referer 使用消息站点，保留系统 TLS 验证。GET 沿用共享协议层最多 3 次尝试、单次 12 秒超时及 Repository 总计 25 秒 deadline；消息 Feature 不叠加重试。POST 单次尝试，不自动重放。
+VC 写入口只允许上述两个固定路径，Cookie 按目标 host/domain/path/secure/expiry 筛选，Origin/Referer 使用消息站点，保留系统 TLS 验证。无写入副作用的 GET 沿用共享协议层最多 3 次尝试、单次 12 秒超时及 Repository 总计 25 秒 deadline；消息 Feature 不叠加重试。POST 单次尝试，不自动重放。
 
 ## 状态、容量与隐私
 
@@ -56,7 +56,7 @@ VC 写入口只允许上述两个固定路径，Cookie 按目标 host/domain/pat
 
 每个收件箱/线程最多 500 条，线程保留最新 500 条；游标不前进或空页停止加载。草稿最多保留 500 个会话。序号和游标一直使用十进制字符串/BigInt，不经过浮点数；线程使用序号去重，避免上游系统消息重复 `msg_key=0` 丢失内容。
 
-私信、草稿不写 SQLite 或普通文件。私信图片使用临时内存图像，在销毁时驱逐解码缓存，不进入公开图片磁盘缓存；图片请求不附带账号凭据。没有新增自动遥测、消息 WS、后台轮询或桌面推送。未读数在登录后的首次读取、头像菜单打开、消息手动刷新，以及有未读消息的列表读取／已读回执成功后更新；切换已读分类不更新计数，不能视作实时推送。系统通知自动已读行为见下方 2026-10-25 补充记录。
+私信、草稿不写 SQLite 或普通文件。私信图片使用临时内存图像，在销毁时驱逐解码缓存，不进入公开图片磁盘缓存；图片请求不附带账号凭据。没有新增自动遥测、消息 WS、后台轮询或桌面推送。首页和页内提醒分开维护，重新检查时间及支持的分类见[头像、消息页和折叠入口](grpc-messages-and-favorites.md#头像消息页和折叠入口)。
 
 ## 行为与本机验证
 
@@ -133,7 +133,7 @@ Windows 原生只读测试 [windows_messages_test.dart](../../integration_test/w
 
 ## 2026-10-25：收到的赞已读与头像同步
 
-以下描述纯 Web 会话。App 的新版赞、回复、入口气泡和新增粉丝详情见[查看消息和确认已读](grpc-messages-and-favorites.md#查看消息和确认已读)。
+以下为历史记录。当前首页和消息页分别维护提示，行为见[查看消息和确认已读](grpc-messages-and-favorites.md#查看消息和确认已读)。
 
 收到的赞列表加载成功后，将共享未读状态中的点赞数置为 0，其他分类数量保留；分类角标、左上头像与账号菜单立即使用同一份更新后的计数。成功返回空列表也视为已经查看，加载失败不清除未读。已读分类反复切换不重复查询未读数；初始计数迟到时仍能完成同步，账号／epoch 变化后的旧响应不能清除新账号计数。
 

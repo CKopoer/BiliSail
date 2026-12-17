@@ -15,6 +15,7 @@ final class BatchTransport
   final List<(String, Map<String, String>)> requests = [];
   final rpcTargets = <int>[];
   bool appLogin = false;
+  void Function()? onDetail;
   @override
   Future<ApiHttpResponse> postGrpc(
     Uri uri, {
@@ -23,14 +24,35 @@ final class BatchTransport
     required Duration timeout,
     ApiCancellation? cancellation,
   }) async {
-    expect(uri.path, '/bilibili.app.im.v1.im/ClearUnread');
-    // A single private session_id (2 -> 1 -> 1), no page-wide clear.
-    expect(bytes.sublist(5, bytes.length - 1), [18, 4, 10, 2, 8]);
-    rpcTargets.add(bytes.last);
-    return ApiHttpResponse(200, Uint8List(5), const {
-      'content-type': ['application/grpc'],
-      'grpc-status': ['0'],
-    });
+    expect(uri.path, '/bilibili.im.interface.v1.ImInterface/SessionDetail');
+    final id = bytes[6];
+    expect(bytes.sublist(5), [8, id, 16, 1]);
+    rpcTargets.add(id);
+    onDetail?.call();
+    // SessionInfo with an ack sequence (9) distinct from max_seqno (17).
+    return ApiHttpResponse(
+      200,
+      Uint8List.fromList([
+        0,
+        0,
+        0,
+        0,
+        9,
+        8,
+        id,
+        16,
+        1,
+        72,
+        id + 10,
+        136,
+        1,
+        77,
+      ]),
+      const {
+        'content-type': ['application/grpc'],
+        'grpc-status': ['0'],
+      },
+    );
   }
 
   List<int> statuses = [200, 503, 200];
@@ -41,7 +63,31 @@ final class BatchTransport
     required Map<String, String> headers,
     required Duration timeout,
     ApiCancellation? cancellation,
-  }) async => throw StateError('Batch must not fetch or sync sessions');
+  }) async {
+    if (uri.path == '/x/web-interface/nav') {
+      return ApiHttpResponse(
+        200,
+        Uint8List.fromList(
+          utf8.encode(
+            jsonEncode({
+              'code': 0,
+              'data': {
+                'wbi_img': {
+                  'img_url': 'https://i0.hdslb.com/bfs/wbi/${'a' * 32}.png',
+                  'sub_url': 'https://i0.hdslb.com/bfs/wbi/${'b' * 32}.png',
+                },
+              },
+            }),
+          ),
+        ),
+        const {},
+      );
+    }
+    expect(uri.path, '/session_svr/v1/session_svr/update_ack');
+    expect(uri.queryParameters['w_rid'], isNotEmpty);
+    return _record(uri, uri.queryParameters);
+  }
+
   @override
   Future<ApiHttpResponse> postForm(
     Uri uri, {
@@ -49,7 +95,8 @@ final class BatchTransport
     required Map<String, String> headers,
     required Duration timeout,
     ApiCancellation? cancellation,
-  }) async {
+  }) async => _record(uri, fields);
+  ApiHttpResponse _record(Uri uri, Map<String, String> fields) {
     requests.add((uri.path, Map.of(fields)));
     if (requests.length == 1) afterFirst?.call();
     final status = statuses[requests.length - 1];
@@ -106,20 +153,21 @@ void main() {
       accountScope: () => 'user:1',
     );
   });
-  test('App read clears each confirmed private identity once and never replays on Web', () async {
-    final private = [
-      for (final entry in entries)
-        InboxEntry(
-          id: entry.id,
-          title: entry.title,
-          text: '',
-          sessionType: 1,
-          userId: entry.userId,
-          unread: 1,
-          canClearSessionUnread: true,
-        ),
-    ];
+  final private = [
+    for (final entry in entries)
+      InboxEntry(
+        id: entry.id,
+        title: entry.title,
+        text: '',
+        sessionType: 1,
+        userId: entry.userId,
+        unread: 1,
+        canClearSessionUnread: true,
+      ),
+  ];
+  test('App manual read resolves each confirmed session once, then signs its exact ack sequence', () async {
     transport.appLogin = true;
+    transport.statuses = [200, 200];
     final result = await repository.markAllPrivateRead([
       private.first,
       private.last,
@@ -127,6 +175,8 @@ void main() {
     ], cancellation: RequestCancellation());
     expect(result.acknowledged, 2);
     expect(transport.rpcTargets, [2, 4]);
+    expect(transport.requests.map((r) => r.$2['ack_seqno']), ['12', '14']);
+    expect(transport.requests.map((r) => r.$2['talker_id']), ['2', '4']);
     transport.appLogin = false;
     final expired = await repository.markAllPrivateRead(
       private,
@@ -134,8 +184,30 @@ void main() {
     );
     expect(expired.failed, 1);
     expect(transport.rpcTargets, [2, 4]);
-    expect(transport.requests, isEmpty);
+    expect(transport.requests, hasLength(2));
   });
+  test(
+    'account change while reading SessionDetail prevents the acknowledgement',
+    () async {
+      transport.appLogin = true;
+      transport.onDetail = requests.advanceSession;
+      await expectLater(
+        repository.markAllPrivateRead(
+          private,
+          cancellation: RequestCancellation(),
+        ),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.kind,
+            'kind',
+            AppFailureKind.cancelled,
+          ),
+        ),
+      );
+      expect(transport.rpcTargets, [2]);
+      expect(transport.requests, isEmpty);
+    },
+  );
   test('clear removes only confirmed bounded targets and stops on uncertain failure', () async {
     final result = await repository.clearConversations(
       entries,

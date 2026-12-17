@@ -913,7 +913,6 @@ final class BiliApiClient {
   }) {
     if (!const {
       _messageSendPath,
-      '/session_svr/v1/session_svr/update_ack',
       '/session_svr/v1/session_svr/set_top',
       '/session_svr/v1/session_svr/remove_session',
       '/link_setting/v1/link_setting/set_msg_dnd',
@@ -977,6 +976,39 @@ final class BiliApiClient {
     return _map(_decodeJson(response, endpoint), endpoint);
   }
 
+  /// WBI key acquisition is read-only. The signed GET changes the read
+  /// cursor, so it must never go through the retrying WBI read pipeline.
+  Future<void> acknowledgeSession(
+    Map<String, String> fields, {
+    ApiRequestContext? context,
+  }) async {
+    const endpoint = 'message_mark_read';
+    final uri = Uri.https(
+      'api.vc.bilibili.com',
+      '/session_svr/v1/session_svr/update_ack',
+    );
+    final active = boundedReadContext(context);
+    final csrf = _mutationCredentials(uri, endpoint).csrf;
+    final query = await _signed({
+      ...fields,
+      'csrf': csrf,
+      'csrf_token': csrf,
+    }, active);
+    if (active.sessionEpoch != _sessionProvider?.sessionEpoch ||
+        csrf != _mutationCredentials(uri, endpoint).csrf) {
+      throw const ApiFailure(ApiFailureCategory.cancelled, endpoint);
+    }
+    final response = await _request(
+      uri.replace(queryParameters: query),
+      endpoint,
+      active,
+      maxAttempts: 1,
+      readOnly: false,
+      referer: 'https://message.bilibili.com/',
+    );
+    _decodeJson(response, endpoint);
+  }
+
   /// The message site's read acknowledgement uses a single authenticated GET.
   Future<void> acknowledgeSystemNotifications(
     String cursor, {
@@ -992,14 +1024,7 @@ final class BiliApiClient {
     // but never replay an uncertain acknowledgement.
     final response = await _request(
       uri.replace(
-        queryParameters: {
-          'cursor': cursor,
-          'has_up': '0',
-          'build': '0',
-          'mobi_app': 'web',
-          'csrf': credentials.csrf,
-          'csrf_token': credentials.csrf,
-        },
+        queryParameters: {'cursor': cursor, 'csrf': credentials.csrf},
       ),
       endpoint,
       context,

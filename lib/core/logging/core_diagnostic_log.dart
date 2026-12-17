@@ -133,10 +133,8 @@ final class CoreDiagnosticLog {
 
   void messageUnread({
     required int total,
-    required bool dot,
+    required bool home,
     required int private,
-    required int fans,
-    required int huaHuo,
     required bool pendingBreakdown,
     required int replies,
     required int mentions,
@@ -147,10 +145,8 @@ final class CoreDiagnosticLog {
       'time': DateTime.now().toUtc().toIso8601String(),
       'event': 'messageUnread',
       'total': total,
-      'dot': dot,
+      'home': home,
       'private': private,
-      'fans': fans,
-      'huaHuo': huaHuo,
       'pendingBreakdown': pendingBreakdown,
       'replies': replies,
       'mentions': mentions,

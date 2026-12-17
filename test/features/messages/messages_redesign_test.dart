@@ -60,52 +60,33 @@ void main() {
     );
   }
 
-  testWidgets(
-    'a partial unread response offers a retry without inventing a total or acknowledging messages',
-    (tester) async {
-      final repository = MessageRepositoryFake()
-        ..summary = InboxUnread(
-          const {},
-          dots: {InboxSection.replies},
-          pendingBreakdown: true,
-        )
-        ..counts = {InboxSection.private: 2};
-      await mount(tester, width: 390, repository: repository);
-      expect(find.byKey(const ValueKey('private-unread')), findsNothing);
-      repository.summary = null;
-      await tester.tap(find.text('部分未读分类加载失败，点击重试'));
-      await tester.pumpAndSettle();
-      expect(find.text('部分未读分类加载失败，点击重试'), findsNothing);
-      expect(find.byKey(const ValueKey('private-unread')), findsOneWidget);
-      expect(repository.unreadReads, 2);
-      expect(repository.marks, 0);
-    },
-  );
-
+  testWidgets('retrying failed feed counts only reads counts', (tester) async {
+    final repository = MessageRepositoryFake()
+      ..unreadFailure = Exception('offline');
+    await mount(tester, width: 390, repository: repository);
+    repository.unreadFailure = null;
+    await tester.tap(find.text('未读提醒加载失败，点击重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('未读提醒加载失败，点击重试'), findsNothing);
+    expect(repository.unreadReads, 2);
+    expect(repository.marks + repository.systemMarks, 0);
+  });
   for (final width in [320.0, 390.0]) {
     testWidgets(
-      'private header at $width shows private count and dot without treating dots as one',
+      'at $width only the conversation shows the private unread count',
       (tester) async {
         final repository = MessageRepositoryFake()
-          ..counts = {InboxSection.private: 7}
-          ..dots = {InboxSection.mentions};
-        final container = await mount(
-          tester,
-          width: width,
-          repository: repository,
-        );
-        final badge = find.byKey(const ValueKey('private-unread'));
+          ..counts = {InboxSection.private: 7};
+        await mount(tester, width: width, repository: repository);
+        expect(find.byKey(const ValueKey('private-unread')), findsNothing);
+        expect(find.text('7'), findsNothing);
         expect(
-          find.descendant(of: badge, matching: find.text('7')),
+          find.descendant(
+            of: find.byKey(const ValueKey('1:2')),
+            matching: find.text('3'),
+          ),
           findsOneWidget,
         );
-        expect(container.read(unreadMessagesProvider).value?.total, 7);
-        repository.counts = {};
-        repository.dots = {InboxSection.private};
-        container.invalidate(unreadMessagesProvider);
-        await tester.pumpAndSettle();
-        expect(tester.widget<Badge>(badge).label, isNull);
-        expect(container.read(unreadMessagesProvider).value?.totalDot, isTrue);
       },
     );
 

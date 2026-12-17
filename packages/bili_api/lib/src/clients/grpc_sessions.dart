@@ -110,6 +110,16 @@ Future<ApiPage<ApiInboxEntry>?> grpcAssistants(
   }
 }
 
+int sessionPageType(ApiSessionFolder? folder) => switch (folder) {
+  null => 1,
+  ApiSessionFolder.unfollowed => 2,
+  ApiSessionFolder.stranger => 3,
+  ApiSessionFolder.fanGroups => _groupPage,
+  ApiSessionFolder.customer => 8,
+  ApiSessionFolder.ai => 7,
+  ApiSessionFolder.dustbin => 4,
+};
+
 /// A decimal timestamp belongs to the Web list, even if an App credential
 /// becomes available between pages. App offsets are scoped to a single list.
 Future<ApiPage<ApiInboxEntry>?> grpcSessions(
@@ -122,16 +132,8 @@ Future<ApiPage<ApiInboxEntry>?> grpcSessions(
   if (cursor != null && RegExp(r'^[0-9]+$').hasMatch(cursor)) return null;
   final main = folder == null;
   final endpoint = main ? 'message_sessions' : 'message_center_assistants';
-  final pageType = switch (folder) {
-    null => 1,
-    ApiSessionFolder.unfollowed => 2,
-    ApiSessionFolder.stranger => 3,
-    ApiSessionFolder.fanGroups => _groupPage,
-    ApiSessionFolder.customer => 8,
-    ApiSessionFolder.ai => 7,
-    ApiSessionFolder.dustbin => 4,
-    ApiSessionFolder.huaHuo => 6,
-  };
+  final pageType = sessionPageType(folder);
+  var canReadAll = false;
   final active = api.boundedReadContext(context);
   // The home page may consist entirely of unsupported session kinds.
   // Only follow advancing, successful pages, under the original deadline.
@@ -149,6 +151,13 @@ Future<ApiPage<ApiInboxEntry>?> grpcSessions(
       if (reply == null) {
         if (cursor == null) return null;
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
+      }
+      if (cursor == null) {
+        // Only the first page advertises the available actions. UP helpers
+        // reuse SessionMain for discovery and must never inherit this scope.
+        canReadAll = [main ? 6 : 4, main ? 7 : 5].any(
+          (field) => reply.messages(field).any((item) => item.integer(4) == 1),
+        );
       }
       final assistants = main
           ? _assistantMenu(reply).keys.toSet()
@@ -170,8 +179,9 @@ Future<ApiPage<ApiInboxEntry>?> grpcSessions(
       final next = _cursor(reply.message(1), pageType);
       final more = next != null && seen.add(next);
       if (entries.isNotEmpty || !more || !main) {
-        return ApiPage(
+        return ApiSessionPage(
           List.unmodifiable(entries),
+          canReadAll: canReadAll,
           hasMore: more,
           nextCursor: more ? next : null,
         );
@@ -318,13 +328,8 @@ ApiInboxEntry? _session(
     userMid: talker?.toString(),
     sessionType: type,
     system: type != 1 || assistant,
-    targetUrl:
-        assistant ||
-            parent == ApiSessionFolder.ai ||
-            parent == ApiSessionFolder.huaHuo ||
-            parent == ApiSessionFolder.customer
-        ? web
-        : null,
+    // A real talker takes precedence over chat_url. Links inside its
+    // messages remain available once the native conversation is displayed.
     title:
         menu?.title ??
         (name.isNotEmpty
@@ -336,7 +341,6 @@ ApiInboxEntry? _session(
                 ApiSessionFolder.customer => '客服消息',
                 ApiSessionFolder.ai => 'AI 助手',
                 ApiSessionFolder.dustbin => '垃圾箱',
-                ApiSessionFolder.huaHuo => '花火消息',
                 null => type == 2 ? '粉丝团 $talker' : '用户 $talker',
               }),
     text: summary.isEmpty ? '暂无消息' : summary,

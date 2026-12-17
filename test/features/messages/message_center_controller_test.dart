@@ -118,6 +118,12 @@ class CenterFake implements MessageCenterRepository {
     required RequestCancellation cancellation,
   }) => _write(cancellation);
   @override
+  Future<void> clearPageUnread(
+    MessageAssistantKind? folder, {
+    required RequestCancellation cancellation,
+  }) async => throw UnsupportedError('unexpected page clear');
+
+  @override
   Future<MarkPrivateReadResult> markAllPrivateRead(
     List<InboxEntry> entries, {
     required RequestCancellation cancellation,

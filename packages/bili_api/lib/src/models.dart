@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'models/video_access.dart';
+import 'models/message_models.dart';
 import 'models/audio_loudness.dart';
 export 'models/audio_loudness.dart';
 export 'models/video_access.dart';
@@ -92,6 +93,16 @@ final class ApiPage<T> {
   final bool hasMore;
   final String? nextCursor;
   final int? totalCount;
+}
+
+final class ApiSessionPage extends ApiPage<ApiInboxEntry> {
+  const ApiSessionPage(
+    super.items, {
+    required super.hasMore,
+    super.nextCursor,
+    required this.canReadAll,
+  });
+  final bool canReadAll;
 }
 
 final class ApiVideoSummary {

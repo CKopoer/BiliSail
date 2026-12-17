@@ -34,6 +34,7 @@ final class MessageCenterState {
     this.assistants = const [],
     this.assistantKind = MessageAssistantKind.up,
     this.assistantsHasMore = true,
+    this.canReadAll = false,
     this.loadingAssistants = false,
   });
   final MessageCenterSettings? settings;
@@ -51,7 +52,7 @@ final class MessageCenterState {
   final String? error, message;
   final List<InboxEntry> assistants;
   final MessageAssistantKind assistantKind;
-  final bool assistantsHasMore, loadingAssistants;
+  final bool assistantsHasMore, loadingAssistants, canReadAll;
   MessageCenterState copy({
     MessageCenterSettings? settings,
     ChatMessageSettings? chat,
@@ -74,6 +75,7 @@ final class MessageCenterState {
     List<InboxEntry>? assistants,
     MessageAssistantKind? assistantKind,
     bool? assistantsHasMore,
+    bool? canReadAll,
     bool? loadingAssistants,
   }) => MessageCenterState(
     settings: settings ?? this.settings,
@@ -94,6 +96,7 @@ final class MessageCenterState {
     assistants: assistants ?? this.assistants,
     assistantKind: assistantKind ?? this.assistantKind,
     assistantsHasMore: assistantsHasMore ?? this.assistantsHasMore,
+    canReadAll: canReadAll ?? this.canReadAll,
     loadingAssistants: loadingAssistants ?? this.loadingAssistants,
   );
 }
@@ -113,7 +116,7 @@ class MessageCenterController extends Notifier<MessageCenterState> {
       _chatRead,
       _assistantRead;
   String? _peopleCursor, _assistantCursor;
-  (String, int)? _chatAccount;
+  (String, int)? _chatAccount, _assistantAccount;
   (String, int)? _settingsAccount, _wordsAccount, _peopleAccount;
   InboxEntry? _chatEntry;
   String? _chatRequestedId;
@@ -139,6 +142,7 @@ class MessageCenterController extends Notifier<MessageCenterState> {
     _operations.clear();
     _peopleCursor = null;
     _assistantCursor = null;
+    _assistantAccount = null;
     _assistantPages = 0;
     _chatAccount = null;
     _settingsAccount = null;
@@ -413,19 +417,24 @@ class MessageCenterController extends Notifier<MessageCenterState> {
   }) async {
     final repo = ref.read(messageCenterRepositoryProvider);
     if (repo == null) return;
-    final reset = refresh || kind != state.assistantKind;
+    final account = (repo.accountScope, repo.sessionEpoch);
+    final reset =
+        refresh || kind != state.assistantKind || _assistantAccount != account;
     if (!reset && (state.loadingAssistants || !state.assistantsHasMore)) return;
-    final generation = _generation,
-        version = ++_assistantVersion,
-        account = (repo.accountScope, repo.sessionEpoch);
+    final generation = _generation, version = ++_assistantVersion;
     final old = reset ? const <InboxEntry>[] : state.assistants;
     final cursor = reset ? null : _assistantCursor;
-    if (reset) _assistantPages = 0;
+    if (reset) {
+      _assistantAccount = account;
+      _assistantCursor = null;
+      _assistantPages = 0;
+    }
     _assistantRead?.cancel();
     final read = _assistantRead = RequestCancellation();
     _operations.add(read);
     state = state.copy(
       assistantKind: kind,
+      canReadAll: reset ? false : state.canReadAll,
       assistants: old,
       loadingAssistants: true,
       clearError: true,
@@ -446,6 +455,7 @@ class MessageCenterController extends Notifier<MessageCenterState> {
         ++_assistantPages;
         state = state.copy(
           assistants: List.unmodifiable(unique.values.take(500)),
+          canReadAll: reset ? result.canReadAll : state.canReadAll,
           assistantsHasMore:
               result.hasMore &&
               result.cursor != null &&
@@ -585,6 +595,62 @@ class MessageCenterController extends Notifier<MessageCenterState> {
         cancellation: cancellation,
       ),
       success: () => state = state.copy(message: '举报已提交'),
+    );
+  }
+
+  bool get _currentAssistants {
+    final repo = ref.read(messageCenterRepositoryProvider);
+    return repo != null &&
+        _assistantAccount == (repo.accountScope, repo.sessionEpoch);
+  }
+
+  Future<MarkPrivateReadResult?> markAssistantRead(InboxEntry entry) async {
+    if (!_currentAssistants ||
+        state.loadingAssistants ||
+        !entry.canMarkRead ||
+        !state.assistants.contains(entry)) {
+      return null;
+    }
+    final before = state.assistants;
+    final result = await markAllPrivateRead([entry]);
+    if (ref.mounted &&
+        (result?.complete ?? false) &&
+        identical(before, state.assistants)) {
+      state = state.copy(
+        assistants: List.unmodifiable([
+          for (final row in before)
+            if (identical(row, entry)) row.copy(read: true) else row,
+        ]),
+      );
+    }
+    return result;
+  }
+
+  Future<bool> clearPageUnread(MessageAssistantKind? folder) {
+    if (folder != null &&
+        (!_currentAssistants ||
+            folder != state.assistantKind ||
+            !state.canReadAll ||
+            folder == MessageAssistantKind.up ||
+            state.loadingAssistants)) {
+      return Future.value(false);
+    }
+    final before = state.assistants;
+    return _write(
+      (repo, cancellation) =>
+          repo.clearPageUnread(folder, cancellation: cancellation),
+      success: () {
+        if (folder != null &&
+            folder == state.assistantKind &&
+            identical(before, state.assistants)) {
+          state = state.copy(
+            assistants: List.unmodifiable([
+              for (final entry in before)
+                if (entry.hasUnread) entry.copy(read: true) else entry,
+            ]),
+          );
+        }
+      },
     );
   }
 

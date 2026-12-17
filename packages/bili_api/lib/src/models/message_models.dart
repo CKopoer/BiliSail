@@ -1,20 +1,5 @@
 enum ApiInboxSection { private, replies, mentions, likes, system }
 
-/// QuickLinkItemType and MsgTabType are different wire enums.
-enum ApiMessageShortcut {
-  legacyLikes(1, 0),
-  legacyReplies(2, 1),
-  mentions(3, 2),
-  system(4, 3),
-  huaHuo(5, 4),
-  fans(6, 5),
-  replies(100, 100),
-  likes(101, 101);
-
-  const ApiMessageShortcut(this.quickId, this.tabType);
-  final int quickId, tabType;
-}
-
 final class ApiUnreadBadge {
   const ApiUnreadBadge({this.count = 0, this.dot = false});
   final int count;
@@ -22,20 +7,10 @@ final class ApiUnreadBadge {
 }
 
 final class ApiUnreadSummary {
-  const ApiUnreadSummary(
-    this.sections, {
-    this.pendingBreakdown = false,
-    this.shortcuts = const {},
-    this.fans = const ApiUnreadBadge(),
-    this.huaHuo = const ApiUnreadBadge(),
-  });
-  final Set<ApiMessageShortcut> shortcuts;
-  final ApiUnreadBadge fans, huaHuo;
+  const ApiUnreadSummary(this.sections, {this.pendingBreakdown = false});
   final bool pendingBreakdown;
   final Map<ApiInboxSection, ApiUnreadBadge> sections;
 
-  /// Only the native inbox categories contribute to the avatar. Additional
-  /// shortcuts have their own indicators in the message center.
   ApiUnreadBadge get total {
     final count = sections.values.fold<int>(
       0,
@@ -48,15 +23,7 @@ final class ApiUnreadSummary {
   }
 }
 
-enum ApiSessionFolder {
-  unfollowed,
-  stranger,
-  fanGroups,
-  customer,
-  ai,
-  dustbin,
-  huaHuo,
-}
+enum ApiSessionFolder { unfollowed, stranger, fanGroups, customer, ai, dustbin }
 
 enum ApiMessageContentKind {
   text,
@@ -172,6 +139,7 @@ final class ApiPrivateMessage {
     required this.senderMid,
     required this.text,
     required this.type,
+    this.isChatHint = false,
     this.time,
     this.imageUrl,
     this.targetUrl,
@@ -187,6 +155,7 @@ final class ApiPrivateMessage {
   });
   final String id, sequence, senderMid, text;
   final int type;
+  final bool isChatHint;
   final DateTime? time;
   final Uri? imageUrl, targetUrl;
   final ApiMessageContentKind kind;

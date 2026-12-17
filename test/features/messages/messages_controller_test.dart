@@ -285,18 +285,37 @@ void main() {
       expect(repo.marks, 1);
     },
   );
-  test(
-    'already-read conversations do not submit automatic acknowledgements',
-    () async {
-      container.listen(unreadMessagesProvider, (_, _) {});
-      await container.read(unreadMessagesProvider.future);
-      controller.selectConversation(otherConversation);
-      await flush();
-      expect(await controller.markRead(automatic: true), isFalse);
-      expect(repo.marks, 0);
-      expect(repo.unreadReads, 1);
-    },
-  );
+  test('a native session without a badge still confirms the displayed sequence once', () async {
+    container.listen(unreadMessagesProvider, (_, _) {});
+    await container.read(unreadMessagesProvider.future);
+    controller.selectConversation(otherConversation);
+    await flush();
+    expect(await controller.markRead(automatic: true), isTrue);
+    expect(await controller.markRead(automatic: true), isFalse);
+    expect(repo.marks, 1);
+    expect(repo.unreadReads, 1);
+  });
+  test('older private history cannot replay an uncertain receipt', () async {
+    controller.selectConversation(conversation);
+    await flush();
+    repo.writeFailure = const AppFailure(AppFailureKind.timeout, 'timeout');
+    expect(await controller.markRead(automatic: true), isFalse);
+    repo.messages = const [
+      PrivateMessage(
+        id: '0',
+        sequence: '0',
+        senderId: UserId('2'),
+        text: '更早的正文',
+        type: 1,
+      ),
+    ];
+    repo.writeFailure = null;
+    await controller.loadThread();
+    expect(state().thread.items, hasLength(2));
+    expect(await controller.markRead(automatic: true), isFalse);
+    expect(repo.marks, 1);
+    expect(repo.lastAck, privateMessage.sequence);
+  });
   test(
     'empty and failed threads preserve unread state without acknowledgements',
     () async {
@@ -357,39 +376,46 @@ void main() {
     expect(repo.reads, reads);
   });
   test(
-    'read actions refresh the unread provider shared with the root scope',
+    'home and inbox have separate snapshots, including a late home response',
     () async {
+      final pending = repo.homePending = Completer<InboxUnread>();
       repo.counts = {InboxSection.private: 3, InboxSection.replies: 2};
+      container.listen(homeMessageCountProvider, (_, _) {});
       container.listen(unreadMessagesProvider, (_, _) {});
-      expect((await container.read(unreadMessagesProvider.future)).total, 5);
-      final page = ProviderContainer(
-        parent: container,
-        overrides: [
-          messagesControllerProvider.overrideWith(MessagesController.new),
-        ],
-      );
-      addTearDown(page.dispose);
-      page.listen(messagesControllerProvider, (_, _) {});
-      final scoped = page.read(messagesControllerProvider.notifier);
+      expect((await container.read(unreadMessagesProvider.future)).total, 2);
+      container.read(inboxVisitProvider.notifier).opened();
+      expect(await container.read(homeMessageCountProvider.future), 0);
+      pending.complete(InboxUnread(repo.counts));
       await flush();
-      scoped.selectSection(InboxSection.replies);
+      expect(await container.refresh(homeMessageCountProvider.future), 0);
+      expect(repo.homeReads, 1);
+      expect((await container.read(unreadMessagesProvider.future)).total, 2);
+      expect(repo.marks + repo.systemMarks, 0);
+      repo.homePending = null;
+      repo.counts = {InboxSection.private: 7};
+      repo.accountScope = 'user:9';
+      auth.emit(const AuthState(status: AuthStatus.signedIn, mid: '9'));
       await flush();
-      expect((await container.read(unreadMessagesProvider.future)).counts, {
-        InboxSection.private: 3,
-        InboxSection.replies: 0,
-      });
-      scoped.selectSection(InboxSection.private);
-      scoped.selectConversation(conversation);
-      await flush();
-      expect(await scoped.markRead(), isTrue);
-      expect(
-        (await container.read(
-          unreadMessagesProvider.future,
-        ))[InboxSection.private],
-        0,
-      );
+      expect(await container.read(homeMessageCountProvider.future), 7);
+      expect(repo.homeReads, 2);
     },
   );
+  test('the single built-in chat hint never advances the cursor', () async {
+    repo.messages = const [
+      PrivateMessage(
+        id: '1',
+        sequence: '12',
+        senderId: UserId('2'),
+        text: '提示',
+        type: 18,
+        isChatHint: true,
+      ),
+    ];
+    controller.selectConversation(conversation);
+    await flush();
+    expect(await controller.markRead(automatic: true), isFalse);
+    expect(repo.marks, 0);
+  });
   test(
     'system acknowledgement selects exact newest loaded cursor once',
     () async {
@@ -416,107 +442,38 @@ void main() {
       expect(repo.systemMarks, 1);
     },
   );
+  test('a failed list restores its own badge without restoring another opened category', () async {
+    repo.counts = {InboxSection.likes: 3, InboxSection.mentions: 2};
+    container.listen(unreadMessagesProvider, (_, _) {});
+    await container.read(unreadMessagesProvider.future);
+    controller.selectSection(InboxSection.mentions);
+    await flush();
+    final pending = repo.inboxPending = Completer<MessagePage<InboxEntry>>();
+    controller.selectSection(InboxSection.likes);
+    expect(container.read(unreadMessagesProvider).visible?.total, 0);
+    pending.completeError(const AppFailure(AppFailureKind.network, 'offline'));
+    await flush();
+    expect(container.read(unreadMessagesProvider).visible?.total, 3);
+    expect(repo.unreadReads, 1);
+  });
   test(
-    'mentions load while app counts are pending and confirm once visible',
+    'a late failed visit cannot roll back a newer server snapshot',
     () async {
-      repo.summary = InboxUnread(
-        {InboxSection.mentions: 2},
-        shortcuts: {MessageShortcut.mentions},
-      );
-      final pending = repo.summaryPending = Completer<void>();
-      container.listen(unreadMessagesProvider, (_, _) {});
-      controller.selectSection(InboxSection.mentions);
-      await flush();
-      expect(state().inbox.loading, isFalse);
-      expect(state().inbox.items, isNotEmpty);
-      final ack = controller.markVisibleFeedRead();
-      expect(repo.shortcutsRead, isEmpty);
-      pending.complete();
-      await ack;
-      await flush();
-      expect(repo.shortcutsRead, [MessageShortcut.mentions]);
-      expect(controller.hasPendingFeedRead, isFalse);
-    },
-  );
-
-  test(
-    'an App receipt cannot outlive its session or clear a new account',
-    () async {
-      repo.summary = InboxUnread(
-        {InboxSection.likes: 2},
-        shortcuts: {MessageShortcut.likes, MessageShortcut.fans},
-        fans: const InboxBadge(count: 2),
-      );
+      repo.counts = {InboxSection.likes: 3};
       container.listen(unreadMessagesProvider, (_, _) {});
       await container.read(unreadMessagesProvider.future);
-      final oldDialog = controller.dialogReceipt(MessageShortcut.fans);
-      final pending = repo.shortcutPending = Completer<void>();
-      controller.selectSection(InboxSection.likes);
-      await flush();
-      expect(repo.shortcutsRead, isEmpty);
-      final ack = controller.markVisibleFeedRead();
-      await flush();
-      await controller.markVisibleFeedRead();
-      expect(repo.shortcutsRead, [MessageShortcut.likes]);
-      repo.accountScope = 'user:9';
-      repo.sessionEpoch++;
-      repo.summary = InboxUnread(
-        {InboxSection.likes: 4},
-        shortcuts: {MessageShortcut.likes},
-      );
-      auth.emit(const AuthState(status: AuthStatus.signedIn, mid: '9'));
-      await flush();
-      expect(repo.shortcutWrite?.isCancelled, isTrue);
-      final reads = repo.unreadReads;
-      pending.complete();
-      await ack;
-      await oldDialog();
-      await flush();
-      expect(repo.unreadReads, reads);
-      expect((await container.read(unreadMessagesProvider.future)).total, 4);
-    },
-  );
-
-  test(
-    'a superseded first page cannot acknowledge a hidden shortcut',
-    () async {
-      repo.summary = InboxUnread(
-        {InboxSection.likes: 2},
-        shortcuts: {MessageShortcut.likes},
-      );
-      container.listen(unreadMessagesProvider, (_, _) {});
       final pending = repo.inboxPending = Completer<MessagePage<InboxEntry>>();
       controller.selectSection(InboxSection.likes);
-      await flush();
-      repo.inboxPending = null;
-      controller.selectSection(InboxSection.private);
-      pending.complete(const MessagePage([], hasMore: false));
-      await flush();
-      await controller.markVisibleFeedRead();
-      expect(repo.shortcutsRead, isEmpty);
-      expect(repo.unreadReads, 1);
-    },
-  );
-
-  test(
-    'system shortcut preview waits for a successful cursor confirmation',
-    () async {
-      repo.summary = InboxUnread(
-        {InboxSection.system: 1},
-        shortcuts: {MessageShortcut.system},
+      repo.counts = {InboxSection.likes: 5};
+      await container.refresh(unreadMessagesProvider.future);
+      pending.completeError(
+        const AppFailure(AppFailureKind.network, 'offline'),
       );
-      repo.entries = const [systemNotification];
-      repo.writeFailure = const AppFailure(AppFailureKind.network, 'offline');
-      container.listen(unreadMessagesProvider, (_, _) {});
-      controller.selectSection(InboxSection.system);
       await flush();
-      expect(await controller.markSystemNotificationsRead(), isFalse);
-      expect(repo.systemMarks, 1);
-      expect(repo.shortcutsRead, isEmpty);
-      expect(repo.unreadReads, 1);
+      expect(container.read(unreadMessagesProvider).visible?.total, 5);
+      expect(repo.marks + repo.systemMarks, 0);
     },
   );
-
   test(
     'likes clear shared unread state without changing other categories',
     () async {
@@ -537,7 +494,6 @@ void main() {
           .selectSection(InboxSection.likes);
       await flush();
       expect((await container.read(unreadMessagesProvider.future)).counts, {
-        InboxSection.private: 3,
         InboxSection.likes: 0,
       });
       expect(repo.counts[InboxSection.likes], 2);
@@ -555,7 +511,6 @@ void main() {
       pending.complete(const {InboxSection.private: 3, InboxSection.likes: 2});
       await flush();
       expect((await container.read(unreadMessagesProvider.future)).counts, {
-        InboxSection.private: 3,
         InboxSection.likes: 0,
       });
       expect(repo.unreadReads, 1);
@@ -637,7 +592,7 @@ void main() {
         ))[InboxSection.replies],
         0,
       );
-      expect(repo.unreadReads, 2);
+      expect(repo.unreadReads, 1);
     },
   );
   test(
@@ -655,7 +610,7 @@ void main() {
       pending.complete(const {InboxSection.replies: 2});
       await flush();
       await container.read(unreadMessagesProvider.future);
-      expect(repo.unreadReads, 2);
+      expect(repo.unreadReads, 1);
     },
   );
   test(
@@ -667,7 +622,7 @@ void main() {
       controller.selectSection(InboxSection.replies);
       await flush();
       await container.read(unreadMessagesProvider.future);
-      expect(repo.unreadReads, 2);
+      expect(repo.unreadReads, 1);
       controller.selectSection(InboxSection.private);
       await flush();
       repo.counts[InboxSection.replies] = 1;
@@ -681,7 +636,7 @@ void main() {
         ))[InboxSection.replies],
         0,
       );
-      expect(repo.unreadReads, 4);
+      expect(repo.unreadReads, 2);
     },
   );
   test(

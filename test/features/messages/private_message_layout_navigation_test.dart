@@ -97,20 +97,21 @@ void main() {
   }
 
   testWidgets(
-    'a private remainder with no visible conversation offers the official message site',
+    'the new fans button opens the H5 page without sending a receipt',
     (tester) async {
       final messages = MessageRepositoryFake()
         ..entries = []
         ..more = false;
       final opened = <Uri>[];
       await mount(tester, messages, width: 390, onOpenTarget: opened.add);
-      await tester.tap(find.text('在消息中心网页查看未读'));
+      expect(find.text('在消息中心网页查看未读'), findsNothing);
+      await tester.tap(findMaterialTooltip('新增粉丝'));
       await tester.pumpAndSettle();
       expect(
         opened.single.toString(),
-        'https://message.bilibili.com/#/whisper',
+        'https://www.bilibili.com/h5/follow/newFans?navhide=1',
       );
-      expect(messages.marks, 0);
+      expect(messages.marks + messages.systemMarks, 0);
     },
   );
 
@@ -159,8 +160,7 @@ void main() {
       final badge = tester.widget<Badge>(
         find.descendant(of: row, matching: find.byType(Badge)),
       );
-      expect(badge.isLabelVisible, isTrue);
-      expect(badge.label, isNull);
+      expect(badge.isLabelVisible, isFalse);
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(opened, [target]);
@@ -218,7 +218,8 @@ void main() {
         expect(selected?.id, otherConversation.id);
         expect(selected?.canSend, isTrue);
         expect(messages.lastThread?.userId, otherConversation.userId);
-        expect(messages.sends + messages.marks, 0);
+        expect(messages.sends, 0);
+        expect(messages.marks, 1);
       },
     );
   }

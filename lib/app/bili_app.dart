@@ -23,6 +23,7 @@ import '../features/downloads/presentation/download_dialog.dart';
 import '../features/auth/presentation/account_button.dart';
 import '../features/feed/application/feed_controller.dart';
 import '../features/feed/application/watch_later_removal_controller.dart';
+import '../features/messages/application/messages_controller.dart';
 import '../features/search/application/search_controller.dart';
 import '../features/video/application/video_controller.dart';
 import '../features/video/application/video_card_controller.dart';
@@ -455,7 +456,10 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     );
     _router.routeInformationProvider.addListener(_routeChanged);
     _lifecycle = AppLifecycleListener(
-      onResume: () => unawaited(widget.dependencies.session.checkAppSession()),
+      onResume: () {
+        unawaited(widget.dependencies.session.checkAppSession());
+        _checkHomeBadge();
+      },
       onExitRequested: () async {
         await widget.dependencies.close();
         return AppExitResponse.exit;
@@ -491,7 +495,15 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     );
   }
 
+  void _checkHomeBadge() {
+    if (_router.routeInformationProvider.value.uri.path == '/' &&
+        ref.exists(homeMessageCountProvider)) {
+      ref.read(homeMessageCountProvider.notifier).check();
+    }
+  }
+
   void _routeChanged() {
+    _checkHomeBadge();
     if (_router.routeInformationProvider.value.uri.path == '/history') {
       ref.invalidate(historyProvider);
     }

@@ -47,63 +47,33 @@ class ApiMessageRepository
   }
 
   @override
-  Future<InboxUnread> unread({required RequestCancellation cancellation}) =>
-      _run((context) async {
-        final result = await client.unread(context: context);
-        final unread = InboxUnread(
-          {
-            for (final entry in result.sections.entries)
-              InboxSection.values.byName(entry.key.name): entry.value.count,
-          },
-          dots: {
-            for (final entry in result.sections.entries)
-              if (entry.value.dot) InboxSection.values.byName(entry.key.name),
-          },
-          shortcuts: {
-            for (final shortcut in result.shortcuts)
-              MessageShortcut.values.byName(shortcut.name),
-          },
-          fans: InboxBadge(count: result.fans.count, dot: result.fans.dot),
-          huaHuo: InboxBadge(
-            count: result.huaHuo.count,
-            dot: result.huaHuo.dot,
-          ),
-          pendingBreakdown: result.pendingBreakdown,
-        );
-        requests.diagnostics?.messageUnread(
-          total: unread.total,
-          dot: unread.totalDot,
-          private: unread[InboxSection.private],
-          fans: unread.fans.count,
-          huaHuo: unread.huaHuo.count,
-          pendingBreakdown: unread.pendingBreakdown,
-          replies: unread[InboxSection.replies],
-          mentions: unread[InboxSection.mentions],
-          likes: unread[InboxSection.likes],
-          system: unread[InboxSection.system],
-        );
-        return unread;
-      }, cancellation);
-
-  @override
-  bool get usesAppUnread => client.api.hasGrpcIdentity;
-
-  @override
-  Future<void> acknowledgeShortcut(
-    MessageShortcut shortcut, {
+  Future<InboxUnread> unread({
+    bool home = false,
     required RequestCancellation cancellation,
-  }) => _run(
-    (context) => client.acknowledgeShortcut(
-      ApiMessageShortcut.values.byName(shortcut.name),
-      context: context,
-    ),
-    cancellation,
-  );
+  }) => _run((context) async {
+    final result = home
+        ? await client.unread(context: context)
+        : await client.inboxUnread(context: context);
+    final unread = InboxUnread({
+      for (final entry in result.sections.entries)
+        InboxSection.values.byName(entry.key.name): entry.value.count,
+    }, pendingBreakdown: result.pendingBreakdown);
+    requests.diagnostics?.messageUnread(
+      total: unread.total,
+      home: home,
+      private: unread[InboxSection.private],
+      pendingBreakdown: unread.pendingBreakdown,
+      replies: unread[InboxSection.replies],
+      mentions: unread[InboxSection.mentions],
+      likes: unread[InboxSection.likes],
+      system: unread[InboxSection.system],
+    );
+    return unread;
+  }, cancellation);
 
   @override
   Future<MessagePage<InboxEntry>> inbox(
     InboxSection section, {
-    MessageShortcut? shortcut,
     String? cursor,
     required RequestCancellation cancellation,
   }) => _run((context) async {
@@ -111,7 +81,6 @@ class ApiMessageRepository
         ? await client.sessions(cursor: cursor, context: context)
         : await client.notifications(
             ApiInboxSection.values.byName(section.name),
-            useAppFeed: shortcut?.usesAppFeed ?? false,
             cursor: cursor,
             context: context,
           );
@@ -157,6 +126,7 @@ class ApiMessageRepository
           ),
         ),
       ),
+      canReadAll: page is ApiSessionPage && page.canReadAll,
       hasMore: page.hasMore,
       cursor: page.nextCursor,
     );
@@ -182,6 +152,7 @@ class ApiMessageRepository
           (m) => PrivateMessage(
             id: m.id,
             sequence: m.sequence,
+            isChatHint: m.isChatHint,
             senderId: UserId(m.senderMid),
             text: m.text,
             type: m.type,

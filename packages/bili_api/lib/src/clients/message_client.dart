@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import '../api_client.dart';
-import '../grpc/client.dart';
 import '../grpc/proto.dart';
 import '../models.dart';
 import '../models/message_models.dart';
@@ -9,8 +8,6 @@ import '../video_identifiers.dart';
 import 'grpc_sessions.dart';
 import 'grpc_unread.dart';
 import 'message_links.dart';
-
-part 'grpc_message_feed.dart';
 
 /// IDs, sequences and microsecond cursors stay decimal strings.
 final class MessageClient {
@@ -40,34 +37,23 @@ final class MessageClient {
           context: context,
         );
 
-  Future<ApiUnreadSummary> unread({ApiRequestContext? context}) async {
-    if (api.hasGrpcIdentity) return grpcUnread(api, context: context);
-    const query = {'build': '0', 'mobi_app': 'web', 'web_location': '333.1365'};
-    final active = api.boundedReadContext(context);
-    final (sessions, feed) = await unreadParts<Map<String, Object?>>(
-      _get(
-        _vc,
-        '/session_svr/v1/session_svr/single_unread',
-        'message_private_unread',
-        {...query, 'unread_type': '0'},
-        active,
-      ),
+  static const _unreadQuery = {
+    'build': '0',
+    'mobi_app': 'web',
+    'web_location': '333.1365',
+  };
+
+  Future<Map<String, Object?>> _webFeedUnread(ApiRequestContext? context) =>
       _get(
         'api.bilibili.com',
         '/x/msgfeed/unread',
         'message_unread',
-        query,
-        active,
-      ),
-    );
-    // The feed's chat field may contain categories with no native receipt.
-    final sections = {
-      if (sessions != null)
-        ApiInboxSection.private: privateUnread(
-          sessions['follow_unread'],
-          sessions['unfollow_unread'],
-        ),
-      if (feed != null)
+        _unreadQuery,
+        context,
+      );
+
+  Map<ApiInboxSection, ApiUnreadBadge> _feedCounts(Map<String, Object?> feed) =>
+      {
         for (final entry in const {
           ApiInboxSection.replies: 'reply',
           ApiInboxSection.mentions: 'at',
@@ -77,11 +63,50 @@ final class MessageClient {
           entry.key: ApiUnreadBadge(
             count: _count(feed[entry.value]).clamp(0, 0x7fffffff),
           ),
-    };
+      };
+
+  /// The home badge uses the Web breakdown even with an App credential.
+  Future<ApiUnreadSummary> unread({ApiRequestContext? context}) async {
+    final active = api.boundedReadContext(context);
+    final (sessions, feed) = await unreadParts<Map<String, Object?>>(
+      _get(
+        _vc,
+        '/session_svr/v1/session_svr/single_unread',
+        'message_private_unread',
+        {..._unreadQuery, 'unread_type': '0'},
+        active,
+      ),
+      _webFeedUnread(active),
+    );
+    const privateFields = [
+      'follow_unread',
+      'unfollow_unread',
+      'biz_msg_follow_unread',
+      'biz_msg_unfollow_unread',
+      'unfollow_push_msg',
+      'custom_unread',
+    ];
     return ApiUnreadSummary(
-      Map.unmodifiable(sections),
+      Map.unmodifiable({
+        if (sessions != null)
+          ApiInboxSection.private: ApiUnreadBadge(
+            count: privateFields.fold<int>(
+              0,
+              (total, key) =>
+                  total + _count(sessions[key]).clamp(0, 0x7fffffff),
+            ),
+          ),
+        if (feed != null) ..._feedCounts(feed),
+      }),
       pendingBreakdown: sessions == null || feed == null,
     );
+  }
+
+  Future<ApiUnreadSummary> inboxUnread({ApiRequestContext? context}) async {
+    final feed = api.hasGrpcIdentity
+        ? await grpcFeedUnread(api, context: context)
+        : await _webFeedUnread(context);
+    return ApiUnreadSummary(Map.unmodifiable(_feedCounts(feed)));
   }
 
   Future<ApiPage<ApiInboxEntry>> sessions({
@@ -270,6 +295,7 @@ final class MessageClient {
           'msg_seqno': row.integer(7),
           'timestamp': row.integer(8),
           'msg_status': row.integer(12),
+          'msg_source': row.integer(15),
         };
         messages.add(_message(fields, endpoint, emotes: emotes));
       }
@@ -291,34 +317,12 @@ final class MessageClient {
     return _page(messages, hasMore, next, cursor);
   }
 
-  /// Only clears the matching shortcut preview. Never clears private sessions.
-  Future<void> acknowledgeShortcut(
-    ApiMessageShortcut shortcut, {
-    ApiRequestContext? context,
-  }) async {
-    const endpoint = 'message_shortcut_read';
-    final result = await api.requestGrpc(
-      '${GrpcClient.gateway}/ClearBubbleMsg',
-      endpoint,
-      ProtoWriter()..integer(1, shortcut.tabType),
-      context: context,
-    );
-    if (result == null) {
-      throw const ApiFailure(ApiFailureCategory.authentication, endpoint);
-    }
-  }
-
   Future<ApiPage<ApiInboxEntry>> notifications(
     ApiInboxSection section, {
-    bool useAppFeed = false,
     String? cursor,
     ApiRequestContext? context,
   }) async {
     if (section == ApiInboxSection.private) throw ArgumentError('Use sessions');
-    // A continuation stays on its original protocol even if unread is refreshed.
-    if (cursor == null ? useAppFeed : cursor.startsWith('feed:')) {
-      return _appFeed(section, cursor, context);
-    }
     final name = switch (section) {
       ApiInboxSection.replies => 'reply',
       ApiInboxSection.mentions => 'at',
@@ -629,6 +633,34 @@ final class MessageClient {
     }, context);
   }
 
+  /// For a manual action from an App session row, which has no message
+  /// sequence. The detail's ack_seqno is distinct from max_seqno and from
+  /// the sorting key in SessionMain. Automatic reads use the displayed body.
+  Future<String> sessionAckSequence(
+    String mid, {
+    ApiRequestContext? context,
+  }) async {
+    const endpoint = 'message_session_detail';
+    final id = int.tryParse(_decimal(mid, endpoint)) ?? _fail(endpoint);
+    final reply = await api.requestGrpc(
+      '$_im/SessionDetail',
+      endpoint,
+      ProtoWriter()
+        ..integer(1, id)
+        ..integer(2, 1),
+      context: context,
+    );
+    if (reply == null) {
+      throw const ApiFailure(ApiFailureCategory.authentication, endpoint);
+    }
+    try {
+      if (reply.integer(1) != id || reply.integer(2) != 1) _fail(endpoint);
+      return _decimal(reply.integer(9), endpoint, zero: true);
+    } on FormatException {
+      _fail(endpoint);
+    }
+  }
+
   Future<void> markRead(
     String mid,
     int type,
@@ -639,7 +671,7 @@ final class MessageClient {
     _decimal(mid, e);
     _decimal(sequence, e, zero: true);
     if (type != 1 && type != 2) throw ArgumentError('Invalid session type');
-    await api.submitMessageForm('/session_svr/v1/session_svr/update_ack', e, {
+    await api.acknowledgeSession({
       'talker_id': mid,
       'session_type': '$type',
       'ack_seqno': sequence,
@@ -795,6 +827,7 @@ final class MessageClient {
       // Some notification messages reuse msg_key=0; sequence is unique per thread.
       id: sequence,
       sequence: sequence,
+      isChatHint: type == 18 && row['msg_source'] == 18,
       senderMid: sender,
       type: type,
       time: _time(row['timestamp']),

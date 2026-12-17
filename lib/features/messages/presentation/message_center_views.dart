@@ -16,22 +16,25 @@ import '../domain/message_center_repository.dart';
 import '../domain/message_repository.dart';
 
 class MessageFansButton extends ConsumerWidget {
-  const MessageFansButton({super.key, this.onOpenUser});
+  const MessageFansButton({super.key, this.onOpenUser, this.onOpenTarget});
+  final ValueChanged<Uri>? onOpenTarget;
   final ValueChanged<UserId>? onOpenUser;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final badge = ref.watch(unreadMessagesProvider).visible?.fans;
     final repository = ref.watch(messageCenterRepositoryProvider);
+    final open = onOpenTarget;
     return IconButton(
       tooltip: '新增粉丝',
-      onPressed: repository == null
+      onPressed: open != null
+          ? () => open(
+              Uri.https('www.bilibili.com', '/h5/follow/newFans', {
+                'navhide': '1',
+              }),
+            )
+          : repository == null
           ? null
           : () => _showPeople(context, ref, MessagePeopleKind.fans, onOpenUser),
-      icon: Badge(
-        isLabelVisible: badge?.visible ?? false,
-        label: unreadLabel(badge?.count ?? 0),
-        child: const Icon(Icons.person_add_alt_outlined),
-      ),
+      icon: const Icon(Icons.person_add_alt_outlined),
     );
   }
 }
@@ -40,12 +43,28 @@ class MessageReadAllButton extends ConsumerWidget {
   const MessageReadAllButton({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final enabled = ref.watch(messageCenterRepositoryProvider) != null;
+    final center = ref.watch(messageCenterRepositoryProvider);
+    final enabled = center != null;
     final busy =
         enabled &&
         ref.watch(
           messageCenterControllerProvider.select((state) => state.busy),
         );
+    final page = ref.watch(
+      messagesControllerProvider.select((s) => s.canReadAll),
+    );
+    if (page) {
+      return IconButton(
+        icon: const Icon(Icons.done_all_rounded),
+        tooltip: '全部私信标为已读',
+        onPressed: !enabled || busy
+            ? null
+            : () => _confirmPageRead(context, ref),
+      );
+    }
+    // An App page without READ_ALL has no bulk action. In particular, do
+    // not replace that action with SessionDetail + update_ack for every row.
+    if (center?.supportsAppFolders ?? false) return const SizedBox.shrink();
     return IconButton(
       tooltip: '已加载私信一键已读',
       onPressed: !enabled || busy
@@ -56,11 +75,7 @@ class MessageReadAllButton extends ConsumerWidget {
                   ? state.inbox.items
                         .where(
                           (entry) =>
-                              entry.sessionType == 1 &&
-                              entry.userId != null &&
-                              entry.hasUnread &&
-                              (entry.lastSequence != null ||
-                                  entry.canClearSessionUnread),
+                              entry.canMarkRead && entry.lastSequence != null,
                         )
                         .toList(growable: false)
                   : <InboxEntry>[];
@@ -76,9 +91,7 @@ class MessageReadAllButton extends ConsumerWidget {
               if (!await _confirm(
                     context,
                     '将已加载的私信标为已读？',
-                    entries.any((entry) => entry.canClearSessionUnread)
-                        ? '将逐个清除 ${entries.length} 个已加载会话的未读标记。操作期间这些会话收到的新消息也可能被标为已读，其他会话不受影响。'
-                        : '将确认 ${entries.length} 个已加载会话的最后已知消息，尚未加载的新消息与其他消息分类不在此次范围内。',
+                    '将确认 ${entries.length} 个已加载会话的最后已知消息，尚未加载的新消息与其他消息分类不在此次范围内。',
                   ) ||
                   !context.mounted) {
                 return;
@@ -87,6 +100,7 @@ class MessageReadAllButton extends ConsumerWidget {
                 messageCenterRepositoryProvider,
               );
               if (!identical(repository, currentRepository) ||
+                  (currentRepository?.supportsAppFolders ?? false) ||
                   (
                         currentRepository?.accountScope,
                         currentRepository?.sessionEpoch,
@@ -135,6 +149,52 @@ class MessageReadAllButton extends ConsumerWidget {
   }
 }
 
+Future<void> _confirmPageRead(
+  BuildContext context,
+  WidgetRef ref, [
+  MessageAssistantKind? folder,
+]) async {
+  final repository = ref.read(messageCenterRepositoryProvider);
+  if (repository == null || !repository.supportsAppFolders) return;
+  final account = (repository.accountScope, repository.sessionEpoch);
+  final label = folder?.label ?? '私信';
+  if (!await _confirm(
+        context,
+        '将全部$label标为已读？',
+        '这会清除「$label」中所有会话的未读提醒，包括尚未加载的会话。操作期间收到的新消息也可能被标为已读。',
+      ) ||
+      !context.mounted) {
+    return;
+  }
+  bool current() =>
+      context.mounted &&
+      identical(repository, ref.read(messageCenterRepositoryProvider)) &&
+      (repository.accountScope, repository.sessionEpoch) == account;
+  if (!current() || !repository.supportsAppFolders) return;
+  List<InboxEntry>? targets;
+  if (folder == null) {
+    final state = ref.read(messagesControllerProvider);
+    if (!ref.read(messagesControllerProvider.notifier).hasCurrentPrivateInbox ||
+        !state.canReadAll ||
+        state.inbox.loading) {
+      return;
+    }
+    targets = state.inbox.items;
+  }
+  final center = ref.read(messageCenterControllerProvider.notifier);
+  final success = await center.clearPageUnread(folder);
+  if (!context.mounted || !current()) return;
+  final result = ref.read(messageCenterControllerProvider);
+  if (!success) {
+    if (result.error case final error?) showAppNotice(context, error);
+    return;
+  }
+  if (targets != null) {
+    ref.read(messagesControllerProvider.notifier).dismissRows(targets);
+  }
+  showAppNotice(context, '已将全部$label标为已读');
+}
+
 Text? unreadLabel(int count) =>
     count > 0 ? Text(count > 99 ? '99+' : '$count') : null;
 
@@ -159,14 +219,9 @@ class MessageCenterMoreButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final repository = ref.watch(messageCenterRepositoryProvider);
     final enabled = repository != null;
-    final huaHuo = ref.watch(unreadMessagesProvider).visible?.huaHuo;
     return PopupMenuButton<_MenuAction>(
       tooltip: '更多消息操作',
-      icon: Badge(
-        isLabelVisible: huaHuo?.visible ?? false,
-        label: unreadLabel(huaHuo?.count ?? 0),
-        child: const Icon(Icons.more_horiz_rounded),
-      ),
+      icon: const Icon(Icons.more_horiz_rounded),
       itemBuilder: (_) => [
         PopupMenuItem(
           value: _CenterAction.settings,
@@ -184,21 +239,13 @@ class MessageCenterMoreButton extends ConsumerWidget {
           if (repository?.supportsAppFolders ?? false) ...[
             MessageAssistantKind.customer,
             MessageAssistantKind.ai,
-            MessageAssistantKind.huaHuo,
             MessageAssistantKind.dustbin,
           ],
         ])
           PopupMenuItem<_MenuAction>(
             value: _OpenFolder(folder),
             enabled: enabled,
-            child:
-                folder == MessageAssistantKind.huaHuo &&
-                    (huaHuo?.visible ?? false)
-                ? Badge(
-                    label: unreadLabel(huaHuo?.count ?? 0),
-                    child: Text(folder.label),
-                  )
-                : Text(folder.label),
+            child: Text(folder.label),
           ),
         const PopupMenuDivider(),
         const PopupMenuItem(
@@ -589,29 +636,12 @@ class _BlockedWordsState extends ConsumerState<_BlockedWords> {
   }
 }
 
-void _scheduleDialogRead(
-  BuildContext context,
-  Future<void> Function()? onViewed,
-) {
-  if (onViewed == null || ModalRoute.isCurrentOf(context) != true) return;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
-      unawaited(onViewed());
-    }
-  });
-}
-
 Future<void> _showPeople(
   BuildContext context,
   WidgetRef ref,
   MessagePeopleKind kind,
   ValueChanged<UserId>? onOpenUser,
 ) async {
-  final onViewed = kind == MessagePeopleKind.fans
-      ? ref
-            .read(messagesControllerProvider.notifier)
-            .dialogReceipt(MessageShortcut.fans)
-      : null;
   unawaited(
     ref
         .read(messageCenterControllerProvider.notifier)
@@ -621,23 +651,17 @@ Future<void> _showPeople(
     MessagePeopleKind.fans => '新增粉丝',
     MessagePeopleKind.contacts => '通讯录',
     MessagePeopleKind.blocked => '黑名单',
-  }, _People(kind: kind, onOpenUser: onOpenUser, onViewed: onViewed));
+  }, _People(kind: kind, onOpenUser: onOpenUser));
 }
 
 class _People extends ConsumerWidget {
-  const _People({required this.kind, this.onOpenUser, this.onViewed});
-  final Future<void> Function()? onViewed;
+  const _People({required this.kind, this.onOpenUser});
   final MessagePeopleKind kind;
   final ValueChanged<UserId>? onOpenUser;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(messageCenterControllerProvider);
     final controller = ref.read(messageCenterControllerProvider.notifier);
-    if (state.peopleKind == kind &&
-        !state.loadingPeople &&
-        state.error == null) {
-      _scheduleDialogRead(context, onViewed);
-    }
     return Column(
       children: [
         if (state.error case final error?)
@@ -724,17 +748,18 @@ void openInboxEntry(
   InboxEntry entry,
   ValueChanged<Uri>? onOpenTarget,
 ) {
+  final messages = ref.read(messagesControllerProvider.notifier);
+  messages.dismissRows([entry]);
   if (entry.folder case final folder?) {
     unawaited(
       showSessionFolder(context, ref, folder, onOpenTarget: onOpenTarget),
     );
     return;
   }
-  if (entry.targetUrl case final target?) {
+  if (entry.targetUrl case final target? when entry.sessionType == null) {
     onOpenTarget?.call(target);
     return;
   }
-  final messages = ref.read(messagesControllerProvider.notifier);
   if (entry.sessionType == null && entry.system) {
     messages.selectSection(InboxSection.system);
     return;
@@ -751,11 +776,6 @@ Future<void> showSessionFolder(
 }) async {
   final repository = ref.read(messageRepositoryProvider);
   final account = (repository.accountScope, repository.sessionEpoch);
-  final onViewed = kind == MessageAssistantKind.huaHuo
-      ? ref
-            .read(messagesControllerProvider.notifier)
-            .dialogReceipt(MessageShortcut.huaHuo)
-      : null;
   unawaited(
     ref
         .read(messageCenterControllerProvider.notifier)
@@ -766,7 +786,6 @@ Future<void> showSessionFolder(
     kind.label,
     _Assistants(
       kind: kind,
-      onViewed: onViewed,
       onOpenConversation: (entry) {
         if (!context.mounted) return;
         final current = ref.read(messageRepositoryProvider);
@@ -781,23 +800,13 @@ Future<void> showSessionFolder(
 }
 
 class _Assistants extends ConsumerWidget {
-  const _Assistants({
-    required this.kind,
-    required this.onOpenConversation,
-    this.onViewed,
-  });
-  final Future<void> Function()? onViewed;
+  const _Assistants({required this.kind, required this.onOpenConversation});
   final MessageAssistantKind kind;
   final ValueChanged<InboxEntry> onOpenConversation;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(messageCenterControllerProvider);
     final controller = ref.read(messageCenterControllerProvider.notifier);
-    if (state.assistantKind == kind &&
-        !state.loadingAssistants &&
-        state.error == null) {
-      _scheduleDialogRead(context, onViewed);
-    }
     return Column(
       children: [
         if (state.error case final error?) _Status(text: error),
@@ -810,9 +819,10 @@ class _Assistants extends ConsumerWidget {
                   itemCount: state.assistants.length,
                   itemBuilder: (context, index) {
                     final entry = state.assistants[index];
-                    return ListTile(
+                    Widget tile([VoidCallback? openMenu]) => ListTile(
+                      onLongPress: openMenu,
                       leading: Badge(
-                        isLabelVisible: entry.hasUnread,
+                        isLabelVisible: entry.showUnread,
                         label: unreadLabel(entry.unread),
                         child: NetworkAvatar(
                           url: entry.avatarUrl,
@@ -821,7 +831,13 @@ class _Assistants extends ConsumerWidget {
                         ),
                       ),
                       title: Text(entry.title),
-                      trailing: entry.folder == null
+                      trailing: openMenu != null
+                          ? IconButton(
+                              tooltip: '更多会话操作',
+                              icon: const Icon(Icons.more_vert),
+                              onPressed: openMenu,
+                            )
+                          : entry.folder == null
                           ? null
                           : const Icon(Icons.chevron_right_rounded),
                       subtitle: Text(
@@ -834,17 +850,58 @@ class _Assistants extends ConsumerWidget {
                         onOpenConversation(entry);
                       },
                     );
+                    if (!entry.canMarkRead ||
+                        state.busy ||
+                        state.loadingAssistants) {
+                      return tile();
+                    }
+                    return MenuAnchor(
+                      consumeOutsideTap: true,
+                      menuChildren: [
+                        MenuItemButton(
+                          onPressed: () async {
+                            final result = await controller.markAssistantRead(
+                              entry,
+                            );
+                            if (context.mounted && result != null) {
+                              showAppNotice(
+                                context,
+                                result.complete ? '已标为已读' : result.summary,
+                              );
+                            }
+                          },
+                          child: const Text('标为已读'),
+                        ),
+                      ],
+                      builder: (_, menu, _) => GestureDetector(
+                        onSecondaryTap: menu.open,
+                        child: tile(menu.open),
+                      ),
+                    );
                   },
                 ),
         ),
-        TextButton(
-          onPressed: state.loadingAssistants
-              ? null
-              : () => controller.loadAssistants(
-                  kind,
-                  refresh: !state.assistantsHasMore,
-                ),
-          child: Text(state.assistantsHasMore ? '加载更多' : '重新加载'),
+        Wrap(
+          children: [
+            if (state.canReadAll &&
+                state.assistantKind == kind &&
+                kind != MessageAssistantKind.up)
+              TextButton(
+                onPressed: state.busy || state.loadingAssistants
+                    ? null
+                    : () => _confirmPageRead(context, ref, kind),
+                child: const Text('全部标为已读'),
+              ),
+            TextButton(
+              onPressed: state.loadingAssistants || state.busy
+                  ? null
+                  : () => controller.loadAssistants(
+                      kind,
+                      refresh: !state.assistantsHasMore,
+                    ),
+              child: Text(state.assistantsHasMore ? '加载更多' : '重新加载'),
+            ),
+          ],
         ),
       ],
     );

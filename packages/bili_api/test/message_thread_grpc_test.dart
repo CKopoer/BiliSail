@@ -25,6 +25,22 @@ ProtoWriter _row(
 
 void main() {
   group('SyncFetchSessionMsgs', () {
+    test(
+      'only a notice with the chat hint source is exempt from ACK',
+      () async {
+        final fixture = GrpcFixture(
+          (path, body) => ProtoWriter()
+            ..message(1, _row(_seq, 18, {'content': '提示'})..integer(15, 18))
+            ..message(1, _row(_seq - 1, 18, {'content': '消息'})..integer(15, 1)),
+        );
+        addTearDown(fixture.api.close);
+        final page = await MessageClient(fixture.api).thread('$_talker', 1);
+        expect(
+          page.items.singleWhere((row) => row.isChatHint).sequence,
+          '$_seq',
+        );
+      },
+    );
     test('uses exact older-page bounds and preserves rich messages', () async {
       final requests = <ProtoMessage>[];
       final fixture = GrpcFixture((path, body) {

@@ -1,6 +1,8 @@
 import '../api_client.dart';
 import '../grpc/proto.dart';
 import '../models.dart';
+import '../models/message_models.dart';
+import 'grpc_sessions.dart';
 
 final class MessageManagementClient {
   const MessageManagementClient(this.api);
@@ -13,18 +15,17 @@ final class MessageManagementClient {
     return ProtoWriter()..message(1, ProtoWriter()..integer(1, id));
   }
 
-  /// Only for a confirmed, individually selected conversation. Omitting
-  /// page_type prevents a bulk acknowledgement of unloaded conversations.
-  Future<void> clearPrivateUnread(
-    String talkerMid, {
+  /// Explicit read-all for a session page which advertised that action.
+  /// A null folder identifies the main private inbox.
+  Future<void> clearPageUnread(
+    ApiSessionFolder? folder, {
     ApiRequestContext? context,
   }) async {
-    _mid(talkerMid);
-    const endpoint = 'message_clear_private_unread';
+    const endpoint = 'message_clear_page_unread';
     final reply = await api.requestGrpc(
       '$_im/ClearUnread',
       endpoint,
-      ProtoWriter()..message(2, _privateId(talkerMid)),
+      ProtoWriter()..integer(1, sessionPageType(folder)),
       context: context,
     );
     if (reply == null) {

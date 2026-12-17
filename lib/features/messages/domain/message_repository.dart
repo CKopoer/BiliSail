@@ -12,22 +12,6 @@ enum InboxSection {
   final String label;
 }
 
-enum MessageShortcut {
-  legacyLikes(InboxSection.likes),
-  legacyReplies(InboxSection.replies),
-  mentions(InboxSection.mentions),
-  system(InboxSection.system),
-  huaHuo(null),
-  fans(null),
-  replies(InboxSection.replies),
-  likes(InboxSection.likes);
-
-  const MessageShortcut(this.section);
-  final InboxSection? section;
-
-  bool get usesAppFeed => this == likes || this == replies;
-}
-
 enum MessageAssistantKind {
   up('UP 助手'),
   fanGroups('粉丝团助手'),
@@ -35,66 +19,26 @@ enum MessageAssistantKind {
   stranger('陌生人消息'),
   customer('客服消息'),
   ai('AI 助手'),
-  dustbin('垃圾箱'),
-  huaHuo('花火消息');
+  dustbin('垃圾箱');
 
   const MessageAssistantKind(this.label);
   final String label;
 }
 
-final class InboxBadge {
-  const InboxBadge({this.count = 0, this.dot = false});
-  final int count;
-  final bool dot;
-  bool get visible => dot || count > 0;
-}
-
-/// One snapshot for the avatar, menu and inbox. A dot is never a count of 1.
+/// Home includes the private subtotal. The inbox gets four notification
+/// counters only, because each conversation displays its own unread status.
 final class InboxUnread {
-  InboxUnread(
-    Map<InboxSection, int> counts, {
-    Set<InboxSection> dots = const {},
-    Set<MessageShortcut> shortcuts = const {},
-    this.fans = const InboxBadge(),
-    this.huaHuo = const InboxBadge(),
-    this.pendingBreakdown = false,
-  }) : counts = Map.unmodifiable(counts),
-       dots = Set.unmodifiable(dots),
-       shortcuts = Set.unmodifiable(shortcuts),
-       total = _homeSections.fold<int>(
-         0,
-         (sum, section) => sum + (counts[section] ?? 0),
-       );
-
-  // Keep auxiliary, Web-only and future categories local to their own entries.
-  static const _homeSections = {
-    InboxSection.private,
-    InboxSection.replies,
-    InboxSection.mentions,
-    InboxSection.likes,
-    InboxSection.system,
-  };
+  InboxUnread(Map<InboxSection, int> counts, {this.pendingBreakdown = false})
+    : counts = Map.unmodifiable(counts);
 
   final Map<InboxSection, int> counts;
-  final Set<InboxSection> dots;
-  final Set<MessageShortcut> shortcuts;
-  MessageShortcut? shortcutFor(InboxSection section) =>
-      shortcuts.where((s) => s.section == section).firstOrNull;
-  final int total;
-  bool get totalDot => total == 0 && dots.any(_homeSections.contains);
-  final InboxBadge fans, huaHuo;
   final bool pendingBreakdown;
+  int get total => counts.values.fold(0, (sum, count) => sum + count);
   int operator [](InboxSection section) => counts[section] ?? 0;
-  bool has(InboxSection section) => this[section] > 0 || dots.contains(section);
+  bool has(InboxSection section) => this[section] > 0;
 
-  InboxUnread clear(InboxSection section) => InboxUnread(
-    {...counts, section: 0},
-    dots: {...dots}..remove(section),
-    shortcuts: shortcuts,
-    fans: fans,
-    huaHuo: huaHuo,
-    pendingBreakdown: pendingBreakdown,
-  );
+  InboxUnread clear(InboxSection section) =>
+      InboxUnread({...counts, section: 0}, pendingBreakdown: pendingBreakdown);
 }
 
 enum MessageContentKind {
@@ -186,6 +130,17 @@ final class InboxEntry {
   final int unread;
   final bool unreadDot;
   bool get hasUnread => unread > 0 || unreadDot;
+  bool get showUnread =>
+      hasUnread &&
+      !muted &&
+      (sessionType != null || folder != null || targetUrl == null);
+  bool get canMarkRead =>
+      sessionType == 1 &&
+      userId != null &&
+      hasUnread &&
+      (lastSequence != null || canClearSessionUnread);
+  bool get autoAcknowledge =>
+      sessionType == 1 || (sessionType == 2 && hasUnread);
   final String? lastSequence;
   final bool canClearSessionUnread;
   final String? readCursor;
@@ -196,7 +151,12 @@ final class InboxEntry {
   final MessageReplyContext? replyContext;
   bool get canSend => sessionType == 1 && !system && userId != null;
 
-  InboxEntry withEmotes(Map<String, Uri> value) => InboxEntry(
+  InboxEntry copy({
+    bool? pinned,
+    bool? muted,
+    bool read = false,
+    Map<String, Uri>? emotes,
+  }) => InboxEntry(
     id: id,
     title: title,
     text: text,
@@ -207,17 +167,17 @@ final class InboxEntry {
     sessionType: sessionType,
     folder: folder,
     system: system,
-    unread: unread,
-    unreadDot: unreadDot,
+    unread: read ? 0 : unread,
+    unreadDot: !read && unreadDot,
     lastSequence: lastSequence,
     canClearSessionUnread: canClearSessionUnread,
     readCursor: readCursor,
     sourceText: sourceText,
     sourceTitle: sourceTitle,
     sourceImageUrl: sourceImageUrl,
-    pinned: pinned,
-    muted: muted,
-    emotes: Map.unmodifiable(value),
+    pinned: pinned ?? this.pinned,
+    muted: muted ?? this.muted,
+    emotes: emotes == null ? this.emotes : Map.unmodifiable(emotes),
     replyContext: replyContext,
   );
 }
@@ -229,6 +189,7 @@ final class PrivateMessage {
     required this.senderId,
     required this.text,
     required this.type,
+    this.isChatHint = false,
     this.time,
     this.imageUrl,
     this.targetUrl,
@@ -245,6 +206,7 @@ final class PrivateMessage {
   final String id, sequence, text;
   final UserId senderId;
   final int type;
+  final bool isChatHint;
   final DateTime? time;
   final Uri? imageUrl, targetUrl;
   final MessageContentKind kind;
@@ -262,6 +224,7 @@ final class PrivateMessage {
     senderId: senderId,
     text: text,
     type: type,
+    isChatHint: isChatHint,
     time: time,
     imageUrl: imageUrl,
     targetUrl: targetUrl,
@@ -278,7 +241,13 @@ final class PrivateMessage {
 }
 
 final class MessagePage<T> {
-  const MessagePage(this.items, {required this.hasMore, this.cursor});
+  const MessagePage(
+    this.items, {
+    required this.hasMore,
+    this.cursor,
+    this.canReadAll = false,
+  });
+  final bool canReadAll;
   final List<T> items;
   final bool hasMore;
   final String? cursor;
@@ -287,15 +256,12 @@ final class MessagePage<T> {
 abstract interface class MessageRepository {
   String get accountScope;
   int get sessionEpoch;
-  Future<InboxUnread> unread({required RequestCancellation cancellation});
-  bool get usesAppUnread;
-  Future<void> acknowledgeShortcut(
-    MessageShortcut shortcut, {
+  Future<InboxUnread> unread({
+    bool home = false,
     required RequestCancellation cancellation,
   });
   Future<MessagePage<InboxEntry>> inbox(
     InboxSection section, {
-    MessageShortcut? shortcut,
     String? cursor,
     required RequestCancellation cancellation,
   });

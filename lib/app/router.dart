@@ -673,21 +673,8 @@ final class _WorkspacePage extends ConsumerWidget {
     if (!isMessagePage(uri)) {
       return container.read(externalLinkOpenerProvider)(uri);
     }
-    final repository = container.read(messageRepositoryProvider);
-    final account = (repository.accountScope, repository.sessionEpoch);
-    final opened = await container.read(messagePageOpenerProvider)(
-      context,
-      uri,
-    );
-    if (opened &&
-        context.mounted &&
-        identical(repository, container.read(messageRepositoryProvider)) &&
-        account == (repository.accountScope, repository.sessionEpoch)) {
-      await container
-          .read(messagesControllerProvider.notifier)
-          .refreshAfterMessagePage();
-    }
-    return opened;
+    // A link visit is independent of the conversation's read cursor.
+    return container.read(messagePageOpenerProvider)(context, uri);
   }
 
   Widget _settingsPage(BuildContext context, Uri uri) {

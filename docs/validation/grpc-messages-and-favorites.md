@@ -1,6 +1,6 @@
 # 消息 gRPC 与收藏夹读取
 
-2026-12-12。PiliPlus 的私信会话、正文和部分管理操作使用 App gRPC。回复、提及、点赞、系统通知和收藏夹使用 Web HTTP。BiliSail 在此基础上按官方 Android 客户端的入口类型区分新版和旧版互动列表。现有证据可以确认请求路径和数量变化，无法确定用户遇到风控的唯一原因或实际发生率。
+2026-12-12。PiliPlus 的私信会话、正文和部分管理操作使用 App gRPC。回复、提及、点赞、系统通知和收藏夹使用 Web HTTP。BiliSail 采用 PiliPlus 的消息分类、首页计数和查看流程。现有证据可以确认请求路径和数量变化，无法确定用户遇到风控的唯一原因或实际发生率。
 
 ## 来源与依赖
 
@@ -15,69 +15,61 @@
 - 所有 RPC 均为 HTTPS POST `app.bilibili.com`、TLS ALPN `h2`、`application/grpc`。固定主机和[方法白名单](../../packages/bili_api/lib/src/grpc/client.dart)，使用系统证书校验，不跟随重定向。并发流复用连接，空闲 30 秒后关闭。连接超时 10 秒，应用层沿用整个操作 25 秒的 deadline，绑定请求取消与账号 epoch，在发出前和响应后核对身份。
 - 触发 HTTP 412/429、服务端风控业务码或 gRPC 资源耗尽时，按账号会话和方法冷却。HTTP 遵循有效的 `Retry-After`，默认 30 秒。需要验证时交给用户处理。写入结果不明时由用户刷新核对。
 
-## 已接入的 14 个方法
+## 已接入的 12 个方法
 
-下表中 `im` 代表 `/bilibili.app.im.v1.im/`，`ImInterface` 代表 `/bilibili.im.interface.v1.ImInterface/`。另有 `ImGatewayApi`，服务路径是 `/bilibili.im.gateway.interface.v1.ImGatewayApi/`。两处路径都使用单数 `interface`。
+下表中 `im` 代表 `/bilibili.app.im.v1.im/`，`ImInterface` 代表 `/bilibili.im.interface.v1.ImInterface/`。
 
 | 服务 | 方法 | 调用与分页 |
 | --- | --- | --- |
-| ImInterface | `GetTotalUnread` | 请求字段 1 为 `unread_type=2`、2 为 `show_unfollow_list=1`。只读取回复字段 1 中的未关注人和已关注人未读数（字段 1、2），无分页 |
-| im | `GetQuickLinkUnread` | 空请求，回复字段 1 为重复的 `QuickLinkUnreadItem`，含入口类型和各自的 `Unread`，无分页 |
-| ImGatewayApi | `MsgFeedMsgList` | 回复 100、赞 101。请求字段 2 为页大小 20，3 为入口类型，首屏不传游标。续页将回复字段 1 的 ID、时间和回复消息 ID 原样放入请求字段 1。首屏合并置顶卡和普通卡，按卡片类型及消息 ID 去重 |
-| ImGatewayApi | `ClearBubbleMsg` | 对应入口的 `MsgTabType` 放入字段 1，无分页，空回复。只确认入口气泡，不代替列表读取、系统游标或私信回执 |
+| ImInterface | `GetTotalUnread` | 请求字段 1 为 `unread_type=2`、2 为 `show_unfollow_list=1`。从响应字段 2 的 `msg_feed_unread.unread` 映射读取四类通知，键为字符串，值为 int64，无分页 |
 | im | `SessionMain` | 首页直接读取昵称、头像、摘要及助手入口，省去批量资料请求。保留各分区的普通和置顶偏移。纯菜单页最多连续读取 3 个有进展的页面 |
-| im | `SessionSecondary` | 按页类型和独立游标读取未关注人 2、陌生人 3、垃圾箱 4、粉丝团 5、花火 6、AI 7、客服 8。折叠入口不能充当聊天 UID |
+| im | `SessionSecondary` | 按页类型和独立游标读取未关注人 2、陌生人 3、垃圾箱 4、粉丝团 5、AI 7、客服 8。折叠入口不能充当聊天 UID |
+| ImInterface | `SessionDetail` | 手动标记单聊时传字段 1 的对方 UID、字段 2 的会话类型 1。核对响应的对象和类型后，取字段 9 的 `ack_seqno`，无分页 |
 | ImInterface | `SyncFetchSessionMsgs` | 单聊和群聊按 `end_seqno` 向前读取，每页 20 条，保留 64 位序号、表情及撤回语义 |
 | ImInterface | `SendMsg` | 显式发送单人文本、图片或分享卡片。校验发送方身份，图片先走已有 Web 上传 |
 | im | `PinSession`、`UnpinSession` | 单个私聊置顶或取消置顶，检查置顶回复内的业务状态 |
-| im | `ClearUnread` | 用户确认后仅对已加载且符合条件的私聊逐个提交会话 ID。以服务端处理时的会话未读为准，不清空整页或其他会话 |
+| im | `ClearUnread` | 用户确认整页已读后仅传字段 1 的 `page_type`，主列表为 1，二级列表沿用对应 `SessionSecondary` 类型 |
 | im | `KeywordBlockingList`、`KeywordBlockingAdd`、`KeywordBlockingDelete` | 读取完整屏蔽词列表，显式增删，无分页 |
 
 ## 头像、消息页和折叠入口
 
-首页头像、账号菜单和消息页共用一份[未读状态](../../lib/features/messages/domain/message_repository.dart)。头像和菜单只加总普通私信、回复我的、@我的、收到的赞和系统通知。新增粉丝、花火、网页助手和店铺客服保留各自的入口提示。未知入口、服务端汇总值和未分类差额都不会变成私信数或头像红点。
+对照 PiliPlus `b361d3e80baaa4471d06229574159303a4929a19` 的[首页计数](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/main/controller.dart)、[消息页](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/whisper/controller.dart)和[消息请求](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/http/msg.dart)。采用默认的私信、回复、提及、赞、系统通知五类。
 
-参考 PiliPlus `b361d3e80baaa4471d06229574159303a4929a19` 的[首页计数](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/main/controller.dart)和[消息请求](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/http/msg.dart)。PiliPlus 的私信小计包含业务消息、推送和客服。BiliSail 仅使用已关注和未关注的普通会话计数，网页打开或关闭不能证明这些附加分类已读。
-
-- [App 未读解码](../../packages/bili_api/lib/src/clients/grpc_unread.dart)读取 `ImInterface/GetTotalUnread` 内的私信明细。互动提醒使用官方 Android 9.24.0 的 `im/GetQuickLinkUnread` 分类。`Unread.style` 为 0 时隐藏，1 显示红点，2 使用 `number`。回复和赞分别优先使用新入口 100、101，缺失时取 2、1。提及、系统、花火、新增粉丝分别使用 3、4、5、6。红点不折算成数字，五类数字合计为零且其中有红点时头像才显示红点。
-- [Web 未读解码](../../packages/bili_api/lib/src/clients/message_client.dart)分别读取 `single_unread` 的普通私信和 `/x/msgfeed/unread` 的四类通知。忽略 `chat` 和其他汇总字段，避免重复计数或混入页面不能确认的提醒。
-- 每种登录方式均在同一账号、取消信号和期限下并行请求两组明细。单组暂时失败时仅展示成功组的分类和小计，并在消息页提供重试按钮。两组均失败、身份失效、请求取消或协议错误时不展示旧数据。重试未读查询不会打开正文或发送已读回执。
-- [会话读取](../../packages/bili_api/lib/src/clients/grpc_sessions.dart) 区分单聊、群聊、折叠、系统和店铺身份。折叠类型 2/3、4、5、6、7/10、9 分别打开粉丝团、未关注人、陌生人、垃圾箱、客服、AI。系统类型 8 进入系统通知。店铺没有可用网页链接时，按官方消息站的 `#/whisper/customer/shop{shopId}` 路由打开。系统、店铺和折叠入口不生成私信 UID 或回执。App 身份有效时“更多消息操作”也提供分类入口。私信有提醒但已加载列表无未读会话时，可直接查看网页版消息中心。
-- 诊断事件 `messageUnread` 和 `messageSessionPage` 只记聚合数量、提醒样式及主列表跳过的行数与其中未读行数，不记用户、店铺、消息正文、链接或登录凭据。
+- 首页头像和账号菜单并行读取两份 Web 明细，即使账号有 App 凭据也使用相同口径。私信小计为已关注、未关注、两类业务消息、未关注推送和客服之和，另加四类通知。忽略垃圾箱、`chat`、未分类汇总和未知字段。负数按零处理。单组暂时不可用时仅显示成功组的小计。总和为零时隐藏，超过 99 显示 `99+`。
+- [消息控制器](../../lib/features/messages/application/messages_controller.dart)将首页提示与页内未读分开。消息页首次可见或从后台标签切回时，清除本账号的首页提示。返回首页、在首页恢复前台或打开账号菜单时，距离上次检查或进入消息页满五分钟才重新查询。这个本地动作没有清除服务器上的未读，重新登录、重启或下一次查询仍以服务端为准。
+- 消息页展示四类通知的数字和各会话自己的数字或红点。使用 App 身份时只查一次 [GetTotalUnread](../../packages/bili_api/lib/src/clients/grpc_unread.dart)，纯 Cookie 会话只读 `/x/msgfeed/unread`。没有私信总数占位、花火入口或新增粉丝角标。新增粉丝按钮打开应用内的官方 H5 页面，在没有网页打开回调的界面保留原生详情。
+- [会话列表](../../packages/bili_api/lib/src/clients/grpc_sessions.dart)中，折叠类型 2/3、4、5、6、7/10、9 分别打开粉丝团、未关注人、陌生人、垃圾箱、客服、AI。系统类型 8 进入系统通知。免打扰和只有网页的条目不展示会话角标。已有店铺网页可继续访问，店铺 ID、系统 ID、折叠类型均不能用作私信 UID。
+- 诊断事件 `messageUnread` 和 `messageSessionPage` 记录请求用途、分类数量及跳过的会话行数，不记录用户、店铺、私信正文、链接或登录凭据。
 
 ## 查看消息和确认已读
 
-旧实现使用 App 入口统计，却始终打开 Web 的赞和回复列表，点赞还会直接把本地计数置零。重拉未读时服务端仍可能返回原值。新增粉丝此前访问普通粉丝列表，没有打开新增粉丝详情。这些差异来自代码对照，尚无反馈账号的线上读回数据。
+参考 PiliPlus [会话行](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/whisper/widgets/item.dart)、[会话正文](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/whisper_detail/controller.dart)和[整页已读操作](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/common/common_whisper_controller.dart)。
 
-对照 Android 9.24.0（9240300）的 `INStateHolder`、`IMSessionStateMachine` 和 `ImGatewayApi`，以及 PiliPlus `b361d3e80baaa4471d06229574159303a4929a19` 的[新增粉丝入口](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/whisper/view.dart)和[官方新增粉丝页](https://www.bilibili.com/h5/follow/newFans)的 `relationship-h5/assets/index.db6d4516.js`。入口 ID 和气泡类型是两套枚举，保留当前未读响应实际选中的版本。
+| 操作 | 本地提示和服务端请求 |
+| --- | --- |
+| 打开回复、提及、赞 | 点击时隐藏当前分类的数字，用 Web 首屏读取推进查看状态。失败时仅恢复同一次访问、同一份计数中的对应分类。后续新快照优先 |
+| 打开系统通知 | 点击时隐藏系统提示，首屏成功显示后用最新有效游标提交 `update_cursor`。请求失败显示错误并恢复原提示，翻页和重绘不重发 |
+| 打开私聊或助手会话 | 点击时消除该行的本地提示。有真实 UID 的助手优先显示原生会话，即使列表带有网页链接。正文可见后用最新实际序号发送一次 `update_ack`，会话没有角标时也能确认。单条 `msg_type=18` 且 `msg_source=18` 的聊天限制提示不触发回执。群聊沿用有未读时的序号回执 |
+| 打开折叠列表或纯网页 | 折叠行只清本地提示，子会话独立确认。没有真实会话身份的网页不合成回执。助手正文内的卡片仍可进入 WebView |
+| 手动标记单个私聊 | 在主列表或折叠列表长按、右键或通过会话菜单选择“标为已读”。App 会话先读取 `SessionDetail` 的 `ack_seqno`，Web 会话沿用已知消息序号，随后仅对该会话提交一次 `update_ack`。成功后隐藏该行提示，结果不明时保留提示。无需打开正文 |
+| 手动一键已读 | 仅在首屏菜单包含 `THREE_DOT_ITEM_TYPE_READ_ALL`（类型 1）时提供整页确认。确认框说明会影响未加载会话及处理时到达的新消息。App 列表未提供此操作时不显示批量入口。仅纯 Cookie 模式保留已加载私聊的逐条确认。UP 助手菜单不能继承主列表的整页权限 |
 
-| 页面 | 入口 ID → 气泡类型 | 查看时的操作 |
-| --- | --- | --- |
-| 收到的赞 | 101 → 101，旧版 1 → 0 | 新版读取 App 互动列表，保留赞、投币、收藏。旧版读取 Web 点赞列表 |
-| 回复我的 | 100 → 100，旧版 2 → 1 | 新版读取 App 互动列表，旧版读取 Web 回复列表。保留评论定位和回复目标 |
-| @我的 | 3 → 2 | 读取 Web 提及列表 |
-| 系统通知 | 4 → 3 | 显示有效游标后先提交 `update_cursor`，成功后再处理入口气泡 |
-| 花火 | 5 → 4 | 显示二级列表后处理入口气泡，子会话逐条按正文确认 |
-| 新增粉丝 | 6 → 5 | 显示官方未读详情后处理入口气泡，包括成功返回的空列表 |
-
-App 在对应未读入口的首屏成功显示后，按查看前的快照发一次气泡请求，完成后重查分类并重新加总。若加载期间已取得更新的快照，只刷新计数。翻页、重绘、后台标签、失效账号和加载失败不触发额外气泡请求。首屏读取本身可能推进服务端的查看时间，不能撤销已发出的请求。气泡请求结果不明时只重查未读，不自动补发。纯 Cookie 会话没有 App 气泡协议，仍按官方 Web 列表行为处理。
-
-普通私信、群聊和折叠列表中可读取正文的会话，均在可见正文加载后按实际最新序号提交 `update_ack`。打开未关注人、陌生人、垃圾箱、粉丝团、AI 或客服列表不会将未查看的子会话批量标为已读。只有网页入口的客服或助手由官方页处理自身状态，正常返回后刷新未读和私信列表。网页返回不证明其已读成功。
-
-用[互动协议测试](../../packages/bili_api/test/message_feed_grpc_test.dart)、[粉丝详情测试](../../packages/bili_api/test/message_center_client_test.dart)、[消息页测试](../../test/features/messages/messages_screen_test.dart)和[弹窗测试](../../test/features/messages/message_center_ui_test.dart)检查各版本入口、翻页、首屏失败、关闭弹窗、账号切换及较新提醒。真机验收还需逐类准备未读，在打开该页后核对头像和分类，重新打开账号菜单并重启，确认其余分类及新到消息仍保留。
+不请求 `GetQuickLinkUnread`、`MsgFeedMsgList` 或 `ClearBubbleMsg`。消息数据不新增持久化，提醒刷新、加载旧消息、表情更新、网页返回都不会重放私信回执。请求结果不明时可以刷新核对。
 
 ## 助手网页
 
 创作助手等消息支持通知按钮、图片卡片、子卡片和单层 `bilibili://browser/?url=…`。能识别的视频、动态、评论等优先进入原生工作区。其余受支持的 B 站 HTTPS 地址使用[应用内 WebView](../../lib/core/platform/message_webview.dart)，按页面白名单限制首跳及后续导航，不把短链或任意外站放进登录会话。官方网页自行处理站内业务请求，应用不拦截正文或代发操作。
 
-WebView 使用独立临时会话，Android 与极验共用互斥锁，打开前和关闭后清理共享站点存储。只向原生 Cookie 管理器传递未过期、域为 `.bilibili.com`、路径为根的 Web 登录 Cookie 白名单，强制 Secure，`SESSDATA` 强制 HttpOnly。无 App token、脚本桥或 Cookie 回写。切换账号或重登时关闭网页。正常返回后重新读取未读状态及当前私信列表，不自动确认未显示的消息。
+WebView 使用独立临时会话，Android 与极验共用互斥锁，打开前和关闭后清理共享站点存储。只向原生 Cookie 管理器传递未过期、域为 `.bilibili.com`、路径为根的 Web 登录 Cookie 白名单，强制 Secure，`SESSDATA` 强制 HttpOnly。无 App token、脚本桥或 Cookie 回写。切换账号或重登时关闭网页。返回时保留当前会话，网页关闭不触发额外的未读查询或已读操作。
 
 自动已读仍使用正文中实际显示的序号提交 Web 回执。`Session.sequence_number` 不能作为最后一条正文的序号。既有免打扰、删除、联系人和举报保留 Web 路径。PiliPlus 的 `GetImSettings` 和 `SetImSettings` 依赖服务端下发的嵌套开关、选项和跳转项，当前页面的七个 Web 设置缺少可靠的一一映射，继续用原设置接口，避免误写。
 
 ## Web 请求调整
 
 - `api.bilibili.com` GET `/x/relation/followers/Unread/detail` 大小写固定。沿用 Web Cookie，无查询参数、签名或分页，来源页为 `https://www.bilibili.com/h5/follow/newFans`。按 `prior_unread`、`normal_unread`、`has_read` 顺序展示 JSON 结果，按 MID 保留首条。此请求和下列互动列表首屏可能改变已读时间，单次发送，不自动重试。
-- Web Cookie GET `api.vc.bilibili.com/session_svr/v1/session_svr/single_unread` 和 `api.bilibili.com/x/msgfeed/unread` 均传 `build=0`、`mobi_app=web`、`web_location=333.1365`，私信另传 `unread_type=0`。无签名和分页。读取 JSON 的 `follow_unread/unfollow_unread` 及 `reply/at/like/sys_msg`。
+- Web Cookie GET `api.vc.bilibili.com/session_svr/v1/session_svr/single_unread` 和 `api.bilibili.com/x/msgfeed/unread` 均传 `build=0`、`mobi_app=web`、`web_location=333.1365`，私信另传 `unread_type=0`。无签名和分页。前者读取 JSON 的 `follow_unread`、`unfollow_unread`、`biz_msg_follow_unread`、`biz_msg_unfollow_unread`、`unfollow_push_msg`、`custom_unread`，后者读取 `reply`、`at`、`like`、`sys_msg`。
+- `api.vc.bilibili.com` GET `/session_svr/v1/session_svr/update_ack` 使用 Web Cookie 和 WBI 查询签名，字段为 `talker_id`、`session_type`、`ack_seqno`、`build=0`、`mobi_app=web`、`csrf` 和 `csrf_token`，十进制序号不经过浮点数。签名密钥就绪后复核账号代次，读取 JSON 业务码，无分页。实际写入只发送一次。
+- `message.bilibili.com` GET `/x/sys-msg/update_cursor` 携带 Web Cookie、`cursor` 和 `csrf`。不使用 WBI，无分页，校验 JSON 业务码，不重放。
 - `api.bilibili.com` GET `/x/msgfeed/reply`、`/x/msgfeed/at`、`/x/msgfeed/like` 继续使用项目 ID 和时间翻页，补齐 `web_location=333.40164`。
 - `message.bilibili.com` GET `/x/sys-msg/query_notify_list` 替换 `query_user_notify`，每页 20 条，携带 `build=0`、`mobi_app=web`、`web_location=333.40164`。读取 JSON 列表，尾项的十进制 `cursor` 必须向前推进。追加旧页不会重复提交最新已读游标。
 - 收藏读取使用 `api.bilibili.com` 的 Web Cookie GET，具体参数见[收藏夹登记](favorites-tabs.md)。标记完整时，“我创建的收藏夹”首屏由两次请求降为一次。编辑和归属校验仅读取 `folder/info`。视频的点赞、投币、收藏状态通过 `/x/web-interface/archive/relation` 一次读取，保留原有写操作。

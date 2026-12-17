@@ -82,57 +82,38 @@ class MessageRepositoryFake implements MessageRepository {
   Object? unreadFailure;
   InboxUnread? summary;
   Completer<void>? summaryPending;
-  Set<InboxSection> dots = {};
+  int homeReads = 0;
+  Completer<InboxUnread>? homePending;
   Map<InboxSection, int> counts = {InboxSection.private: 3};
   RequestCancellation? inboxRead, threadRead, writeRead;
   int sends = 0, marks = 0, reads = 0, systemMarks = 0, unreadReads = 0;
   String? lastText, lastAck, lastSystemCursor;
-  InboxEntry? lastThread, lastSend;
+  InboxEntry? lastThread, lastSend, lastMarked;
   @override
   Future<InboxUnread> unread({
+    bool home = false,
     required RequestCancellation cancellation,
   }) async {
+    if (home) {
+      homeReads++;
+      if (homePending case final pending?) return pending.future;
+      return InboxUnread(counts);
+    }
     unreadReads++;
     if (unreadFailure case final error?) throw error;
     if (summaryPending case final wait?) await wait.future;
     final pending = unreadPending;
-    return summary ??
-        InboxUnread(
-          pending == null ? counts : await pending.future,
-          dots: dots,
-        );
-  }
-
-  @override
-  bool get usesAppUnread => summary?.shortcuts.isNotEmpty ?? false;
-  final shortcutsRead = <MessageShortcut>[];
-  MessageShortcut? feedShortcut;
-  InboxUnread? afterReceipt;
-  Completer<void>? shortcutPending;
-  Object? shortcutFailure;
-  RequestCancellation? shortcutWrite;
-
-  @override
-  Future<void> acknowledgeShortcut(
-    MessageShortcut shortcut, {
-    required RequestCancellation cancellation,
-  }) async {
-    shortcutWrite = cancellation;
-    shortcutsRead.add(shortcut);
-    if (shortcutPending case final pending?) await pending.future;
-    if (shortcutFailure case final error?) throw error;
-    summary = afterReceipt ?? summary;
+    final source = pending == null ? counts : await pending.future;
+    return summary ?? InboxUnread({...source}..remove(InboxSection.private));
   }
 
   @override
   Future<MessagePage<InboxEntry>> inbox(
     InboxSection section, {
-    MessageShortcut? shortcut,
     String? cursor,
     required RequestCancellation cancellation,
   }) async {
     reads++;
-    feedShortcut = shortcut;
     inboxRead = cancellation;
     if (inboxFailure case final error?) throw error;
     if (section == InboxSection.replies || section == InboxSection.mentions) {
@@ -178,6 +159,7 @@ class MessageRepositoryFake implements MessageRepository {
     required RequestCancellation cancellation,
   }) async {
     marks++;
+    lastMarked = entry;
     lastAck = sequence;
     writeRead = cancellation;
     if (writeFailure case final error?) throw error;
