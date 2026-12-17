@@ -65,9 +65,10 @@ def save_dock_icon(image, path):
 with Image.open(root / "assets/branding/app_icon.png") as image:
     image = image.convert("RGBA")
     save_android_icons(image, "ic_launcher")
-    dock = inset_artwork(image, 1024, 820)
+    # AppKit presents the installed AppIcon. Keep the source margins here
+    # and reserve the extra inset for the runtime Dock override below.
     for size in (16, 32, 64, 128, 256, 512, 1024):
-        dock.resize((size, size), Image.Resampling.LANCZOS).save(
+        image.resize((size, size), Image.Resampling.LANCZOS).save(
             root / f"macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_{size}.png")
     image.save(root / "windows/runner/resources/app_icon.ico", format="ICO",
                sizes=[(size, size) for size in (16, 24, 32, 48, 64, 128, 256)])

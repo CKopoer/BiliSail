@@ -30,6 +30,12 @@ def check_safe_circle(image, radius, name):
             assert (x - center)**2 + (y - center)**2 <= radius**2, (name, x, y)
 
 
+def visible_width(image):
+    # Ignore faint resampling fringes when measuring the artwork.
+    x0, _, x1, _ = image.getchannel("A").point(lambda a: 255 if a >= 16 else 0).getbbox()
+    return x1 - x0
+
+
 def check_png(path, original, size):
     global checked
     expected = original.resize((size, size), Image.Resampling.LANCZOS)
@@ -58,8 +64,7 @@ for name, source, android, windows, ios in (
         check_png(ANDROID_RES / f"drawable-xxxhdpi/{android}_foreground.png", foreground, 432)
         # The 66 dp safe circle is centered in the 108 dp layer at 4x density.
         check_safe_circle(foreground, 132, android)
-        x0, _, x1, _ = foreground.getchannel("A").point(lambda a: 255 if a >= 16 else 0).getbbox()
-        assert 0.70 <= (x1 - x0) / 288 <= 0.75, android
+        assert 0.70 <= visible_width(foreground) / 288 <= 0.75, android
         with Image.open(ROOT / "windows/runner/resources" / windows) as icon:
             assert icon.ico.sizes() == ICO_SIZES, windows
             for size in ICO_SIZES:
@@ -76,9 +81,13 @@ for name, source, android, windows, ios in (
             size = round(float(entry["size"].split("x")[0]) * float(entry["scale"][:-1]))
             check_png(icon_dir / entry["filename"], opaque, size)
         if name == "bilisail":
-            dock = inset_artwork(original, 1024, 820)
+            app_icons = ROOT / "macos/Runner/Assets.xcassets/AppIcon.appiconset"
+            # Only the runtime Dock override needs extra padding.
+            with Image.open(app_icons / "app_icon_1024.png") as installed:
+                ratio = visible_width(installed) / installed.width
+                assert 0.93 <= ratio <= 0.95, ("macOS AppIcon width", ratio)
             for size in (16, 32, 64, 128, 256, 512, 1024):
-                check_png(f"macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_{size}.png", dock, size)
+                check_png(app_icons / f"app_icon_{size}.png", original, size)
             check_png("linux/packaging/dev.bilisail.bilisail.png", original, 256)
 
 with Image.open(ROOT / "assets/branding/bilibili_pink.png") as original:
