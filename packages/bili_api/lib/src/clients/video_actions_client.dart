@@ -1,6 +1,7 @@
 import '../api_client.dart';
 import '../models.dart';
 import '../risk_control.dart' show ApiVideoCoinChallenge;
+import 'favorite_folder_client.dart';
 
 export '../risk_control.dart' show ApiVideoCoinChallenge;
 
@@ -30,10 +31,12 @@ final class ApiFavoriteFolder {
     required this.id,
     required this.title,
     required this.containsVideo,
+    this.isDefault = false,
   });
   final String id;
   final String title;
   final bool containsVideo;
+  final bool isDefault;
 }
 
 /// Video interactions with Web credentials and an explicit App coin entry.
@@ -97,23 +100,33 @@ final class VideoActionsClient {
     );
     final raw = data['list'];
     if (raw == null) return const [];
-    if (raw is! List || raw.length > 1000) {
+    if (raw is! List<Object?> || raw.length > 1000) {
       throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
+    final folders = <Map<String, Object?>>[];
+    for (final value in raw) {
+      if (value is! Map<String, Object?> ||
+          value['title'] is! String ||
+          (value['id'] is! int && value['id'] is! String) ||
+          value['fav_state'] is! int) {
+        throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+      }
+      folders.add(value);
+    }
+    final marker = defaultFavoriteFolderMarker(
+      folders,
+      mid,
+      endpoint: endpoint,
+    );
     return List.unmodifiable(
-      raw.map((value) {
-        if (value is! Map<String, Object?> ||
-            value['title'] is! String ||
-            (value['id'] is! int && value['id'] is! String) ||
-            value['fav_state'] is! int) {
-          throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
-        }
+      folders.map((value) {
         final id = '${value['id']}';
         _id(id);
         return ApiFavoriteFolder(
           id: id,
           title: value['title'] as String,
           containsVideo: value['fav_state'] == 1,
+          isDefault: id == marker.id,
         );
       }),
     );

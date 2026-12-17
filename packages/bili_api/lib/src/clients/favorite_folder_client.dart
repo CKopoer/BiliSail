@@ -82,6 +82,32 @@ final class ApiFavoriteFolderInfo {
 // Folder flags differ from the availability flags on individual media.
 bool isPrivateFavoriteFolder(int attr) => (attr & 1) != 0;
 
+/// The default folder can be renamed and can appear anywhere in the list.
+({String? id, bool incomplete}) defaultFavoriteFolderMarker(
+  Iterable<Map<String, Object?>> folders,
+  String owner, {
+  required String endpoint,
+  String? knownId,
+}) {
+  var incomplete = false;
+  for (final folder in folders) {
+    final attr = folder['attr'];
+    if (attr is! int || attr < 0) {
+      incomplete = true;
+    } else if ((attr & 2) == 0) {
+      final id = FavoriteFolderClient._id(folder['id']);
+      if (id == null ||
+          (knownId != null && knownId != id) ||
+          (folder['mid'] != null &&
+              FavoriteFolderClient._id(folder['mid']) != owner)) {
+        throw ApiFailure(ApiFailureCategory.protocol, endpoint);
+      }
+      knownId = id;
+    }
+  }
+  return (id: knownId, incomplete: incomplete);
+}
+
 /// Metadata and ownership checks do not require loading any media.
 /// Mutations are single Cookie/CSRF form submissions.
 final class FavoriteFolderClient {

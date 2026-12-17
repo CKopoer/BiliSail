@@ -206,7 +206,11 @@ final class HomeClient {
         if (rows.length > 1000) {
           throw const ApiFailure(ApiFailureCategory.protocol, 'home_favorites');
         }
-        final marker = _defaultMarker(rows.map(_map), mid);
+        final marker = defaultFavoriteFolderMarker(
+          rows.map(_map),
+          mid,
+          endpoint: 'home_favorites',
+        );
         if (marker.id case final id?) return id;
         // Compatibility with older directory responses. A rejected request
         // is terminal and never causes a switch to another endpoint.
@@ -240,7 +244,12 @@ final class HomeClient {
         nullable: data['count'] == 0,
       ).map(_map);
       if (!subscribed) {
-        final marker = _defaultMarker(folders, mid, knownId: defaultId);
+        final marker = defaultFavoriteFolderMarker(
+          folders,
+          mid,
+          endpoint: 'home_favorites',
+          knownId: defaultId,
+        );
         defaultId = marker.id;
         if (marker.incomplete) defaultId ??= await resolveDefaultId();
       }
@@ -706,28 +715,6 @@ final class HomeClient {
     if (more is bool || more == 0 || more == 1) return _yes(more);
     if (more == null && total != null && total >= 0) return page * 20 < total;
     throw const ApiFailure(ApiFailureCategory.protocol, 'home_favorites');
-  }
-
-  static ({String? id, bool incomplete}) _defaultMarker(
-    Iterable<Map<String, Object?>> folders,
-    String owner, {
-    String? knownId,
-  }) {
-    var incomplete = false;
-    for (final folder in folders) {
-      final attr = _number(folder['attr']);
-      if (attr == null || attr < 0) {
-        incomplete = true;
-      } else if ((attr & 2) == 0) {
-        final id = _favoriteId(folder['id']);
-        if ((knownId != null && knownId != id) ||
-            (folder['mid'] != null && _favoriteId(folder['mid']) != owner)) {
-          throw const ApiFailure(ApiFailureCategory.protocol, 'home_favorites');
-        }
-        knownId = id;
-      }
-    }
-    return (id: knownId, incomplete: incomplete);
   }
 
   static ApiHomeEntry _favoriteFolder(Map<String, Object?> m) {

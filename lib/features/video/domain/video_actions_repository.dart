@@ -36,10 +36,12 @@ final class FavoriteFolder {
     required this.id,
     required this.title,
     required this.containsVideo,
+    this.isDefault = false,
   });
   final String id;
   final String title;
   final bool containsVideo;
+  final bool isDefault;
 }
 
 final class UnknownWriteOutcome implements Exception {

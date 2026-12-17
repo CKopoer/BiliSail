@@ -393,15 +393,37 @@ void main() {
     expect(state.liked, true);
     expect(state.coins, 2);
     expect(state.favorited, false);
+    transport.result = response({
+      'list': [
+        {'id': '9007199254740993', 'title': '默认收藏夹', 'attr': 7, 'fav_state': 1},
+        {'id': 17, 'title': '已改名', 'attr': 1, 'fav_state': 0},
+        {'id': 18, 'title': '其他', 'fav_state': 0},
+      ],
+    });
     final folders = await client.folders('1', '42');
-    expect(folders.single.id, '9007199254740993');
-    expect(folders.single.containsVideo, true);
+    expect(folders.first.id, '9007199254740993');
+    expect(folders.map((folder) => folder.containsVideo), [true, false, false]);
+    expect(folders.map((folder) => folder.isDefault), [false, true, false]);
+    expect(transport.gets, hasLength(2));
     expect(transport.gets.last.path, '/x/v3/fav/folder/created/list-all');
     expect(transport.gets.last.queryParameters, {
       'up_mid': '1',
       'rid': '42',
       'type': '2',
     });
+  });
+  test('missing default marker leaves folder choice to the user', () async {
+    final transport = _Transport()
+      ..result = response({
+        'list': [
+          {'id': 17, 'title': '默认收藏夹', 'fav_state': 0},
+          {'id': 18, 'title': '其他', 'attr': 22, 'fav_state': 0},
+        ],
+      });
+    final client = VideoActionsClient(BiliApiClient(transport: transport));
+    final folders = await client.folders('1', '42');
+    expect(folders.map((folder) => folder.isDefault), [false, false]);
+    expect(transport.gets, hasLength(1));
   });
   test(
     'video relation accepts integral coin counts and rejects partial state',
@@ -493,12 +515,9 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     gets.add(uri);
     this.headers = headers;
     return switch (uri.path) {
-      '/x/web-interface/view' || '/x/web-interface/archive/relation' => result,
-      '/x/v3/fav/folder/created/list-all' => response({
-        'list': [
-          {'id': '9007199254740993', 'title': '收藏夹', 'fav_state': 1},
-        ],
-      }),
+      '/x/web-interface/view' ||
+      '/x/web-interface/archive/relation' ||
+      '/x/v3/fav/folder/created/list-all' => result,
       _ => throw StateError('Unexpected video action read'),
     };
   }

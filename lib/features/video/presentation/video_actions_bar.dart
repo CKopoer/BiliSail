@@ -749,10 +749,18 @@ class _FavoriteDialog extends StatefulWidget {
 }
 
 class _FavoriteDialogState extends State<_FavoriteDialog> {
-  late final Set<String> _selected = widget.folders
-      .where((f) => f.containsVideo)
-      .map((f) => f.id)
-      .toSet();
+  late final Set<String> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    final alreadySaved = widget.folders.any((folder) => folder.containsVideo);
+    _selected = {
+      for (final folder in widget.folders)
+        if (alreadySaved ? folder.containsVideo : folder.isDefault) folder.id,
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('收藏到'),

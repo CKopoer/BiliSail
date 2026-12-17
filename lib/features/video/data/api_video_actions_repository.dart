@@ -61,6 +61,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
           id: f.id,
           title: f.title,
           containsVideo: f.containsVideo,
+          isDefault: f.isDefault,
         ),
       ),
     );

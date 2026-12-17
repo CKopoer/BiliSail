@@ -26,11 +26,13 @@
 | 默认夹兼容查询 | `/x/v3/fav/folder/space/v2` | `up_mid`，仅目录成功但没有默认标记时读取 `default_folder.folder_detail.id`（兼容 `info.id`） |
 | 创建的收藏夹 | `/x/v3/fav/folder/created/list` | `up_mid`、`pn`、`ps=20`。过滤默认 ID，按 `has_more` 分页，缺省时按 `count` |
 | 收藏与订阅 | `/x/v3/fav/folder/collected/list` | `up_mid`、`pn`、`ps=20`、`platform=web`。`type=21` 为 UGC 合集，其余保留普通收藏夹类型 |
-| 视频收藏夹选择 | `/x/v3/fav/folder/created/list-all` | `up_mid`、`rid=aid`、`type=2`，按 `fav_state` 判断选中状态，无分页 |
+| 视频收藏夹选择 | `/x/v3/fav/folder/created/list-all` | `up_mid`、`rid=aid`、`type=2`，按 `fav_state` 读取已有收藏，按 `attr` 识别默认夹，无分页 |
 | 编辑信息和操作前的归属校验 | `/x/v3/fav/folder/info` | `media_id`，直接解析 `data` 中的元信息，无分页 |
 | 收藏夹视频 | `/x/v3/fav/resource/list` | `media_id`、`pn`、`ps=20`、`platform=web`；`medias`、`has_more`/`info.media_count` |
 | 订阅合集视频 | `/x/space/fav/season/list` | `season_id`、`pn`、`ps=20`。按 `medias`、`info.media_count` 判断是否已取得整个合集，达到总数时停止分页 |
 | 追番/追剧 | `/x/space/bangumi/follow/list` | `vmid`、`type=1/2`、`pn`、`ps=20`；`list`、`total`；保留 season ID 和更新集数，进入现有影视页 |
+
+点击视频的「收藏」会打开「收藏到」弹窗。视频尚未加入任何收藏夹时，弹窗预选服务端标记的默认夹。缺少默认标记时留给用户手动选择，不按名称或顺序猜测。已收藏的视频只勾选实际所属的收藏夹。点击「保存」后按原有收藏状态计算增删，取消或关闭弹窗不提交。
 
 个人主页收藏夹沿用原 `ProfileClient` 每页 30 条读取，补齐统计/发布时间映射及失效判断。缺失关键字段为协议错误；明确零总数下的 null 列表为空状态。
 

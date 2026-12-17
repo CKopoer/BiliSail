@@ -342,22 +342,81 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1500));
     expect(find.text('操作成功'), findsNothing);
   });
-  testWidgets('favorite loads folders and only saves explicit selection', (
+  const defaultFolder = FavoriteFolder(
+    id: '42',
+    title: '已改名',
+    containsVideo: false,
+    isDefault: true,
+  );
+  const customFolder = FavoriteFolder(
+    id: '33',
+    title: '默认收藏夹',
+    containsVideo: false,
+  );
+  CheckboxListTile tile(WidgetTester tester, FavoriteFolder folder) =>
+      tester.widget(find.widgetWithText(CheckboxListTile, folder.title));
+
+  testWidgets('first favorite preselects the default and waits for save', (
     tester,
   ) async {
     enableDesktopWindowing(tester);
-    final repo = FakeActions();
+    final repo = FakeActions()
+      ..favoriteFolders = const [customFolder, defaultFolder];
     await pumpActions(tester, repo, signedIn: true);
     await tester.tap(findMaterialTooltip('收藏 0'));
     await tester.pumpAndSettle();
+    expect(find.text('收藏到'), findsOneWidget);
+    expect(tile(tester, customFolder).value, isFalse);
+    expect(tile(tester, defaultFolder).value, isTrue);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
     expect(repo.calls, ['load', 'folders']);
-    await tester.tap(find.text('测试收藏夹'));
+    expect(findMaterialTooltip('收藏 0'), findsOneWidget);
+
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'folders', 'folders', 'favorite:42:']);
+    expect(findMaterialTooltip('已收藏'), findsOneWidget);
+  });
+
+  testWidgets('changing the suggested folder only adds the chosen one', (
+    tester,
+  ) async {
+    final repo = FakeActions()
+      ..favoriteFolders = const [customFolder, defaultFolder];
+    await pumpActions(tester, repo, signedIn: true);
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(defaultFolder.title));
     await tester.pump();
+    await tester.tap(find.text(customFolder.title));
+    await tester.pump();
+    expect(tile(tester, defaultFolder).value, isFalse);
     expect(repo.calls, ['load', 'folders']);
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(repo.calls, ['load', 'folders', 'favorite:33:']);
     expect(findMaterialTooltip('已收藏'), findsOneWidget);
+  });
+
+  testWidgets('editing an existing favorite keeps only its saved folders', (
+    tester,
+  ) async {
+    const saved = FavoriteFolder(id: '33', title: '已选收藏夹', containsVideo: true);
+    final repo = FakeActions()..favoriteFolders = const [defaultFolder, saved];
+    await pumpActions(tester, repo, signedIn: true);
+    await tester.tap(findMaterialTooltip('已收藏'));
+    await tester.pumpAndSettle();
+    expect(tile(tester, defaultFolder).value, isFalse);
+    expect(tile(tester, saved).value, isTrue);
+    await tester.tap(find.text(saved.title));
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'folders', 'favorite::33']);
+    expect(findMaterialTooltip('收藏 0'), findsOneWidget);
   });
 }
 
@@ -429,6 +488,9 @@ class FakeAuth implements AuthRepository {
 
 class FakeActions implements VideoActionsRepository {
   final calls = <String>[];
+  List<FavoriteFolder> favoriteFolders = const [
+    FavoriteFolder(id: '33', title: '测试收藏夹', containsVideo: false),
+  ];
   Completer<void>? pending;
   bool fail = false;
   bool requiresCoinCaptcha = false;
@@ -448,7 +510,9 @@ class FakeActions implements VideoActionsRepository {
     RequestCancellation cancellation,
   ) async {
     calls.add('load');
-    return const VideoInteraction();
+    return VideoInteraction(
+      favorited: favoriteFolders.any((folder) => folder.containsVideo),
+    );
   }
 
   @override
@@ -457,9 +521,7 @@ class FakeActions implements VideoActionsRepository {
     RequestCancellation cancellation,
   ) async {
     calls.add('folders');
-    return const [
-      FavoriteFolder(id: '33', title: '测试收藏夹', containsVideo: false),
-    ];
+    return favoriteFolders;
   }
 
   @override
