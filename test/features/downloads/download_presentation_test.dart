@@ -226,6 +226,7 @@ void main() {
         '42',
       ]);
       expect(repository.selection?.output, DownloadOutput.mp4);
+      expect(repository.optionsItemKey, items.last.key);
       expect(source.optionCids, ['42']);
     },
   );
@@ -721,6 +722,7 @@ void main() {
       source,
     );
     final codecField = find.byType(DropdownButton<VideoCodecPreference>);
+    expect(find.textContaining('优先使用所选编码'), findsNothing);
     expect(
       tester.widget<DropdownButton<VideoCodecPreference>>(codecField).value,
       VideoCodecPreference.av1,
@@ -746,10 +748,12 @@ void main() {
       AudioQualityPreference.lossless,
     ]);
     expect(audio.value, AudioQualityPreference.lossless);
+    expect(find.textContaining('优先使用所选编码'), findsOneWidget);
     expect(source.optionCids, ['2']);
     await tester.tap(find.text('开始下载'));
     await tester.pumpAndSettle();
     expect(repository.enqueued.single, hasLength(100));
+    expect(repository.optionsItemKey, _item(2).key);
     expect(repository.selection?.codec, VideoCodecPreference.av1);
     expect(repository.selection?.audioQuality, AudioQualityPreference.lossless);
     expect(repository.selection?.output, DownloadOutput.mp4);
@@ -898,6 +902,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(source.optionCids, ['1']);
     await repository.close();
+  });
+
+  testWidgets('a refreshed download card shows the actual video format', (
+    tester,
+  ) async {
+    final task = _task(1, DownloadStatus.downloading, quality: 120);
+    final repository = _DownloadRepository(tasks: [task]);
+    addTearDown(repository.close);
+    await _pump(
+      tester,
+      const DownloadsScreen(),
+      repository,
+      _SourceRepository(),
+    );
+    expect(find.textContaining('4K · H.264'), findsOneWidget);
+    repository.setTasks([
+      task.copyWith(video: (quality: 80, codec: VideoCodecPreference.hevc)),
+    ]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('1080P · HEVC'), findsOneWidget);
+    expect(find.textContaining('4K · H.264'), findsNothing);
   });
 
   testWidgets('queue actions and delete cancellation preserve files choice', (
@@ -1801,6 +1827,7 @@ final class _DownloadRepository implements DownloadRepository {
   final _stream = StreamController<DownloadQueueState>.broadcast();
   final List<List<DownloadItem>> enqueued = [];
   DownloadSelection? selection;
+  String? optionsItemKey;
   final List<String> paused = [], resumed = [];
   final List<(String, bool)> removed = [];
   Future<DownloadTask>? offlineResult;
@@ -1822,10 +1849,12 @@ final class _DownloadRepository implements DownloadRepository {
   @override
   Future<void> enqueue(
     List<DownloadItem> items,
-    DownloadSelection selection,
-  ) async {
+    DownloadSelection selection, {
+    String? optionsItemKey,
+  }) async {
     enqueued.add(items);
     this.selection = selection;
+    this.optionsItemKey = optionsItemKey;
   }
 
   @override

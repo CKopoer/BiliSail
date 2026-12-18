@@ -212,6 +212,8 @@ void main() {
     );
     expect(group.entries[1].preferred(a2), same(a2));
     expect(group.entries[1].preferred(b5Low), same(a2Low));
+    final fallback = b5.copyWith(video: b5Low.video);
+    expect(group.entries[1].preferred(fallback), same(a2Low));
     expect(group.entries[0].preferred(a2), same(b5));
     expect(library.workFor(legacy.item)?.description, '投稿介绍');
     expect(group.adjacent(group.entries.last, 1), isNull);

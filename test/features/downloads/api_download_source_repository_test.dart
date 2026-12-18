@@ -98,6 +98,78 @@ void main() {
     expect(transport.playRequestCount, 1);
   });
 
+  for (final item in [_item(), _item(episodeId: '42', bvid: '')]) {
+    test(
+      'batch ranks quality before codec and bitrate for ${item.key}',
+      () async {
+        Map<String, Object> video(int id, String codec, int bitrate) => {
+          'id': id,
+          'codecs': codec,
+          'bandwidth': bitrate,
+          'base_url': 'https://cdn.example/video.m4s',
+        };
+        transport.extraVideo = [
+          video(127, 'hev1', 9000000),
+          video(120, 'unknown', 8000000),
+          {...video(120, 'hev1', 7000000), 'base_url': 'https://cdn.example/'},
+          video(112, 'hev1', 6000000),
+          video(116, 'av01', 3000000),
+          video(116, 'avc1', 2000000),
+          video(116, 'av01', 4000000),
+        ];
+        Future<DownloadResolvedSource> resolve(
+          int quality,
+          VideoCodecPreference codec,
+        ) => repository.resolve(
+          item,
+          DownloadSelection(
+            quality: quality,
+            codec: codec,
+            allowVideoFallback: true,
+            audioQuality: AudioQualityPreference.lossless,
+          ),
+          cancellation: RequestCancellation(),
+        );
+
+        final lower = await resolve(120, VideoCodecPreference.hevc);
+        expect(lower.quality, 116);
+        expect(lower.video.codec, 'avc1');
+        expect(lower.audio.audioQuality, AudioQualityPreference.aac192);
+        final same = await resolve(116, VideoCodecPreference.hevc);
+        expect(same.quality, 116);
+        expect(same.video.codec, 'avc1');
+        final preferred = await resolve(120, VideoCodecPreference.av1);
+        expect(preferred.quality, 116);
+        expect(preferred.video.codec, 'av01');
+        expect(preferred.video.bandwidth, 4000000);
+        expect(transport.playRequestCount, 3);
+      },
+    );
+  }
+
+  test('batch never upscales and strict requests never downgrade', () async {
+    transport.forcedQuality = 80;
+    for (final selection in const [
+      DownloadSelection(quality: 64, allowVideoFallback: true),
+      DownloadSelection(quality: 120),
+    ]) {
+      await expectLater(
+        repository.resolve(
+          _item(),
+          selection,
+          cancellation: RequestCancellation(),
+        ),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.kind,
+            'kind',
+            AppFailureKind.playback,
+          ),
+        ),
+      );
+    }
+  });
+
   test(
     'Dolby Vision variants yield one downloadable option for the episode',
     () async {

@@ -725,8 +725,9 @@ final class _Repository implements DownloadRepository {
   @override
   Future<void> enqueue(
     List<DownloadItem> items,
-    DownloadSelection selection,
-  ) async {}
+    DownloadSelection selection, {
+    String? optionsItemKey,
+  }) async {}
   @override
   Future<DownloadTask> offlineTask(String id) async {
     verifications++;

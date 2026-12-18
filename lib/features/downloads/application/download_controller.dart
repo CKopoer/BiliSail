@@ -128,8 +128,7 @@ final class DownloadTaskEntry {
         previous != null &&
             identical(previous.item, task.item) &&
             previous.createdAt == task.createdAt &&
-            previous.selection.quality == task.selection.quality &&
-            previous.selection.codec == task.selection.codec &&
+            previous.video == task.video &&
             previous.audioQuality == task.audioQuality &&
             previous.selection.output == task.selection.output &&
             previous.downloadedBytes == task.downloadedBytes &&
@@ -302,8 +301,11 @@ final class DownloadController extends Notifier<DownloadQueueState> {
   Future<void> chooseDestination(String directory) =>
       _publicStorage.chooseDestination(directory);
 
-  Future<void> enqueue(List<DownloadItem> items, DownloadSelection selection) =>
-      _repository.enqueue(items, selection);
+  Future<void> enqueue(
+    List<DownloadItem> items,
+    DownloadSelection selection, {
+    required String? optionsItemKey,
+  }) => _repository.enqueue(items, selection, optionsItemKey: optionsItemKey);
   Future<DownloadTask> openOffline(String id) => _repository.offlineTask(id);
   Future<void> pause(String id) => _repository.pause(id);
   Future<void> resume(String id) => _repository.resume(id);
@@ -329,8 +331,9 @@ final class _UnavailableDownloadRepository implements DownloadRepository {
   @override
   Future<void> enqueue(
     List<DownloadItem> items,
-    DownloadSelection selection,
-  ) async {
+    DownloadSelection selection, {
+    String? optionsItemKey,
+  }) async {
     throw const AppFailure(AppFailureKind.storage, '下载服务尚未初始化');
   }
 

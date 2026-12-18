@@ -352,8 +352,8 @@ final class DownloadFileStore {
           'id': task.id,
           'scope': task.scope,
           'itemKey': task.item.key,
-          'quality': task.selection.quality,
-          'codec': task.selection.codec.name,
+          'quality': task.video.quality,
+          'codec': task.video.codec.name,
           if (task.selection.audioQuality case final audioQuality?)
             'audioQuality': audioQuality.name,
           if (task.selection.output.isMerged)

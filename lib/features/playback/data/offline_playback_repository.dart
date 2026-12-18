@@ -175,8 +175,8 @@ final class OfflinePlaybackRepository
             )
           : localTrack(video),
       audio: task.selection.output.isMerged ? null : localTrack(audio),
-      quality: task.selection.quality,
-      qualities: [task.selection.quality],
+      quality: task.video.quality,
+      qualities: [task.video.quality],
       duration: task.duration ?? task.item.part.duration,
       headers: const {},
     );

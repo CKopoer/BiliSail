@@ -44,13 +44,13 @@ class OfflineSummary extends StatelessWidget {
           const SizedBox(height: 5),
           Tooltip(
             message:
-                '${downloadCodecText(task.selection.codec)} · ${task.selection.output.label}',
+                '${downloadCodecText(task.video.codec)} · ${task.selection.output.label}',
             child: Text(
               [
                 if (item.episodeId == null && item.video.author.isNotEmpty)
                   item.video.author,
                 '本地',
-                downloadQualityText(task.selection.quality),
+                downloadQualityText(task.video.quality),
                 if (task.audioQuality case final audioQuality?)
                   audioQuality.displayLabel,
                 if (duration > Duration.zero) durationLabel(duration),

@@ -111,6 +111,23 @@ void main() {
     },
   );
 
+  test(
+    'offline playback exposes only the downloaded fallback quality',
+    () async {
+      downloads.task = downloads.task.copyWith(
+        video: (quality: 64, codec: VideoCodecPreference.h264),
+      );
+      final media = await repository.content.resolve(
+        const OfflinePlaybackTarget('task-1'),
+        quality: 80,
+        cancellation: RequestCancellation(),
+      );
+      expect(media.quality, 64);
+      expect(media.qualities, [64]);
+      expect(network.calls, isEmpty);
+    },
+  );
+
   for (final output in DownloadOutput.values) {
     test('offline ${output.name} plays the exact title-based paths', () async {
       const stem = '测试视频 #100% 🎬';

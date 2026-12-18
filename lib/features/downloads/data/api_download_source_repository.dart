@@ -111,6 +111,30 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
     return (quality: track.id, codec: codec);
   }
 
+  static ApiMediaTrack _selectVideo(
+    ApiPlayInfo info,
+    DownloadSelection selection,
+  ) {
+    final codecs = {selection.codec, ...VideoCodecPreference.values}.toList();
+    final candidates = [
+      for (final track in info.dashVideo)
+        if (_videoOption(track) case final option?
+            when selection.acceptsVideo(option))
+          (track: track, codecRank: codecs.indexOf(option.codec)),
+    ];
+    if (candidates.isEmpty) {
+      throw const AppFailure(AppFailureKind.playback, '所选画质或视频编码当前不可用');
+    }
+    candidates.sort((a, b) {
+      final quality = b.track.id.compareTo(a.track.id);
+      if (quality != 0) return quality;
+      final codec = a.codecRank.compareTo(b.codecRank);
+      if (codec != 0) return codec;
+      return b.track.bandwidth.compareTo(a.track.bandwidth);
+    });
+    return candidates.first.track;
+  }
+
   static bool _isAac(ApiMediaTrack track) =>
       track.codecs.toLowerCase().startsWith('mp4a');
 
@@ -156,10 +180,7 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
       scope,
       epoch,
     );
-    final option = (quality: selection.quality, codec: selection.codec);
-    final videos =
-        info.dashVideo.where((track) => _videoOption(track) == option).toList()
-          ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+    final video = _selectVideo(info, selection);
     final audios = info.dashAudio.where(_hasDownloadSource).toList()
       ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
     final audio = switch (selection.audioQuality) {
@@ -174,9 +195,6 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
             .nonNulls
             .firstOrNull,
     };
-    if (videos.isEmpty) {
-      throw const AppFailure(AppFailureKind.playback, '所选画质或视频编码当前不可用');
-    }
     if (audio == null) {
       throw const AppFailure(AppFailureKind.playback, '当前没有可下载的音频轨道');
     }
@@ -206,9 +224,9 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
     }
 
     return DownloadResolvedSource(
-      video: track(videos.first, DownloadTrackKind.video),
+      video: track(video, DownloadTrackKind.video),
       audio: track(audio, DownloadTrackKind.audio),
-      quality: selection.quality,
+      quality: video.id,
       duration: info.duration,
       headers: _headers,
     );

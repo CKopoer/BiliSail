@@ -690,6 +690,7 @@ final class _DownloadCardDetails {
     task.directory,
     task.item,
     task.selection,
+    task.video,
     task.audioQuality,
     task.status,
     task.failure,

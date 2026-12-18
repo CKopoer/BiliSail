@@ -36,8 +36,8 @@ String downloadCodecText(VideoCodecPreference codec) => switch (codec) {
 };
 
 String downloadFormatText(DownloadTask task) => [
-  downloadQualityText(task.selection.quality),
-  downloadCodecText(task.selection.codec),
+  downloadQualityText(task.video.quality),
+  downloadCodecText(task.video.codec),
   if (task.audioQuality case final audioQuality?) audioQuality.displayLabel,
   task.selection.output.label,
 ].join(' · ');

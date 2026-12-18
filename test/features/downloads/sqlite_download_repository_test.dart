@@ -1130,6 +1130,106 @@ void main() {
     return value;
   }
 
+  test('only batch siblings can substitute video, even when the current item is last', () async {
+    final other = DownloadItem(
+      video: item.video,
+      part: item.part,
+      episodeId: '42',
+    );
+    const selection = DownloadSelection(
+      quality: 120,
+      codec: VideoCodecPreference.hevc,
+    );
+    final finished = repository.changes.firstWhere(
+      (state) =>
+          state.tasks.length == 2 && state.tasks.every((task) => !task.active),
+    );
+    // Both responses contain only 1080P AVC. The current item's offer expired.
+    await repository.enqueue(
+      [other, item],
+      selection,
+      optionsItemKey: item.key,
+    );
+    final tasks = (await finished.timeout(const Duration(seconds: 5))).tasks;
+    final current = tasks.singleWhere((t) => t.item.key == item.key);
+    final sibling = tasks.singleWhere((t) => t.item.key == other.key);
+    expect(current.status, DownloadStatus.failed);
+    expect(current.selection.allowVideoFallback, isFalse);
+    expect(sibling.status, DownloadStatus.completed);
+    expect(sibling.video, (quality: 80, codec: VideoCodecPreference.h264));
+    expect(sibling.selection.video, selection.video);
+    expect(videoRequests, 1);
+  });
+
+  test(
+    'fallback survives deduplication, source renewal and merged task restart',
+    () async {
+      await useMuxer();
+      const selection = DownloadSelection(output: DownloadOutput.mp4);
+      final other = DownloadItem(
+        video: item.video,
+        part: item.part,
+        episodeId: '42',
+      );
+      await repository.enqueue([item], selection);
+      await _waitFor(repository, DownloadStatus.completed);
+      rejectAudioOnce = true;
+      sources.resolveCalls = 0;
+      sources.changeIdentityOnRefresh = true;
+      sources.videoForRevision = (revision) => revision == 1
+          ? (quality: 64, codec: 'hev1')
+          : (quality: 32, codec: 'av01');
+      final finished = repository.changes.firstWhere(
+        (state) =>
+            state.tasks.length == 2 &&
+            state.tasks.every((task) => !task.active),
+      );
+      final batch = [item, other];
+      await repository.enqueue(batch, selection, optionsItemKey: item.key);
+      final tasks = (await finished.timeout(const Duration(seconds: 5))).tasks;
+      final sibling = tasks.singleWhere((t) => t.item.key == other.key);
+      expect(sibling.status, DownloadStatus.completed);
+      expect(sources.resolveCalls, 2);
+      expect(videoRequests, 3);
+      expect(
+        sibling.tracks.map((t) => t.identity),
+        unorderedEquals(['video:2', 'audio:2']),
+      );
+      await repository.close();
+      await db.close();
+      await openRepository();
+      final restored = await repository.offlineTask(sibling.id);
+      expect(restored.selection.allowVideoFallback, isTrue);
+      expect(restored.selection.video, selection.video);
+      expect(restored.video, (quality: 32, codec: VideoCodecPreference.av1));
+      expect(restored.mergedMedia?.output, DownloadOutput.mp4);
+      final manifest = jsonDecode(
+        await File(p.join(restored.directory, 'manifest.json')).readAsString(),
+      ) as Map<String, Object?>;
+      expect(manifest['quality'], 32);
+      expect(manifest['codec'], 'av1');
+      await repository.enqueue(batch, selection, optionsItemKey: item.key);
+      expect(repository.current.tasks, hasLength(2));
+    },
+  );
+
+  test(
+    'single requests stay strict when the options item is deselected',
+    () async {
+      await repository.enqueue(
+        [item],
+        const DownloadSelection(codec: VideoCodecPreference.hevc),
+        optionsItemKey: 'another',
+      );
+      await _waitFor(repository, DownloadStatus.failed);
+      expect(
+        repository.current.tasks.single.selection.allowVideoFallback,
+        isFalse,
+      );
+      expect(videoRequests, 0);
+    },
+  );
+
   test('audio quality differentiates versions and survives restart', () async {
     const low = DownloadSelection(audioQuality: AudioQualityPreference.aac64);
     await repository.enqueue([item], const DownloadSelection());
@@ -1682,6 +1782,8 @@ void main() {
         await openRepository();
         final task = repository.current.tasks.single;
         expect(task.selection.output, DownloadOutput.separate);
+        expect(task.selection.allowVideoFallback, isFalse);
+        expect(task.video, task.selection.video);
         expect(
           (await repository.offlineTask(task.id)).status,
           DownloadStatus.completed,
@@ -1817,6 +1919,7 @@ final class _Sources implements DownloadSourceRepository {
   int epoch = 0;
   int resolveCalls = 0;
   bool changeIdentityOnRefresh = false;
+  ({int quality, String codec}) Function(int revision)? videoForRevision;
   AudioQualityPreference? audioQuality;
   @override
   String get accountScope => scope;
@@ -1838,12 +1941,14 @@ final class _Sources implements DownloadSourceRepository {
   }) async {
     resolveCalls++;
     final revision = changeIdentityOnRefresh && resolveCalls > 1 ? 2 : 1;
+    final video =
+        videoForRevision?.call(revision) ?? (quality: 80, codec: 'avc1');
     return DownloadResolvedSource(
       video: DownloadTrackSource(
         identity: 'video:$revision',
         kind: DownloadTrackKind.video,
         urls: [base.resolve('/video$revision')],
-        codec: 'avc1',
+        codec: video.codec,
         bandwidth: 1000,
       ),
       audio: DownloadTrackSource(
@@ -1854,7 +1959,7 @@ final class _Sources implements DownloadSourceRepository {
         bandwidth: 128,
         audioQuality: audioQuality,
       ),
-      quality: 80,
+      quality: video.quality,
       duration: const Duration(seconds: 3),
       headers: const {},
     );

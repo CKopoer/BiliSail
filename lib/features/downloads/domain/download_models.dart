@@ -363,6 +363,7 @@ final class DownloadSelection {
   const DownloadSelection({
     this.quality = 80,
     this.codec = VideoCodecPreference.h264,
+    this.allowVideoFallback = false,
     this.audioQuality,
     this.includeDanmaku = true,
     this.includeSubtitles = true,
@@ -370,6 +371,26 @@ final class DownloadSelection {
   });
   final int quality;
   final VideoCodecPreference codec;
+  final bool allowVideoFallback;
+
+  DownloadVideoOption get video => (quality: quality, codec: codec);
+
+  bool acceptsVideo(DownloadVideoOption option) => allowVideoFallback
+      ? option.quality > 0 && option.quality <= quality
+      : option == video;
+
+  DownloadSelection withVideoFallback(bool enabled) =>
+      enabled == allowVideoFallback
+      ? this
+      : DownloadSelection(
+          quality: quality,
+          codec: codec,
+          allowVideoFallback: enabled,
+          audioQuality: audioQuality,
+          includeDanmaku: includeDanmaku,
+          includeSubtitles: includeSubtitles,
+          output: output,
+        );
 
   /// Preferred audio tier. Older tasks used the highest available AAC bitrate.
   final AudioQualityPreference? audioQuality;
@@ -502,6 +523,7 @@ final class DownloadTask {
     required this.scope,
     required this.item,
     required this.selection,
+    DownloadVideoOption? video,
     required this.status,
     required this.directory,
     required this.createdAt,
@@ -517,7 +539,8 @@ final class DownloadTask {
     this.photosWarning,
     this.publicDestination,
     Map<String, String> publicFiles = const {},
-  }) : publicFiles = Map.unmodifiable(publicFiles),
+  }) : video = video ?? selection.video,
+       publicFiles = Map.unmodifiable(publicFiles),
        tracks = List.unmodifiable(tracks),
        warnings = List.unmodifiable(warnings);
   final String id, scope, directory;
@@ -536,6 +559,10 @@ final class DownloadTask {
   final Map<String, String> publicFiles;
   final DownloadItem item;
   final DownloadSelection selection;
+
+  /// Actual format after resolution. The original selection remains the
+  /// preference for retries and the key for duplicate requests.
+  final DownloadVideoOption video;
   final DownloadStatus status;
   final DateTime createdAt, updatedAt;
   final List<DownloadTrackProgress> tracks;
@@ -569,6 +596,7 @@ final class DownloadTask {
   ].contains(status);
   DownloadTask copyWith({
     DownloadStatus? status,
+    DownloadVideoOption? video,
     String? directory,
     List<DownloadTrackProgress>? tracks,
     AppFailure? failure,
@@ -588,6 +616,7 @@ final class DownloadTask {
     scope: scope,
     item: item,
     selection: selection,
+    video: video ?? this.video,
     status: status ?? this.status,
     directory: directory ?? this.directory,
     fileNames: fileNames,
