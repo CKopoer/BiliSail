@@ -9,27 +9,31 @@ import 'package:path_provider/path_provider.dart';
 import '../../domain/app_failure.dart';
 
 const _desktopPicker = MethodChannel('bilisail/image_picker');
+const _iosPicker = MethodChannel('dev.bilisail/download_storage');
 
 /// Desktop browsing and app-owned download staging; Android selects shared folders separately.
 final class FileAccessService {
   const FileAccessService();
   bool get canOpenDirectory => Platform.isWindows || Platform.isMacOS;
   bool get canChooseDownloadDirectory =>
-      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isLinux ||
+      Platform.isIOS;
 
   // An ungranted host path can be writable on a private, transient tmpfs.
   bool get requiresDownloadDirectoryPicker =>
+      Platform.isIOS ||
       Platform.isLinux && Platform.environment.containsKey('FLATPAK_ID');
+
+  MethodChannel get _picker => Platform.isIOS ? _iosPicker : _desktopPicker;
 
   Future<String?> Function(int, String?)? get downloadDirectoryPicker =>
       canChooseDownloadDirectory ? _pickDownloadDirectory : null;
 
   Future<void> discardDownloadDirectory(String selected) async {
     try {
-      await _desktopPicker.invokeMethod<void>(
-        'discardDownloadDirectory',
-        selected,
-      );
+      await _picker.invokeMethod<void>('discardDownloadDirectory', selected);
     } on MissingPluginException {
       // The runner releases outstanding permissions when its engine shuts down.
     }
@@ -40,9 +44,8 @@ final class FileAccessService {
     String? initialDirectory,
   ) async {
     try {
-      if (Platform.isWindows || Platform.isMacOS) {
-        // These runners have multiple views. Bind the dialog to the caller.
-        final paths = await _desktopPicker.invokeListMethod<String>(
+      if (Platform.isWindows || Platform.isMacOS || Platform.isIOS) {
+        final paths = await _picker.invokeListMethod<String>(
           'pickDownloadDirectory',
           {'viewId': viewId, 'initialDirectory': initialDirectory},
         );
@@ -70,6 +73,9 @@ final class FileAccessService {
     } on PlatformException catch (error) {
       if (error.code == 'picker_busy') {
         throw const AppFailure(AppFailureKind.storage, '请先关闭已打开的文件选择器');
+      }
+      if (error.code == 'permission') {
+        throw const AppFailure(AppFailureKind.permission, '无法访问所选文件夹，请重新选择');
       }
       throw const AppFailure(AppFailureKind.storage, '无法打开目录选择器，请重试');
     } on MissingPluginException {

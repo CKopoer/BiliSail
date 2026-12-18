@@ -39,6 +39,7 @@ void main() {
     Future<void> Function(bool)? setBackgroundActive,
     Future<void> Function()? requestMergedDownloadAccess,
     Future<void> Function(DownloadTask)? onMergedDownloadCompleted,
+    PickedDownloadStorage? pickedStorage,
     DateTime Function()? clock,
     DownloadFileStore? files,
     String? directory,
@@ -51,7 +52,7 @@ void main() {
       files: files,
       setBackgroundActive: setBackgroundActive,
       muxer: muxer,
-      publicStorage: publicStorage,
+      publicStorage: pickedStorage ?? publicStorage,
       requestMergedDownloadAccess: requestMergedDownloadAccess,
       onMergedDownloadCompleted: onMergedDownloadCompleted,
       clock: clock,
@@ -1177,6 +1178,178 @@ void main() {
     },
   );
 
+  test('picked storage stays outside the private root and preserves grants per task', () async {
+    await repository.close();
+    await db.close();
+    final documents = await Directory(p.join(root.path, 'Documents')).create();
+    final destination = p.join(root.path, 'Provider');
+    final offline = p.join(documents.path, 'BiliSail', 'offline');
+    final storage = _PickedStorage();
+    muxer = _Muxer();
+    Future<void> open() => openRepository(
+      pickedStorage: storage,
+      files: DownloadFileStore(
+        trustedDocumentsDirectory: () async => documents.path,
+      ),
+      directory: offline,
+    );
+    await open();
+    final preferences = DownloadPreferences(
+      directory: destination,
+      concurrency: 1,
+    );
+    await repository.updatePreferences(preferences);
+    expect(storage.remembered, [destination]);
+    storage.granted = false;
+    await expectLater(
+      repository.updatePreferences(
+        DownloadPreferences(directory: p.join(root.path, 'Denied')),
+      ),
+      throwsA(isA<AppFailure>()),
+    );
+    expect(repository.current.preferences.directory, destination);
+    expect(repository.current.preferences.concurrency, 1);
+    await expectLater(
+      repository.enqueue([item], const DownloadSelection()),
+      throwsA(isA<AppFailure>()),
+    );
+    expect(videoRequests, 0);
+    expect(repository.current.tasks, isEmpty);
+    storage.granted = true;
+    await repository.updatePreferences(preferences);
+    expect(storage.remembered, [destination, destination]);
+    await repository.close();
+    await db.close();
+    await open();
+    expect(repository.current.preferences.directory, destination);
+    storage.publisher.failPublish = true;
+    await repository.enqueue([
+      item,
+    ], const DownloadSelection(output: DownloadOutput.mp4));
+    await _waitFor(repository, DownloadStatus.failed);
+    final first = repository.current.tasks.single;
+    expect(first.publicDestination, destination);
+    expect(p.isWithin(offline, first.directory), isTrue);
+    expect(await File(p.join(first.directory, 'media.mp4')).exists(), isTrue);
+    expect(await Directory(destination).exists(), isFalse);
+    await repository.updatePreferences(const DownloadPreferences());
+    storage.publisher.failPublish = false;
+    final requests = videoRequests;
+    await repository.resume(first.id);
+    await _waitFor(repository, DownloadStatus.completed);
+    await repository.close();
+    expect(videoRequests, requests);
+    expect(storage.publisher.destinations, [destination, destination]);
+    expect(await File(p.join(first.directory, 'media.mp4')).exists(), isFalse);
+    await db.close();
+    await open();
+    expect(repository.current.preferences.directory, isNull);
+    expect(
+      (await repository.offlineTask(first.id)).publicDestination,
+      destination,
+    );
+    await repository.enqueue([item], const DownloadSelection());
+    final local = repository.current.tasks.firstWhere(
+      (task) => task.id != first.id,
+    );
+    expect(local.publicDestination, isNull);
+    expect(p.basename(local.directory), 'Fixture');
+    await repository.remove(first.id, deleteFiles: true);
+    expect(storage.publisher.deleted, isTrue);
+  });
+
+  test(
+    'iOS reopens a relocated default folder only when the task marker matches',
+    () async {
+      await repository.close();
+      await db.close();
+      muxer = _Muxer();
+      final storage = _PickedStorage();
+      var documents = await Directory(p.join(root.path, 'before', 'Documents'))
+          .create(recursive: true);
+      Future<void> open() => openRepository(
+        pickedStorage: storage,
+        files: DownloadFileStore(
+          trustedDocumentsDirectory: () async => documents.path,
+        ),
+        directory: p.join(documents.path, 'BiliSail', 'offline'),
+      );
+      await open();
+      await repository.enqueue([
+        item,
+      ], const DownloadSelection(output: DownloadOutput.mp4));
+      await _waitFor(repository, DownloadStatus.completed);
+      final original = repository.current.tasks.single;
+      await repository.close();
+      await db.close();
+      final after = await Directory(p.join(root.path, 'after')).create();
+      documents = await documents.rename(p.join(after.path, 'Documents'));
+      await open();
+      final restored = await repository.offlineTask(original.id);
+      expect(p.isWithin(documents.path, restored.directory), isTrue);
+      expect(
+        await File(p.join(restored.directory, restored.mergedFileName))
+            .exists(),
+        isTrue,
+      );
+      await repository.close();
+      await db.close();
+      await File(p.join(restored.directory, '.bilisail-task'))
+          .writeAsString('{}');
+      documents = await documents.rename(p.join(root.path, 'Documents'));
+      await open();
+      final failed = repository.current.tasks.single;
+      expect(failed.status, DownloadStatus.failed);
+      expect(failed.directory, restored.directory);
+    },
+  );
+
+  test('Photos denial is recoverable without downloading again or overlapping imports', () async {
+    await repository.close();
+    await db.close();
+    muxer = _Muxer();
+    final importing = Completer<void>();
+    final started = Completer<void>();
+    const denied = AppFailure(AppFailureKind.permission, '未保存到相册');
+    var attempts = 0;
+    Future<void> save(DownloadTask task) async {
+      attempts++;
+      expect(task.status, DownloadStatus.completed);
+      if (attempts == 1) {
+        started.complete();
+        await importing.future;
+        throw denied;
+      }
+    }
+
+    await openRepository(onMergedDownloadCompleted: save);
+    await repository.enqueue([
+      item,
+    ], const DownloadSelection(output: DownloadOutput.mp4));
+    await started.future.timeout(const Duration(seconds: 5));
+    final id = repository.current.tasks.single.id;
+    await expectLater(repository.saveToPhotos(id), throwsA(isA<AppFailure>()));
+    importing.complete();
+    await repository.changes
+        .firstWhere((queue) => queue.tasks.single.photosWarning != null)
+        .timeout(const Duration(seconds: 5));
+    await repository.close();
+    await db.close();
+    final requests = videoRequests;
+    var prompts = 0;
+    await openRepository(
+      requestMergedDownloadAccess: () async => prompts++,
+      onMergedDownloadCompleted: save,
+    );
+    expect((await repository.offlineTask(id)).photosWarning, denied.message);
+    expect(attempts, 1);
+    await repository.saveToPhotos(id);
+    expect(prompts, 1);
+    expect(attempts, 2);
+    expect((await repository.offlineTask(id)).photosWarning, isNull);
+    expect(videoRequests, requests);
+  });
+
   test('separate downloads bypass permission and Photos import', () async {
     await repository.close();
     await db.close();
@@ -1704,6 +1877,34 @@ final class _Sources implements DownloadSourceRepository {
     DownloadSelection selection, {
     required RequestCancellation cancellation,
   }) async => DownloadExtras();
+}
+
+final class _PickedStorage implements PickedDownloadStorage {
+  final publisher = _PublicStorage();
+  final remembered = <String>[];
+  bool granted = true;
+
+  @override
+  Future<void> rememberDirectory(String directory) async {
+    await checkDirectory(directory);
+    remembered.add(directory);
+  }
+
+  @override
+  Future<void> checkDirectory(String directory) async {
+    if (!granted) throw const AppFailure(AppFailureKind.permission, '授权已撤销');
+  }
+
+  @override
+  Future<Map<String, String>> publish(
+    DownloadTask task,
+    Map<String, String> files,
+    RequestCancellation cancellation,
+  ) => publisher.publish(task, files, cancellation);
+  @override
+  Future<void> verify(DownloadTask task) => publisher.verify(task);
+  @override
+  Future<void> delete(DownloadTask task) => publisher.delete(task);
 }
 
 final class _PublicStorage implements PublicDownloadStorage {

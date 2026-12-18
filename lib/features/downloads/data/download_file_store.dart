@@ -111,6 +111,30 @@ final class DownloadFileStore {
   /// Desktop downloads retain the strict filesystem-root boundary.
   final Future<String?> Function()? trustedDocumentsDirectory;
 
+  /// An iOS update can relocate the entire application container. Only the
+  /// last two components come from the task, and ownership must still match.
+  Future<DownloadTask> restoreDocumentTask(
+    DownloadTask task,
+    String root,
+  ) async {
+    final path = task.directory;
+    final scope = p.dirname(path);
+    final recordedRoot = p.dirname(scope);
+    if (p.equals(root, recordedRoot) ||
+        !p.isAbsolute(path) ||
+        p.split(path).contains('..') ||
+        p.basename(recordedRoot) != 'offline' ||
+        p.basename(p.dirname(recordedRoot)) != 'BiliSail' ||
+        p.basename(p.dirname(p.dirname(recordedRoot))) != 'Documents') {
+      return task;
+    }
+    final restored = task.copyWith(
+      directory: p.join(root, p.basename(scope), p.basename(path)),
+    );
+    await ownedDirectory(restored);
+    return restored;
+  }
+
   /// Check the same path boundary as enqueue before replacing a working setting.
   Future<void> checkWritableDirectory(String path) async {
     final root = await _rootDirectory(path, create: true);

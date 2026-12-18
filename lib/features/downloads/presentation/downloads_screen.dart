@@ -181,6 +181,7 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
   }) {
     final screen = widget.screen;
     final id = task.id;
+    final saveToPhotos = ref.read(saveDownloadToPhotosProvider);
     return CompletedDownloadCard(
       task: task,
       title: title,
@@ -188,6 +189,14 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
       cardWidth: cardWidth,
       coverLoader: _coverLoader,
       coverProvider: screen.coverProvider,
+      onSaveToPhotos: saveToPhotos == null || task.mergedMedia == null
+          ? null
+          : () => _run(() async {
+              await saveToPhotos(id);
+              if (mounted && _task(id)?.scope == task.scope) {
+                _notice('视频已保存到相册');
+              }
+            }),
       onPlay: screen.onPlay == null
           ? null
           : () {
@@ -1161,7 +1170,7 @@ final class _DownloadSettingsDialogState
     final busy = _saving || _picking;
     final choose = picker == null || busy ? null : () => _pickDirectory(picker);
     if (picker?.pickerOnly ?? false) {
-      // The sandbox path contains an opaque portal ID, not the host path.
+      // Show a folder name, not the provider's internal sandbox path.
       final selected = _directory.text;
       return ListTile(
         contentPadding: EdgeInsets.zero,
@@ -1243,6 +1252,8 @@ final class _DownloadSettingsDialogState
               icon: const Icon(Icons.folder_open),
               label: const Text('公共下载位置（更改仅影响新任务）'),
             )
+          else if (ref.watch(saveDownloadToPhotosProvider) != null)
+            const Text('默认保存在「文件」中 BiliSail 的离线文件夹。更改目录只影响新任务。兼容的合并视频会另存到相册。')
           else
             const Text('默认保存在应用的离线文件夹。目录变更只影响之后新增的任务。'),
           if (widget.allowCustomDirectory) ...[

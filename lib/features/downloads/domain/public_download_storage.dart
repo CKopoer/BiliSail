@@ -31,13 +31,23 @@ abstract interface class PagedDownloadDirectories
   });
 }
 
-/// Selected shared folders and legacy provider URIs retain private staging.
-abstract interface class PublicDownloadStorage {
+/// The Android browser owns the selection and requires it before enqueue.
+abstract interface class PublicDownloadStorage implements DownloadPublisher {
   Future<bool> hasDestination();
   Future<bool> requestDirectoryAccess();
   Future<DownloadFolderListing> listDirectories(String? directory);
   Future<void> chooseDestination(String directory);
   Future<String> destination();
+}
+
+/// A system picker grants access to an optional destination in download settings.
+abstract interface class PickedDownloadStorage implements DownloadPublisher {
+  Future<void> rememberDirectory(String directory);
+  Future<void> checkDirectory(String directory);
+}
+
+/// Publish only finished media. Staging and metadata stay in the app container.
+abstract interface class DownloadPublisher {
   Future<Map<String, String>> publish(
     DownloadTask task,
     Map<String, String> files,

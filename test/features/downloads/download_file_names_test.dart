@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/downloads/data/android_public_download_storage.dart';
 import 'package:bilisail/features/downloads/data/ios_download_photos_exporter.dart';
+import 'package:bilisail/features/downloads/data/ios_download_storage.dart';
 import 'package:bilisail/features/downloads/domain/download_models.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,5 +127,96 @@ void main() {
     await IosDownloadPhotosExporter(null).save(task());
     expect(calls.last.arguments, containsPair('taskDirectory', '标题_示例 (2)'));
     expect(calls.last.arguments, containsPair('fileName', '标题_示例.mp4'));
+  });
+
+  test('iOS publishes by task identity and distinguishes folder, Photos and media failures', () async {
+    const storage = IosDownloadStorage();
+    const files = MethodChannel('dev.bilisail/download_storage');
+    const photos = MethodChannel('dev.bilisail/download_photos');
+    final messenger = binding.defaultBinaryMessenger;
+    final exporter = IosDownloadPhotosExporter(null);
+    final id = 'a' * 32;
+    final scope = 'b' * 16;
+    const destination = '/provider/Movies';
+    final video = item('标题');
+    final task = DownloadTask(
+      id: id,
+      scope: 'guest',
+      item: video,
+      directory: '/Documents/BiliSail/offline/$scope/$id',
+      publicDestination: destination,
+      fileNames: DownloadFileNames.forItem(video),
+      selection: const DownloadSelection(output: DownloadOutput.mp4),
+      status: DownloadStatus.completed,
+      mergedMedia: const DownloadMergedMedia(bytes: 8),
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+    var uri = 'file:///provider/Movies/title/title.mp4';
+    var grants = 0;
+    String? failure;
+    for (final channel in [files, photos]) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (failure != null) throw PlatformException(code: failure);
+        if (call.method == 'requestAccess') {
+          grants++;
+          return null;
+        }
+        if (call.method.endsWith('DownloadDirectory')) {
+          expect(call.arguments, destination);
+          return null;
+        }
+        expect(call.arguments, {
+          'taskId': id,
+          'scopeDirectory': scope,
+          'taskDirectory': id,
+          'fileStem': '标题',
+          'destination': destination,
+          'output': 'mp4',
+          if (call.method == 'saveVideo') 'fileName': 'media.mp4',
+        });
+        return {'media.mp4': uri};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+    await storage.rememberDirectory(destination);
+    await storage.checkDirectory(destination);
+    final result = await storage.publish(task, const {}, RequestCancellation());
+    expect(result, {'media.mp4': uri});
+    final published = task.copyWith(publicFiles: result);
+    await storage.verify(published);
+    uri = 'file:///unrelated/file.mp4';
+    await expectLater(storage.verify(published), throwsA(isA<AppFailure>()));
+    await Future.wait([exporter.requestAccess(), exporter.requestAccess()]);
+    expect(grants, 1);
+    await exporter.save(published);
+    failure = 'permission';
+    await expectLater(
+      storage.checkDirectory(destination),
+      throwsA(
+        isA<AppFailure>().having(
+          (e) => e.kind,
+          'kind',
+          AppFailureKind.permission,
+        ),
+      ),
+    );
+    for (final entry in {
+      'permission': '下载目录',
+      'photosDenied': '系统设置',
+      'unsupported': 'H.264',
+    }.entries) {
+      failure = entry.key;
+      await expectLater(
+        exporter.save(published),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.message,
+            'message',
+            contains(entry.value),
+          ),
+        ),
+      );
+    }
   });
 }

@@ -587,6 +587,14 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
                     canMerge ? '保留原画质，字幕和弹幕单独保存' : '当前无法合并，可分轨保存',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  if (canMerge &&
+                      ref.watch(saveDownloadToPhotosProvider) != null)
+                    Text(
+                      output == DownloadOutput.mp4
+                          ? '兼容的视频将另存到相册，建议选择 H.264 和 AAC'
+                          : '如需保存到相册，建议选择合并 MP4',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('保存弹幕'),

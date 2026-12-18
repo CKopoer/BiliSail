@@ -18,13 +18,17 @@ void main() {
     const service = FileAccessService();
     expect(
       service.canChooseDownloadDirectory,
-      Platform.isWindows || Platform.isMacOS || Platform.isLinux,
+      Platform.isWindows ||
+          Platform.isMacOS ||
+          Platform.isLinux ||
+          Platform.isIOS,
     );
     expect(
       service.downloadDirectoryPicker != null,
       service.canChooseDownloadDirectory,
     );
     expect(service.canOpenDirectory, Platform.isWindows || Platform.isMacOS);
+    if (Platform.isIOS) expect(service.requiresDownloadDirectoryPicker, isTrue);
   });
 
   test('window picker forwards its view, accepts one folder and preserves cancellation', () async {

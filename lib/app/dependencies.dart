@@ -1,5 +1,6 @@
 import '../features/downloads/data/android_public_download_storage.dart';
 import '../features/downloads/data/ios_download_photos_exporter.dart';
+import '../features/downloads/data/ios_download_storage.dart';
 import 'video_card_watch_later.dart';
 
 import 'dart:async';
@@ -390,7 +391,9 @@ class AppDependencies {
       transfer: Platform.isIOS
           ? const HttpDownloadTransfer(background: IosBackgroundTransfer())
           : null,
-      publicStorage: androidDownloadStorage,
+      publicStorage: Platform.isIOS
+          ? const IosDownloadStorage()
+          : androidDownloadStorage,
       requestMergedDownloadAccess: iosDownloadPhotos?.requestAccess,
       onMergedDownloadCompleted: iosDownloadPhotos?.save,
       defaultDirectory: const FileAccessService().defaultDownloadDirectory,
@@ -606,12 +609,18 @@ class AppDependencies {
           PublicBilibiliLinkRepository(api, requests),
         ),
         downloadRepositoryProvider.overrideWithValue(downloads),
+        if (Platform.isIOS)
+          saveDownloadToPhotosProvider.overrideWithValue(
+            downloads.saveToPhotos,
+          ),
         if (files.downloadDirectoryPicker case final pick?)
           downloadDirectoryPickerProvider.overrideWithValue(
             DownloadDirectoryChooser(
               pick: pick,
               pickerOnly: files.requiresDownloadDirectoryPicker,
-              discard: Platform.isMacOS ? files.discardDownloadDirectory : null,
+              discard: Platform.isMacOS || Platform.isIOS
+                  ? files.discardDownloadDirectory
+                  : null,
             ),
           ),
         publicDownloadStorageProvider.overrideWithValue(

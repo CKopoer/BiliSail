@@ -86,12 +86,13 @@ DownloadTask _task(
   DownloadStatus status, {
   DownloadItem? item,
   int quality = 80,
+  DownloadOutput output = DownloadOutput.separate,
   String scope = 'user:1',
 }) => DownloadTask(
   id: '$index',
   scope: scope,
   item: item ?? _item(index),
-  selection: DownloadSelection(quality: quality),
+  selection: DownloadSelection(quality: quality, output: output),
   status: status,
   directory: '/tmp/offline',
   createdAt: DateTime(2026, 10, 7),
@@ -114,6 +115,7 @@ Future<void> _pump(
   DownloadDirectoryPicker? pickDirectory,
   bool pickerOnly = false,
   Future<void> Function(String)? discardDirectory,
+  Future<void> Function(String)? saveToPhotos,
   VideoRepository? videos,
   bool television = false,
 }) async {
@@ -125,6 +127,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         downloadRepositoryProvider.overrideWithValue(repository),
+        saveDownloadToPhotosProvider.overrideWithValue(saveToPhotos),
         publicDownloadStorageProvider.overrideWithValue(storage),
         if (pickDirectory != null)
           downloadDirectoryPickerProvider.overrideWithValue(
@@ -1116,6 +1119,59 @@ void main() {
     expect(repository.current.preferences.directory, isNull);
     expect(attempts, 2);
   });
+
+  testWidgets(
+    'iOS settings and completed cards separate Files and Photos access',
+    (tester) async {
+      final merged =
+          _task(
+            1,
+            DownloadStatus.completed,
+            output: DownloadOutput.mp4,
+          ).copyWith(
+            mergedMedia: const DownloadMergedMedia(bytes: 42),
+            photosWarning: '相册未授权',
+          );
+      final repository = _DownloadRepository(tasks: [merged]);
+      addTearDown(repository.close);
+      final saved = <String>[];
+      final released = <String>[];
+      final folder = Directory.systemTemp.absolute.path;
+      await _pump(
+        tester,
+        const DownloadsScreen(allowCustomDirectory: true),
+        repository,
+        _SourceRepository(),
+        size: const Size(390, 760),
+        pickerOnly: true,
+        pickDirectory: (_, _) async => folder,
+        discardDirectory: (selected) async => released.add(selected),
+        saveToPhotos: (id) async => saved.add(id),
+      );
+      await tester.tap(find.byTooltip('下载设置'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('「文件」'), findsOneWidget);
+      expect(find.byType(TextField).hitTestable(), findsNothing);
+      await tester.tap(find.text('自定义下载目录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(released, [folder]);
+      expect(repository.current.preferences.directory, isNull);
+      expect(saved, isEmpty);
+      await tester.tap(find.text('已完成'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('相册未授权'), findsOneWidget);
+      await tester.tap(find.byTooltip('保存到相册'));
+      await tester.pumpAndSettle();
+      expect(saved, ['1']);
+      expect(find.text('视频已保存到相册'), findsOneWidget);
+      repository.setTasks([_task(2, DownloadStatus.completed)]);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('保存到相册'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('integrated downloads keep tabs and actions on one row', (
     tester,

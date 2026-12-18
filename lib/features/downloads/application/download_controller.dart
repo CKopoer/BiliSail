@@ -15,6 +15,10 @@ final publicDownloadStorageProvider = Provider<PublicDownloadStorage?>(
   (ref) => null,
 );
 
+final saveDownloadToPhotosProvider = Provider<Future<void> Function(String)?>(
+  (ref) => null,
+);
+
 typedef DownloadDirectoryPicker = Future<String?> Function(
   int viewId,
   String? initialDirectory,
@@ -133,6 +137,7 @@ final class DownloadTaskEntry {
             previous.downloadedBytes == task.downloadedBytes &&
             previous.totalBytes == task.totalBytes &&
             previous.failure?.message == task.failure?.message &&
+            previous.photosWarning == task.photosWarning &&
             listEquals(previous.warnings, task.warnings);
   }
 }

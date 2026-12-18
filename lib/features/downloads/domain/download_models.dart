@@ -514,6 +514,7 @@ final class DownloadTask {
     this.duration,
     this.mergedMedia,
     this.muxProgress,
+    this.photosWarning,
     this.publicDestination,
     Map<String, String> publicFiles = const {},
   }) : publicFiles = Map.unmodifiable(publicFiles),
@@ -544,6 +545,7 @@ final class DownloadTask {
   final Duration? duration;
   final DownloadMergedMedia? mergedMedia;
   final double? muxProgress;
+  final String? photosWarning;
   AudioQualityPreference? get audioQuality =>
       tracks
           .where((track) => track.kind == DownloadTrackKind.audio)
@@ -567,6 +569,7 @@ final class DownloadTask {
   ].contains(status);
   DownloadTask copyWith({
     DownloadStatus? status,
+    String? directory,
     List<DownloadTrackProgress>? tracks,
     AppFailure? failure,
     bool clearFailure = false,
@@ -577,6 +580,8 @@ final class DownloadTask {
     DownloadMergedMedia? mergedMedia,
     bool clearMergedMedia = false,
     double? muxProgress,
+    String? photosWarning,
+    bool clearPhotosWarning = false,
     Map<String, String>? publicFiles,
   }) => DownloadTask(
     id: id,
@@ -584,7 +589,7 @@ final class DownloadTask {
     item: item,
     selection: selection,
     status: status ?? this.status,
-    directory: directory,
+    directory: directory ?? this.directory,
     fileNames: fileNames,
     publicDestination: publicDestination,
     publicFiles: publicFiles ?? this.publicFiles,
@@ -597,6 +602,9 @@ final class DownloadTask {
     duration: duration ?? this.duration,
     mergedMedia: clearMergedMedia ? null : mergedMedia ?? this.mergedMedia,
     muxProgress: muxProgress ?? this.muxProgress,
+    photosWarning: clearPhotosWarning
+        ? null
+        : photosWarning ?? this.photosWarning,
   );
 }
 
