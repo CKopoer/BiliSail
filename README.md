@@ -56,17 +56,17 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供原生
 [最新正式版](https://github.com/CKopoer/BiliSail/releases/latest) · [全部版本（含预发布）](https://github.com/CKopoer/BiliSail/releases)
 
 <!-- release-downloads:start -->
-下载版本：[v1.3.3+7](https://github.com/CKopoer/BiliSail/releases/tag/v1.3.3%2B7)。
+下载版本：[v1.3.3+9](https://github.com/CKopoer/BiliSail/releases/tag/v1.3.3%2B9)。
 
 | 平台 | 最新正式版下载 |
 | --- | --- |
-| Windows x64 | [EXE](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-x64.exe) / [MSI](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-x64.msi) / [MSIX](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-x64.msix) / [证书 CER](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-x64.cer) |
-| Windows ARM64 | [EXE](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-arm64.exe) / [MSI](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-arm64.msi) / [MSIX](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-arm64.msix) / [证书 CER](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-windows-arm64.cer) |
-| Android arm64 | [APK](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-android-arm64.apk) |
-| Android ARMv7 | [APK](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-android-armv7.apk) |
-| macOS arm64 / Intel x64 | [Apple Silicon DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-macos-arm64.dmg) / [Intel x64 DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-macos-x64.dmg) |
-| iOS arm64 | [未签名 IPA](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-ios-arm64-unsigned.ipa) |
-| Linux x64 | [Flatpak](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-linux-x64.flatpak) / [AppImage](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-linux-x64.AppImage) / [DEB](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B7/BiliSail-1.3.3%2B7-linux-x64.deb) |
+| Windows x64 | [EXE](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-x64.exe) / [MSI](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-x64.msi) / [MSIX](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-x64.msix) / [证书 CER](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-x64.cer) |
+| Windows ARM64 | [EXE](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-arm64.exe) / [MSI](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-arm64.msi) / [MSIX](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-arm64.msix) / [证书 CER](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-windows-arm64.cer) |
+| Android arm64 | [APK](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-android-arm64.apk) |
+| Android ARMv7 | [APK](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-android-armv7.apk) |
+| macOS arm64 / Intel x64 | [Apple Silicon DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-macos-arm64.dmg) / [Intel x64 DMG](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-macos-x64.dmg) |
+| iOS arm64 | [未签名 IPA](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-ios-arm64-unsigned.ipa) |
+| Linux x64 | [Flatpak](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-linux-x64.flatpak) / [AppImage](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-linux-x64.AppImage) / [DEB](https://github.com/CKopoer/BiliSail/releases/download/v1.3.3%2B9/BiliSail-1.3.3%2B9-linux-x64.deb) |
 <!-- release-downloads:end -->
 
 - **Android**　手机、平板和电视共用 APK。系统支持 `arm64-v8a` 时优先选 arm64，仅支持 `armeabi-v7a` 时选 ARMv7。
