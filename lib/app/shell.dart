@@ -1150,6 +1150,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final compact = _usesBottomNavigation(availableWidth);
               final tv = TelevisionWorkspace.of(context);
               final immersive = tv.immersive;
+              // Playback tabs use the tab strip for navigation and titles.
+              // Keep the user's sidebar preference for the browsing tabs.
+              final sidebarLayout =
+                  !compact && !immersive && !(_multipleTabs && tab.isPlayback);
               // TV already reserves the configured overscan margin around the
               // workspace. Keep the browse header level with the rail logo.
               final tvBrowse =
@@ -1193,11 +1197,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final showSidebarToggle =
                   !integrated &&
                   !_television &&
-                  !compact &&
+                  sidebarLayout &&
                   (!mobileLandscape || _sidebarCollapsed);
               final showPlaybackReturn =
                   !integrated &&
-                  !compact &&
+                  sidebarLayout &&
                   !tab.isPlayback &&
                   (!mobileLandscape || playback != null);
               final tools = [
@@ -1216,7 +1220,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     navigationTools: navigationTools,
                     nativeCaption: nativeCaption,
                   ),
-                if (integrated)
+                if (sidebarLayout && integrated)
                   _integratedHeader(
                     context,
                     tab,
@@ -1271,7 +1275,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 keyboardOpen: View.of(context).viewInsets.bottom > 0,
                 manualToggle: tab.isFeatured,
                 featuredSidebarNavigation:
-                    !immersive && !compact && (tab.isFeatured || tab.isStory)
+                    sidebarLayout && (tab.isFeatured || tab.isStory)
                     ? (
                         placement: FeaturedNavigationPlacement.sidebar,
                         visible: !_sidebarCollapsed,
@@ -1307,20 +1311,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   children: [
                     _sidebarRegion(
                       context,
-                      compact: compact || immersive,
+                      enabled: sidebarLayout,
                       extended: extended,
                     ),
                     Expanded(
                       child: AnimatedPadding(
                         duration:
-                            compact ||
-                                immersive ||
+                            !sidebarLayout ||
                                 _television ||
                                 shouldReduceMotion(context)
                             ? Duration.zero
                             : const Duration(milliseconds: 240),
                         curve: Curves.easeInOutCubic,
-                        padding: compact || immersive
+                        padding: !sidebarLayout
                             ? EdgeInsets.zero
                             : EdgeInsets.fromLTRB(
                                 _sidebarCollapsed ? 16 : 0,
@@ -1330,7 +1333,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                               ),
                         child: ClipRRect(
                           key: const ValueKey('workspace-content-clip'),
-                          borderRadius: compact || immersive
+                          borderRadius: !sidebarLayout
                               ? BorderRadius.zero
                               : BorderRadius.circular(18),
                           child: ColoredBox(
@@ -2071,16 +2074,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   Widget _sidebarRegion(
     BuildContext context, {
-    required bool compact,
+    required bool enabled,
     required bool extended,
   }) {
-    final visible = !compact && !_sidebarCollapsed;
+    final visible = enabled && !_sidebarCollapsed;
     final width = extended ? 164.0 : _sidebarRailWidth;
     final target = visible ? width : 0.0;
     final reduceMotion = shouldReduceMotion(context);
     final region = TweenAnimationBuilder<double>(
       tween: Tween(begin: target, end: target),
-      duration: compact || reduceMotion
+      duration: !enabled || reduceMotion
           ? Duration.zero
           : const Duration(milliseconds: 240),
       curve: Curves.easeInOutCubic,
@@ -2095,7 +2098,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         ),
       ),
       builder: (context, animatedWidth, child) {
-        final currentWidth = compact || reduceMotion ? target : animatedWidth;
+        final currentWidth = !enabled || reduceMotion ? target : animatedWidth;
         return SizedBox(
           key: const ValueKey('workspace-sidebar-region'),
           width: currentWidth,
@@ -2118,7 +2121,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
     return CommandTargetScope<Object>(
       scope: CommandScope.workspace,
-      active: !compact && WorkspaceActivity.isActive(context),
+      active: enabled && WorkspaceActivity.isActive(context),
       commands: {
         ShortcutAction.toggleSidebar: (stroke) {
           if (stroke.phase == InputPhase.up) return CommandOutcome.noOp;

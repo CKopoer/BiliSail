@@ -17,6 +17,64 @@ import 'package:go_router/go_router.dart';
 final _region = find.byKey(const ValueKey('workspace-sidebar-region'));
 
 void main() {
+  testWidgets(
+    'playback tabs fill the safe area and disable forced sidebar controls',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(
+        left: 12,
+        top: 24,
+        right: 8,
+        bottom: 16,
+      );
+      addTearDown(tester.view.reset);
+      final changes = <bool>[];
+      final toolbar = find.byKey(const ValueKey('workspace-tabs-toolbar'));
+      final content = find.byKey(const ValueKey('workspace-primary-content'));
+      for (final path in [
+        '/video/BV1234567890',
+        '/pgc/42',
+        '/course/33',
+        '/live/12',
+        '/offline/task',
+        '/story/BV1234567890',
+      ]) {
+        tester.view.physicalSize = const Size(1280, 900);
+        await tester.pumpWidget(
+          InputTestApp(
+            home: BiliAppShell(
+              location: path,
+              navigationMode: WorkspaceNavigationMode.multipleTabs,
+              navigationBarMode: NavigationBarMode.sidebar,
+              sidebarStyle: SidebarStyle.expanded,
+              onSidebarCollapsedChanged: changes.add,
+              child: const Center(child: FeaturedNavigationToggle()),
+            ),
+          ),
+        );
+        for (final width in [1280.0, 520.0]) {
+          tester.view.physicalSize = Size(width, 900);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(_region).width, 0, reason: path);
+          expect(
+            find.byKey(const ValueKey('workspace-sidebar-toggle')),
+            findsNothing,
+          );
+          expect(find.byIcon(Icons.zoom_out_map_rounded), findsNothing);
+          expect(
+            tester.getRect(content),
+            Rect.fromLTRB(12, tester.getBottomLeft(toolbar).dy, width - 8, 884),
+            reason: path,
+          );
+          await _press(tester, LogicalKeyboardKey.controlLeft);
+          expect(changes, isEmpty);
+        }
+      }
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   for (final (mode, detached) in [
     (NavigationBarMode.sidebar, false),
     (NavigationBarMode.bottom, false),

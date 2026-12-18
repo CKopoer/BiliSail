@@ -396,9 +396,19 @@ void main() {
           await tester.tap(find.text('count 0'));
           await tester.pump();
           expect(returnToPlayback, findsNothing);
-          for (final section in ['home', 'dynamic', 'live']) {
+          Future<void> openSection(String section) async {
+            if (mode == WorkspaceNavigationMode.multipleTabs) {
+              await tester.tap(
+                find.byKey(const ValueKey('workspace-tab-home')),
+              );
+              await tester.pumpAndSettle();
+            }
             await tester.tap(find.byKey(ValueKey('workspace-nav-$section')));
             await tester.pumpAndSettle();
+          }
+
+          for (final section in ['home', 'dynamic', 'live']) {
+            await openSection(section);
             expect(returnToPlayback, findsOneWidget);
             expect(
               tester.widget<IconButton>(returnToPlayback).onPressed,
@@ -423,8 +433,7 @@ void main() {
             expect(tester.element(find.byType(_CounterPage)), same(playback));
             expect(find.text('count 1'), findsOneWidget);
           }
-          await tester.tap(find.byKey(const ValueKey('workspace-nav-home')));
-          await tester.pumpAndSettle();
+          await openSection('home');
           await tester.tap(
             find.byKey(const ValueKey('workspace-sidebar-toggle')),
           );
@@ -505,12 +514,12 @@ void main() {
         ('tab-3', '/live/12'),
         ('tab-2', '/pgc/42'),
       ]) {
-        await tester.tap(find.byKey(const ValueKey('workspace-nav-home')));
+        await tester.tap(find.byKey(const ValueKey('workspace-tab-home')));
         await tester.pumpAndSettle();
         await tester.tap(returnToPlayback);
         await tester.pumpAndSettle();
         expect(router.routeInformationProvider.value.uri.path, entry.$2);
-        await tester.tap(find.byKey(const ValueKey('workspace-nav-home')));
+        await tester.tap(find.byKey(const ValueKey('workspace-tab-home')));
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey('close-workspace-tab-${entry.$1}')),
@@ -802,7 +811,7 @@ void main() {
   );
 
   _workspaceTestWidgets(
-    'workspace tabs stay left while page navigation and playback titles stay centered',
+    'wide playback fills the tab and restores the browsing layout on return',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 820);
@@ -832,36 +841,54 @@ void main() {
 
       final toggleRect = tester.getRect(toggle);
       final headerRect = tester.getRect(header);
-      final top = tester.getTopLeft(key('body-home')).dy;
+      final homeRect = tester.getRect(key('body-home'));
+      final sidebar = key('workspace-sidebar-region');
       expectLeftAlignedTabs();
+      expect(tester.getSize(sidebar).width, 76);
       expect(tester.getCenter(key('home-channel-strip')).dx, 640);
       router.go('/video/BV1234567890');
       await tester.pumpAndSettle();
       final video = key('body-tab-1');
       final page = tester.element(video);
-      expect(tester.getRect(toggle), toggleRect);
-      expect(tester.getRect(header), headerRect);
-      expect(tester.getTopLeft(video).dy, top);
+      WorkspacePageNavigation.maybeOf(page)?.updateTitle?.call('视频标题');
+      tester.binding.scheduleFrame();
+      await tester.pumpAndSettle();
       expectLeftAlignedTabs();
-      expect(tester.getCenter(key('workspace-page-heading')).dx, 640);
+      expect(
+        find.descendant(of: tabs, matching: find.text('视频标题')),
+        findsOneWidget,
+      );
+      expect(header, findsNothing);
+      expect(toggle, findsNothing);
+      expect(tester.getSize(sidebar).width, 0);
+      expect(key('workspace-media-title'), findsNothing);
       expect(key('workspace-back'), findsNothing);
       expect(key('workspace-playback-home'), findsNothing);
       expect(key('workspace-sidebar-toolbar'), findsNothing);
-      expect(tester.getBottomLeft(toolbar).dy, headerRect.top);
+      final playbackRect = Rect.fromPoints(
+        tester.getBottomLeft(toolbar),
+        const Offset(1280, 820),
+      );
+      expect(tester.getRect(video), playbackRect);
       expect(
         tester.widget<ClipRRect>(key('workspace-content-clip')).borderRadius,
-        BorderRadius.circular(18),
+        BorderRadius.zero,
       );
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(tester.element(video), same(page));
-      expect(tester.getRect(toggle), toggleRect);
       await tester.tap(key('workspace-tab-home'));
       await tester.pumpAndSettle();
+      expect(tester.getRect(key('body-home')), homeRect);
+      expect(tester.getRect(header), headerRect);
       expect(tester.getRect(toggle), toggleRect);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
       await tester.tap(key('workspace-tab-tab-1'));
       await tester.pumpAndSettle();
       expect(tester.element(video), same(page));
+      expect(tester.getRect(video), playbackRect);
+      await tester.tap(key('workspace-tab-home'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 0);
+      expect(tester.getRect(toggle), toggleRect);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant({
@@ -1045,7 +1072,9 @@ void main() {
                   ? findsOneWidget
                   : findsNothing,
             );
-            final integrated = width >= 600;
+            final playbackTab =
+                playback && mode == WorkspaceNavigationMode.multipleTabs;
+            final integrated = width >= 600 && !playbackTab;
             expect(
               find.byKey(const ValueKey('workspace-integrated-header')),
               integrated ? findsOneWidget : findsNothing,
@@ -1142,8 +1171,7 @@ void main() {
                   ? 0
                   : tester.getSize(sidebarToolbar).height;
               final captionHeight = switch (mode) {
-                WorkspaceNavigationMode.multipleTabs =>
-                  mobile && (width < 600 || integrated) ? 42 : 44,
+                WorkspaceNavigationMode.multipleTabs => mobile ? 42 : 44,
                 _
                     when !mobile ||
                         (playback && platform == TargetPlatform.iOS) =>
@@ -1159,7 +1187,7 @@ void main() {
                               : 0)
                     : captionHeight +
                           sidebarToolbarHeight +
-                          (width >= 600 ? 12 : 0),
+                          (width >= 600 && !playbackTab ? 12 : 0),
               );
             }
             expect(tester.takeException(), isNull);
