@@ -15,9 +15,7 @@ final publicDownloadStorageProvider = Provider<PublicDownloadStorage?>(
   (ref) => null,
 );
 
-final saveDownloadToPhotosProvider = Provider<Future<void> Function(String)?>(
-  (ref) => null,
-);
+final autoImportDownloadsToPhotosProvider = Provider<bool>((ref) => false);
 
 typedef DownloadDirectoryPicker = Future<String?> Function(
   int viewId,

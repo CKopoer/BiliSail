@@ -60,7 +60,6 @@ final class SqliteDownloadRepository implements DownloadRepository {
   List<String>? _visibleTaskIds;
   final Map<String, _Run> _runs = {};
   final Set<String> _removing = {};
-  final Set<String> _savingToPhotos = {};
   final Set<String> _backgroundFailed = {};
   Future<void> _writes = Future.value();
   Future<void> _extrasWrites = Future.value();
@@ -786,11 +785,27 @@ final class SqliteDownloadRepository implements DownloadRepository {
     if (!_valid(id, run)) return;
     _tasks[id] = task;
     _emit();
-    if (onMergedDownloadCompleted != null &&
-        task.mergedMedia != null &&
-        _valid(id, run)) {
+    final export = onMergedDownloadCompleted;
+    if (export != null && task.mergedMedia != null && _valid(id, run)) {
       try {
-        await _exportToPhotos(task);
+        String? warning;
+        try {
+          await export(task);
+        } on AppFailure catch (failure) {
+          warning = failure.message;
+        }
+        if (warning != task.photosWarning &&
+            _valid(id, run) &&
+            identical(_tasks[id], task) &&
+            !_removing.contains(id)) {
+          final updated = task.copyWith(
+            photosWarning: warning,
+            clearPhotosWarning: warning == null,
+          );
+          _tasks[id] = updated;
+          _emit();
+          await _save(updated);
+        }
       } catch (_) {
         // Optional import and its warning cannot fail a committed download.
       }
@@ -800,59 +815,6 @@ final class SqliteDownloadRepository implements DownloadRepository {
     } on FileSystemException {
       // Retaining originals after a successful commit is safe; retry cleanup
       // on the next reconciliation. Never turn usable media into a failure.
-    }
-  }
-
-  Future<void> saveToPhotos(String id) async {
-    final task = _tasks[id];
-    if (task == null ||
-        task.status != DownloadStatus.completed ||
-        task.mergedMedia == null ||
-        onMergedDownloadCompleted == null) {
-      throw const AppFailure(AppFailureKind.notFound, '未找到合并视频');
-    }
-    await _exportToPhotos(task, manual: true);
-  }
-
-  Future<void> _exportToPhotos(DownloadTask task, {bool manual = false}) async {
-    final id = task.id;
-    final epoch = _epoch;
-    bool current() =>
-        _batchCurrent(task.scope, epoch) &&
-        identical(_tasks[id], task) &&
-        !_removing.contains(id);
-    if (!_savingToPhotos.add(id)) {
-      throw const AppFailure(AppFailureKind.storage, '正在保存到相册');
-    }
-    try {
-      if (manual) {
-        await requestMergedDownloadAccess?.call();
-        if (!current()) {
-          throw const AppFailure(AppFailureKind.cancelled, '下载任务已变化');
-        }
-        await offlineTask(id);
-      }
-      if (!current()) {
-        throw const AppFailure(AppFailureKind.cancelled, '下载任务已变化');
-      }
-      AppFailure? failure;
-      try {
-        await onMergedDownloadCompleted?.call(task);
-      } on AppFailure catch (error) {
-        failure = error;
-      }
-      if (current() && failure?.message != task.photosWarning) {
-        final updated = task.copyWith(
-          photosWarning: failure?.message,
-          clearPhotosWarning: failure == null,
-        );
-        _tasks[id] = updated;
-        _emit();
-        await _save(updated);
-      }
-      if (failure != null) throw failure;
-    } finally {
-      _savingToPhotos.remove(id);
     }
   }
 

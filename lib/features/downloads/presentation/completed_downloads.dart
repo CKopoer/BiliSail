@@ -300,7 +300,6 @@ class CompletedDownloadCard extends StatelessWidget {
     required this.coverProvider,
     required this.onPlay,
     required this.onOpenDirectory,
-    this.onSaveToPhotos,
     required this.onRemove,
   });
 
@@ -310,7 +309,7 @@ class CompletedDownloadCard extends StatelessWidget {
   final double cardWidth;
   final DownloadCoverLoader coverLoader;
   final ImageProvider<Object>? Function(DownloadTask)? coverProvider;
-  final VoidCallback? onPlay, onOpenDirectory, onSaveToPhotos;
+  final VoidCallback? onPlay, onOpenDirectory;
   final VoidCallback onRemove;
 
   @override
@@ -356,13 +355,6 @@ class CompletedDownloadCard extends StatelessWidget {
                 ? null
                 : const Icon(Icons.open_in_new_rounded, size: 18),
             label: const Text('在线观看'),
-          ),
-        if (onSaveToPhotos case final save?)
-          _FileAction(
-            icon: Icons.add_photo_alternate_outlined,
-            label: '保存到相册',
-            compact: narrow,
-            onPressed: save,
           ),
         if (onOpenDirectory case final openDirectory?)
           _FileAction(

@@ -609,10 +609,9 @@ class AppDependencies {
           PublicBilibiliLinkRepository(api, requests),
         ),
         downloadRepositoryProvider.overrideWithValue(downloads),
-        if (Platform.isIOS)
-          saveDownloadToPhotosProvider.overrideWithValue(
-            downloads.saveToPhotos,
-          ),
+        autoImportDownloadsToPhotosProvider.overrideWithValue(
+          downloads.onMergedDownloadCompleted != null,
+        ),
         if (files.downloadDirectoryPicker case final pick?)
           downloadDirectoryPickerProvider.overrideWithValue(
             DownloadDirectoryChooser(

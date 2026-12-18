@@ -1304,49 +1304,38 @@ void main() {
     },
   );
 
-  test('Photos denial is recoverable without downloading again or overlapping imports', () async {
+  test('Photos denial keeps the file and warning without prompting or importing again on reopen', () async {
     await repository.close();
     await db.close();
     muxer = _Muxer();
-    final importing = Completer<void>();
-    final started = Completer<void>();
     const denied = AppFailure(AppFailureKind.permission, '未保存到相册');
-    var attempts = 0;
+    final events = <String>[];
     Future<void> save(DownloadTask task) async {
-      attempts++;
-      expect(task.status, DownloadStatus.completed);
-      if (attempts == 1) {
-        started.complete();
-        await importing.future;
-        throw denied;
-      }
+      events.add('import');
+      throw denied;
     }
 
-    await openRepository(onMergedDownloadCompleted: save);
+    Future<void> open() => openRepository(
+      requestMergedDownloadAccess: () async => events.add('permission'),
+      onMergedDownloadCompleted: save,
+    );
+    await open();
+    final warned = repository.changes.firstWhere(
+      (queue) => queue.tasks.singleOrNull?.photosWarning != null,
+    );
     await repository.enqueue([
       item,
     ], const DownloadSelection(output: DownloadOutput.mp4));
-    await started.future.timeout(const Duration(seconds: 5));
+    await warned.timeout(const Duration(seconds: 5));
+    expect(events, ['permission', 'import']);
     final id = repository.current.tasks.single.id;
-    await expectLater(repository.saveToPhotos(id), throwsA(isA<AppFailure>()));
-    importing.complete();
-    await repository.changes
-        .firstWhere((queue) => queue.tasks.single.photosWarning != null)
-        .timeout(const Duration(seconds: 5));
     await repository.close();
     await db.close();
     final requests = videoRequests;
-    var prompts = 0;
-    await openRepository(
-      requestMergedDownloadAccess: () async => prompts++,
-      onMergedDownloadCompleted: save,
-    );
+    await open();
+    await repository.refresh();
     expect((await repository.offlineTask(id)).photosWarning, denied.message);
-    expect(attempts, 1);
-    await repository.saveToPhotos(id);
-    expect(prompts, 1);
-    expect(attempts, 2);
-    expect((await repository.offlineTask(id)).photosWarning, isNull);
+    expect(events, ['permission', 'import']);
     expect(videoRequests, requests);
   });
 

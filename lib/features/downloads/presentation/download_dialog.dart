@@ -588,7 +588,7 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   if (canMerge &&
-                      ref.watch(saveDownloadToPhotosProvider) != null)
+                      ref.watch(autoImportDownloadsToPhotosProvider))
                     Text(
                       output == DownloadOutput.mp4
                           ? '兼容的视频将另存到相册，建议选择 H.264 和 AAC'

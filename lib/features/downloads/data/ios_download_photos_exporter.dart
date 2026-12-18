@@ -46,7 +46,7 @@ final class IosDownloadPhotosExporter {
       failure = switch (error.code) {
         'photosDenied' => const AppFailure(
           AppFailureKind.permission,
-          '未保存到相册。请在系统设置中允许 BiliSail 添加照片，然后重试',
+          '未保存到相册。可在系统设置中允许 BiliSail 添加照片，后续下载将自动导入兼容的视频',
         ),
         'unsupported' => const AppFailure(
           AppFailureKind.playback,
@@ -56,7 +56,10 @@ final class IosDownloadPhotosExporter {
           AppFailureKind.notFound,
           '无法读取视频，请检查下载目录和权限',
         ),
-        _ => const AppFailure(AppFailureKind.storage, '保存到相册失败，请检查可用空间后重试'),
+        _ => const AppFailure(
+          AppFailureKind.storage,
+          '保存到相册失败，下载文件已保留，请检查可用空间',
+        ),
       };
     } on TimeoutException {
       failure = const AppFailure(AppFailureKind.timeout, '相册未及时响应，请先检查视频是否已保存');

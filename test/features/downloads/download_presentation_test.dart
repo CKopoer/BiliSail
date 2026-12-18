@@ -115,7 +115,7 @@ Future<void> _pump(
   DownloadDirectoryPicker? pickDirectory,
   bool pickerOnly = false,
   Future<void> Function(String)? discardDirectory,
-  Future<void> Function(String)? saveToPhotos,
+  bool autoImportToPhotos = false,
   VideoRepository? videos,
   bool television = false,
 }) async {
@@ -127,7 +127,9 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         downloadRepositoryProvider.overrideWithValue(repository),
-        saveDownloadToPhotosProvider.overrideWithValue(saveToPhotos),
+        autoImportDownloadsToPhotosProvider.overrideWithValue(
+          autoImportToPhotos,
+        ),
         publicDownloadStorageProvider.overrideWithValue(storage),
         if (pickDirectory != null)
           downloadDirectoryPickerProvider.overrideWithValue(
@@ -1121,7 +1123,7 @@ void main() {
   });
 
   testWidgets(
-    'iOS settings and completed cards separate Files and Photos access',
+    'iOS keeps the Files picker and Photos warning without a manual export action',
     (tester) async {
       final merged =
           _task(
@@ -1134,7 +1136,6 @@ void main() {
           );
       final repository = _DownloadRepository(tasks: [merged]);
       addTearDown(repository.close);
-      final saved = <String>[];
       final released = <String>[];
       final folder = Directory.systemTemp.absolute.path;
       await _pump(
@@ -1146,7 +1147,7 @@ void main() {
         pickerOnly: true,
         pickDirectory: (_, _) async => folder,
         discardDirectory: (selected) async => released.add(selected),
-        saveToPhotos: (id) async => saved.add(id),
+        autoImportToPhotos: true,
       );
       await tester.tap(find.byTooltip('下载设置'));
       await tester.pumpAndSettle();
@@ -1158,17 +1159,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(released, [folder]);
       expect(repository.current.preferences.directory, isNull);
-      expect(saved, isEmpty);
       await tester.tap(find.text('已完成'));
       await tester.pumpAndSettle();
       expect(find.textContaining('相册未授权'), findsOneWidget);
-      await tester.tap(find.byTooltip('保存到相册'));
-      await tester.pumpAndSettle();
-      expect(saved, ['1']);
-      expect(find.text('视频已保存到相册'), findsOneWidget);
-      repository.setTasks([_task(2, DownloadStatus.completed)]);
-      await tester.pumpAndSettle();
+      expect(find.text('保存到相册'), findsNothing);
       expect(find.byTooltip('保存到相册'), findsNothing);
+      expect(find.byIcon(Icons.add_photo_alternate_outlined), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

@@ -26,7 +26,7 @@ final class DownloadPhotosHandler {
       return
     }
     // A prompt at enqueue may have been skipped while the scene was inactive.
-    // Recheck at import, including an explicit retry from a completed task.
+    // Recheck when automatically importing the completed download.
     let finish: (PHAuthorizationStatus) -> Void = { status in
       guard call.method == "saveVideo" else { result(nil); return }
       guard status == .authorized || status == .limited else {
