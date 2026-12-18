@@ -20,7 +20,8 @@ void main() {
           '/audio': await File('$directory/audio.m4a').readAsBytes(),
         };
         final sockets = <Socket>{};
-        final requests = <String>[];
+        const headerBudget = 256 * 1024;
+        final requests = <(String, int)>[];
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         final serving = server.listen((request) async {
           final bytes = files[request.uri.path]!;
@@ -31,7 +32,7 @@ void main() {
             offset,
             bytes.length - 1,
           );
-          requests.add('${request.uri.path}:$offset');
+          requests.add((request.uri.path, offset));
           final response = request.response;
           response.headers.set('Accept-Ranges', 'bytes');
           response.contentLength = end - offset + 1;
@@ -48,8 +49,8 @@ void main() {
             // The MP4 header and opening packets are available. Bytes between
             // the header and resume point are deliberately stalled: a correct
             // initial seek must request its target range rather than read them.
-            final stop = offset == 0
-                ? (256 * 1024).clamp(offset, end + 1)
+            final stop = offset <= headerBudget
+                ? headerBudget.clamp(offset, end + 1)
                 : end + 1;
             socket.add(bytes.sublist(offset, stop));
             await socket.flush();
@@ -103,8 +104,7 @@ void main() {
             for (final path in ['/video', '/audio']) {
               expect(
                 requests.any(
-                  (request) =>
-                      request.startsWith('$path:') && request != '$path:0',
+                  (request) => request.$1 == path && request.$2 > headerBudget,
                 ),
                 isTrue,
                 reason: 'Both tracks must request the resume range directly.',

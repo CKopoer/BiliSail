@@ -26,7 +26,10 @@ void main() {
     server.listen((request) async {
       final name = request.uri.pathSegments.last;
       final response = request.response;
-      if (request.headers.value('referer') != referer ||
+      final range = request.headers.value(HttpHeaders.rangeHeader);
+      final match = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range ?? '');
+      if (match == null ||
+          request.headers.value('referer') != referer ||
           !const {'video.mp4', 'joc.m4a'}.contains(name)) {
         response.statusCode = HttpStatus.forbidden;
         await response.close();
@@ -37,11 +40,8 @@ void main() {
         return;
       }
       final bytes = await File('$directory/$name').readAsBytes();
-      final range = request.headers.value(HttpHeaders.rangeHeader);
-      final match = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(range ?? '');
-      final start = match == null ? 0 : int.parse(match.group(1)!);
-      final end = (int.tryParse(match?.group(2) ?? '') ?? bytes.length - 1)
-          .clamp(0, bytes.length - 1);
+      final start = int.parse(match[1]!);
+      final end = int.parse(match[2]!).clamp(0, bytes.length - 1);
       if (start > end) {
         response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
         await response.close();
@@ -50,13 +50,11 @@ void main() {
       served.add(name);
       ranged |= start > 0;
       response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-      if (match != null) {
-        response.statusCode = HttpStatus.partialContent;
-        response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          'bytes $start-$end/${bytes.length}',
-        );
-      }
+      response.statusCode = HttpStatus.partialContent;
+      response.headers.set(
+        HttpHeaders.contentRangeHeader,
+        'bytes $start-$end/${bytes.length}',
+      );
       response.contentLength = end - start + 1;
       try {
         response.add(bytes.sublist(start, end + 1));

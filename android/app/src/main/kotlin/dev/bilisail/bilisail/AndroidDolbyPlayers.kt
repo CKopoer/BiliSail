@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -88,7 +89,12 @@ internal class AndroidDolbyPlayers(
                         val audio = call.argument<String>("audio")
                         val headers = call.argument<Map<String, String>>("headers") ?: emptyMap()
                         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
-                        val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context, http), dolbyExtractors())
+                        val initial = call.argument<Number>("initialRequestBytes")?.toLong()
+                        val steady = call.argument<Number>("requestBytes")?.toLong()
+                        val network = if (initial != null && steady != null) {
+                            DataSource.Factory { VodRangeDataSource(http.createDataSource(), initial, steady) }
+                        } else http
+                        val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context, network), dolbyExtractors())
                         fun track(url: String) = factory.createMediaSource(MediaItem.fromUri(Uri.parse(url)))
                         val media = track(source)
                         player.exo.setMediaSource(if (audio == null) media else MergingMediaSource(media, track(audio)),

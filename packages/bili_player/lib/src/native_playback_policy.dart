@@ -2,6 +2,22 @@ import 'dart:async';
 
 import '../android_audio_output.dart';
 import 'native_readiness.dart';
+import 'validated_source.dart';
+
+const _lavfTimeout = 'rw_timeout=5000000';
+
+/// File-local options replace the global lavf list until mpv unloads the
+/// entry. Keep the TLS timeout and let lavf build each Range, including seeks.
+Map<String, String> nativeHttpOptions(ValidatedSource plan) {
+  final ranges = plan.vodHttpRanges;
+  if (ranges == null) return const {};
+  return {
+    // Some lavf versions default to closing the connection after each range.
+    'stream-lavf-o':
+        '$_lavfTimeout,multiple_requests=1,initial_request_size=${ranges.initialBytes},'
+        'request_size=${ranges.requestBytes}',
+  };
+}
 
 /// The ao option itself reloads mpv's output. A mode-only change needs an
 /// explicit reload only when the active output's mode changes.
@@ -65,7 +81,7 @@ Future<void> configureNativePlaybackPolicy({
     // SChannel can keep returning EAGAIN for an incomplete record after TCP
     // EOF. Bound that loop too, so lavf can reconnect from the received offset
     // instead of leaving an empty demuxer cache paused indefinitely.
-    'stream-lavf-o': 'rw_timeout=5000000',
+    'stream-lavf-o': _lavfTimeout,
     'video-sync': 'display-resample',
     'autosync': '${experimentalAutosync ?? (isAndroid ? 30 : 0)}',
     if (isAndroid) 'ao': defaultAndroidAudioOutput.driver.mpvValue,

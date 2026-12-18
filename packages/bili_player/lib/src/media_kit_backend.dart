@@ -617,6 +617,7 @@ final class MediaKitBackend
           player.getProperty('user-data/bilisail-renderer') == '"gpu-next"')
         'bilisail-linux-dovi': 'yes',
       'force-media-title': 'BiliSail',
+      ...nativeHttpOptions(plan),
       'user-agent': ?liveHeaders?.userAgent,
       'referrer': ?liveHeaders?.referer,
       if (_liveCache == null)

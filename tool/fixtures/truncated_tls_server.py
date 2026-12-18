@@ -67,32 +67,37 @@ def main():
                         raise ValueError("Fixture request exceeds budget")
                 path = request.split(b" ")[1].decode("ascii")
                 data = media[path]
-                match = re.search(rb"Range: bytes=(\d+)", request, re.IGNORECASE)
-                start = int(match[1]) if match else 0
+                match = re.search(rb"Range: bytes=(\d+)-(\d+)\r\n", request, re.IGNORECASE)
+                if not match:
+                    tls.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                    flush()
+                    return
+                start = int(match[1])
+                stop = min(int(match[2]) + 1, len(data))
                 with lock:
                     truncate = path == f"/{affected}" and not interrupted
                     interrupted |= truncate
                 emit({"track": path[1:], "offset": start, "truncated": truncate})
-                if start >= len(data):
+                if start >= stop:
                     tls.write(b"HTTP/1.1 416 Range Not Satisfiable\r\n\r\n")
                     flush()
                     return
                 headers = (
                     "HTTP/1.1 206 Partial Content\r\n"
-                    f"Content-Length: {len(data) - start}\r\n"
-                    f"Content-Range: bytes {start}-{len(data) - 1}/{len(data)}\r\n"
-                    "Accept-Ranges: bytes\r\n\r\n"
+                    f"Content-Length: {stop - start}\r\n"
+                    f"Content-Range: bytes {start}-{stop - 1}/{len(data)}\r\n"
+                    "Accept-Ranges: bytes\r\nConnection: close\r\n\r\n"
                 ).encode("ascii")
                 tls.write(headers)
                 flush()
                 if truncate:
-                    tls.write(data[start : start + 256 * 1024])
+                    tls.write(data[start : min(stop, start + 256 * 1024)])
                     # The final TLS record is incomplete, even though TCP EOF
                     # is immediately observable. No artificial SDK events.
                     self.request.sendall(outgoing.read()[:-8])
                 else:
-                    for offset in range(start, len(data), 65536):
-                        tls.write(data[offset : offset + 65536])
+                    for offset in range(start, stop, 65536):
+                        tls.write(data[offset : min(stop, offset + 65536)])
                         flush()
             except (OSError, ValueError, KeyError):
                 # Player disposal cancels outstanding requests.

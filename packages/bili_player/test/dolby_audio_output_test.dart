@@ -137,6 +137,40 @@ void main() {
     final combined = ProgressiveSource(offline('ec-3'));
     final dolby = ProgressiveSource(offline('ec-3', true));
 
+    testWidgets('only HTTP tracks pass segment sizes to Media3', (
+      tester,
+    ) async {
+      final opens = <Map<Object?, Object?>>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'open') {
+          opens.add(call.arguments as Map<Object?, Object?>);
+        }
+        return call.method == 'state' ? {'failed': true} : null;
+      });
+      MediaTrack network(String codec, int bitrate) => MediaTrack(
+        uri: Uri.parse('https://test.example/$codec?sig=%3B'),
+        requestPolicy: MediaRequestPolicy(),
+        codec: codec,
+        bandwidth: bitrate,
+      );
+      final online = DashPairSource(
+        video: network('hevc', 3000000),
+        audio: network('ec-3', 640000),
+      );
+      for (final source in [online, combined]) {
+        await AndroidDolbyBackend.tryOpen(
+          ValidatedSource.validate(source, const OpenOptions(), 1),
+          PlaybackOperation(1, const Duration(seconds: 5)),
+        );
+      }
+      expect(opens, hasLength(2));
+      expect(opens.first['initialRequestBytes'], 750000);
+      expect(opens.first['requestBytes'], 6000000);
+      expect(opens.first['audio'], 'https://test.example/ec-3?sig=%3B');
+      expect(opens.last, isNot(contains('initialRequestBytes')));
+      expect(opens.last, isNot(contains('requestBytes')));
+    });
+
     testWidgets('requires selected, presented video for known video sources', (
       tester,
     ) async {

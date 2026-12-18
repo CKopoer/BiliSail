@@ -84,10 +84,13 @@ final class AndroidDolbyBackend
         }
       }
 
+      final ranges = plan.vodHttpRanges;
       await probe(
         () => backend._command('open', {
           'media': plan.media.uri.toString(),
           'audio': plan.audio?.uri.toString(),
+          'initialRequestBytes': ?ranges?.initialBytes,
+          'requestBytes': ?ranges?.requestBytes,
           'headers': plan.media.requestPolicy.headers,
           'position': plan.options.startPosition.inMilliseconds,
           'volume': plan.options.volume,

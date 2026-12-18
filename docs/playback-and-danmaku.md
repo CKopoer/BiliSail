@@ -273,6 +273,29 @@ Bilibili playurl 的 DASH 响应通常提供 representation 信息而非可以�
 
 2026-10-11 进一步比较硬解与画面交付路径，仍保留现有生产后端。后续隔离对照优先考虑三端 fvp/libmdk，以及 Android Media3；硬解支持、解码到渲染器零复制和 Flutter 最终合成属于不同边界。候选的单会话分轨、逐轨请求策略、音画时钟、许可与生命周期门槛见 [硬解后端调研](validation/playback-backend-research-2026-10-11.md)，文档能力不作为本项目实测结果。
 
+### 在线点播的 HTTP 分段
+
+[问题 #244](https://github.com/CKopoer/BiliSail/issues/244) 的复测中，同一条签名地址在开放式 Range 下可能返回 403，指定末字节后返回 206。所有 HTTP(S) 点播直链都使用有界 Range，覆盖 DASH 双轨、静音视频、纯音频、卡片预览、预载和单文件点播。自动和手选 CDN 共用这套规则，不改线路顺序、签名地址、鉴权头或恢复次数。直播、清单、本地文件、下载和投屏接收端保持原行为。
+
+[打开计划](../packages/bili_player/lib/src/validated_source.dart)每次按所选网络轨道的最高码率计算。码率至少按 204800 bit/s 估算，除以 8 后换算为字节。正常倍速下探测段取约 2 秒，限制为 200 KiB 至 1 MiB。后续段取约 16 秒，最小 400 KiB，上限为当前前向缓存字节预算。显式缓存窗口会缩短目标时长，例如预览最多 5 秒。默认窗口按打开时的倍速缩放。首段不会大于后续段。
+
+[mpv](../packages/bili_player/lib/src/native_playback_policy.dart) 在点播条目设置 `initial_request_size` 和 `request_size`，通过 `multiple_requests=1` 允许连接复用，保留 5 秒读写超时。EDL 的音视频共用长度参数，各自按读取偏移续段和跳转。卸载条目后恢复全局选项。[Android Media3](../android/app/src/main/kotlin/dev/bilisail/bilisail/VodRangeDataSource.kt) 在杜比播放路径按同一组长度分别读取两轨，校验响应区间，向解封装器报告完整资源的剩余长度。服务端忽略 Range 并返回 200 时，每次打开只跳过一次前缀，随后沿用同一个响应。只有 416 报告的资源长度和当前偏移一致，且与已知总长相符时，才按正常结尾处理。正常续段不触发应用换线。
+
+这里参考官方 Android 9.24.0 的非直播分段方式和码率换算。探测窗口、倍速和缓存边界由本项目设定。切画质、换源或重开时重新计算，已打开的 mpv 流在探测后沿用该次计算的续段长度。播放中单独修改倍速不会为了改变分段而重开媒体。
+
+2026-12-18 在 Linux 使用发行包的 libmpv 和本地合成音视频，验证双轨跨段、前后跳转、音视频 TLS 截断后续读和同播放器切回直播。匿名读取公开样本 `BV1uv411q7Mv` 时，视频 32、音频 30232 的首段为 204800 字节，续段为 1467622 字节。双轨 Akamai 和视频 cosov／音频 Akamai 两组均能起播并跳至 60 秒。上述结果仅覆盖该云端出口，马来西亚与港澳台用户网络以及 Android 真机仍需单独验证。[分段规则](../packages/bili_player/test/vod_http_ranges_test.dart) · [双轨原生回归](../packages/bili_player/test/native_http_audio_playback_test.dart) · [TLS 续读](../packages/bili_player/test/native_https_read_playback_test.dart) · [Media3 区间校验](../android/app/src/test/kotlin/dev/bilisail/bilisail/VodRangeWindowTest.kt)
+
+#### 连续播放验证
+
+Linux 使用 1.3.3+7 发行包的 libmpv、空音视频输出和本地 HTTP 服务，播放两组各 3600 秒的合成分片 MP4。按常速计算分段，16 倍速连续推进，最后约 25 秒恢复常速。服务端校验双轨请求与上次实际送达的偏移是否衔接，并定期断开空闲连接或提前截断响应。
+
+| 场景 | 视频／音频请求数 | 主动截断响应次数 | 结果 |
+|---|---|---|---|
+| 每次响应最多 128 KiB | 347／805 | 13 | 两轨完整读完，正常 EOF |
+| 视频 2,246,022,595 字节 | 227／12 | 2 | 跨过 2 GiB，正常 EOF |
+
+两组均未观察到重复区间、跳过字节或多余的 416。最后 20 秒常速采样中，播放位置和音频时钟相差不超过 60 毫秒。全程 16 倍速时，空音频输出在片尾约 6 秒已无法读取 `audio-pts`，离线对照也有相同行为。加速测试验证分段连续性，无法覆盖真实网络中一小时的签名有效期变化。另用[原生拒绝测试](../packages/bili_player/test/native_network_open_playback_test.dart)验证续段 403 的错误分类，并用[播放会话测试](../test/features/playback/playback_session_test.dart)验证按已确认位置刷新双轨。
+
 ### 点播打开流程
 
 ```mermaid

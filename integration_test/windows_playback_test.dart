@@ -465,8 +465,6 @@ void main() {
       );
       expect(observed.containsKey('/video.mp4'), isTrue);
       expect(observed.containsKey('/audio.m4a'), isTrue);
-      expect(observed['/video.mp4']?.any((range) => range != null), isTrue);
-      expect(observed['/audio.m4a']?.any((range) => range != null), isTrue);
       await engine.pause();
       final paused = engine.currentSnapshot.position;
       await tester.pump(const Duration(milliseconds: 700));
@@ -482,6 +480,9 @@ void main() {
         () => engine.currentSnapshot.position >= const Duration(seconds: 7),
       );
       expect(engine.currentSnapshot.rate, 2);
+      for (final ranges in observed.values) {
+        expect(ranges, everyElement(matches(r'^bytes=(\d+)-(\d+)$')));
+      }
       final generation = engine.currentSnapshot.generation;
       await tester.pumpWidget(
         MaterialApp(

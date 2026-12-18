@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../playback_cache_limits.dart';
 import 'player_contract.dart';
 
@@ -19,6 +21,37 @@ final class ValidatedSource {
   final MediaTrack media;
   final MediaTrack? audio;
   final bool requiresVideo, audioOnly, silent, live;
+
+  /// A single mpv EDL has one set of HTTP options. Size both streams for
+  /// the faster track, with independent offsets managed by each reader.
+  ({int initialBytes, int requestBytes})? get vodHttpRanges {
+    if (live || source is ManifestSource) return null;
+    int? bandwidth;
+    for (final track in [media, ?audio]) {
+      if (track.uri.scheme == 'http' || track.uri.scheme == 'https') {
+        bandwidth = math.max(bandwidth ?? 0, track.bandwidth ?? 0);
+      }
+    }
+    if (bandwidth == null) return null;
+
+    // At normal speed, 16 seconds is twice the numeric bitrate in bit/s.
+    // Probe with a shorter window, then let the transport continue at the
+    // steady size. Respect a shorter media cache window (e.g. previews).
+    const mib = 1024 * 1024;
+    const minimumBitrate = 204800;
+    final bytesPerSecond = math.max(minimumBitrate, bandwidth) / 8;
+    final budget =
+        (options.cacheLimits ?? defaultVodCacheLimits).forwardMiB * mib;
+    final rate = options.requestedBufferAhead == null ? options.rate : 1.0;
+    final seconds = math.min(16.0, options.maxBufferAhead.inMicroseconds / 1e6);
+    final requestBytes = (bytesPerSecond * seconds * rate)
+        .clamp(400 * 1024, budget)
+        .round();
+    final initialBytes = (bytesPerSecond * 2 * rate)
+        .clamp(200 * 1024, math.min(mib, requestBytes))
+        .round();
+    return (initialBytes: initialBytes, requestBytes: requestBytes);
+  }
 
   static bool validGain(double value) =>
       value.isFinite && value >= -60 && value <= 30;
