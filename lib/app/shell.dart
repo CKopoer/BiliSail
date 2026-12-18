@@ -1315,7 +1315,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       extended: extended,
                     ),
                     Expanded(
-                      child: AnimatedPadding(
+                      // Switching to playback hides the browsing frame without
+                      // changing the animation targets for the sidebar or gap.
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: _sidebarCollapsed ? 16 : 0),
                         duration:
                             !sidebarLayout ||
                                 _television ||
@@ -1323,14 +1326,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
                             ? Duration.zero
                             : const Duration(milliseconds: 240),
                         curve: Curves.easeInOutCubic,
-                        padding: !sidebarLayout
-                            ? EdgeInsets.zero
-                            : EdgeInsets.fromLTRB(
-                                _sidebarCollapsed ? 16 : 0,
-                                tvBrowse || integrated ? 0 : 12,
-                                16,
-                                tvBrowse ? 0 : 16,
-                              ),
+                        builder: (_, gap, child) => Padding(
+                          padding: sidebarLayout
+                              ? EdgeInsets.fromLTRB(
+                                  gap,
+                                  tvBrowse || integrated ? 0 : 12,
+                                  16,
+                                  tvBrowse ? 0 : 16,
+                                )
+                              : EdgeInsets.zero,
+                          child: child,
+                        ),
                         child: ClipRRect(
                           key: const ValueKey('workspace-content-clip'),
                           borderRadius: !sidebarLayout
@@ -2079,7 +2085,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }) {
     final visible = enabled && !_sidebarCollapsed;
     final width = extended ? 164.0 : _sidebarRailWidth;
-    final target = visible ? width : 0.0;
+    final target = _sidebarCollapsed ? 0.0 : width;
     final reduceMotion = shouldReduceMotion(context);
     final region = TweenAnimationBuilder<double>(
       tween: Tween(begin: target, end: target),
@@ -2098,7 +2104,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
         ),
       ),
       builder: (context, animatedWidth, child) {
-        final currentWidth = !enabled || reduceMotion ? target : animatedWidth;
+        final currentWidth = !enabled
+            ? 0.0
+            : reduceMotion
+            ? target
+            : animatedWidth;
         return SizedBox(
           key: const ValueKey('workspace-sidebar-region'),
           width: currentWidth,

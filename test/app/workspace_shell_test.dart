@@ -831,6 +831,17 @@ void main() {
       final header = key('workspace-integrated-header');
       final tabs = key('workspace-tab-strip');
       final toolbar = key('workspace-tabs-toolbar');
+      final home = key('body-home');
+      Future<void> expectHomeRestored(Rect expected) async {
+        await tester.tap(key('workspace-tab-home'));
+        await tester.pump();
+        expect(tester.getRect(home), expected);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(tester.getRect(home), expected);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(home), expected);
+      }
+
       void expectLeftAlignedTabs() {
         expect(tester.getRect(tabs).left, tester.getRect(toolbar).left);
         expect(
@@ -841,7 +852,7 @@ void main() {
 
       final toggleRect = tester.getRect(toggle);
       final headerRect = tester.getRect(header);
-      final homeRect = tester.getRect(key('body-home'));
+      final homeRect = tester.getRect(home);
       final sidebar = key('workspace-sidebar-region');
       expectLeftAlignedTabs();
       expect(tester.getSize(sidebar).width, 76);
@@ -874,19 +885,17 @@ void main() {
         tester.widget<ClipRRect>(key('workspace-content-clip')).borderRadius,
         BorderRadius.zero,
       );
-      await tester.tap(key('workspace-tab-home'));
-      await tester.pumpAndSettle();
-      expect(tester.getRect(key('body-home')), homeRect);
+      await expectHomeRestored(homeRect);
       expect(tester.getRect(header), headerRect);
       expect(tester.getRect(toggle), toggleRect);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
+      final collapsedHomeRect = tester.getRect(home);
       await tester.tap(key('workspace-tab-tab-1'));
       await tester.pumpAndSettle();
       expect(tester.element(video), same(page));
       expect(tester.getRect(video), playbackRect);
-      await tester.tap(key('workspace-tab-home'));
-      await tester.pumpAndSettle();
+      await expectHomeRestored(collapsedHomeRect);
       expect(tester.getSize(sidebar).width, 0);
       expect(tester.getRect(toggle), toggleRect);
       expect(tester.takeException(), isNull);
