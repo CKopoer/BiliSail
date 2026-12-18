@@ -580,10 +580,12 @@ class _Comments extends Fake
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async {
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async {
     replyCancellation = cancellation;
     return pending?.future ??
         Future.value(const CommentPage(items: [_reply], hasMore: false));

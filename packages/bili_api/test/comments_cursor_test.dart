@@ -17,6 +17,123 @@ Map<String, Object?> comment(
 };
 
 void main() {
+  test('hot replies follow the thread ranking and opaque cursor', () async {
+    final transport = _Transport();
+    final api = BiliApiClient(transport: transport);
+    addTearDown(api.close);
+    const oid = '9007199254740993';
+    const rootId = '9007199254740995';
+    final root = {
+      'oid_str': oid,
+      'type': 17,
+      'rpid_str': rootId,
+      'rcount': 42,
+      'replies': [
+        {...comment('12'), 'mid': 123, 'like': 1},
+        {...comment('11'), 'like': 10},
+        comment('12'),
+      ],
+    };
+    transport.data = {
+      'root': root,
+      'upper': {'mid': 123},
+      'top_replies': [comment('99')],
+      'cursor': {
+        'is_end': false,
+        'pagination_reply': {'next_offset': transport.nextOffset},
+      },
+    };
+    Future<ApiCommentPage> load([String? cursor]) =>
+        api.getVideoRepliesByCursor(
+          oid,
+          rootId,
+          commentType: 17,
+          sort: ApiCommentSort.hot,
+          replyCount: 40,
+          cursor: cursor,
+        );
+    final first = await load();
+    expect(transport.requests.single.path, '/x/v2/reply/detail');
+    expect(transport.requests.single.queryParameters, {
+      'oid': oid,
+      'type': '17',
+      'root': rootId,
+      'mode': '3',
+      'ps': '20',
+      'pagination_str': '{"offset":""}',
+    });
+    expect(first.items.map((entry) => entry.id), ['12', '11']);
+    expect(first.items.first.isUpAuthor, isTrue);
+    expect(first.totalCount, 42);
+    expect(first.nextCursor, transport.nextOffset);
+    transport.data['cursor'] = {'is_end': true};
+    final end = await load(first.nextCursor);
+    expect(
+      jsonDecode(transport.requests.last.queryParameters['pagination_str']!),
+      {'offset': transport.nextOffset},
+    );
+    expect(end.hasMore, isFalse);
+    expect(end.nextCursor, isNull);
+    for (final key in ['rpid_str', 'oid_str', 'type']) {
+      transport.data['root'] = {...root, key: 123};
+      await expectLater(load(), throwsA(isA<ApiFailure>()));
+    }
+  });
+
+  test(
+    'latest replies start at the tail and page towards older replies',
+    () async {
+      final transport = _Transport();
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      Future<ApiCommentPage> load([String? cursor]) =>
+          api.getVideoRepliesByCursor(
+            '42',
+            '10',
+            sort: ApiCommentSort.latest,
+            replyCount: 42,
+            cursor: cursor,
+          );
+      for (var page = 3; page > 0; --page) {
+        transport.data = {
+          'page': {'size': 20, 'count': 42},
+          'replies': [comment('${page}1'), comment('${page}2')],
+        };
+        final result = await load(page == 3 ? null : '$page');
+        expect(transport.requests.last.path, '/x/v2/reply/reply');
+        expect(transport.requests.last.queryParameters['pn'], '$page');
+        expect(result.items.map((entry) => entry.id), ['${page}2', '${page}1']);
+        expect(result.hasMore, page > 1);
+        expect(result.nextCursor, page > 1 ? '${page - 1}' : null);
+      }
+      await expectLater(load('hot-offset'), throwsArgumentError);
+      expect(transport.requests, hasLength(3));
+    },
+  );
+
+  test('latest corrects a stale reply count without scanning pages', () async {
+    for (final count in [0, 600]) {
+      final transport = _Transport()
+        ..data = {
+          'page': {'size': 20, 'count': 560},
+          'replies': [comment('10')],
+        };
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final page = await api.getVideoRepliesByCursor(
+        '42',
+        '10',
+        sort: ApiCommentSort.latest,
+        replyCount: count,
+      );
+      expect(transport.requests.map((u) => u.queryParameters['pn']), [
+        count == 0 ? '1' : '30',
+        '28',
+      ]);
+      expect(page.nextCursor, '27');
+    }
+  });
+
   test(
     'WBI comments keep restricted entries, pinned IDs and opaque cursors',
     () async {

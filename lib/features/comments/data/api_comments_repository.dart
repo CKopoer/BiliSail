@@ -96,6 +96,11 @@ final class ApiCommentsRepository
         ),
         cancellation: cancellation,
       );
+  static ApiCommentSort _sort(CommentSort sort) => switch (sort) {
+    CommentSort.hot => ApiCommentSort.hot,
+    CommentSort.latest => ApiCommentSort.latest,
+  };
+
   @override
   Future<CommentPage> load(
     String oid,
@@ -109,18 +114,14 @@ final class ApiCommentsRepository
           ? await api.getVideoCommentsByCursor(
               oid,
               cursor: cursor,
-              sort: sort == CommentSort.hot
-                  ? ApiCommentSort.hot
-                  : ApiCommentSort.latest,
+              sort: _sort(sort),
               context: ctx,
             )
           : await api.getVideoComments(
               oid,
               commentType: type.value,
               page: page,
-              sort: sort == CommentSort.hot
-                  ? ApiCommentSort.hot
-                  : ApiCommentSort.latest,
+              sort: _sort(sort),
               context: ctx,
             ),
     ),
@@ -129,18 +130,30 @@ final class ApiCommentsRepository
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) => requests.run(
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) => requests.run(
     (ctx) async => _page(
-      await api.getVideoReplies(
-        oid,
-        rootId,
-        page: page,
-        commentType: type.value,
-        context: ctx,
-      ),
+      sort == null
+          ? await api.getVideoReplies(
+              oid,
+              thread.id,
+              page: page,
+              commentType: type.value,
+              context: ctx,
+            )
+          : await api.getVideoRepliesByCursor(
+              oid,
+              thread.id,
+              replyCount: thread.replyCount,
+              sort: _sort(sort),
+              cursor: cursor,
+              commentType: type.value,
+              context: ctx,
+            ),
     ),
     cancellation: cancellation,
   );

@@ -333,8 +333,10 @@ class _Comments extends Fake implements CommentsRepository {
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async => const CommentPage(items: [_reply], hasMore: false);
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async => const CommentPage(items: [_reply], hasMore: false);
 }

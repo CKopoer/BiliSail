@@ -234,6 +234,40 @@ void main() {
     },
   );
 
+  testWidgets(
+    'dynamic replies change order independently and page from the top',
+    (tester) async {
+      final repo = _Comments();
+      final container = await _mount(tester, repo, target: _dynamic);
+      final provider = commentsProviderFor(_dynamic);
+      final controller = container.read(provider.notifier);
+      await controller.openReplies(container.read(provider).items.first);
+      await tester.pumpAndSettle();
+      await _bottom(tester);
+      await tester.pumpAndSettle();
+      expect(repo.replyPages, [1, 2]);
+      await tester.tap(find.text('最热'));
+      await tester.pumpAndSettle();
+      expect(container.read(provider).activeSort, CommentSort.hot);
+      expect(container.read(provider).replyItems, hasLength(20));
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).controller!.offset,
+        0,
+      );
+      await _bottom(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('最新'));
+      await tester.pumpAndSettle();
+      expect(container.read(provider).activeSort, CommentSort.latest);
+      expect(repo.replyPages, [1, 2, 1, 2, 1]);
+      expect(repo.pages, [1]);
+      controller.closeReplies();
+      await tester.pumpAndSettle();
+      expect(container.read(provider).activeSort, CommentSort.hot);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('duplicate reply pages terminate automatic pagination', (
     tester,
   ) async {
@@ -388,10 +422,12 @@ class _Comments extends Fake implements CommentsRepository {
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) {
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) {
     replyPages.add(page);
     return onReplies?.call(page) ?? Future.value(_page(page, more: page == 1));
   }

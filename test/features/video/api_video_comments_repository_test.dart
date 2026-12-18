@@ -27,7 +27,13 @@ void main() {
       );
       for (final page in [
         await repository.load('42', 1, CommentSort.hot, RequestCancellation()),
-        await repository.replies('42', '10', 1, RequestCancellation()),
+        await repository.replies(
+          '42',
+          const CommentEntry(id: '10', author: '甲', message: '原评论'),
+          1,
+          RequestCancellation(),
+          sort: CommentSort.latest,
+        ),
       ]) {
         final root = page.items.single;
         expect(root.ipLocation, 'IP属地：广东');

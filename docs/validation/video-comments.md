@@ -1,5 +1,18 @@
 # 播放页与评论交互
 
+## 楼中楼排序
+
+普通评论详情默认选中“最新”。标题右侧的“最热｜最新”使用主评论区的按钮和选中色，空间不足时换行。切换时只取消和重载当前楼的回复，返回楼顶，保留主评论排序、阅读位置、正在回复的对象和草稿。消息定位先突出目标回复，沿原页码向后读，点选排序后退出定位。排序仅在本次详情中生效，无设置迁移。
+
+只读对照[官方 Android 客户端](https://dl.hdslb.com/mobile/latest/android64/iBiliPlayer-bili.apk) 9.24.0 的 `DetailListReducer.handleSwitchSortMode`、`SortMode` 和排序文案，以及 [PiliPlus 2.2.1 的楼中楼控制器](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/72422c23d816e7d0b227f43f8917b04a1e2c2dd2/lib/pages/video/reply_reply/controller.dart)、`lib/pages/common/reply/reply_controller.dart`、`lib/utils/storage_pref.dart` 和 `lib/grpc/reply.dart`。参考独立选择排序、按时间打开与切换后重置分页的行为。沿用本项目 Web 会话独立实现，无参考源码、资源或依赖引入。
+
+游客只读核对公开视频 `av170001` 的根评论 `669376635`，样本有 572 条回复。
+
+- “最热”从 `/x/v2/reply/detail?mode=3` 的 `data.root.replies` 读取服务端排名。下一次请求将 `cursor.pagination_reply.next_offset` 原样放入 `pagination_str` 的 `offset`，按 `cursor.is_end` 停止。
+- “最新”使用 `/x/v2/reply/reply`。该接口加 `sort` 或 `mode` 后样本首屏顺序不变，详情接口的 `mode=2` 也是旧回复在前。按预览回复数直接读取末页（本例第 29 页），如首屏 `page.count` 对应的末页不同则校正一次。每页反转，随后向前翻页，无须遍历中间页。
+
+使用项目的 Dart 客户端连续读取上述样本，两种排序各读两页。“最热”返回 20、20 条，“最新”返回 12、20 条，各自跨页无重复，“最新”的时间顺序从新到旧。离线定向回归通过 API 153 项、应用 368 项，覆盖过期回复数、游标、切换时的迟到响应、失败重试、消息定位、输入与播放页滚动恢复。用项目字体检查浅色、深色和 320 像素宽双倍字号的 Flutter 离线渲染。未做登录账号或设备验收。
+
 ## 置顶与 UP 主评论标记（2026-11-10）
 
 共享评论区新增四类标记：作者名旁显示主题色 `UP` 徽标和描边“置顶”徽标，正文下方显示“UP 主觉得很赞”“UP 主回复过”。沿用应用浅深色主题、评论徽章字体及小圆角，空间不足时换行并跟随文字缩放。视频、影视和动态评论的主评论、楼中楼预览及完整回复共用实现，保留作者主页、正文链接、文字选择、详情返回和列表滚动行为。

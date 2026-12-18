@@ -64,7 +64,9 @@ final class CommentsState {
     this.message,
     this.openRoot,
     this.replyItems = const [],
+    this.replySort,
     this.replyPage = 0,
+    this.replyCursor,
     this.replyHasMore = false,
     this.replyLoading = false,
     this.replyLoadFailed = false,
@@ -79,8 +81,9 @@ final class CommentsState {
   final String? emotesMessage;
   final List<CommentEntry> items, replyItems;
   final CommentSort sort;
+  final CommentSort? replySort;
   final int page, replyPage;
-  final String? nextCursor;
+  final String? nextCursor, replyCursor;
   final int? totalCount;
   final bool hasMore, loading, signedIn, busy, replyHasMore, replyLoading;
   final bool loadFailed, replyLoadFailed;
@@ -88,6 +91,8 @@ final class CommentsState {
   final CommentEntry? openRoot, replyTarget;
   final Set<String> uncertain;
   final String? focusedCommentId;
+  // A message jump shows the addressed reply first, outside either ordering.
+  CommentSort? get activeSort => openRoot == null ? sort : replySort;
   final UserId? viewerId, upperId;
   bool get isUpper => signedIn && viewerId != null && upperId == viewerId;
   bool canDelete(CommentEntry comment) =>
@@ -131,7 +136,9 @@ final class CommentsState {
     CommentEntry? openRoot,
     bool closeRoot = false,
     List<CommentEntry>? replyItems,
+    CommentSort? replySort,
     int? replyPage,
+    String? replyCursor,
     bool? replyHasMore,
     bool? replyLoading,
     bool? replyLoadFailed,
@@ -161,7 +168,9 @@ final class CommentsState {
     message: message,
     openRoot: closeRoot ? null : openRoot ?? this.openRoot,
     replyItems: replyItems ?? this.replyItems,
+    replySort: closeRoot ? null : replySort ?? this.replySort,
     replyPage: replyPage ?? this.replyPage,
+    replyCursor: replyPage == null ? this.replyCursor : replyCursor,
     replyHasMore: replyHasMore ?? this.replyHasMore,
     replyLoading: replyLoading ?? this.replyLoading,
     replyLoadFailed: replyLoadFailed ?? this.replyLoadFailed,
@@ -368,6 +377,9 @@ class CommentsController extends Notifier<CommentsState> {
       clearTarget: true,
       clearFocus: true,
       replyItems: const [],
+      replyPage: 0,
+      replyHasMore: false,
+      replyLoadFailed: false,
     );
     try {
       final result = await (repository as CommentLocationRepository).locate(
@@ -408,18 +420,32 @@ class CommentsController extends Notifier<CommentsState> {
     }
   }
 
-  Future<void> openReplies(CommentEntry root) async {
+  Future<void> openReplies(CommentEntry root) =>
+      _startReplies(root, CommentSort.latest, clearTarget: true);
+
+  Future<void> sortReplies(CommentSort sort) async {
+    final root = state.openRoot;
+    if (root == null || sort == state.replySort) return;
+    await _startReplies(root, sort, clearTarget: false);
+  }
+
+  Future<void> _startReplies(
+    CommentEntry root,
+    CommentSort sort, {
+    required bool clearTarget,
+  }) async {
     if (state.busy) return;
     _replies.cancel();
     ++_replyGeneration;
     state = state.copy(
       openRoot: root,
-      replyItems: [],
+      replySort: sort,
+      replyItems: const [],
       replyPage: 0,
       replyHasMore: true,
       replyLoading: false,
       replyLoadFailed: false,
-      clearTarget: true,
+      clearTarget: clearTarget,
       clearFocus: true,
     );
     await loadReplies();
@@ -455,7 +481,14 @@ class CommentsController extends Notifier<CommentsState> {
     final page = state.replyPage + 1;
     state = state.copy(replyLoading: true, replyLoadFailed: false);
     try {
-      final p = await r.replies(oid, root.id, page, _replies);
+      final p = await r.replies(
+        oid,
+        root,
+        page,
+        _replies,
+        sort: state.replySort,
+        cursor: state.replyCursor,
+      );
       if (!_current(generation, scope, epoch) ||
           replyGeneration != _replyGeneration) {
         return;
@@ -465,6 +498,7 @@ class CommentsController extends Notifier<CommentsState> {
         replyItems: items,
         upperId: p.upperId,
         replyPage: page,
+        replyCursor: p.nextCursor,
         replyHasMore:
             p.hasMore &&
             items.length > state.replyItems.length &&
@@ -775,9 +809,11 @@ class CommentsController extends Notifier<CommentsState> {
       state = state.copy(
         items: state.items.map(update).toList(),
         openRoot: state.openRoot == null ? null : update(state.openRoot!),
-        replyItems: state.openRoot?.id == rootId
-            ? _merge(state.replyItems, [entry])
-            : null,
+        replyItems: state.openRoot?.id != rootId
+            ? null
+            : state.replySort == CommentSort.latest
+            ? _merge([entry], state.replyItems)
+            : _merge(state.replyItems, [entry]),
         clearTarget: true,
         message: notice,
       );

@@ -297,6 +297,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(_height(tester), 390 * 9 / 16);
         expect(replies.offset, greaterThan(0));
+        await tester.tap(find.text('最热'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(commentsProviderFor(_target)).replySort,
+          CommentSort.hot,
+        );
+        expect(replies.offset, 0);
+        expect(_height(tester), 390 * 9 / 16);
         controller.closeReplies();
         await tester.pumpAndSettle();
         expect(main.offset, closeTo(200, .01));
@@ -444,17 +452,19 @@ class _Comments extends Fake implements CommentsRepository {
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async => CommentPage(
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async => CommentPage(
     items: List.generate(
       40,
       (index) => CommentEntry(
         id: 'reply-$index',
         author: '回复用户',
         message: '回复内容 $index',
-        rootId: rootId,
+        rootId: thread.id,
       ),
     ),
     hasMore: false,

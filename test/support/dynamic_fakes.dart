@@ -120,10 +120,12 @@ final class DynamicCommentsFake
   @override
   Future<CommentPage> replies(
     String aid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async => CommentPage(items: items.first.replies, hasMore: false);
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async => CommentPage(items: items.first.replies, hasMore: false);
   @override
   Future<void> like(
     String aid,

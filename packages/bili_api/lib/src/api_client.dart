@@ -1409,9 +1409,7 @@ final class BiliApiClient {
     ApiRequestContext? context,
   }) async {
     _validateCommentId(aid);
-    if (cursor != null && (cursor.isEmpty || cursor.length > 4096)) {
-      throw ArgumentError.value(cursor, 'cursor');
-    }
+    _validateCommentCursor(cursor);
     const endpoint = 'video_comments';
     final data = await _wbiJson(
       '/x/v2/reply/wbi/main',
@@ -1432,22 +1430,37 @@ final class BiliApiClient {
       endpoint,
       includePinned: cursor == null,
     );
+    return _commentCursorPage(data, items, endpoint);
+  }
+
+  static void _validateCommentCursor(String? cursor) {
+    if (cursor != null && (cursor.isEmpty || cursor.length > 4096)) {
+      throw ArgumentError.value(cursor, 'cursor');
+    }
+  }
+
+  ApiCommentPage _commentCursorPage(
+    Map<String, Object?> data,
+    List<ApiVideoComment> items,
+    String endpoint, {
+    int? totalCount,
+  }) {
     final paging = _map(data['cursor'], endpoint);
     final isEnd = _bool(paging['is_end']);
     if (isEnd == null) {
-      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+      throw ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
     final hasMore = !isEnd && items.isNotEmpty;
     final next = _optionalMap(paging['pagination_reply'])?['next_offset'];
     if (hasMore && (next is! String || next.isEmpty || next.length > 4096)) {
-      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+      throw ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
     return ApiCommentPage(
       List.unmodifiable(items),
       upperMid: _userMid(_commentMap(data['upper'])['mid']),
       hasMore: hasMore,
       nextCursor: hasMore ? next as String : null,
-      totalCount: _count(paging['all_count']),
+      totalCount: totalCount ?? _count(paging['all_count']),
     );
   }
 
@@ -1584,6 +1597,90 @@ final class BiliApiClient {
     return root;
   }
 
+  static const _commentPageSize = 20;
+
+  /// Ordinary thread browsing. Message jumps use [getVideoReplies] in the
+  /// original forward page order so the addressed page stays meaningful.
+  Future<ApiCommentPage> getVideoRepliesByCursor(
+    String aid,
+    String rootId, {
+    required ApiCommentSort sort,
+    required int replyCount,
+    String? cursor,
+    int commentType = 1,
+    ApiRequestContext? context,
+  }) async {
+    _validateCommentCursor(cursor);
+    if (sort == ApiCommentSort.latest) {
+      // Both Web time modes return oldest first. Start at the tail and walk
+      // backwards, correcting a stale preview count once on the first read.
+      int lastPage(int count) => max(0, count - 1) ~/ _commentPageSize + 1;
+      var page = cursor == null ? lastPage(replyCount) : int.tryParse(cursor);
+      if (page == null || page < 1) throw ArgumentError.value(cursor, 'cursor');
+      final active = boundedReadContext(context);
+      final budget = _ReadAttemptBudget();
+      Future<ApiCommentPage> read(int number) => _comments(
+        aid,
+        number,
+        rootId: rootId,
+        commentType: commentType,
+        context: active,
+        attemptBudget: budget,
+      );
+      var result = await read(page);
+      final tail = lastPage(result.totalCount ?? replyCount);
+      if (cursor == null && page != tail) {
+        page = tail;
+        result = await read(page);
+      }
+      final hasMore = page > 1 && result.items.isNotEmpty;
+      return ApiCommentPage(
+        List.unmodifiable(result.items.reversed),
+        upperMid: result.upperMid,
+        totalCount: result.totalCount,
+        hasMore: hasMore,
+        nextCursor: hasMore ? '${page - 1}' : null,
+      );
+    }
+
+    _validateCommentId(aid);
+    _validateCommentId(rootId);
+    _validateCommentType(commentType);
+    const endpoint = 'video_replies';
+    final data = await _json(
+      _api.replace(
+        path: '/x/v2/reply/detail',
+        queryParameters: {
+          'oid': aid,
+          'type': '$commentType',
+          'root': rootId,
+          'mode': '3',
+          'ps': '$_commentPageSize',
+          'pagination_str': jsonEncode({'offset': cursor ?? ''}),
+        },
+      ),
+      endpoint,
+      context,
+    );
+    final root = _map(data['root'], endpoint);
+    if (_id(root['rpid_str'] ?? root['rpid'], endpoint) != rootId ||
+        _id(root['oid_str'] ?? root['oid'], endpoint) != aid ||
+        _requiredInt(root['type'], endpoint) != commentType) {
+      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+    }
+    final items = _commentPageItems(
+      {'upper': data['upper'], 'replies': root['replies']},
+      endpoint,
+      includePinned: false,
+    );
+    return _commentCursorPage(
+      data,
+      items,
+      endpoint,
+      totalCount: _count(root['rcount']),
+    );
+  }
+
   Future<ApiCommentPage> getVideoReplies(
     String aid,
     String rootId, {
@@ -1605,6 +1702,7 @@ final class BiliApiClient {
     String? rootId,
     int commentType = 1,
     ApiRequestContext? context,
+    _ReadAttemptBudget? attemptBudget,
   }) async {
     _validateCommentId(aid);
     _validateCommentType(commentType);
@@ -1618,7 +1716,7 @@ final class BiliApiClient {
           'oid': aid,
           'type': '$commentType',
           'pn': '$page',
-          'ps': '20',
+          'ps': '$_commentPageSize',
           'root': ?rootId,
           if (rootId == null) 'sort': sort == ApiCommentSort.hot ? '1' : '0',
           if (rootId == null) 'nohot': '1',
@@ -1626,6 +1724,7 @@ final class BiliApiClient {
       ),
       endpoint,
       context,
+      attemptBudget: attemptBudget,
     );
     final items = _commentPageItems(
       data,

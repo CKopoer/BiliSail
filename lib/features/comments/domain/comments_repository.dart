@@ -152,12 +152,17 @@ abstract interface class CommentsRepository {
     RequestCancellation cancellation, {
     String? cursor,
   });
+
+  /// A null sort continues the forward page sequence from a message jump.
+  /// Sorted threads instead use the cursor returned by the previous read.
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  );
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  });
   Future<void> like(
     String oid,
     String id,

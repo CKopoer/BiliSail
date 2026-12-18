@@ -634,6 +634,80 @@ void main() {
     },
   );
   test(
+    'switching reply sort cancels stale pages and keeps the main list',
+    () async {
+      repo.nextCursor = 'main';
+      await controller.load(sort: CommentSort.latest);
+      final main = state().items;
+      repo.replyNextCursor = '2';
+      await controller.openReplies(root);
+      controller.target(child);
+      final pending = Completer<CommentPage>();
+      repo.replyPending = pending;
+      final oldRead = controller.loadReplies();
+      final cancellation = repo.replyCancellation;
+      repo.replyPending = null;
+      repo.replyItems = [
+        const CommentEntry(id: '31', author: '丙', message: '热评'),
+      ];
+      repo.replyNextCursor = 'hot-offset';
+      await controller.sortReplies(CommentSort.hot);
+      expect(cancellation?.isCancelled, isTrue);
+      pending.complete(const CommentPage(items: [child], hasMore: false));
+      await oldRead;
+      expect(state().replyItems.single.id, '31');
+      expect(state().replyPage, 1);
+      expect(state().replyCursor, 'hot-offset');
+      expect(state().replyTarget, same(child));
+      expect(state().openRoot, same(root));
+      expect(state().sort, CommentSort.latest);
+      expect(state().items, same(main));
+      expect(state().nextCursor, 'main');
+      await controller.sortReplies(CommentSort.hot);
+      repo.replyItems = [child];
+      repo.replyNextCursor = null;
+      await controller.loadReplies();
+      expect(state().replyItems.map((entry) => entry.id), ['31', '11']);
+      expect(state().replyCursor, isNull);
+      expect(repo.replyReads, [
+        (CommentSort.latest, 1, null),
+        (CommentSort.latest, 2, '2'),
+        (CommentSort.hot, 1, null),
+        (CommentSort.hot, 2, 'hot-offset'),
+      ]);
+      controller.closeReplies();
+      await controller.openReplies(root);
+      expect(repo.replyReads.last, (CommentSort.latest, 1, null));
+    },
+  );
+
+  test(
+    'retry keeps the sorted reply cursor and switching clears failures',
+    () async {
+      await controller.openReplies(root);
+      repo.replyNextCursor = 'next';
+      await controller.sortReplies(CommentSort.hot);
+      final pending = Completer<CommentPage>();
+      repo.replyPending = pending;
+      final failed = controller.loadReplies();
+      pending.completeError(const AppFailure(AppFailureKind.network, '网络暂不可用'));
+      await failed;
+      expect(state().replyLoadFailed, isTrue);
+      expect(state().replyItems.single, same(child));
+      expect(state().replyPage, 1);
+      repo.replyPending = null;
+      await controller.loadReplies();
+      expect(repo.replyReads.skip(2), [
+        (CommentSort.hot, 2, 'next'),
+        (CommentSort.hot, 2, 'next'),
+      ]);
+      await controller.sortReplies(CommentSort.latest);
+      expect(repo.replyReads.last, (CommentSort.latest, 1, null));
+      expect(state().replyLoadFailed, isFalse);
+    },
+  );
+
+  test(
     'reply to nested comment sends original root and selected parent',
     () async {
       await controller.openReplies(root);
@@ -644,6 +718,7 @@ void main() {
       expect(repo.sentParent, '11');
       expect(repo.sentText, 'hello');
       expect(state().replyItems.length, 2);
+      expect(state().replyItems.first.message, 'hello');
       controller.closeReplies();
       expect(state().openRoot, isNull);
       expect(state().items.single.replyCount, 4);
@@ -1192,6 +1267,13 @@ void main() {
     expect(find.text('回复 @乙'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '保留这条回复');
     await tester.pump();
+    await tester.tap(find.text('最热'));
+    await tester.pumpAndSettle();
+    expect(state().replySort, CommentSort.hot);
+    expect(find.text('保留这条回复'), findsOneWidget);
+    expect(find.text('回复 @乙'), findsOneWidget);
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
     repo.failure = const CommentWriteUncertain();
     await tester.tap(find.text('发布'));
     await tester.pumpAndSettle();
@@ -1235,6 +1317,8 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('共 3 条回复 ›'));
     await tester.pumpAndSettle();
+    expect(find.text('最热').hitTestable(), findsOneWidget);
+    expect(find.text('最新').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('sidebar details return restores top comment scroll position', (
@@ -1683,6 +1767,8 @@ class _Repo implements VideoCommentsRepository, CommentEmotesRepository {
 
   List<CommentEntry> items = [root];
   List<CommentEntry> replyItems = [child];
+  final replyReads = <(CommentSort?, int, String?)>[];
+  String? replyNextCursor;
   int epoch = 0, writes = 0;
   bool empty = false;
   final pages = <int>[];
@@ -1722,13 +1808,20 @@ class _Repo implements VideoCommentsRepository, CommentEmotesRepository {
   @override
   Future<CommentPage> replies(
     String aid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async {
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async {
     replyCancellation = cancellation;
+    replyReads.add((sort, page, cursor));
     return replyPending == null
-        ? CommentPage(items: replyItems, hasMore: false)
+        ? CommentPage(
+            items: replyItems,
+            hasMore: replyNextCursor != null,
+            nextCursor: replyNextCursor,
+          )
         : replyPending!.future;
   }
 

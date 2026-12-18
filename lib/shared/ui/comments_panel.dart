@@ -83,6 +83,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
   double _topOffset = 0;
   String? _shownRoot;
   String? _shownFocus;
+  CommentSort? _shownReplySort;
   bool _loadMoreScheduled = false;
   RequestCancellation? _linkCancellation;
   ContentLink? _consumedLink;
@@ -444,9 +445,13 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     final focusId = ref.watch(
       _provider.select((state) => state.focusedCommentId),
     );
-    if (_shownRoot != rootId || _shownFocus != focusId) {
+    final replySort = ref.watch(_provider.select((state) => state.replySort));
+    if (_shownRoot != rootId ||
+        _shownFocus != focusId ||
+        _shownReplySort != replySort) {
       _shownRoot = rootId;
       _shownFocus = focusId;
+      _shownReplySort = replySort;
       _replyStorage = PageStorageBucket();
       final offset = rootId == null ? _topOffset : 0.0;
       final scroll = rootId == null ? _topScroll : _replyScroll;
@@ -503,7 +508,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       ref.watch(
         _provider.select(
           (state) => (
-            state.sort,
+            state.activeSort,
             state.totalCount,
             state.busy,
             state.message,
@@ -516,16 +521,31 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       final theme = Theme.of(context);
       final styles = CommentTextStyles(theme);
       final root = state.openRoot;
-      Widget sortButton(CommentSort sort, String label) => TextButton(
-        onPressed: state.busy ? null : () => controller.load(sort: sort),
-        child: Text(
-          label,
-          style: styles.sort.copyWith(
-            color: state.sort == sort
-                ? styles.sort.color
-                : styles.metadata.color,
+      Widget sortButton(CommentSort sort, String label) => Semantics(
+        selected: state.activeSort == sort,
+        child: TextButton(
+          onPressed: state.busy
+              ? null
+              : () => root == null
+                    ? controller.load(sort: sort)
+                    : controller.sortReplies(sort),
+          child: Text(
+            label,
+            style: styles.sort.copyWith(
+              color: state.activeSort == sort
+                  ? styles.sort.color
+                  : styles.metadata.color,
+            ),
           ),
         ),
+      );
+      final sortButtons = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: sortButton(CommentSort.hot, '最热')),
+          Text('|', style: theme.textTheme.bodySmall),
+          Flexible(child: sortButton(CommentSort.latest, '最新')),
+        ],
       );
 
       return Column(
@@ -538,14 +558,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                 alignment: MainAxisAlignment.spaceBetween,
                 overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: sortButton(CommentSort.hot, '最热')),
-                      Text('|', style: theme.textTheme.bodySmall),
-                      Flexible(child: sortButton(CommentSort.latest, '最新')),
-                    ],
-                  ),
+                  sortButtons,
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -572,15 +585,28 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: '返回评论',
-                      onPressed: _closeDetail,
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    Expanded(child: Text('评论详情', style: styles.detailTitle)),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: '返回评论',
+                            onPressed: _closeDetail,
+                            icon: const Icon(Icons.arrow_back),
+                          ),
+                          Flexible(
+                            child: Text('评论详情', style: styles.detailTitle),
+                          ),
+                        ],
+                      ),
+                      sortButtons,
+                    ],
+                  ),
                 ),
                 const Divider(height: 1),
               ],
@@ -1083,7 +1109,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
           (state) => (
             state.openRoot == null ? state.items : state.replyItems,
             state.openRoot,
-            state.openRoot == null ? state.sort : null,
+            state.activeSort,
             state.openRoot == null ? state.loading : state.replyLoading,
             state.openRoot == null ? state.hasMore : state.replyHasMore,
             state.openRoot == null ? state.loadFailed : state.replyLoadFailed,
@@ -1205,7 +1231,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       }
 
       final list = MeasuredListView(
-        key: ValueKey((widget.target, root?.id, state.sort)),
+        key: ValueKey((widget.target, root?.id, state.activeSort)),
         controller: root == null ? _topScroll : _replyScroll,
         storageKey: PageStorageKey(
           'comments:${widget.target.type.name}:${widget.target.oid}:${root?.id ?? state.sort.name}',

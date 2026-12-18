@@ -81,6 +81,13 @@ void main() {
       ]);
       await controller.loadReplies();
       expect(repository.replyPages, [4]);
+      expect(repository.replySorts, [null]);
+      await controller.sortReplies(CommentSort.latest);
+      expect(repository.replyPages, [4, 1]);
+      expect(repository.replySorts, [null, CommentSort.latest]);
+      expect(container.read(provider).focusedCommentId, isNull);
+      expect(container.read(provider).replyItems, isEmpty);
+      expect(container.read(provider).openRoot, same(_root));
       controller.closeReplies();
       expect(container.read(provider).focusedCommentId, isNull);
     },
@@ -287,6 +294,7 @@ class _Repository extends Fake
   int sessionEpoch = 1;
   int locates = 0;
   final replyPages = <int>[];
+  final replySorts = <CommentSort?>[];
   Completer<LocatedCommentThread>? pending;
   RequestCancellation? cancellation;
   Object? failure;
@@ -315,11 +323,14 @@ class _Repository extends Fake
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async {
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async {
     replyPages.add(page);
+    replySorts.add(sort);
     return const CommentPage(items: [], hasMore: false);
   }
 }

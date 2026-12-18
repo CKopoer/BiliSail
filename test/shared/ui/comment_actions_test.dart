@@ -636,10 +636,12 @@ class _Comments extends Fake implements CommentModerationRepository {
   @override
   Future<CommentPage> replies(
     String oid,
-    String rootId,
+    CommentEntry thread,
     int page,
-    RequestCancellation cancellation,
-  ) async => CommentPage(items: root.replies, hasMore: false, upperId: upper);
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async => CommentPage(items: root.replies, hasMore: false, upperId: upper);
   @override
   Future<void> delete(
     String oid,
