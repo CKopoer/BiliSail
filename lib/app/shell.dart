@@ -16,7 +16,6 @@ import '../core/platform/macos_application_window.dart';
 import '../core/platform/window_caption.dart';
 import '../core/platform/window_service.dart';
 import '../core/platform/window_size_policy.dart';
-import '../features/auth/presentation/account_screen.dart';
 import '../features/feed/domain/home_channel.dart';
 import '../features/playback/application/playback_manager.dart';
 import '../features/playback/presentation/playback_snapshot_builder.dart';
@@ -259,7 +258,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
   final _pageBack = <String, PageBackController>{};
   final _detailToolbars = <String, PageToolbarController>{};
   final _pagingProgress = <(String, bool), TabPagingProgress>{};
-  final _accountHeader = AccountHeaderController();
   final _featuredSelection = ValueNotifier(0);
   final _lastChannels = <WorkspaceSection, HomeChannel>{};
   final _lastSections = <HomeChannel, String>{};
@@ -592,7 +590,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _featuredSelection.dispose();
-    _accountHeader.dispose();
     _miniPlayer.dispose();
     for (final scope in _categoryScopes.values) {
       scope.dispose();
@@ -1417,12 +1414,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                                   null
                                           ? _backButton()
                                           : null,
-                                      child: AccountHeaderScope(
-                                        controller: integrated
-                                            ? _accountHeader
-                                            : null,
-                                        child: tv.content(pages),
-                                      ),
+                                      child: tv.content(pages),
                                     ),
                                   ),
                                 ),
@@ -1508,7 +1500,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     Widget center(BuildContext context, {bool allowSearch = true}) {
       final tabs = switch (tab) {
         _ when search => _searchCategories(tab),
-        _ when tab.isAccount => _accountTabs(context),
         _ when tab.isBrowse => _channelBar(
           context,
           compact: false,
@@ -1600,25 +1591,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       ),
     );
   }
-
-  Widget _accountTabs(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _accountHeader,
-    builder: (context, selected, _) => _horizontalTabs(
-      key: const ValueKey('account-tab-strip'),
-      child: PagingTabStrip<AccountContentTab>(
-        tabs: AccountContentTab.values,
-        value: selected,
-        progress: _accountHeader.progress,
-        onSelected: (section) => _accountHeader.value = section,
-        itemKey: (section) => ValueKey('account-tab-${section.name}'),
-        labelBuilder: (_, section) => Text(section.label),
-        filledSelection: true,
-        spacing: 1,
-        unselectedColor: Theme.of(context).colorScheme.onSurfaceVariant,
-        buttonStyle: PageTabStyle.integratedButtonStyle(context),
-      ),
-    ),
-  );
 
   Widget _pageHeading(BuildContext context, WorkspaceTab tab, {String? title}) {
     final theme = Theme.of(context);

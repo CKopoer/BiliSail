@@ -614,7 +614,7 @@ void main() {
   }
 
   testWidgets(
-    'My tabs move between header and profile without losing the selected page',
+    'My tabs stay between the profile and content across layout changes',
     (tester) async {
       final router = await mount(
         tester,
@@ -624,21 +624,16 @@ void main() {
       final header = find.byKey(const ValueKey('workspace-integrated-header'));
       final profile = find.byKey(const ValueKey('account-collapsing-profile'));
       final page = tester.state(find.byType(AccountScreen));
-      final pager = tester.element(
-        find.byKey(const ValueKey('account-content-pages')),
-      );
+      final pages = find.byKey(const ValueKey('account-content-pages'));
+      final pager = tester.element(pages);
 
       void check(AccountContentTab selected, {required bool wide}) {
         expect(tester.state(find.byType(AccountScreen)), same(page));
-        expect(
-          tester.element(find.byKey(const ValueKey('account-content-pages'))),
-          same(pager),
-        );
+        expect(tester.element(pages), same(pager));
         expect(strip, findsOneWidget);
-        expect(
-          find.descendant(of: header, matching: strip),
-          wide ? findsOneWidget : findsNothing,
-        );
+        expect(find.descendant(of: header, matching: strip), findsNothing);
+        expect(tester.getRect(strip).top, tester.getRect(profile).bottom);
+        expect(tester.getRect(pages).top, tester.getRect(strip).bottom + 1);
         final tabs = tester.widget<PagingTabStrip<AccountContentTab>>(
           find.byType(PagingTabStrip<AccountContentTab>),
         );
@@ -647,11 +642,17 @@ void main() {
         expect(tabs.progress?.value, selected.index.toDouble());
         if (wide) {
           expect(
+            find.descendant(of: header, matching: find.text('我的')),
+            findsOneWidget,
+          );
+          expect(
             tester.getTopLeft(profile).dy,
             tester.getBottomLeft(header).dy,
           );
-        } else {
-          expect(tester.getTopLeft(strip).dy, tester.getBottomLeft(profile).dy);
+          expect(
+            tester.getRect(find.byType(PagingTabStrip<AccountContentTab>)).left,
+            tester.getRect(profile).left + 16,
+          );
         }
       }
 
@@ -1189,6 +1190,10 @@ void main() {
 
     router.go('/me?section=downloads');
     await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byType(PagingTabStrip<AccountContentTab>)).dx,
+      tester.getCenter(find.byType(AccountScreen)).dx,
+    );
     expect(tester.widget<PagingTabStrip<bool>>(queue).filledSelection, isFalse);
     expect(tester.getRect(queue).left, tester.getRect(downloadPage).left + 10);
     expect(tester.takeException(), isNull);

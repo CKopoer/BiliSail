@@ -2467,7 +2467,10 @@ void main() {
           final tools = selected == 'mine' ? findsNothing : findsOneWidget;
           expect(find.byKey(const ValueKey('workspace-common-tools')), tools);
           expect(find.byIcon(Icons.account_circle), tools);
-          expect(find.byKey(const ValueKey('workspace-page-title')), tools);
+          expect(
+            find.byKey(const ValueKey('workspace-page-title')),
+            findsOneWidget,
+          );
           expect(
             find.byKey(const ValueKey('workspace-tab-tab-1')),
             findsNothing,

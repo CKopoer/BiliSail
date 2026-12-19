@@ -406,7 +406,7 @@ void main() {
   );
 
   testWidgets(
-    'utility pages share wide search while My keeps its own channels',
+    'utility pages share wide search while My shows only its title',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -448,7 +448,12 @@ void main() {
           );
           expect(find.byIcon(Icons.account_circle), tools);
           expect(find.byKey(const ValueKey('workspace-search')), tools);
-          expect(find.byKey(const ValueKey('workspace-page-title')), tools);
+          expect(
+            find.byKey(const ValueKey('workspace-page-title')),
+            width >= 600 && (utility || location == '/me')
+                ? findsOneWidget
+                : findsNothing,
+          );
           if (Uri.parse(location).queryParameters['channel']
               case final channel?) {
             expect(find.byKey(ValueKey('channel-$channel')), findsOneWidget);
