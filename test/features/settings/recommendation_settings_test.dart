@@ -17,6 +17,57 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('guest switches default off and persist independently', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = SqliteSettingsRepository(database);
+    (bool, bool, bool) flags(RecommendationSettings s) =>
+        (s.homeAsGuest, s.featuredAsGuest, s.liveAsGuest);
+    for (final value in <Object?>[null, 1, 'true', []]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 79,
+          'recommendations': {
+            if (value != null) ...{
+              'homeAsGuest': value,
+              'featuredAsGuest': value,
+              'liveAsGuest': value,
+            },
+          },
+        }),
+      );
+      expect(flags((await repository.load()).recommendations), (
+        false,
+        false,
+        false,
+      ));
+    }
+    for (final (home, featured, live) in [
+      (true, false, false),
+      (false, true, false),
+      (false, false, true),
+    ]) {
+      final settings = await repository.load();
+      await repository.save(
+        settings.copyWith(
+          recommendations: settings.recommendations
+              .copyWith(
+                homeAsGuest: home,
+                featuredAsGuest: featured,
+                liveAsGuest: live,
+              )
+              .copyWith(keepPrevious: true),
+        ),
+      );
+      expect(flags((await repository.load()).recommendations), (
+        home,
+        featured,
+        live,
+      ));
+    }
+  });
+
   test('saved recommendation sources persist and missing values use platform defaults', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -151,6 +202,9 @@ void main() {
       );
       final selected = RecommendationSettings(
         appColumn: 3,
+        homeAsGuest: true,
+        featuredAsGuest: true,
+        liveAsGuest: true,
         openStoryCardsInFeed: true,
         reportInteractions: false,
         keepPrevious: true,
@@ -188,7 +242,7 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        79,
+        80,
       );
     },
   );
@@ -263,6 +317,20 @@ void main() {
         await tester.pumpAndSettle();
         expect(repository.value.recommendations.reportInteractions, failSave);
         expect(tester.widget<SwitchListTile>(reporting).value, failSave);
+        expect(find.text('使用游客身份获取推荐'), findsOneWidget);
+        for (final (title, key) in [
+          ('首页推荐', 'homeAsGuest'),
+          ('精选与上下滑', 'featuredAsGuest'),
+          ('直播推荐', 'liveAsGuest'),
+        ]) {
+          final guest = find.widgetWithText(SwitchListTile, title);
+          await tester.ensureVisible(guest);
+          expect(tester.widget<SwitchListTile>(guest).value, isFalse);
+          await tester.tap(guest);
+          await tester.pumpAndSettle();
+          expect(repository.value.recommendations.toJson()[key], !failSave);
+          expect(tester.widget<SwitchListTile>(guest).value, !failSave);
+        }
         final toggle = find.widgetWithText(SwitchListTile, '保留首页推荐刷新');
         await tester.ensureVisible(toggle);
         expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
@@ -286,6 +354,9 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
+          expect(repository.value.recommendations.homeAsGuest, isFalse);
+          expect(repository.value.recommendations.featuredAsGuest, isFalse);
+          expect(repository.value.recommendations.liveAsGuest, isFalse);
           expect(repository.value.recommendations.appColumn, 4);
           expect(
             repository.value.recommendations.openStoryCardsInFeed,

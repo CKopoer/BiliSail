@@ -49,16 +49,18 @@ typedef RecommendationQueryKey = ({
   RecommendationSource source,
   int identity,
   int appColumn,
+  bool asGuest,
 });
 
 final recommendationQueryKeyProvider = Provider<RecommendationQueryKey>((ref) {
-  final (source, appColumn) = ref.watch(
+  final (source, appColumn, asGuest) = ref.watch(
     recommendationSettingsProvider.select(
       (value) => (
         value.source,
         value.source == RecommendationSource.app
             ? value.appColumn
             : defaultAppRecommendationColumn,
+        value.homeAsGuest,
       ),
     ),
   );
@@ -67,5 +69,10 @@ final recommendationQueryKeyProvider = Provider<RecommendationQueryKey>((ref) {
             ref.watch(appRecommendationIdentityRepositoryProvider)?.revision ??
             0
       : 0;
-  return (source: source, identity: identity, appColumn: appColumn);
+  return (
+    source: source,
+    identity: identity,
+    appColumn: appColumn,
+    asGuest: asGuest,
+  );
 });

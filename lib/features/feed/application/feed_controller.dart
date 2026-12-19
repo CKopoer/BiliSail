@@ -19,6 +19,10 @@ final feedRepositoryProvider = Provider<FeedRepository>(
   (ref) => throw UnimplementedError('FeedRepository must be provided by app'),
 );
 
+final guestFeedRepositoryProvider = Provider<FeedRepository>(
+  (ref) => throw UnimplementedError('Guest feed must be provided by app'),
+);
+
 final feedCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   final cancellation = RequestCancellation();
   ref.onDispose(cancellation.cancel);
@@ -225,7 +229,8 @@ final class FeedController extends Notifier<FeedState> {
       if (_recommendationKey == next) return;
       final identityChanged =
           _recommendationKey.source == next.source &&
-          _recommendationKey.identity != next.identity;
+          (_recommendationKey.identity != next.identity ||
+              _recommendationKey.asGuest != next.asGuest);
       _recommendationKey = next;
       _appRecommendationCursor = '0';
       _failedAppRefresh = null;
@@ -761,19 +766,21 @@ final class FeedController extends Notifier<FeedState> {
     bool reloadWeeklyIndex = false,
     AppRecommendationRequest? appRequest,
   }) async {
-    final repository = ref.read(feedRepositoryProvider);
-    if (state.channel == HomeChannel.recommended &&
-        ref.read(recommendationQueryKeyProvider).source ==
-            RecommendationSource.desktop) {
+    final recommended = state.channel == HomeChannel.recommended;
+    final repository = ref.read(
+      recommended && _recommendationKey.asGuest
+          ? guestFeedRepositoryProvider
+          : feedRepositoryProvider,
+    );
+    if (recommended &&
+        _recommendationKey.source == RecommendationSource.desktop) {
       if (repository is! DesktopRecommendationFeedRepository) {
         throw const AppFailure(AppFailureKind.protocol, '当前推荐服务暂不支持桌面端来源');
       }
       return (repository as DesktopRecommendationFeedRepository)
           .loadDesktopRecommendations(page: page, cancellation: cancellation);
     }
-    if (state.channel == HomeChannel.recommended &&
-        ref.read(recommendationQueryKeyProvider).source ==
-            RecommendationSource.app) {
+    if (recommended && _recommendationKey.source == RecommendationSource.app) {
       if (repository is! AppRecommendationFeedRepository) {
         throw const AppFailure(AppFailureKind.protocol, '当前推荐服务暂不支持 App 来源');
       }

@@ -20,14 +20,17 @@ final recommendationReporterProvider = Provider<RecommendationReporter?>((ref) {
   )) {
     return null;
   }
-  final repository = ref.watch(feedRepositoryProvider);
-  if (repository is! RecommendationReportingRepository) return null;
   final key = ref.watch(recommendationQueryKeyProvider);
+  final repository = ref.watch(
+    key.asGuest ? guestFeedRepositoryProvider : feedRepositoryProvider,
+  );
+  if (repository is! RecommendationReportingRepository) return null;
   final epoch = ref.watch(sessionEpochProvider);
   final reporter = RecommendationReporter(
     repository as RecommendationReportingRepository,
     accepts: (card) =>
         card.source == key.source &&
+        card.asGuest == key.asGuest &&
         card.identityRevision == key.identity &&
         card.epoch == epoch(),
   );

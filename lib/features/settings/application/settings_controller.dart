@@ -27,6 +27,16 @@ final settingsControllerProvider =
       SettingsController.new,
     );
 
+// The UI updates optimistically. A failed guest opt-out must never cause
+// the next feed request to carry account credentials.
+final savedRecommendationsProvider = Provider<RecommendationSettings?>((ref) {
+  ref.watch(settingsControllerProvider);
+  return ref
+      .read(settingsControllerProvider.notifier)
+      ._persisted
+      ?.recommendations;
+});
+
 final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<void> _writeQueue = Future<void>.value();
   AppSettings? _persisted;

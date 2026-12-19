@@ -532,11 +532,15 @@ final class _WorkspacePage extends ConsumerWidget {
 
   Widget _featuredPage(BuildContext context, Uri location) => Consumer(
     builder: (context, ref, _) {
-      final repo = ref.watch(feedRepositoryProvider);
+      final settings = ref.watch(recommendationSettingsProvider);
+      final repo = ref.watch(
+        settings.featuredAsGuest
+            ? guestFeedRepositoryProvider
+            : feedRepositoryProvider,
+      );
       if (repo is! FeaturedFeedRepository) {
         return const StateView.empty(message: '精选服务暂不可用');
       }
-      final settings = ref.watch(recommendationSettingsProvider);
       final source = featuredSourceForPlatform(
         settings.featuredSource,
         Theme.of(context).platform,
@@ -593,7 +597,13 @@ final class _WorkspacePage extends ConsumerWidget {
       return FeaturedVideoScreen(
         onSearchTag: (tag) => _searchVideoTag(context, tag),
         onReturnToVideo: returnsToVideo ? restoreVideo : null,
-        key: ValueKey((source, identityRevision, settings.filterKey, seed)),
+        key: ValueKey((
+          source,
+          identityRevision,
+          settings.featuredAsGuest,
+          settings.filterKey,
+          seed,
+        )),
         createController: () => FeaturedFeedController(
           repo as FeaturedFeedRepository,
           source,

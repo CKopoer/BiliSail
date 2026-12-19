@@ -28,7 +28,26 @@ class ApiFeedRepository
         FeaturedFeedRepository,
         RecommendationReportingRepository,
         RecommendationFeedbackRepository {
-  ApiFeedRepository(this.api, this.requests, {this.appIdentity});
+  ApiFeedRepository(this.api, this.requests, {this.appIdentity})
+    : asGuest = false;
+
+  // Isolate all Web requests, including device preparation, WBI and reports.
+  // Only device information and the session cancellation scope are shared.
+  ApiFeedRepository.guest(
+    BiliApiClient source,
+    this.requests, {
+    required this.appIdentity,
+    ApiTransport? transport,
+  }) : asGuest = true,
+       api = BiliApiClient(
+         transport: transport,
+         sessionProvider: requests,
+         prepareWebRequests: source.prepareWebRequests,
+         loadWebDevice: source.loadWebDevice,
+         loadAppDevice: source.loadAppDevice,
+       );
+
+  final bool asGuest;
   final AppRecommendationIdentityStore? appIdentity;
   final BiliApiClient api;
   final ApiRequests requests;
@@ -51,6 +70,7 @@ class ApiFeedRepository
     if (events.any(
       (e) =>
           e.card.epoch != context.sessionEpoch ||
+          e.card.asGuest != asGuest ||
           e.card.source != card.source ||
           e.card.identityRevision != card.identityRevision,
     )) {
@@ -62,7 +82,9 @@ class ApiFeedRepository
     final device = mobile
         ? await api.appDeviceInfo(context: context)
         : const AppDeviceInfo();
-    final identity = mobile ? await store?.requestIdentity() : null;
+    final identity = mobile
+        ? await store?.requestIdentity(asGuest: asGuest)
+        : null;
     if (mobile &&
         (identity == null || identity.revision != card.identityRevision)) {
       return;
@@ -213,7 +235,7 @@ class ApiFeedRepository
     if (source != FeaturedSource.mobile || store == null) {
       throw const ApiFailure(ApiFailureCategory.unavailable, 'story_featured');
     }
-    final identity = await store.requestIdentity();
+    final identity = await store.requestIdentity(asGuest: asGuest);
     final card = seed?.storyCard;
     try {
       final page = await api.getStoryFeatured(
@@ -225,7 +247,7 @@ class ApiFeedRepository
         bvid: seed?.video.value,
         aid: seed?.aid,
         cid: seed?.cid,
-        trackId: seed?.trackId,
+        trackId: asGuest ? null : seed?.trackId,
         from: card?.from ?? 6,
         fromSpmid:
             card?.fromSpmid ??
@@ -235,7 +257,7 @@ class ApiFeedRepository
             : 'main.ugc-video-detail-vertical.0.0',
         requestFrom: card?.requestFrom ?? 0,
         goto: card?.goto ?? '',
-        storyParam: card?.storyParam ?? '',
+        storyParam: asGuest ? '' : card?.storyParam ?? '',
       );
       if (identity.revision != store.revision) {
         throw const ApiFailure(ApiFailureCategory.cancelled, 'story_featured');
@@ -263,7 +285,7 @@ class ApiFeedRepository
     if (store == null) {
       throw const ApiFailure(ApiFailureCategory.unavailable, 'app_recommended');
     }
-    final identity = await store.requestIdentity();
+    final identity = await store.requestIdentity(asGuest: asGuest);
     ApiPage<ApiAppRecommendation> result;
     try {
       result = await AppRecommendationClient(api).load(
@@ -352,6 +374,7 @@ class ApiFeedRepository
             ),
             recommendationCard: RecommendationCard(
               source: RecommendationSource.app,
+              asGuest: asGuest,
               epoch: epoch,
               identityRevision: identity.revision,
               id: item.param,
@@ -753,6 +776,7 @@ class ApiFeedRepository
               final feedback? when source != null && epoch != null =>
                 RecommendationCard(
                   source: source,
+                  asGuest: asGuest,
                   epoch: epoch,
                   id: feedback.aid,
                   goto: feedback.goto,

@@ -93,6 +93,58 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final location in ['/featured', '/story/BV1234567890?cid=1']) {
+    _workspaceTestWidgets(
+      'only the featured guest preference replaces the feed at $location',
+      (tester) async {
+        final account = _FeaturedWindowFeed(const []);
+        final guest = _FeaturedWindowFeed(const []);
+        final container = ProviderContainer(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(_SettingsRepository()),
+            feedRepositoryProvider.overrideWithValue(account),
+            guestFeedRepositoryProvider.overrideWithValue(guest),
+            homeRepositoryProvider.overrideWithValue(_HomeRepository()),
+            videoRepositoryProvider.overrideWithValue(_VideoRepository()),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(settingsControllerProvider.future);
+        final router = createBiliRouter(
+          initialLocation: location,
+          playerBuilder: (_, _, _) => const SizedBox(),
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: InputTestApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(account.refreshes, [false]);
+        final settings = container.read(settingsControllerProvider.notifier);
+        final other = RecommendationSettings(
+          homeAsGuest: true,
+          liveAsGuest: true,
+        );
+        await settings.setRecommendations(other);
+        await tester.pumpAndSettle();
+        expect(guest.refreshes, isEmpty);
+        expect(account.refreshes, [false]);
+        await settings.setRecommendations(
+          other.copyWith(featuredAsGuest: true),
+        );
+        await tester.pumpAndSettle();
+        expect(guest.refreshes, [false]);
+        await settings.setRecommendations(other);
+        await tester.pumpAndSettle();
+        expect(account.refreshes, [false, false]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final mode in WorkspaceNavigationMode.values) {
     _workspaceTestWidgets(
       'featured restores playback after switching in $mode',

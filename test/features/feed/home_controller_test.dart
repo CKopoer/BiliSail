@@ -3,13 +3,17 @@ import 'dart:async';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/comment_target.dart';
 import 'package:bilisail/domain/dynamic_post.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/application/home_controller.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/domain/home_repository.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/memory_settings_repository.dart';
 
 const query = (
   channel: HomeChannel.dynamic,
@@ -53,6 +57,67 @@ final class Repository implements HomeRepository {
 }
 
 void main() {
+  test('only the recommended live list restarts on a guest switch', () async {
+    final account = Repository();
+    final guest = Repository();
+    final container = ProviderContainer(
+      overrides: [
+        settingsRepositoryProvider.overrideWithValue(
+          MemorySettingsRepository(),
+        ),
+        homeRepositoryProvider.overrideWithValue(account),
+        guestLiveRecommendationsProvider.overrideWithValue(guest),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(settingsControllerProvider.future);
+    HomeQuery live(String section, [String? area]) => (
+      channel: HomeChannel.live,
+      section: section,
+      scope: query.scope,
+      folderId: area,
+    );
+    final list = live('推荐');
+    for (final value in [
+      list,
+      live('我的关注'),
+      live('观看记录'),
+      live('全部分区'),
+      live('推荐', '1:2'),
+    ]) {
+      container.listen(homeControllerProvider(value), (_, _) {});
+    }
+    await _settle();
+    final settings = container.read(settingsControllerProvider.notifier);
+    await settings.setRecommendations(
+      RecommendationSettings(liveAsGuest: true),
+    );
+    await container.pump();
+    await _settle();
+    expect(guest.calls.single.query, list);
+    expect(account.calls, hasLength(5));
+    expect(
+      account.calls.where((e) => e.cancellation.isCancelled).single.query,
+      list,
+    );
+    final pending = guest.calls.single;
+    await settings.setRecommendations(
+      RecommendationSettings(homeAsGuest: true),
+    );
+    await container.pump();
+    await _settle();
+    expect(pending.cancellation.isCancelled, isTrue);
+    expect(account.calls, hasLength(6));
+    expect(account.calls.last.query, list);
+    account.calls.last.result.complete(const HomePage([], hasMore: false));
+    pending.result.complete(const HomePage([entry], hasMore: false));
+    await _settle();
+    expect(
+      container.read(homeControllerProvider(list)).items.requireValue,
+      isEmpty,
+    );
+  });
+
   for (final channel in [HomeChannel.watchLater, HomeChannel.favorites]) {
     test(
       '${channel.name} rechecks the visible query without losing cards or playback origins on failure',

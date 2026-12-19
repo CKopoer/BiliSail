@@ -17,6 +17,7 @@ import 'package:bilisail/features/auth/domain/app_session_credentials.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/data/api_feed_repository.dart';
+import 'package:bilisail/features/feed/data/api_home_repository.dart';
 import 'package:bilisail/features/feed/data/app_recommendation_identity_store.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/presentation/feed_video_grid.dart';
@@ -77,6 +78,146 @@ void main() {
     await identity.close();
     await changes.close();
     await database.close();
+  });
+
+  test('guest Web, desktop, featured and live reads isolate even WBI and device setup', () async {
+    final source = BiliApiClient(
+      transport: transport,
+      sessionProvider: repository.requests,
+      prepareWebRequests: true,
+      loadWebDevice: () async => {'buvid3': 'web-device', 'buvid4': 'device4'},
+    );
+    addTearDown(source.close);
+    source.cookieJar.receive(Uri.https('api.bilibili.com'), [
+      'SESSDATA=fixture; Domain=.bilibili.com; Path=/; Secure',
+      'DedeUserID=7; Domain=.bilibili.com; Path=/; Secure',
+    ]);
+    final guest = ApiFeedRepository.guest(
+      source,
+      repository.requests,
+      appIdentity: identity,
+      transport: transport,
+    );
+    addTearDown(guest.api.close);
+    transport.webEntries = [
+      {
+        'bvid': 'BV17x411w7KC',
+        'id': 42,
+        'goto': 'av',
+        'cid': 19,
+        'track_id': 'sample',
+        'title': '推荐',
+      },
+    ];
+    final web = await guest.loadFeed(
+      page: 1,
+      categoryId: null,
+      cancellation: RequestCancellation(),
+    );
+    final desktop = await guest.loadDesktopRecommendations(
+      page: 1,
+      cancellation: RequestCancellation(),
+    );
+    expect(web.items.single.recommendationCard?.asGuest, isTrue);
+    expect(desktop.items.single.recommendationCard?.asGuest, isTrue);
+    await guest.loadFeatured(
+      source: FeaturedSource.desktop,
+      batch: 1,
+      refresh: false,
+      cancellation: RequestCancellation(),
+    );
+    await ApiHomeRepository(
+      HomeClient(guest.api),
+      repository.requests,
+      accountScope: () => 'user:7',
+    ).load(
+      (
+        channel: HomeChannel.live,
+        section: '推荐',
+        scope: 'user:7',
+        folderId: null,
+      ),
+      page: 1,
+      cancellation: RequestCancellation(),
+    );
+    expect(transport.uris.map((uri) => uri.path), [
+      '/x/internal/gaia-gateway/ExClimbWuzhi',
+      '/x/web-interface/nav',
+      '/x/web-interface/index/top/feed/rcmd',
+      '/x/web-interface/wbi/index/top/feed/rcmd',
+      '/x/web-interface/wbi/index/top/feed/rcmd',
+      '/xlive/web-interface/v1/index/getList',
+    ]);
+    for (final headers in transport.headers) {
+      expect(headers['Cookie'], contains('buvid3=web-device'));
+      expect(headers['Cookie'], isNot(contains('SESSDATA')));
+      expect(headers['Cookie'], isNot(contains('DedeUserID')));
+    }
+    await source.getRecommended();
+    expect(transport.headers.last['Cookie'], contains('SESSDATA=fixture'));
+  });
+
+  test('guest App and seeded Story requests use only the device, even on later batches', () async {
+    final guest = ApiFeedRepository.guest(
+      api,
+      repository.requests,
+      appIdentity: identity,
+      transport: transport,
+    );
+    addTearDown(guest.api.close);
+    transport.entries = [
+      _entry('av', uri: 'bilibili://video/170001?trackid=guest'),
+    ];
+    final page = await guest.loadAppRecommendations(
+      request: const AppRecommendationRequest(),
+      cancellation: RequestCancellation(),
+    );
+    expect(page.items.single.recommendationCard?.asGuest, isTrue);
+    expect(
+      page.items.single.recommendationPlayback?.appIdentityRevision,
+      isNull,
+    );
+    for (final batch in [1, 2]) {
+      await guest.loadFeatured(
+        source: FeaturedSource.mobile,
+        batch: batch,
+        refresh: false,
+        seed: (
+          video: const VideoId('BV17x411w7KC'),
+          cid: '99',
+          aid: '170001',
+          trackId: 'account-track',
+          storyCard: (
+            from: 7,
+            fromSpmid: 'tm.recommend.0.0',
+            requestFrom: 0,
+            goto: 'av',
+            storyParam: 'account-param',
+          ),
+        ),
+        cancellation: RequestCancellation(),
+      );
+      final query = transport.uris.last.queryParameters;
+      expect(query['bvid'], 'BV17x411w7KC');
+      expect(query['cid'], '99');
+      expect(query['trackid'], isNull);
+      expect(query['story_param'], isEmpty);
+    }
+    for (final uri in transport.uris) {
+      expect(uri.queryParameters, isNot(contains('access_key')));
+    }
+    for (final headers in transport.headers) {
+      expect(headers['buvid'], _device);
+      expect(headers['Cookie'], isNull);
+      expect(headers['x-bili-mid'], isNull);
+      expect(headers['x-bili-aurora-eid'], isEmpty);
+    }
+    await repository.loadAppRecommendations(
+      request: const AppRecommendationRequest(),
+      cancellation: RequestCancellation(),
+    );
+    expect(transport.uris.last.queryParameters['access_key'], 'fixture-token');
+    expect(transport.headers.last['x-bili-mid'], '7');
   });
 
   test(
@@ -783,10 +924,20 @@ final class _Secure implements CredentialStore {
   Future<void> delete() async {}
 }
 
-final class _Transport implements ApiTransport {
+final class _Transport implements ApiTransport, ApiJsonTransport {
   List<Map<String, Object?>> entries = [];
   List<Map<String, Object?>> webEntries = [];
   final uris = <Uri>[];
+  final headers = <Map<String, String>>[];
+  @override
+  Future<ApiHttpResponse> postJson(
+    Uri uri, {
+    required Map<String, Object?> body,
+    required Map<String, String> headers,
+    required Duration timeout,
+    ApiCancellation? cancellation,
+  }) =>
+      get(uri, headers: headers, timeout: timeout, cancellation: cancellation);
   @override
   Future<ApiHttpResponse> get(
     Uri uri, {
@@ -795,6 +946,7 @@ final class _Transport implements ApiTransport {
     ApiCancellation? cancellation,
   }) async {
     uris.add(uri);
+    this.headers.add(headers);
     return ApiHttpResponse(
       200,
       Uint8List.fromList(
@@ -802,6 +954,9 @@ final class _Transport implements ApiTransport {
           jsonEncode({
             'code': 0,
             'data': switch (uri.path) {
+              '/xlive/web-interface/v1/index/getList' => {
+                'recommend_room_list': [],
+              },
               '/x/v2/feed/index' => {'items': entries},
               '/x/v2/feed/index/story' => {'items': []},
               '/x/web-interface/nav' => {

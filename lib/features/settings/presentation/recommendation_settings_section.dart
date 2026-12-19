@@ -169,6 +169,26 @@ final class _RecommendationSettingsSectionState
             (current, value) => current.copyWith(reportInteractions: value),
           ),
         ]),
+        SettingsGroup('使用游客身份获取推荐', [
+          _toggle(
+            '首页推荐',
+            '适用于 Web、App 和桌面端推荐。开启后，已启用的卡片曝光和点击上报也使用游客身份。',
+            s.homeAsGuest,
+            (current, value) => current.copyWith(homeAsGuest: value),
+          ),
+          _toggle(
+            '精选与上下滑',
+            '适用于桌面端精选和移动端 Story。播放和互动仍使用当前账号。',
+            s.featuredAsGuest,
+            (current, value) => current.copyWith(featuredAsGuest: value),
+          ),
+          _toggle(
+            '直播推荐',
+            '仅影响推荐直播，不影响直播分区、我的关注和观看记录。',
+            s.liveAsGuest,
+            (current, value) => current.copyWith(liveAsGuest: value),
+          ),
+        ]),
         SettingsGroup('刷新', [
           _toggle(
             '保留首页推荐刷新',

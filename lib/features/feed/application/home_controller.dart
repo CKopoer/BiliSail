@@ -6,6 +6,7 @@ import '../../../domain/favorite_content_filter.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../../domain/user.dart';
+import '../../../shared/application/recommendation_filter_provider.dart';
 import '../domain/dynamic_author.dart';
 import '../../../core/network/api_requests.dart';
 import '../domain/home_channel.dart';
@@ -135,6 +136,10 @@ final class HomeController extends Notifier<HomeState> {
   // valid, but a bounded scan avoids an endless layout-driven request loop.
   static const _maxPagesWithoutNewItems = 3;
   final HomeQuery query;
+  bool _liveAsGuest = false;
+  HomeRepository get _listRepository => ref.read(
+    _liveAsGuest ? guestLiveRecommendationsProvider : homeRepositoryProvider,
+  );
   final UserId? authorId;
   final PgcFollowStatus? followStatus;
   FavoriteContentFilter _favoriteFilter = defaultFavoriteContentFilter;
@@ -285,6 +290,13 @@ final class HomeController extends Notifier<HomeState> {
   Set<(HomeEntryKind, String)> get _pending => Set.unmodifiable(_removals.keys);
   @override
   HomeState build() {
+    if (query.channel == HomeChannel.live &&
+        query.folderId == null &&
+        (query.section == '推荐' || query.section == '推荐直播')) {
+      _liveAsGuest = ref.watch(
+        recommendationSettingsProvider.select((s) => s.liveAsGuest),
+      );
+    }
     if (query.channel == HomeChannel.watchLater) {
       ref.listen(watchLaterRemovalProvider(query.scope), (previous, next) {
         if (previous != null && next.clearRevision > previous.clearRevision) {
@@ -363,7 +375,7 @@ final class HomeController extends Notifier<HomeState> {
       _resetPaging();
       state = HomeState(unsubscribing: _pending);
     }
-    final repository = ref.read(homeRepositoryProvider);
+    final repository = _listRepository;
     try {
       if (!_isCurrent(generation, cancellation, repository)) return;
       final result = await _load(
@@ -423,7 +435,7 @@ final class HomeController extends Notifier<HomeState> {
       return;
     }
     final generation = _generation;
-    final repository = ref.read(homeRepositoryProvider);
+    final repository = _listRepository;
     if (!_isCurrent(generation, cancellation, repository)) return;
     if (state.pageError != null) _pagesWithoutNewItems = 0;
     state = HomeState(

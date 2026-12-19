@@ -5,11 +5,7 @@ import '../../features/settings/application/settings_controller.dart';
 
 final recommendationSettingsProvider = Provider<RecommendationSettings>(
   (ref) =>
-      ref.watch(
-        settingsControllerProvider.select(
-          (value) => value.value?.recommendations,
-        ),
-      ) ??
+      ref.watch(savedRecommendationsProvider) ??
       ref.watch(settingsDefaultsProvider).recommendations,
 );
 

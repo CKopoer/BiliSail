@@ -16,9 +16,11 @@ final class RecommendationCard {
     this.cardType,
     this.cardGoto,
     this.identityRevision = 0,
+    this.asGuest = false,
   });
 
   final RecommendationSource source;
+  final bool asGuest;
   final int epoch, identityRevision;
   final String id, goto, trackId;
   final String? cid, cardType, cardGoto, clickTrackId;

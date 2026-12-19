@@ -21,13 +21,15 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../support/memory_settings_repository.dart';
 
-RecommendationCard _card(int id, {int epoch = 0}) => RecommendationCard(
-  source: RecommendationSource.web,
-  epoch: epoch,
-  id: '$id',
-  goto: 'av',
-  trackId: 'track-$id',
-);
+RecommendationCard _card(int id, {int epoch = 0, bool asGuest = false}) =>
+    RecommendationCard(
+      source: RecommendationSource.web,
+      asGuest: asGuest,
+      epoch: epoch,
+      id: '$id',
+      goto: 'av',
+      trackId: 'track-$id',
+    );
 
 class _Repository extends Fake
     implements FeedRepository, RecommendationReportingRepository {
@@ -46,6 +48,52 @@ class _Repository extends Fake
 }
 
 void main() {
+  testWidgets(
+    'guest reporting discards queued account events and rejects stale cards',
+    (tester) async {
+      final account = _Repository();
+      final guest = _Repository();
+      final container = ProviderContainer(
+        overrides: [
+          feedRepositoryProvider.overrideWithValue(account),
+          guestFeedRepositoryProvider.overrideWithValue(guest),
+          settingsRepositoryProvider.overrideWithValue(
+            MemorySettingsRepository(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      void click(RecommendationCard card) => container
+          .read(recommendationReporterProvider)!
+          .record(
+            card,
+            RecommendationInteraction.click,
+            position: 1,
+            row: 1,
+            column: 1,
+          );
+      final old = _card(1);
+      final fresh = _card(2, asGuest: true);
+      click(old);
+      await container
+          .read(settingsControllerProvider.notifier)
+          .setRecommendations(RecommendationSettings(homeAsGuest: true));
+      click(old);
+      click(fresh);
+      await tester.pump(const Duration(seconds: 1));
+      expect(account.batches, isEmpty);
+      expect(guest.batches.single.single.card, same(fresh));
+      guest.response.complete();
+      await container
+          .read(settingsControllerProvider.notifier)
+          .resetToDefaults();
+      click(fresh);
+      await tester.pump(const Duration(seconds: 1));
+      expect(account.batches, isEmpty);
+    },
+  );
+
   testWidgets('App cover layout changes preserve queued card clicks', (
     tester,
   ) async {

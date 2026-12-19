@@ -189,6 +189,13 @@ class AppDependencies {
   final AppDatabase database;
   final ApiRequests requests;
   final BiliApiClient api;
+  ApiFeedRepository? _guestRecommendations;
+  ApiFeedRepository get _guestFeed =>
+      _guestRecommendations ??= ApiFeedRepository.guest(
+        api,
+        requests,
+        appIdentity: appRecommendationIdentity,
+      );
   final SessionRepository session;
   final CredentialStore _appRecommendationCredentials;
   late final appRecommendationIdentity = AppRecommendationIdentityStore(
@@ -751,12 +758,20 @@ class AppDependencies {
             appIdentity: appRecommendationIdentity,
           ),
         ),
+        guestFeedRepositoryProvider.overrideWith((ref) => _guestFeed),
         appRecommendationIdentityRepositoryProvider.overrideWithValue(
           appRecommendationIdentity,
         ),
         homeRepositoryProvider.overrideWithValue(
           ApiHomeRepository(
             HomeClient(api),
+            requests,
+            accountScope: () => session.accountScope,
+          ),
+        ),
+        guestLiveRecommendationsProvider.overrideWith(
+          (ref) => ApiHomeRepository(
+            HomeClient(_guestFeed.api),
             requests,
             accountScope: () => session.accountScope,
           ),
@@ -988,6 +1003,7 @@ class AppDependencies {
         } finally {
           try {
             sponsorTransport.close();
+            _guestRecommendations?.api.close();
             api.close();
           } finally {
             try {

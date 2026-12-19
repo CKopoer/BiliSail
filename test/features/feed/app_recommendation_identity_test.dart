@@ -50,6 +50,24 @@ void main() {
     invalid: invalid,
   );
   test(
+    'forced guest skips legacy and invalid credentials without changing them',
+    () async {
+      secure.value = 'broken';
+      final guest = await store.requestIdentity(asGuest: true);
+      expect(guest.buvid, 'fixture_device_0123456789');
+      expect(guest.accessToken, isNull);
+      expect(guest.accountMid, isNull);
+      expect(secure.reads, 0);
+      session.value = token(invalid: true);
+      expect(await store.requestIdentity(asGuest: true), guest);
+      await expectLater(store.requestIdentity(), throwsA(isA<AppFailure>()));
+      session.value = token();
+      expect(await store.requestIdentity(asGuest: true), guest);
+      expect((await store.requestIdentity()).accountMid, '42');
+      expect(session.invalidated, 0);
+    },
+  );
+  test(
     'device load is single flight and never writes token to SQLite',
     () async {
       session.value = token();

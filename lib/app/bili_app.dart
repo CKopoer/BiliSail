@@ -545,6 +545,11 @@ class _BiliAppState extends ConsumerState<BiliApp> {
       }
     });
     final loaded = ref.watch(settingsControllerProvider);
+    // Deferring the first frame alone still lets the router start authenticated
+    // feed requests before saved guest preferences have been restored.
+    if (loaded.isLoading && !loaded.hasValue && !loaded.hasError) {
+      return const SizedBox.shrink();
+    }
     final settings =
         loaded.value ?? ref.watch<AppSettings>(settingsDefaultsProvider);
     final cardInteractions = ref.watch(videoCardControllerProvider);

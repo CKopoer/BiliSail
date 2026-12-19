@@ -13,24 +13,29 @@ import 'package:bilisail/features/feed/domain/app_recommendation_identity_reposi
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
-import 'package:bilisail/features/settings/domain/app_settings.dart';
-import 'package:bilisail/features/settings/domain/settings_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/memory_settings_repository.dart';
 
 void main() {
   late ProviderContainer container;
   late _Feed feed;
+  late _Feed guest;
+  late MemorySettingsRepository preferences;
   late _Identity identity;
   late FeedController controller;
   setUp(() async {
     feed = _Feed();
+    guest = _Feed();
+    preferences = MemorySettingsRepository();
     identity = _Identity();
     container = ProviderContainer(
       overrides: [
         feedRepositoryProvider.overrideWithValue(feed),
+        guestFeedRepositoryProvider.overrideWithValue(guest),
         appRecommendationIdentityRepositoryProvider.overrideWithValue(identity),
-        settingsRepositoryProvider.overrideWithValue(_Settings()),
+        settingsRepositoryProvider.overrideWithValue(preferences),
       ],
     );
     await container.read(settingsControllerProvider.future);
@@ -79,6 +84,73 @@ void main() {
       ?.value
       .map((item) => item.id.value)
       .toList();
+
+  test('failed guest opt-out cannot issue a signed-in request', () async {
+    final settings = container.read(settingsControllerProvider.notifier);
+    await settings.setRecommendations(
+      RecommendationSettings(homeAsGuest: true),
+    );
+    await container.pump();
+    expect(guest.calls, hasLength(1));
+    preferences.failWrites = true;
+    await expectLater(settings.resetToDefaults(), throwsStateError);
+    await container.pump();
+    expect(feed.calls, isEmpty);
+    expect(guest.calls.single.cancellation.isCancelled, isFalse);
+  });
+
+  for (final origin in RecommendationSource.values) {
+    test(
+      'guest mode replaces only the home query and discards stale ${origin.name} pages',
+      () async {
+        final settings = container.read(settingsControllerProvider.notifier);
+        final initial = RecommendationSettings(
+          source: origin,
+          keepPrevious: true,
+        );
+        await settings.setRecommendations(initial);
+        if (feed.calls.isEmpty) unawaited(controller.refresh());
+        complete('account', cursor: '345');
+        await container.pump();
+        final more = controller.loadMore();
+        final stale = feed.calls.last;
+        final other = initial.copyWith(
+          featuredAsGuest: true,
+          liveAsGuest: true,
+        );
+        await settings.setRecommendations(other);
+        await container.pump();
+        expect(stale.cancellation.isCancelled, isFalse);
+        expect(guest.calls, isEmpty);
+        await settings.setRecommendations(other.copyWith(homeAsGuest: true));
+        await container.pump();
+        expect(stale.cancellation.isCancelled, isTrue);
+        expect(ids(), isNull);
+        expect(guest.calls.single.source, origin.name);
+        expect(guest.calls.single.page, 1);
+        if (origin == RecommendationSource.app) {
+          expect(guest.appRequests.single.cursor, '0');
+          expect(
+            guest.appRequests.single.reason,
+            AppRecommendationLoadReason.identityChanged,
+          );
+        }
+        guest.calls.single.result.complete(
+          const PageResult(items: [], hasMore: false),
+        );
+        complete('late');
+        await more;
+        await container.pump();
+        expect(ids(), isEmpty);
+        await settings.setRecommendations(other);
+        await container.pump();
+        expect(feed.calls.last.page, 1);
+        complete('restored');
+        await container.pump();
+        expect(ids(), ['restored']);
+      },
+    );
+  }
 
   test('flush and server anchor survive pagination, failed refresh and retry together', () async {
     await source(RecommendationSource.app);
@@ -339,16 +411,6 @@ void main() {
       await next;
     },
   );
-}
-
-final class _Settings implements SettingsRepository {
-  AppSettings value = const AppSettings.defaults();
-  @override
-  Future<AppSettings> load() async => value;
-  @override
-  Future<void> save(AppSettings settings) async {
-    value = settings;
-  }
 }
 
 final class _Feed
