@@ -3,12 +3,17 @@ import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
+import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/data/api_feed_repository.dart';
+import 'package:bilisail/features/feed/domain/popular_feed.dart';
+import 'package:bilisail/shared/application/recommendation_filter_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('guest popular lists and directories omit account cookies, including WBI setup', () async {
+  test('only comprehensive popular omits account cookies on the first and next page', () async {
     final transport = _Transport();
     final requests = ApiRequests();
     final api = BiliApiClient(transport: transport, sessionProvider: requests);
@@ -24,17 +29,27 @@ void main() {
       transport: transport,
     );
     addTearDown(guest.api.close);
-    final signal = RequestCancellation();
-    await guest.loadPopular(page: 1, cancellation: signal);
-    final weeks = await guest.loadPopularWeeks(cancellation: signal);
-    await guest.loadPopularWeek(
-      number: weeks.single.number,
-      cancellation: signal,
+    final container = ProviderContainer(
+      overrides: [
+        feedRepositoryProvider.overrideWithValue(
+          ApiFeedRepository(api, requests),
+        ),
+        guestFeedRepositoryProvider.overrideWithValue(guest),
+        recommendationSettingsProvider.overrideWithValue(
+          RecommendationSettings(popularAsGuest: true),
+        ),
+      ],
     );
-    await guest.loadPrecious(cancellation: signal);
-    await guest.loadRankingCategories(cancellation: signal);
-    await guest.loadRanking(categoryId: '1008', cancellation: signal);
+    addTearDown(container.dispose);
+    final controller = container.read(feedControllerProvider.notifier);
+    await controller.selectPopular();
+    await controller.loadMore();
+    await controller.selectPopularSection(PopularSection.weekly);
+    await controller.selectPopularSection(PopularSection.precious);
+    await container.read(rankingCategoriesProvider.future);
+    await controller.selectPopularSection(PopularSection.ranking);
     expect(transport.requests.map((uri) => uri.path), [
+      '/x/web-interface/popular',
       '/x/web-interface/popular',
       '/x/web-interface/nav',
       '/x/web-interface/popular/series/list',
@@ -43,12 +58,14 @@ void main() {
       '/x/kv-frontend/namespace/data',
       '/x/web-interface/ranking/v2',
     ]);
-    for (final cookie in transport.cookies) {
+    for (final cookie in transport.cookies.take(2)) {
       expect(cookie, isNot(contains('SESSDATA')));
       expect(cookie, isNot(contains('DedeUserID')));
     }
-    await api.getPopular();
-    expect(transport.cookies.last, contains('SESSDATA=fixture'));
+    for (final cookie in transport.cookies.skip(2)) {
+      expect(cookie, contains('SESSDATA=fixture'));
+      expect(cookie, contains('DedeUserID=7'));
+    }
   });
 
   test(

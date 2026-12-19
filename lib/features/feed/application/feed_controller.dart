@@ -38,10 +38,7 @@ final _popularAsGuest = recommendationSettingsProvider.select(
 final rankingCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   final cancellation = RequestCancellation();
   ref.onDispose(cancellation.cancel);
-  final asGuest = ref.watch(_popularAsGuest);
-  final repository = ref.watch(
-    asGuest ? guestFeedRepositoryProvider : feedRepositoryProvider,
-  );
+  final repository = ref.read(feedRepositoryProvider);
   if (repository is! RankingFeedRepository) {
     throw const AppFailure(AppFailureKind.protocol, '排行榜服务暂不可用');
   }
@@ -78,6 +75,7 @@ final class FeedState {
   final int? weeklyIssue;
   final List<PopularWeek> weeklyIssues;
   bool get popular => channel == HomeChannel.popular;
+  bool get _isPopularAll => popular && popularSection == PopularSection.all;
   final bool hasMore;
   final bool loadingMore;
   final bool refreshing;
@@ -267,7 +265,7 @@ final class FeedController extends Notifier<FeedState> {
         state = state.copyWith();
       }
     });
-    ref.listen(_popularAsGuest, (_, _) => _resetPopularFeeds());
+    ref.listen(_popularAsGuest, (_, _) => _resetPopularAll());
     ref.listen(
       recommendationFilterProvider,
       (_, filter) => _applyPreferences(filter),
@@ -296,31 +294,18 @@ final class FeedController extends Notifier<FeedState> {
     return const FeedState();
   }
 
-  void _resetPopularFeeds() {
-    for (final channel in [HomeChannel.popular, HomeChannel.ranking]) {
-      _savedChannels.remove(channel);
-      _unloadedChannels.remove(channel);
+  void _resetPopularAll() {
+    // The channel snapshot tracks the last visited section, which can be a
+    // different list from the one affected by this setting.
+    if (_savedChannels[HomeChannel.popular]?.$1._isPopularAll == true) {
+      _savedChannels.remove(HomeChannel.popular);
     }
-    _savedPopular.clear();
-    _unloadedPopular.clear();
-    _savedWeeks.clear();
-    _popularWeeks = const [];
-    _itemIndices.removeWhere(
-      (key, _) => switch (key) {
-        (HomeChannel.popular, _, _) || HomeChannel.ranking => true,
-        _ => false,
-      },
-    );
-    if (state.popular || state.channel == HomeChannel.ranking) {
-      state = FeedState(
-        channel: state.channel,
-        popularSection: state.popularSection,
-        categoryId: state.categoryId,
-        weeklyIssue: state.weeklyIssue,
-      );
-      unawaited(refresh(reloadRankingRegions: false));
-    } else {
-      // Retained popular tabs also select their cached state from this notifier.
+    final saved = _savedPopular.remove(PopularSection.all);
+    if (state._isPopularAll) {
+      unawaited(refresh());
+    } else if (saved != null) {
+      _itemIndices.remove(_indexKey(saved.$1));
+      // Notify the retained pane without refreshing the active section.
       state = state.copyWith();
     }
   }
@@ -804,11 +789,9 @@ final class FeedController extends Notifier<FeedState> {
     AppRecommendationRequest? appRequest,
   }) async {
     final recommended = state.channel == HomeChannel.recommended;
-    final asGuest = switch (state.channel) {
-      HomeChannel.recommended => _recommendationKey.asGuest,
-      HomeChannel.popular || HomeChannel.ranking => ref.read(_popularAsGuest),
-      _ => false,
-    };
+    final asGuest = recommended
+        ? _recommendationKey.asGuest
+        : state._isPopularAll && ref.read(_popularAsGuest);
     final repository = ref.read(
       asGuest ? guestFeedRepositoryProvider : feedRepositoryProvider,
     );

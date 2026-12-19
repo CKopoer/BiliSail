@@ -47,7 +47,7 @@ void main() {
   }
 
   test(
-    'popular guest mode switches all sections, directories and pages',
+    'only comprehensive popular switches identity and clears its cache',
     () async {
       container.listen(rankingCategoriesProvider, (_, _) {});
       await container.read(rankingCategoriesProvider.future);
@@ -66,12 +66,14 @@ void main() {
         'ranking1008',
       ]);
       expect(guest.calls, isEmpty);
+      final ranking = state().items;
       repository.calls.clear();
       await setGuest(true);
       await container.read(rankingCategoriesProvider.future);
       expect(state().categoryId, '1008');
-      expect(guest.calls, unorderedEquals(['regions', 'ranking1008']));
-      guest.calls.clear();
+      expect(state().items, same(ranking));
+      expect(repository.calls, isEmpty);
+      expect(guest.calls, isEmpty);
       guest.allRead = (page) async =>
           PageResult(items: [_video('guest$page')], hasMore: page == 1);
       await controller.selectPopularSection(PopularSection.all);
@@ -82,50 +84,67 @@ void main() {
       ]);
       await controller.selectPopularSection(PopularSection.weekly);
       await controller.selectPopularSection(PopularSection.precious);
-      await controller.selectChannel(HomeChannel.ranking);
-      expect(guest.calls, [
-        'all1',
-        'all2',
-        'directory',
-        'week10',
-        'precious',
-        'ranking0',
-      ]);
+      await controller.selectPopularSection(PopularSection.ranking);
+      expect(state().items, same(ranking));
       expect(repository.calls, isEmpty);
+      await controller.selectChannel(HomeChannel.ranking);
+      expect(guest.calls, ['all1', 'all2']);
+      expect(repository.calls, ['ranking0']);
       await setGuest(false);
       await container.read(rankingCategoriesProvider.future);
       await controller.selectPopular();
-      expect(
-        repository.calls,
-        unorderedEquals(['regions', 'ranking0', 'all1']),
-      );
+      expect(state().popularSection, PopularSection.ranking);
+      expect(state().categoryId, '1008');
+      await controller.selectPopularSection(PopularSection.all);
+      expect(repository.calls, ['ranking0', 'all1']);
       expect(state().items.requireValue.single.title, 'all');
     },
   );
 
+  test('guest mode preserves pending and cached weekly selections', () async {
+    await controller.selectPopular();
+    await controller.selectPopularSection(PopularSection.weekly);
+    final pending = Completer<PageResult<VideoSummary>>();
+    RequestCancellation? old;
+    repository.weekRead = (_, cancellation) {
+      old = cancellation;
+      return pending.future;
+    };
+    final previous = controller.selectPopularWeek(9);
+    await setGuest(true);
+    expect(old?.isCancelled, isFalse);
+    pending.complete(_page('week9'));
+    await previous;
+    expect(state().weeklyIssue, 9);
+    expect(state().items.requireValue.single.title, 'week9');
+    await controller.selectPopularWeek(10);
+    expect(state().items.requireValue.single.title, 'week10');
+    expect(repository.calls, ['all1', 'directory', 'week10', 'week9']);
+    expect(guest.calls, isEmpty);
+  });
+
   test(
-    'switching identity cancels pending weeks and drops the prior week cache',
+    'an active comprehensive list restarts at page one and ignores late pages',
     () async {
-      await controller.selectPopularSection(PopularSection.weekly);
       final pending = Completer<PageResult<VideoSummary>>();
-      RequestCancellation? old;
-      repository.weekRead = (_, cancellation) {
-        old = cancellation;
-        return pending.future;
-      };
-      final previous = controller.selectPopularWeek(9);
+      repository.allRead = (page) => page == 1
+          ? Future.value(PageResult(items: [_video('account')], hasMore: true))
+          : pending.future;
+      await controller.selectPopular();
+      final more = controller.loadMore();
+      final previous = repository.allCancellation;
+      guest.allRead = (_) async => _page('guest');
       await setGuest(true);
-      expect(old?.isCancelled, isTrue);
-      // Let the guest directory and its selected issue both resolve.
-      await Future<void>.delayed(Duration.zero);
-      expect(guest.calls, ['directory', 'week9']);
-      expect(state().items.requireValue.single.title, 'week9');
+      expect(previous?.isCancelled, isTrue);
       pending.complete(_page('late'));
-      await previous;
-      expect(state().weeklyIssue, 9);
-      expect(state().items.requireValue.single.title, 'week9');
-      await controller.selectPopularWeek(10);
-      expect(guest.calls.last, 'week10');
+      await more;
+      expect(repository.calls, ['all1', 'all2']);
+      expect(guest.calls, ['all1']);
+      expect(state().items.requireValue.single.title, 'guest');
+      await setGuest(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.calls.last, 'all1');
+      expect(state().items.requireValue.single.title, 'account');
     },
   );
 
@@ -355,6 +374,7 @@ class _Repository
   Future<PageResult<VideoSummary>> Function(int, RequestCancellation)? weekRead;
   Future<List<PopularWeek>> Function(RequestCancellation)? directoryRead;
   Future<PageResult<VideoSummary>> Function(int)? allRead;
+  RequestCancellation? allCancellation;
 
   @override
   Future<List<VideoCategory>> loadCategories({
@@ -372,6 +392,7 @@ class _Repository
     required RequestCancellation cancellation,
   }) {
     calls.add('all$page');
+    allCancellation = cancellation;
     return allRead?.call(page) ?? Future.value(_page('all'));
   }
 

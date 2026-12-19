@@ -177,8 +177,8 @@ final class _RecommendationSettingsSectionState
             (current, value) => current.copyWith(homeAsGuest: value),
           ),
           _toggle(
-            '热门',
-            '适用于综合热门、每周必看、入站必刷和排行榜。',
+            '综合热门',
+            '仅用于综合热门。每周必看、入站必刷和排行榜仍使用当前身份。',
             s.popularAsGuest,
             (current, value) => current.copyWith(popularAsGuest: value),
           ),

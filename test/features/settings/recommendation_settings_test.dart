@@ -343,7 +343,7 @@ void main() {
         expect(find.text('使用游客身份获取推荐'), findsOneWidget);
         for (final (title, key) in [
           ('首页推荐', 'homeAsGuest'),
-          ('热门', 'popularAsGuest'),
+          ('综合热门', 'popularAsGuest'),
           ('精选与上下滑', 'featuredAsGuest'),
           ('直播推荐', 'liveAsGuest'),
         ]) {
