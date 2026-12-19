@@ -115,6 +115,7 @@ void main() {
         final more = controller.loadMore();
         final stale = feed.calls.last;
         final other = initial.copyWith(
+          popularAsGuest: true,
           featuredAsGuest: true,
           liveAsGuest: true,
         );

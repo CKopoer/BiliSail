@@ -31,10 +31,17 @@ final feedCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
       .loadCategories(cancellation: cancellation);
 }, retry: (_, _) => null);
 
+final _popularAsGuest = recommendationSettingsProvider.select(
+  (settings) => settings.popularAsGuest,
+);
+
 final rankingCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   final cancellation = RequestCancellation();
   ref.onDispose(cancellation.cancel);
-  final repository = ref.read(feedRepositoryProvider);
+  final asGuest = ref.watch(_popularAsGuest);
+  final repository = ref.watch(
+    asGuest ? guestFeedRepositoryProvider : feedRepositoryProvider,
+  );
   if (repository is! RankingFeedRepository) {
     throw const AppFailure(AppFailureKind.protocol, '排行榜服务暂不可用');
   }
@@ -260,6 +267,7 @@ final class FeedController extends Notifier<FeedState> {
         state = state.copyWith();
       }
     });
+    ref.listen(_popularAsGuest, (_, _) => _resetPopularFeeds());
     ref.listen(
       recommendationFilterProvider,
       (_, filter) => _applyPreferences(filter),
@@ -286,6 +294,35 @@ final class FeedController extends Notifier<FeedState> {
       _failedAppRefresh = null;
     });
     return const FeedState();
+  }
+
+  void _resetPopularFeeds() {
+    for (final channel in [HomeChannel.popular, HomeChannel.ranking]) {
+      _savedChannels.remove(channel);
+      _unloadedChannels.remove(channel);
+    }
+    _savedPopular.clear();
+    _unloadedPopular.clear();
+    _savedWeeks.clear();
+    _popularWeeks = const [];
+    _itemIndices.removeWhere(
+      (key, _) => switch (key) {
+        (HomeChannel.popular, _, _) || HomeChannel.ranking => true,
+        _ => false,
+      },
+    );
+    if (state.popular || state.channel == HomeChannel.ranking) {
+      state = FeedState(
+        channel: state.channel,
+        popularSection: state.popularSection,
+        categoryId: state.categoryId,
+        weeklyIssue: state.weeklyIssue,
+      );
+      unawaited(refresh(reloadRankingRegions: false));
+    } else {
+      // Retained popular tabs also select their cached state from this notifier.
+      state = state.copyWith();
+    }
   }
 
   RecommendationSurface _surface(FeedState value) =>
@@ -767,10 +804,13 @@ final class FeedController extends Notifier<FeedState> {
     AppRecommendationRequest? appRequest,
   }) async {
     final recommended = state.channel == HomeChannel.recommended;
+    final asGuest = switch (state.channel) {
+      HomeChannel.recommended => _recommendationKey.asGuest,
+      HomeChannel.popular || HomeChannel.ranking => ref.read(_popularAsGuest),
+      _ => false,
+    };
     final repository = ref.read(
-      recommended && _recommendationKey.asGuest
-          ? guestFeedRepositoryProvider
-          : feedRepositoryProvider,
+      asGuest ? guestFeedRepositoryProvider : feedRepositoryProvider,
     );
     if (recommended &&
         _recommendationKey.source == RecommendationSource.desktop) {

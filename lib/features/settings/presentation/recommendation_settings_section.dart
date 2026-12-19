@@ -177,6 +177,12 @@ final class _RecommendationSettingsSectionState
             (current, value) => current.copyWith(homeAsGuest: value),
           ),
           _toggle(
+            '热门',
+            '适用于综合热门、每周必看、入站必刷和排行榜。',
+            s.popularAsGuest,
+            (current, value) => current.copyWith(popularAsGuest: value),
+          ),
+          _toggle(
             '精选与上下滑',
             '适用于桌面端精选和移动端 Story。播放和互动仍使用当前账号。',
             s.featuredAsGuest,

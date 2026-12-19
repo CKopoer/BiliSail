@@ -2,28 +2,151 @@ import 'dart:async';
 
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/page_result.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/domain/popular_feed.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/memory_settings_repository.dart';
+
 void main() {
   late _Repository repository;
+  late _Repository guest;
+  late MemorySettingsRepository preferences;
   late ProviderContainer container;
   late FeedController controller;
-  setUp(() {
+  setUp(() async {
     repository = _Repository();
+    guest = _Repository();
+    preferences = MemorySettingsRepository();
     container = ProviderContainer(
-      overrides: [feedRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        feedRepositoryProvider.overrideWithValue(repository),
+        guestFeedRepositoryProvider.overrideWithValue(guest),
+        settingsRepositoryProvider.overrideWithValue(preferences),
+      ],
     );
+    await container.read(settingsControllerProvider.future);
+    container.listen(feedControllerProvider, (_, _) {});
     controller = container.read(feedControllerProvider.notifier);
   });
   tearDown(() => container.dispose());
   FeedState state() => container.read(feedControllerProvider);
+
+  Future<void> setGuest(bool enabled) async {
+    await container
+        .read(settingsControllerProvider.notifier)
+        .setRecommendations(RecommendationSettings(popularAsGuest: enabled));
+    await container.pump();
+  }
+
+  test(
+    'popular guest mode switches all sections, directories and pages',
+    () async {
+      container.listen(rankingCategoriesProvider, (_, _) {});
+      await container.read(rankingCategoriesProvider.future);
+      await controller.selectPopular();
+      await controller.selectPopularSection(PopularSection.weekly);
+      await controller.selectPopularSection(PopularSection.precious);
+      await controller.selectPopularSection(PopularSection.ranking);
+      await controller.selectCategory('1008');
+      expect(repository.calls, [
+        'regions',
+        'all1',
+        'directory',
+        'week10',
+        'precious',
+        'ranking0',
+        'ranking1008',
+      ]);
+      expect(guest.calls, isEmpty);
+      repository.calls.clear();
+      await setGuest(true);
+      await container.read(rankingCategoriesProvider.future);
+      expect(state().categoryId, '1008');
+      expect(guest.calls, unorderedEquals(['regions', 'ranking1008']));
+      guest.calls.clear();
+      guest.allRead = (page) async =>
+          PageResult(items: [_video('guest$page')], hasMore: page == 1);
+      await controller.selectPopularSection(PopularSection.all);
+      await controller.loadMore();
+      expect(state().items.requireValue.map((item) => item.title), [
+        'guest1',
+        'guest2',
+      ]);
+      await controller.selectPopularSection(PopularSection.weekly);
+      await controller.selectPopularSection(PopularSection.precious);
+      await controller.selectChannel(HomeChannel.ranking);
+      expect(guest.calls, [
+        'all1',
+        'all2',
+        'directory',
+        'week10',
+        'precious',
+        'ranking0',
+      ]);
+      expect(repository.calls, isEmpty);
+      await setGuest(false);
+      await container.read(rankingCategoriesProvider.future);
+      await controller.selectPopular();
+      expect(
+        repository.calls,
+        unorderedEquals(['regions', 'ranking0', 'all1']),
+      );
+      expect(state().items.requireValue.single.title, 'all');
+    },
+  );
+
+  test(
+    'switching identity cancels pending weeks and drops the prior week cache',
+    () async {
+      await controller.selectPopularSection(PopularSection.weekly);
+      final pending = Completer<PageResult<VideoSummary>>();
+      RequestCancellation? old;
+      repository.weekRead = (_, cancellation) {
+        old = cancellation;
+        return pending.future;
+      };
+      final previous = controller.selectPopularWeek(9);
+      await setGuest(true);
+      expect(old?.isCancelled, isTrue);
+      // Let the guest directory and its selected issue both resolve.
+      await Future<void>.delayed(Duration.zero);
+      expect(guest.calls, ['directory', 'week9']);
+      expect(state().items.requireValue.single.title, 'week9');
+      pending.complete(_page('late'));
+      await previous;
+      expect(state().weeklyIssue, 9);
+      expect(state().items.requireValue.single.title, 'week9');
+      await controller.selectPopularWeek(10);
+      expect(guest.calls.last, 'week10');
+    },
+  );
+
+  test(
+    'hidden popular results are cleared without replacing home recommendations',
+    () async {
+      await controller.selectPopular();
+      await controller.selectRecommended();
+      final homeItems = state().items;
+      await setGuest(true);
+      expect(state().items, same(homeItems));
+      expect(guest.calls, isEmpty);
+      await controller.selectPopular();
+      expect(guest.calls, ['all1']);
+      preferences.failWrites = true;
+      await expectLater(setGuest(false), throwsStateError);
+      await controller.refresh();
+      expect(guest.calls, ['all1', 'all1']);
+      expect(repository.calls, ['all1']);
+    },
+  );
 
   test(
     'four popular sections retain separate results without reloading on return',
@@ -281,7 +404,11 @@ class _Repository
   @override
   Future<List<VideoCategory>> loadRankingCategories({
     required RequestCancellation cancellation,
-  }) async => const [VideoCategory(id: '1008', name: '游戏')];
+  }) async {
+    calls.add('regions');
+    return const [VideoCategory(id: '1008', name: '游戏')];
+  }
+
   @override
   Future<PageResult<VideoSummary>> loadRanking({
     required String categoryId,

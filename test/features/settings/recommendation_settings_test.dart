@@ -21,8 +21,8 @@ void main() {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final repository = SqliteSettingsRepository(database);
-    (bool, bool, bool) flags(RecommendationSettings s) =>
-        (s.homeAsGuest, s.featuredAsGuest, s.liveAsGuest);
+    (bool, bool, bool, bool) flags(RecommendationSettings s) =>
+        (s.homeAsGuest, s.popularAsGuest, s.featuredAsGuest, s.liveAsGuest);
     for (final value in <Object?>[null, 1, 'true', []]) {
       await database.writeSetting(
         'preferences.v1',
@@ -31,6 +31,7 @@ void main() {
           'recommendations': {
             if (value != null) ...{
               'homeAsGuest': value,
+              'popularAsGuest': value,
               'featuredAsGuest': value,
               'liveAsGuest': value,
             },
@@ -41,12 +42,31 @@ void main() {
         false,
         false,
         false,
+        false,
       ));
     }
-    for (final (home, featured, live) in [
-      (true, false, false),
-      (false, true, false),
-      (false, false, true),
+    await database.writeSetting(
+      'preferences.v1',
+      jsonEncode({
+        'schemaVersion': 80,
+        'recommendations': {
+          'homeAsGuest': true,
+          'featuredAsGuest': true,
+          'liveAsGuest': true,
+        },
+      }),
+    );
+    expect(flags((await repository.load()).recommendations), (
+      true,
+      false,
+      true,
+      true,
+    ));
+    for (final (home, popular, featured, live) in [
+      (true, false, false, false),
+      (false, true, false, false),
+      (false, false, true, false),
+      (false, false, false, true),
     ]) {
       final settings = await repository.load();
       await repository.save(
@@ -54,6 +74,7 @@ void main() {
           recommendations: settings.recommendations
               .copyWith(
                 homeAsGuest: home,
+                popularAsGuest: popular,
                 featuredAsGuest: featured,
                 liveAsGuest: live,
               )
@@ -62,6 +83,7 @@ void main() {
       );
       expect(flags((await repository.load()).recommendations), (
         home,
+        popular,
         featured,
         live,
       ));
@@ -203,6 +225,7 @@ void main() {
       final selected = RecommendationSettings(
         appColumn: 3,
         homeAsGuest: true,
+        popularAsGuest: true,
         featuredAsGuest: true,
         liveAsGuest: true,
         openStoryCardsInFeed: true,
@@ -242,7 +265,7 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        80,
+        81,
       );
     },
   );
@@ -320,6 +343,7 @@ void main() {
         expect(find.text('使用游客身份获取推荐'), findsOneWidget);
         for (final (title, key) in [
           ('首页推荐', 'homeAsGuest'),
+          ('热门', 'popularAsGuest'),
           ('精选与上下滑', 'featuredAsGuest'),
           ('直播推荐', 'liveAsGuest'),
         ]) {
@@ -355,6 +379,7 @@ void main() {
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
           expect(repository.value.recommendations.homeAsGuest, isFalse);
+          expect(repository.value.recommendations.popularAsGuest, isFalse);
           expect(repository.value.recommendations.featuredAsGuest, isFalse);
           expect(repository.value.recommendations.liveAsGuest, isFalse);
           expect(repository.value.recommendations.appColumn, 4);

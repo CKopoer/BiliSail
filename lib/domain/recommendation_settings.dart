@@ -12,6 +12,7 @@ final class RecommendationSettings {
     int appColumn = defaultAppRecommendationColumn,
     this.featuredSource = FeaturedSource.automatic,
     this.homeAsGuest = false,
+    this.popularAsGuest = false,
     this.featuredAsGuest = false,
     this.liveAsGuest = false,
     this.openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
@@ -49,6 +50,7 @@ final class RecommendationSettings {
     this.featuredSource = FeaturedSource.automatic,
   }) : appColumn = defaultAppRecommendationColumn,
        homeAsGuest = false,
+       popularAsGuest = false,
        featuredAsGuest = false,
        liveAsGuest = false,
        openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
@@ -74,7 +76,7 @@ final class RecommendationSettings {
   static const maximumDurationSeconds = 604800;
   static const maximumPlayCount = 2147483647;
 
-  final bool homeAsGuest, featuredAsGuest, liveAsGuest;
+  final bool homeAsGuest, popularAsGuest, featuredAsGuest, liveAsGuest;
   final bool openStoryCardsInFeed, reportInteractions;
   final bool keepPrevious, showPreviousMarker, exemptFollowed, filterRelated;
   final RecommendationSource source;
@@ -135,6 +137,7 @@ final class RecommendationSettings {
               .firstOrNull ??
           FeaturedSource.automatic,
       homeAsGuest: flag('homeAsGuest', false),
+      popularAsGuest: flag('popularAsGuest', false),
       featuredAsGuest: flag('featuredAsGuest', false),
       liveAsGuest: flag('liveAsGuest', false),
       openStoryCardsInFeed: flag(
@@ -162,6 +165,7 @@ final class RecommendationSettings {
     'appColumn': appColumn,
     'featuredSource': featuredSource.name,
     'homeAsGuest': homeAsGuest,
+    'popularAsGuest': popularAsGuest,
     'featuredAsGuest': featuredAsGuest,
     'liveAsGuest': liveAsGuest,
     'openStoryCardsInFeed': openStoryCardsInFeed,
@@ -182,6 +186,7 @@ final class RecommendationSettings {
     int? appColumn,
     FeaturedSource? featuredSource,
     bool? homeAsGuest,
+    bool? popularAsGuest,
     bool? featuredAsGuest,
     bool? liveAsGuest,
     bool? openStoryCardsInFeed,
@@ -200,6 +205,7 @@ final class RecommendationSettings {
     appColumn: appColumn ?? this.appColumn,
     featuredSource: featuredSource ?? this.featuredSource,
     homeAsGuest: homeAsGuest ?? this.homeAsGuest,
+    popularAsGuest: popularAsGuest ?? this.popularAsGuest,
     featuredAsGuest: featuredAsGuest ?? this.featuredAsGuest,
     liveAsGuest: liveAsGuest ?? this.liveAsGuest,
     openStoryCardsInFeed: openStoryCardsInFeed ?? this.openStoryCardsInFeed,
