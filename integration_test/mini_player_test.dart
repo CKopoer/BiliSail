@@ -142,6 +142,7 @@ void main() {
             await window.setAlwaysOnTop(true);
             expect(session.sourceGeneration, generation);
             expect(session.snapshots.value.desiredPlaying, isFalse);
+            await _showMiniControls(tester);
             await tester.tapAt(
               tester.getCenter(findMaterialTooltip('播放')),
               view: View.of(tester.element(findMaterialTooltip('播放'))),
@@ -152,6 +153,7 @@ void main() {
                   session.snapshots.value.position >
                   const Duration(milliseconds: 2500),
             );
+            await _showMiniControls(tester);
             await tester.tapAt(
               tester.getCenter(findMaterialTooltip('还原播放页')),
               view: View.of(tester.element(findMaterialTooltip('还原播放页'))),
@@ -167,6 +169,7 @@ void main() {
               await _until(tester, () => window.miniPlayer.value);
               native.resize(320, 180);
               await tester.pump(const Duration(milliseconds: 100));
+              await _showMiniControls(tester);
               await tester.tapAt(
                 tester.getCenter(findMaterialTooltip('关闭小窗')),
                 view: View.of(tester.element(findMaterialTooltip('关闭小窗'))),
@@ -219,6 +222,17 @@ void main() {
       },
     );
   }
+}
+
+Future<void> _showMiniControls(WidgetTester tester) async {
+  final restore = findMaterialTooltip('还原播放页').hitTestable();
+  if (restore.evaluate().isNotEmpty) return;
+  final mini = find.byKey(const ValueKey('mini-player'));
+  await tester.tapAt(
+    tester.getCenter(mini),
+    view: View.of(tester.element(mini)),
+  );
+  await _until(tester, () => restore.evaluate().isNotEmpty);
 }
 
 Future<void> _until(WidgetTester tester, bool Function() condition) async {

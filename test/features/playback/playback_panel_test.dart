@@ -1260,6 +1260,216 @@ void main() {
     },
   );
 
+  for (final mode in PlayerControlsMode.values) {
+    testWidgets(
+      'desktop mini player follows ${mode.name} activity, hover and idle deadlines',
+      (tester) async {
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        final window = _MiniWindowService(desktop: true);
+        addTearDown(session.close);
+        await tester.pumpWidget(
+          _app(session, window, AppSettings(playerControlsMode: mode)),
+        );
+        await _pumpFrames(tester);
+        final playing = engine.currentSnapshot.desiredPlaying;
+        window.onMiniPlayerRequested?.call();
+        await _pumpFrames(tester);
+        final mini = find.byKey(const ValueKey('mini-player'));
+        final center = tester.getCenter(mini);
+        final restore = findMaterialTooltip('还原播放页');
+        final click = mode == PlayerControlsMode.click;
+        final idle = Duration(milliseconds: click ? 5000 : 2500);
+        const outside = Offset(-10, -10);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: outside);
+        await mouse.moveTo(center);
+        await tester.pump();
+        if (click) {
+          expect(restore, findsNothing);
+          await tester.tapAt(center);
+          await _pumpSurfaceTap(tester);
+        }
+        expect(restore.hitTestable(), findsOneWidget);
+        for (final region in [restore, find.byType(Slider)]) {
+          await mouse.moveTo(tester.getCenter(region));
+          await tester.pump(const Duration(seconds: 6));
+          expect(restore.hitTestable(), findsOneWidget);
+        }
+        await mouse.moveTo(center);
+        await tester.pump(idle - const Duration(milliseconds: 1));
+        await mouse.moveTo(center + const Offset(10, 0));
+        await tester.pump(idle - const Duration(milliseconds: 1));
+        expect(restore.hitTestable(), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(restore.hitTestable(), findsNothing);
+        await tester.pump(const Duration(milliseconds: 100));
+        final fade = find
+            .ancestor(of: restore, matching: find.byType(FadeTransition))
+            .first;
+        expect(
+          tester.widget<FadeTransition>(fade).opacity.value,
+          inExclusiveRange(0, 1),
+        );
+        await tester.pump(const Duration(milliseconds: 116));
+        expect(restore, findsNothing);
+        await mouse.moveTo(center);
+        await tester.pump();
+        if (click) {
+          expect(restore, findsNothing);
+          await tester.tapAt(center);
+          await _pumpSurfaceTap(tester);
+        }
+        await tester.pump(const Duration(milliseconds: 216));
+        expect(restore.hitTestable(), findsOneWidget);
+        await mouse.moveTo(outside);
+        await tester.pump();
+        expect(restore.hitTestable(), click ? findsOneWidget : findsNothing);
+        if (click) {
+          await tester.tapAt(center);
+          await _pumpSurfaceTap(tester);
+          expect(restore, findsNothing);
+        }
+        await mouse.removePointer();
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+        await _pumpFrames(tester);
+        expect(mini, findsNothing);
+        expect(find.byKey(const ValueKey('player-controls')), findsNothing);
+        expect(engine.currentSnapshot.desiredPlaying, playing);
+        expect(engine.opens, 1);
+        expect(engine.maxSurfaces, 1);
+      },
+    );
+  }
+
+  for (final live in [false, true]) {
+    testWidgets('desktop mini player applies dynamic surface taps live=$live', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      final window = _MiniWindowService(desktop: true);
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        _app(
+          session,
+          window,
+          AppSettings(playerControlsMode: PlayerControlsMode.dynamic),
+          target: live ? const LivePlaybackTarget('12') : null,
+        ),
+      );
+      await _pumpFrames(tester);
+      window.onMiniPlayerRequested?.call();
+      await _pumpFrames(tester);
+      final point = tester.getCenter(find.byKey(const ValueKey('mini-player')));
+      final restore = findMaterialTooltip('还原播放页');
+      final playing = engine.currentSnapshot.desiredPlaying;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(-10, -10));
+      await mouse.moveTo(point);
+      await tester.pump(const Duration(seconds: 1));
+      await mouse.down(point);
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(engine.currentSnapshot.desiredPlaying, live ? playing : !playing);
+      expect(restore.hitTestable(), live ? findsNothing : findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 216));
+      expect(restore, findsNothing);
+      await mouse.down(point);
+      await mouse.up();
+      await _pumpSurfaceTap(tester);
+      expect(engine.currentSnapshot.desiredPlaying, playing);
+      expect(restore.hitTestable(), live ? findsNothing : findsOneWidget);
+      await mouse.removePointer();
+    });
+  }
+
+  testWidgets('desktop mini player respects window visibility without focus', (
+    tester,
+  ) async {
+    _resumeApp(tester);
+    addTearDown(() => _resumeApp(tester));
+    final session = _session(_FakeEngine());
+    final window = _MiniWindowService(desktop: true);
+    addTearDown(session.close);
+    await tester.pumpWidget(
+      _app(
+        session,
+        window,
+        AppSettings(playerControlsMode: PlayerControlsMode.dynamic),
+      ),
+    );
+    await _pumpFrames(tester);
+    window.onMiniPlayerRequested?.call();
+    await _pumpFrames(tester);
+    final restore = findMaterialTooltip('还原播放页');
+    final center = tester.getCenter(find.byKey(const ValueKey('mini-player')));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(-10, -10));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(milliseconds: 2500));
+    await tester.pump(const Duration(milliseconds: 216));
+    expect(restore, findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await mouse.moveTo(center);
+    await tester.pump();
+    expect(restore, findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await mouse.moveTo(center + const Offset(10, 0));
+    await tester.pump();
+    expect(restore.hitTestable(), findsOneWidget);
+    await mouse.removePointer();
+  });
+
+  testWidgets(
+    'desktop mini player follows mode changes and protects a held seek',
+    (tester) async {
+      final session = _session(_FakeEngine());
+      final window = _MiniWindowService(desktop: true);
+      addTearDown(session.close);
+      Future<void> setMode(PlayerControlsMode mode) async {
+        await tester.pumpWidget(
+          _app(session, window, AppSettings(playerControlsMode: mode)),
+        );
+        await _pumpFrames(tester);
+      }
+
+      await setMode(PlayerControlsMode.click);
+      await _showControls(tester);
+      window.onMiniPlayerRequested?.call();
+      await _pumpFrames(tester);
+      final restore = findMaterialTooltip('还原播放页');
+      expect(restore.hitTestable(), findsOneWidget);
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byType(Slider)),
+      );
+      await drag.moveBy(const Offset(40, 0));
+      await tester.pump(const Duration(seconds: 6));
+      expect(restore.hitTestable(), findsOneWidget);
+      await drag.up();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 216));
+      expect(restore, findsNothing);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(-10, -10));
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('mini-player'))),
+      );
+      await tester.pump();
+      expect(restore, findsNothing);
+      await setMode(PlayerControlsMode.dynamic);
+      expect(restore.hitTestable(), findsOneWidget);
+      await setMode(PlayerControlsMode.click);
+      await tester.pump(const Duration(seconds: 3));
+      expect(restore.hitTestable(), findsOneWidget);
+      await mouse.removePointer();
+      await tester.tap(restore);
+      await _pumpFrames(tester);
+      expect(find.byKey(const ValueKey('player-controls')), findsOneWidget);
+    },
+  );
+
   for (final desktop in [true, false]) {
     testWidgets(
       'mini player preserves session, pause intent and one surface desktop=$desktop',
@@ -1281,6 +1491,10 @@ void main() {
         expect(engine.activeSurfaces, 1);
         expect(session.snapshots.value.desiredPlaying, isFalse);
         expect(session.snapshots.value.position, const Duration(seconds: 7));
+        if (desktop) {
+          await tester.tap(find.byKey(const ValueKey('mini-player')));
+          await _pumpSurfaceTap(tester);
+        }
         final seeks = engine.seeks;
         await tester.drag(find.byType(Slider), const Offset(40, 0));
         await _pumpFrames(tester);

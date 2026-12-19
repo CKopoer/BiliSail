@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:bili_player/bili_player.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/window_service.dart';
 import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/presentation/television_scope.dart';
+import '../../settings/domain/app_settings.dart';
 import '../application/playback_session.dart';
+import 'player_controls_interaction.dart';
 import 'playback_snapshot_builder.dart';
 
 /// The surrounding overlay is non-modal, so leaving the controls can return
@@ -191,12 +194,16 @@ class MiniPlayer extends StatefulWidget {
     super.key,
     required this.session,
     required this.window,
+    required this.settings,
+    required this.controlsVisible,
     required this.onRestore,
     required this.onClose,
     this.systemPip = false,
   });
   final PlaybackSession session;
   final WindowService window;
+  final ValueListenable<AppSettings> settings;
+  final ValueNotifier<bool> controlsVisible;
   final VoidCallback onRestore;
   final VoidCallback onClose;
   final bool systemPip;
@@ -204,29 +211,53 @@ class MiniPlayer extends StatefulWidget {
   State<MiniPlayer> createState() => _MiniPlayerState();
 }
 
-class _MiniPlayerState extends State<MiniPlayer> {
-  bool _visible = true;
+class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
+  PlayerControlsInteraction? _desktop;
   double? _seekPosition;
   int? _seekGeneration;
-  Timer? _hide;
-  void _show() {
+  bool _floatingVisible = true;
+  Timer? _floatingHide;
+
+  void _showFloatingControls() {
     if (!mounted) return;
-    setState(() => _visible = true);
-    _hide?.cancel();
-    _hide = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _visible = false);
+    setState(() => _floatingVisible = true);
+    _floatingHide?.cancel();
+    _floatingHide = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _floatingVisible = false);
     });
   }
 
   @override
   void initState() {
     super.initState();
-    _show();
+    if (widget.window.hasDesktopWindow) {
+      _desktop = PlayerControlsInteraction(
+        visible: widget.controlsVisible,
+        settings: widget.settings,
+        session: widget.session,
+      )..scheduleHide();
+      WidgetsBinding.instance.addObserver(this);
+    } else if (!widget.systemPip) {
+      _showFloatingControls();
+    }
+  }
+
+  @override
+  void didUpdateWidget(MiniPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _desktop?.syncSource();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _desktop?.resetPointers();
   }
 
   @override
   void dispose() {
-    _hide?.cancel();
+    if (_desktop != null) WidgetsBinding.instance.removeObserver(this);
+    _desktop?.dispose();
+    _floatingHide?.cancel();
     super.dispose();
   }
 
@@ -248,299 +279,283 @@ class _MiniPlayerState extends State<MiniPlayer> {
     icon: Icon(icon, size: 20),
   );
 
-  @override
-  Widget build(BuildContext context) => Material(
-    key: const ValueKey('mini-player'),
-    color: Colors.black,
-    child: MouseRegion(
-      onEnter: (_) => _show(),
-      onHover: (_) => _show(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _show,
-        onPanStart: widget.window.hasDesktopWindow
-            ? (_) => widget.window.startDraggingPlaybackWindow()
-            : null,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            RepaintBoundary(
-              child: VideoSurface(
-                engine: widget.session.engine,
-                autoSwitchSystemHdr: widget.session.autoSwitchSystemHdr(
-                  fullScreen: false,
+  Widget _controlRegion(Widget child) {
+    final desktop = _desktop;
+    if (desktop == null) return child;
+    return PlayerControlRegion(interaction: desktop, child: child);
+  }
+
+  Widget _controlsLayer() {
+    final controls = Stack(
+      children: [
+        const Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.black54, Colors.transparent, Colors.black54],
+                  stops: [0, .45, 1],
                 ),
-                keepScreenOn: !widget.session.audioOnly,
               ),
             ),
-            PlaybackSnapshotBuilder(
-              snapshots: widget.session.snapshots,
-              select: (s) => (s.phase, s.isBuffering, s.isSeeking),
-              builder: (context, snapshot) =>
-                  snapshot.isBuffering ||
-                      snapshot.isSeeking ||
-                      snapshot.phase == PlaybackPhase.buffering
-                  ? const Center(
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+          ),
+        ),
+        Positioned(
+          top: 4,
+          left: 4,
+          right: 4,
+          child: _controlRegion(_titleBar()),
+        ),
+        Positioned(
+          left: 4,
+          right: widget.window.hasMiniPlayerResizeHandle ? 28 : 4,
+          bottom: 0,
+          child: _controlRegion(_transportBar()),
+        ),
+        if (widget.window.hasMiniPlayerResizeHandle)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: _controlRegion(_resizeHandle()),
+          ),
+      ],
+    );
+    if (_desktop == null) {
+      return IgnorePointer(
+        ignoring: !_floatingVisible,
+        child: AnimatedOpacity(
+          opacity: _floatingVisible ? 1 : 0,
+          duration: const Duration(milliseconds: 160),
+          child: controls,
+        ),
+      );
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.controlsVisible,
+      builder: (context, visible, _) => FadingPlayerControls(
+        visible: visible || widget.session.error != null,
+        child: controls,
+      ),
+    );
+  }
+
+  Widget _titleBar() => Row(
+    children: [
+      if (widget.window.hasDesktopWindow)
+        ValueListenableBuilder<bool>(
+          valueListenable: widget.window.alwaysOnTop,
+          builder: (context, pinned, _) => _button(
+            pinned ? '取消置顶' : '置顶',
+            pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            () => unawaited(widget.window.setAlwaysOnTop(!pinned)),
+            selected: pinned,
+          ),
+        ),
+      Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onDoubleTap: widget.onRestore,
+          onPanStart: widget.window.hasDesktopWindow
+              ? (_) => widget.window.startDraggingPlaybackWindow()
+              : null,
+          child: SizedBox(
+            height: 40,
+            child: Center(
+              child: Text(
+                widget.session.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70, fontSize: 11),
+              ),
             ),
-            if (!widget.systemPip)
-              Positioned.fill(
-                child: IgnorePointer(
-                  ignoring: !_visible,
-                  child: AnimatedOpacity(
-                    opacity: _visible ? 1 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: Stack(
-                      children: [
-                        const Positioned.fill(
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black54,
-                                    Colors.transparent,
-                                    Colors.black54,
-                                  ],
-                                  stops: [0, .45, 1],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 4,
-                          left: 4,
-                          right: 4,
-                          child: Row(
-                            children: [
-                              if (widget.window.hasDesktopWindow)
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: widget.window.alwaysOnTop,
-                                  builder: (context, pinned, _) => _button(
-                                    pinned ? '取消置顶' : '置顶',
-                                    pinned
-                                        ? Icons.push_pin_rounded
-                                        : Icons.push_pin_outlined,
-                                    () => unawaited(
-                                      widget.window.setAlwaysOnTop(!pinned),
-                                    ),
-                                    selected: pinned,
-                                  ),
-                                ),
-                              Expanded(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onDoubleTap: widget.onRestore,
-                                  onPanStart: widget.window.hasDesktopWindow
-                                      ? (_) => widget.window
-                                            .startDraggingPlaybackWindow()
-                                      : null,
-                                  child: SizedBox(
-                                    height: 40,
-                                    child: Center(
-                                      child: Text(
-                                        widget.session.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              _button(
-                                '还原播放页',
-                                Icons.open_in_full_rounded,
-                                widget.onRestore,
-                              ),
-                              const SizedBox(width: 4),
-                              _button(
-                                '关闭小窗',
-                                Icons.close_rounded,
-                                widget.onClose,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Positioned(
-                          left: 4,
-                          right: widget.window.hasMiniPlayerResizeHandle
-                              ? 28
-                              : 4,
-                          bottom: 0,
-                          child: PlaybackSnapshotBuilder(
-                            snapshots: widget.session.snapshots,
-                            select: (s) => (
-                              s.phase,
-                              s.desiredPlaying,
-                              s.position.inSeconds,
-                              s.duration.inSeconds,
-                            ),
-                            builder: (context, snapshot) => Row(
-                              children: [
-                                _button(
-                                  snapshot.desiredPlaying ? '暂停' : '播放',
-                                  snapshot.desiredPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  () => unawaited(
-                                    snapshot.desiredPlaying
-                                        ? widget.session.pause()
-                                        : widget.session.play(),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: widget.session.isLive
-                                      ? const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                          ),
-                                          child: Text(
-                                            '直播中',
-                                            style: TextStyle(
-                                              color: Colors.white70,
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        )
-                                      : SliderTheme(
-                                          data: SliderTheme.of(context).copyWith(
-                                            trackHeight: 2,
-                                            thumbShape:
-                                                const RoundSliderThumbShape(
-                                                  enabledThumbRadius: 5,
-                                                ),
-                                            overlayShape:
-                                                const RoundSliderOverlayShape(
-                                                  overlayRadius: 12,
-                                                ),
-                                          ),
-                                          child: Slider(
-                                            semanticFormatterCallback: (v) =>
-                                                '${(v / 1000).round()} 秒',
-                                            min: 0,
-                                            max: snapshot
-                                                .duration
-                                                .inMilliseconds
-                                                .toDouble()
-                                                .clamp(1, double.infinity),
-                                            value:
-                                                (_seekGeneration ==
-                                                            widget
-                                                                .session
-                                                                .sourceGeneration
-                                                        ? _seekPosition ??
-                                                              snapshot
-                                                                  .position
-                                                                  .inMilliseconds
-                                                                  .toDouble()
-                                                        : snapshot
-                                                              .position
-                                                              .inMilliseconds
-                                                              .toDouble())
-                                                    .clamp(
-                                                      0,
-                                                      snapshot
-                                                          .duration
-                                                          .inMilliseconds
-                                                          .toDouble()
-                                                          .clamp(
-                                                            1,
-                                                            double.infinity,
-                                                          ),
-                                                    ),
-                                            onChanged:
-                                                snapshot.duration >
-                                                    Duration.zero
-                                                ? (v) {
-                                                    _show();
-                                                    setState(
-                                                      () => _seekPosition = v,
-                                                    );
-                                                  }
-                                                : null,
-                                            onChangeStart: (_) =>
-                                                _seekGeneration = widget
-                                                    .session
-                                                    .sourceGeneration,
-                                            onChangeEnd: (value) {
-                                              final current =
-                                                  _seekGeneration ==
-                                                  widget
-                                                      .session
-                                                      .sourceGeneration;
-                                              setState(() {
-                                                _seekPosition = null;
-                                                _seekGeneration = null;
-                                              });
-                                              if (current) {
-                                                unawaited(
-                                                  widget.session.seek(
-                                                    Duration(
-                                                      milliseconds: value
-                                                          .round(),
-                                                    ),
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                          ),
-                                        ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (widget.window.hasMiniPlayerResizeHandle)
-                          Positioned(
-                            right: 0,
-                            bottom: 0,
-                            child: Semantics(
-                              label: '调整小窗大小',
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.resizeDownRight,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onPanStart: (_) =>
-                                      widget.window.startResizingMiniPlayer(),
-                                  child: const SizedBox(
-                                    width: 28,
-                                    height: 28,
-                                    child: Icon(
-                                      Icons.south_east_rounded,
-                                      size: 16,
-                                      color: Colors.white70,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+          ),
+        ),
+      ),
+      _button('还原播放页', Icons.open_in_full_rounded, widget.onRestore),
+      const SizedBox(width: 4),
+      _button('关闭小窗', Icons.close_rounded, widget.onClose),
+    ],
+  );
+
+  Widget _transportBar() => PlaybackSnapshotBuilder(
+    snapshots: widget.session.snapshots,
+    select: (s) =>
+        (s.phase, s.desiredPlaying, s.position.inSeconds, s.duration.inSeconds),
+    builder: (context, snapshot) => Row(
+      children: [
+        _button(
+          snapshot.desiredPlaying ? '暂停' : '播放',
+          snapshot.desiredPlaying
+              ? Icons.pause_rounded
+              : Icons.play_arrow_rounded,
+          () => unawaited(
+            snapshot.desiredPlaying
+                ? widget.session.pause()
+                : widget.session.play(),
+          ),
+        ),
+        Expanded(
+          child: widget.session.isLive
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    '直播中',
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                )
+              : SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 5,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 12,
                     ),
                   ),
+                  child: Slider(
+                    semanticFormatterCallback: (v) => '${(v / 1000).round()} 秒',
+                    min: 0,
+                    max: snapshot.duration.inMilliseconds.toDouble().clamp(
+                      1,
+                      double.infinity,
+                    ),
+                    value:
+                        (_seekGeneration == widget.session.sourceGeneration
+                                ? _seekPosition ??
+                                      snapshot.position.inMilliseconds
+                                          .toDouble()
+                                : snapshot.position.inMilliseconds.toDouble())
+                            .clamp(
+                              0,
+                              snapshot.duration.inMilliseconds.toDouble().clamp(
+                                1,
+                                double.infinity,
+                              ),
+                            ),
+                    onChanged: snapshot.duration > Duration.zero
+                        ? (v) {
+                            if (_desktop == null) _showFloatingControls();
+                            setState(() => _seekPosition = v);
+                          }
+                        : null,
+                    onChangeStart: (_) =>
+                        _seekGeneration = widget.session.sourceGeneration,
+                    onChangeEnd: (value) {
+                      final current =
+                          _seekGeneration == widget.session.sourceGeneration;
+                      setState(() {
+                        _seekPosition = null;
+                        _seekGeneration = null;
+                      });
+                      if (current) {
+                        unawaited(
+                          widget.session.seek(
+                            Duration(milliseconds: value.round()),
+                          ),
+                        );
+                      }
+                    },
+                  ),
                 ),
-              ),
-          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _resizeHandle() => Semantics(
+    label: '调整小窗大小',
+    child: MouseRegion(
+      cursor: SystemMouseCursors.resizeDownRight,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => widget.window.startResizingMiniPlayer(),
+        child: const SizedBox(
+          width: 28,
+          height: 28,
+          child: Icon(
+            Icons.south_east_rounded,
+            size: 16,
+            color: Colors.white70,
+          ),
         ),
       ),
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = _desktop;
+    final content = Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: VideoSurface(
+            engine: widget.session.engine,
+            autoSwitchSystemHdr: widget.session.autoSwitchSystemHdr(
+              fullScreen: false,
+            ),
+            keepScreenOn: !widget.session.audioOnly,
+          ),
+        ),
+        PlaybackSnapshotBuilder(
+          snapshots: widget.session.snapshots,
+          select: (s) => (s.phase, s.isBuffering, s.isSeeking),
+          builder: (context, snapshot) =>
+              snapshot.isBuffering ||
+                  snapshot.isSeeking ||
+                  snapshot.phase == PlaybackPhase.buffering
+              ? const Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white70,
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        // Keep gestures on the title, buttons and slider out of the video tap.
+        if (desktop != null)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: desktop.onSurfaceTap,
+            onPanStart: (_) => widget.window.startDraggingPlaybackWindow(),
+          ),
+        if (!widget.systemPip) Positioned.fill(child: _controlsLayer()),
+      ],
+    );
+    return Material(
+      key: const ValueKey('mini-player'),
+      color: Colors.black,
+      child: desktop != null
+          ? MouseRegion(
+              onEnter: desktop.onMouseEnter,
+              onHover: (_) => desktop.onMouseActivity(),
+              onExit: desktop.onMouseExit,
+              child: Listener(
+                onPointerDown: desktop.onPointerDown,
+                onPointerMove: desktop.onPointerMove,
+                onPointerUp: desktop.onPointerEnd,
+                onPointerCancel: desktop.onPointerEnd,
+                child: content,
+              ),
+            )
+          : MouseRegion(
+              onEnter: (_) => _showFloatingControls(),
+              onHover: (_) => _showFloatingControls(),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _showFloatingControls,
+                child: content,
+              ),
+            ),
+    );
+  }
 }
 
 /// Safe-area bounded mobile fallback. Pointer events outside the card continue

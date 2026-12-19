@@ -20,7 +20,6 @@ import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/platform/picture_in_picture_service.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/workspace_activity.dart';
-import '../../../core/presentation/motion_preferences.dart';
 import '../../../core/presentation/history_back_region.dart';
 import '../../../core/presentation/android_system_ui.dart';
 import '../../../core/presentation/mobile_playback_status_bar.dart';
@@ -56,6 +55,7 @@ import 'mobile_player_controls.dart';
 import '../application/player_screenshot.dart';
 import 'player_bounds_builder.dart';
 import 'player_control_labels.dart';
+import 'player_controls_interaction.dart';
 import 'player_loading_indicator.dart';
 import 'casting_dialog.dart';
 import 'casting_player_view.dart';
@@ -121,8 +121,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   final _navigation = ValueNotifier<PlaybackNavigation?>(null);
   final _danmakuDraft = TextEditingController();
   int? _handledCompletionGeneration;
-  // Inline and fullscreen views are recreated, but share the page's intent.
   final _locked = ValueNotifier(false);
+  // Inline, fullscreen and desktop mini views share the page's visibility intent.
   late final _controlsVisible = ValueNotifier(
     widget.settings.playerControlsMode != PlayerControlsMode.click,
   );
@@ -1354,6 +1354,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             builder: (context, _) => MiniPlayer(
               session: _session,
               window: widget.window,
+              controlsVisible: _controlsVisible,
+              settings: _settings,
               systemPip: _systemPip,
               onRestore: () => unawaited(_exitMiniPlayer()),
               onClose: () {
@@ -1639,21 +1641,21 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   void _onLockChanged() {
     _unlockFocused = false;
     _syncHighEnergyVisibility();
-    _scheduleControlsHide();
+    _interaction.scheduleHide();
   }
 
   void _onLockedTap() {
     if (!widget.active || !widget.locked.value) return;
     widget.controlsVisible.value =
-        _dynamicControls || !widget.controlsVisible.value;
-    _scheduleControlsHide();
+        _interaction.dynamicMode || !widget.controlsVisible.value;
+    _interaction.scheduleHide();
   }
 
   void _onUnlockFocusChanged(bool focused) {
     if (!widget.locked.value) return;
     _unlockFocused = focused;
     if (focused) widget.controlsVisible.value = true;
-    _scheduleControlsHide();
+    _interaction.scheduleHide();
   }
 
   VideoFrameExporter? get _exporter => switch (widget.session.engine) {
@@ -1803,49 +1805,42 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   final GlobalKey _playerBoundsKey = GlobalKey();
   bool _composeExpanded = false;
   final GlobalKey _composerKey = GlobalKey();
-  Timer? _controlsHideTimer;
+  late final _interaction = PlayerControlsInteraction(
+    visible: widget.controlsVisible,
+    settings: widget.settings,
+    session: widget.session,
+    active: widget.active,
+    locked: widget.locked,
+    // Popup menus must stay mounted until their route returns a selection.
+    keepOpen: () => _openControlsMenus > 0 || _controlEditorFocused,
+    preventAutoHide: () => _television || _unlockFocused,
+    onActivity: _scheduleCursorHide,
+  );
   Timer? _cursorHideTimer;
   final _cursorHidden = ValueNotifier(false);
-  final Set<int> _pressedPointers = {};
-  final Set<Object> _hoveredControlRegions = {};
-  bool _mouseInside = false;
   ValueListenable<PointerEvent?>? _featuredMouseEvents;
   PointerDeviceKind? _doubleTapKind;
   bool _multiplePictureTouches = false;
-  late AppLifecycleState? _appLifecycleState;
   bool _controlEditorFocused = false;
   int _openControlsMenus = 0;
   ModalRoute<void>? _composerDialogRoute;
   bool _composerDialogOpen = false;
   ModalRoute<void>? _toolsDialogRoute;
   bool _toolsDialogOpen = false;
-  late int _sourceGeneration;
-  late bool _hasError;
-  late PlayerControlsMode _controlsMode;
 
-  bool get _dynamicControls => _controlsMode == PlayerControlsMode.dynamic;
-  bool get _appActive =>
-      _appLifecycleState == null ||
-      _appLifecycleState == AppLifecycleState.resumed;
-  // An inactive desktop window is still visible and receives mouse hover.
-  bool get _appVisible =>
-      _appActive || _appLifecycleState == AppLifecycleState.inactive;
-  bool get _canAutoHideControls => _dynamicControls ? _appVisible : _appActive;
+  bool get _appActive => _interaction.appActive;
+  bool get _appVisible => _interaction.appVisible;
 
   @override
   void initState() {
     super.initState();
-    _appLifecycleState = WidgetsBinding.instance.lifecycleState;
-    _controlsMode = widget.settings.value.playerControlsMode;
-    _sourceGeneration = widget.session.sourceGeneration;
-    _hasError = widget.session.error != null;
     widget.settings.addListener(_onSettingsChanged);
     widget.session.addListener(_onSessionChanged);
     widget.controlsVisible.addListener(_syncHighEnergyVisibility);
     widget.locked.addListener(_onLockChanged);
     FocusManager.instance.addListener(_onControlsFocusChanged);
     WidgetsBinding.instance.addObserver(this);
-    _scheduleControlsHide();
+    _interaction.scheduleHide();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncHighEnergyVisibility();
     });
@@ -1854,8 +1849,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _television = TelevisionScope.active(context);
-    if (_television) _controlsHideTimer?.cancel();
+    final television = TelevisionScope.active(context);
+    if (_television != television) {
+      _television = television;
+      _interaction.scheduleHide();
+    }
     final events = widget.fullScreen
         ? null
         : FeaturedPlayerMouseRegion.eventsOf(context);
@@ -1869,11 +1867,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     if (!widget.active) return;
     switch (_featuredMouseEvents?.value) {
       case final PointerEnterEvent event:
-        _onMouseEnter(event);
+        _interaction.onMouseEnter(event);
       case final PointerExitEvent event:
-        _onMouseExit(event);
+        _interaction.onMouseExit(event);
       case PointerHoverEvent():
-        _onMouseActivity();
+        _interaction.onMouseActivity();
     }
   }
 
@@ -1890,14 +1888,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
 
   void _onSessionChanged() {
     _syncHighEnergyVisibility();
-    final generation = widget.session.sourceGeneration;
-    final hasError = widget.session.error != null;
-    if (_sourceGeneration == generation && _hasError == hasError) return;
-    _sourceGeneration = generation;
-    _hasError = hasError;
+    if (!_interaction.syncSource()) return;
     _dismissComposerDialog();
     _dismissToolsDialog();
-    if (!_dynamicControls) _scheduleControlsHide();
   }
 
   void _onControlsFocusChanged() {
@@ -1908,7 +1901,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     if (_controlEditorFocused == editing) return;
     _controlEditorFocused = editing;
     if (widget.mobile && mounted) setState(() {});
-    _scheduleControlsHide();
+    _interaction.scheduleHide();
   }
 
   void _onControlsMenuChanged(bool open) {
@@ -1919,7 +1912,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
       _openControlsMenus--;
     }
     if (open) widget.controlsVisible.value = true;
-    _scheduleControlsHide();
+    _interaction.scheduleHide();
   }
 
   void _onSettingsChanged() {
@@ -1927,20 +1920,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         widget.picture.value.scale < 1) {
       widget.picture.reset();
     }
-    _syncControlsMode();
     if (mounted) setState(() {});
-  }
-
-  void _syncControlsMode() {
-    final mode = widget.settings.value.playerControlsMode;
-    if (_controlsMode == mode) return;
-    _controlsMode = mode;
-    _pressedPointers.clear();
-    if (_dynamicControls && _mouseInside) {
-      _showDynamicControls();
-    } else {
-      _scheduleControlsHide();
-    }
   }
 
   @override
@@ -1953,23 +1933,18 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
       }
       _swipeSeekPreview.value = null;
       _syncHighEnergyVisibility();
-      _mouseInside = false;
-      _pressedPointers.clear();
-      _hoveredControlRegions.clear();
-      _scheduleControlsHide();
+      _interaction.setActive(widget.active);
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appLifecycleState = state;
     if (state == AppLifecycleState.resumed && widget.locked.value) {
       widget.controlsVisible.value = true;
     }
     if (mounted) setState(() {});
     _syncHighEnergyVisibility();
-    _pressedPointers.clear();
-    _scheduleControlsHide();
+    _interaction.resetPointers();
   }
 
   @override
@@ -1977,10 +1952,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     _dismissComposerDialog();
     _dismissToolsDialog();
     _featuredMouseEvents?.removeListener(_onFeaturedMouseEvent);
-    _controlsHideTimer?.cancel();
+    _interaction.dispose();
     _cursorHideTimer?.cancel();
     _cursorHidden.dispose();
-    _pressedPointers.clear();
     WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_onSettingsChanged);
     widget.session.removeListener(_onSessionChanged);
@@ -1995,35 +1969,6 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     super.dispose();
   }
 
-  void _scheduleControlsHide() {
-    _scheduleCursorHide();
-    _controlsHideTimer?.cancel();
-    _controlsHideTimer = null;
-    if (!mounted ||
-        _television ||
-        !widget.active ||
-        !_canAutoHideControls ||
-        !widget.controlsVisible.value ||
-        _unlockFocused ||
-        _pressedPointers.isNotEmpty ||
-        _hoveredControlRegions.isNotEmpty ||
-        // PopupMenuButton must stay mounted until its route returns a selection.
-        _openControlsMenus > 0 ||
-        _controlEditorFocused ||
-        (!_dynamicControls && _hasError)) {
-      return;
-    }
-    _controlsHideTimer = Timer(
-      Duration(milliseconds: _dynamicControls ? 2500 : 5000),
-      () {
-        _controlsHideTimer = null;
-        if (mounted && widget.active && _canAutoHideControls) {
-          widget.controlsVisible.value = false;
-        }
-      },
-    );
-  }
-
   void _scheduleCursorHide() {
     if (!mounted) return;
     _cursorHideTimer?.cancel();
@@ -2033,10 +1978,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         !widget.fullScreen ||
         !widget.active ||
         !_appActive ||
-        _pressedPointers.isNotEmpty ||
-        _hoveredControlRegions.isNotEmpty ||
-        _openControlsMenus > 0 ||
-        _controlEditorFocused) {
+        _interaction.interacting) {
       return;
     }
     // Click mode can keep controls hidden while the pointer is moving. Track
@@ -2047,76 +1989,18 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     });
   }
 
-  void _showDynamicControls() {
-    if (widget.locked.value ||
-        !_dynamicControls ||
-        !widget.active ||
-        !_appVisible) {
-      return;
-    }
-    widget.controlsVisible.value = true;
-    _scheduleControlsHide();
-  }
-
-  void _onMouseActivity() {
-    if (_dynamicControls) {
-      _showDynamicControls();
-    } else {
-      _scheduleControlsHide();
-    }
-  }
-
-  void _onMouseEnter(PointerEnterEvent event) {
-    _mouseInside = true;
-    _onMouseActivity();
-  }
-
-  void _onMouseExit(PointerExitEvent event) {
-    _mouseInside = false;
-    // IME candidate UI can take the pointer outside the player while the
-    // composer is still editing. Hiding controls would revoke its focus.
-    if (!_dynamicControls ||
-        !widget.active ||
-        _openControlsMenus > 0 ||
-        _controlEditorFocused) {
-      return;
-    }
-    _controlsHideTimer?.cancel();
-    _controlsHideTimer = null;
-    widget.controlsVisible.value = false;
-  }
-
   void _onPointerDown(PointerDownEvent event) {
     if (widget.locked.value) return;
     _scheduleCursorHide();
-    final touchHold =
-        !widget.session.isLive && event.kind == PointerDeviceKind.touch;
-    if (!touchHold) return;
-    _onControlPointerDown(event);
-  }
-
-  void _onControlPointerDown(PointerDownEvent event) {
-    _pressedPointers.add(event.pointer);
-    _scheduleControlsHide();
-  }
-
-  void _onPointerEnd(PointerEvent event) {
-    if (_pressedPointers.remove(event.pointer)) _scheduleControlsHide();
+    _interaction.onPointerDown(event);
   }
 
   void _onSurfaceTap() {
-    if (widget.locked.value) return;
-    if (!widget.active || _multiplePictureTouches) return;
-    _focusNode.requestFocus();
-    if (_dynamicControls) {
-      if (!widget.session.isLive) {
-        _showDynamicControls();
-        unawaited(widget.session.togglePlaying());
-      }
-    } else {
-      widget.controlsVisible.value = !widget.controlsVisible.value;
-      _scheduleControlsHide();
+    if (widget.locked.value || !widget.active || _multiplePictureTouches) {
+      return;
     }
+    _focusNode.requestFocus();
+    _interaction.onSurfaceTap();
   }
 
   void _onSurfaceDoubleTap() {
@@ -2366,35 +2250,22 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     }
   }
 
-  void _onControlHoverChanged(Object region, bool hovered) {
-    if (hovered) {
-      _hoveredControlRegions.add(region);
-    } else {
-      _hoveredControlRegions.remove(region);
-    }
-    _scheduleControlsHide();
-  }
-
   Widget _controlsVisibility({
     required bool visible,
     required Widget child,
     bool retainDynamicPress = false,
     bool passThrough = false,
     ValueNotifier<double>? featuredOpacity,
-  }) => _FadingPlayerControls(
+  }) => FadingPlayerControls(
     visible: visible,
     featuredOpacity: featuredOpacity,
-    child: _ControlHoverRegion(
+    child: PlayerControlRegion(
+      interaction: _interaction,
+      trackPress: !_interaction.dynamicMode || retainDynamicPress,
       hitTestBehavior: passThrough
           ? HitTestBehavior.deferToChild
           : HitTestBehavior.opaque,
-      onHoverChanged: _onControlHoverChanged,
-      child: Listener(
-        onPointerDown: !_dynamicControls || retainDynamicPress
-            ? _onControlPointerDown
-            : null,
-        child: child,
-      ),
+      child: child,
     ),
   );
 
@@ -2433,23 +2304,23 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                       _cursorHidden.value
                   ? SystemMouseCursors.none
                   : MouseCursor.defer,
-              onEnter: _featuredMouseEvents == null ? _onMouseEnter : null,
-              onHover: _featuredMouseEvents == null
-                  ? (_) => _onMouseActivity()
+              onEnter: _featuredMouseEvents == null
+                  ? _interaction.onMouseEnter
                   : null,
-              onExit: _featuredMouseEvents == null ? _onMouseExit : null,
+              onHover: _featuredMouseEvents == null
+                  ? (_) => _interaction.onMouseActivity()
+                  : null,
+              onExit: _featuredMouseEvents == null
+                  ? _interaction.onMouseExit
+                  : null,
               child: child,
             ),
             child: Listener(
               onPointerSignal: _onSurfacePointerSignal,
               onPointerDown: _onPointerDown,
-              onPointerMove: (event) {
-                if (event.kind == PointerDeviceKind.mouse && _mouseInside) {
-                  _onMouseActivity();
-                }
-              },
-              onPointerUp: _onPointerEnd,
-              onPointerCancel: _onPointerEnd,
+              onPointerMove: _interaction.onPointerMove,
+              onPointerUp: _interaction.onPointerEnd,
+              onPointerCancel: _interaction.onPointerEnd,
               child: _buildPlayer(context),
             ),
           );
@@ -3607,11 +3478,12 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                   if (videoOverlay != null)
                                     LayoutId(
                                       id: _BottomPlayerSlot.featuredOverlay,
-                                      child: _ControlHoverRegion(
+                                      child: PlayerControlRegion(
+                                        interaction: _interaction,
+                                        trackPress: false,
                                         // Only the painted cards consume input.
                                         hitTestBehavior:
                                             HitTestBehavior.deferToChild,
-                                        onHoverChanged: _onControlHoverChanged,
                                         child: videoOverlay,
                                       ),
                                     ),
@@ -3799,163 +3671,6 @@ class _BottomPlayerLayout extends MultiChildLayoutDelegate {
       controlsVisible != oldDelegate.controlsVisible ||
       subtitleBottomPadding != oldDelegate.subtitleBottomPadding ||
       sponsorBlockBottomPadding != oldDelegate.sponsorBlockBottomPadding;
-}
-
-class _ControlHoverRegion extends StatefulWidget {
-  const _ControlHoverRegion({
-    required this.onHoverChanged,
-    this.hitTestBehavior = HitTestBehavior.opaque,
-    required this.child,
-  });
-
-  final void Function(Object region, bool hovered) onHoverChanged;
-  final HitTestBehavior hitTestBehavior;
-  final Widget child;
-
-  @override
-  State<_ControlHoverRegion> createState() => _ControlHoverRegionState();
-}
-
-class _ControlHoverRegionState extends State<_ControlHoverRegion> {
-  bool _hovered = false;
-
-  void _setHovered(bool hovered) {
-    if (_hovered == hovered) return;
-    _hovered = hovered;
-    widget.onHoverChanged(this, hovered);
-  }
-
-  @override
-  void dispose() {
-    // MouseRegion does not send an exit when a hovered control is removed.
-    _setHovered(false);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => MouseRegion(
-    hitTestBehavior: widget.hitTestBehavior,
-    onEnter: (_) => _setHovered(true),
-    onExit: (_) => _setHovered(false),
-    child: widget.child,
-  );
-}
-
-// Release input immediately. The selected featured card also retains its
-// measured toolbar between fades, with tickers and time updates suspended.
-class _FadingPlayerControls extends StatefulWidget {
-  const _FadingPlayerControls({
-    required this.visible,
-    this.featuredOpacity,
-    required this.child,
-  });
-
-  final bool visible;
-  final ValueNotifier<double>? featuredOpacity;
-  final Widget child;
-
-  @override
-  State<_FadingPlayerControls> createState() => _FadingPlayerControlsState();
-}
-
-class _FadingPlayerControlsState extends State<_FadingPlayerControls>
-    with SingleTickerProviderStateMixin {
-  late bool _renderChild = widget.visible;
-  late final _opacity = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
-    value: widget.visible ? 1 : 0,
-  )..addStatusListener(_onOpacityStatus);
-  late final _curve = CurvedAnimation(
-    parent: _opacity,
-    curve: Curves.easeInOut,
-  );
-  bool _reduceMotion = false;
-
-  void _reportOpacity() => widget.featuredOpacity?.value = _curve.value;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.featuredOpacity != null) {
-      _curve.addListener(_reportOpacity);
-      _reportOpacity();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduceMotion =
-        FeaturedPagingScope.maybeOf(context) != null &&
-        shouldReduceMotion(context);
-    if (_reduceMotion) _opacity.value = widget.visible ? 1 : 0;
-  }
-
-  void _onOpacityStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed &&
-        mounted &&
-        !widget.visible &&
-        _renderChild) {
-      setState(() => _renderChild = false);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _FadingPlayerControls oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.featuredOpacity != oldWidget.featuredOpacity) {
-      if (oldWidget.featuredOpacity != null) {
-        _curve.removeListener(_reportOpacity);
-      }
-      if (widget.featuredOpacity != null) {
-        _curve.addListener(_reportOpacity);
-        _reportOpacity();
-      }
-    }
-    if (widget.visible == oldWidget.visible) return;
-    if (widget.visible) {
-      _renderChild = true;
-      if (_reduceMotion) {
-        _opacity.value = 1;
-      } else {
-        _opacity.forward();
-      }
-    } else {
-      if (_reduceMotion) {
-        _opacity.value = 0;
-      } else {
-        _opacity.reverse();
-      }
-      // A reveal can be cancelled before its first animation frame.
-      if (_opacity.isDismissed) _renderChild = false;
-    }
-  }
-
-  @override
-  void dispose() {
-    if (widget.featuredOpacity != null) _curve.removeListener(_reportOpacity);
-    _curve.dispose();
-    _opacity.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-    ignoring: !widget.visible,
-    child: ExcludeFocus(
-      excluding: !widget.visible,
-      child: ExcludeSemantics(
-        excluding: !widget.visible,
-        child: FadeTransition(
-          opacity: _curve,
-          child: _renderChild || widget.featuredOpacity != null
-              ? TickerMode(enabled: _renderChild, child: widget.child)
-              : const SizedBox.shrink(),
-        ),
-      ),
-    ),
-  );
 }
 
 const _playerTimeStyle = TextStyle(color: Colors.white70, fontSize: 11);

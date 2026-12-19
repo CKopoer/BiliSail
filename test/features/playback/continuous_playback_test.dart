@@ -1218,7 +1218,11 @@ void main() {
       expect(session.detail?.summary.id, _a);
       expect(engine.options?.startPosition, const Duration(seconds: 8));
 
-      await tester.tap(findMaterialTooltip('迷你小窗'));
+      final captionMiniButton = find.descendant(
+        of: find.byType(PlaybackWindowChrome),
+        matching: findMaterialTooltip('迷你小窗'),
+      );
+      await tester.tap(captionMiniButton);
       await _frames(tester);
       tester.view.physicalSize = const Size(320, 180);
       await _frames(tester);
@@ -1245,6 +1249,9 @@ void main() {
         expect(find.byType(VideoSurface), findsOneWidget);
       }
 
+      expect(findMaterialTooltip('还原播放页'), findsNothing);
+      await tester.tap(miniPlayer);
+      await _frames(tester);
       await tester.tap(findMaterialTooltip('还原播放页'));
       tester.view.physicalSize = const Size(1200, 800);
       await _frames(tester);
@@ -1253,7 +1260,8 @@ void main() {
       expect(session.detail?.summary.id, _a);
       expect(session.snapshots.value.phase, PlaybackPhase.playing);
       expect(engine.opens, 3);
-      expect(findMaterialTooltip('迷你小窗'), findsOneWidget);
+      expect(captionMiniButton, findsOneWidget);
+      expect(find.byKey(const ValueKey('player-controls')), findsOneWidget);
     },
   );
 
