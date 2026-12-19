@@ -757,10 +757,14 @@ class WindowService {
     } else {
       _mobileFullScreenRequested = value;
       _mobileFullScreenOrientation = value ? orientation : null;
-      await _applyMobileOrientation();
+      // UIKit can sample the status bar preference as rotation starts.
+      // Android applies its immersive insets after the orientation request.
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
+      if (!ios) await _applyMobileOrientation();
       await SystemChrome.setEnabledSystemUIMode(
         value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
       );
+      if (ios) await _applyMobileOrientation();
       if (Platform.isAndroid) {
         // With target SDK 36 Flutter's SystemUiMode stays edge-to-edge. Hide
         // system bars explicitly through WindowInsetsController instead.

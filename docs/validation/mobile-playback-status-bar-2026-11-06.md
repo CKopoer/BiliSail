@@ -50,3 +50,9 @@
 - [#240](https://github.com/CKopoer/BiliSail/issues/240) 反馈在 HyperOS 中把全屏视频切到系统小窗后，顶部弹幕被遮挡。此时应用仍显示全屏播放路由。窗口上报顶部安全区时，状态栏黑色背景会覆盖已绘制的视频和首行弹幕。
 - [Android 窗口适配](../../android/app/src/main/kotlin/dev/bilisail/bilisail/MobileWindowHandler.kt)通过现有窗口通道报告 Activity 的多窗口状态。[全屏播放器](../../lib/features/playback/presentation/playback_panel.dart)仅在 Android 多窗口内播放本地画面时取消状态栏黑底，保留图标样式、控件安全区和退出全屏的独立黑色遮罩。普通全屏临时唤起系统栏时仍绘制黑底。应用内的画中画入口、听视频和远程投屏逻辑不变。
 - [组件回归](../../test/features/playback/playback_panel_test.dart)模拟多窗口通知和顶部安全区分别变化，对比滚动与顶部固定弹幕的首行像素，检查返回按钮避让、视频画面复用、恢复普通全屏，以及浅色和深色主题下从小窗退出全屏的过渡帧。HyperOS 真机的多窗口回调和系统合成效果仍待验证。
+
+## iOS 全屏播放时系统状态栏与控件重叠
+
+- 截图中系统时间、信号和电量覆盖了播放器自己的顶部信息。原流程先请求旋转，再切换系统栏。[Flutter 3.50.2](https://github.com/flutter/flutter/blob/7ba05ddf9b7af365a5d690bd7c42718d74a17a75/engine/src/flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController.mm#L1905-L1914) 仅在隐藏偏好改变时通知 UIKit 刷新，重复请求沉浸模式可能不会触发刷新。
+- 参考 [PiliPlus 的全屏切换顺序](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/72422c23d816e7d0b227f43f8917b04a1e2c2dd2/lib/plugin/pl_player/controller.dart#L1514-L1532) 和 [Android 的前台恢复处理](../../android/app/src/main/kotlin/dev/bilisail/bilisail/MobileWindowHandler.kt)，[窗口服务](../../lib/core/platform/window_service.dart)在 iOS 上先隐藏或恢复系统栏，再请求对应方向。[iOS 根控制器](../../ios/Runner/SceneDelegate.swift)在旋转结束和场景重新激活时让 UIKit 重新读取 Flutter 的当前偏好。回调不保存进入全屏时的值，快速退出后也能恢复普通状态栏。视频、弹幕和控件安全区保持原布局。
+- [窗口服务测试](../../test/core/platform/window_service_test.dart)检查系统栏和方向的命令顺序。[原生侧回归](../../tool/test_ios_fullscreen.py)检查 storyboard 入口并用 Swift 替身模拟旋转、回到前台和延迟完成。真机仍需确认手动及转屏进入全屏、从控制中心返回时顶部只显示播放器信息，退出后系统状态栏恢复。

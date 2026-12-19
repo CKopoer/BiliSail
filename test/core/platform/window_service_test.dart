@@ -994,6 +994,41 @@ void main() {
     },
   );
 
+  testWidgets('iOS sets status bar visibility before each rotation', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final window = _MobileWindowService();
+    await window.updateDisplaySize(const Size(390, 844));
+    calls.clear();
+    await window.setFullScreen(
+      true,
+      orientation: FullScreenOrientation.landscape,
+    );
+    await window.setFullScreen(false);
+
+    expect(calls.map((call) => call.method), [
+      'SystemChrome.setEnabledSystemUIMode',
+      'SystemChrome.setPreferredOrientations',
+      'SystemChrome.setEnabledSystemUIMode',
+      'SystemChrome.setPreferredOrientations',
+    ]);
+    expect(calls.map((call) => call.arguments), [
+      'SystemUiMode.immersiveSticky',
+      ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+      'SystemUiMode.edgeToEdge',
+      ['DeviceOrientation.portraitUp'],
+    ]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   for (final orientation in FullScreenOrientation.values) {
     test(
       'mobile fullscreen applies $orientation and restores system policy',

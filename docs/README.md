@@ -13,6 +13,7 @@
 | [消息 gRPC 与收藏夹读取](validation/grpc-messages-and-favorites.md) | 私信与未读数按账号选择协议，系统通知分页，收藏夹与视频互动状态读取，风控和验证范围 |
 | [Android TV 全功能实施方案](android-tv/README.md) | 实施中。电视遥控器交互、现有 Android 功能覆盖、双架构 APK、开发顺序和逐项验收表 |
 | [移动端播放器控件](ui-redesign/mobile-player-controls.md) · [交互稿](ui-redesign/mobile-player-controls-preview.html) | 标题、电量与时间、左侧锁定、右侧截图，覆盖横竖屏、精简小窗、精选与上下滑 |
+| [移动端播放状态栏](validation/mobile-playback-status-bar-2026-11-06.md) | 全屏切换、iOS 旋转与前台恢复、Android 多窗口和顶部弹幕 |
 | [精选视频流接入提案](ui-redesign/featured-video-feed-2026-11-28.md) | Windows 精选与移动 Story 请求、游客抽样、宽窄屏样式稿及播放手势设计 |
 | [互动视频](validation/interactive-video.md) | 剧情节点与片尾选项、同 CID 分支、公开只读验证 |
 | [macOS 评论选图与窗口归属](validation/macos-comment-image-picker-2026-11-18.md) | 显式调用视图、异步 sheet、重入／关闭保护和平台验证边界 |
