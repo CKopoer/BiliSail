@@ -26,7 +26,57 @@ void main() {
   final heading = _key('workspace-page-heading');
 
   testWidgets(
-    'wide navigation uses the window center and yields to controls on resize',
+    'wide tabs follow the leading controls by default and titles stay centered',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.reset);
+      for (final (location, strip) in [
+        ('/', _key('home-channel-strip')),
+        ('/?channel=dynamic', _key('home-channel-strip')),
+        ('/?channel=live', _key('workspace-live-section-strip')),
+        ('/?channel=favorites', _key('home-channel-strip')),
+        ('/me', _key('account-tab-strip')),
+        ('/messages', null),
+        ('/featured', null),
+        ('/video/BV1234567890', null),
+        ('/settings', null),
+        ('/downloads', null),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: BiliAppShell(
+              key: ValueKey(location),
+              location: location,
+              accountBuilder: (_) => const SizedBox.square(dimension: 44),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final midpoint = tester.getCenter(bar).dx;
+        if (strip == null) {
+          expect(
+            tester.getCenter(heading).dx,
+            closeTo(midpoint, .1),
+            reason: location,
+          );
+        } else {
+          final expectedLeft = search.evaluate().isEmpty
+              ? tester.getRect(_key('workspace-return-to-playback')).right
+              : tester.getRect(search).right + 10;
+          final rect = tester.getRect(strip);
+          expect(rect.left, closeTo(expectedLeft, .1), reason: location);
+          expect(rect.center.dx, lessThan(midpoint), reason: location);
+        }
+        expect(tester.takeException(), isNull, reason: location);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'centered wide navigation yields to controls on resize',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1440, 850);
@@ -60,6 +110,7 @@ void main() {
             key: ValueKey(location),
             location: location,
             navigationMode: WorkspaceNavigationMode.singlePage,
+            wideTabAlignment: WideTabAlignment.center,
             windowControlsBuilder: mac
                 ? null
                 : (_) => const SizedBox(

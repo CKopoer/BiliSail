@@ -318,6 +318,39 @@ void main() {
     );
   }
 
+  testWidgets('wide tab alignment saves and rolls back on failure', (
+    tester,
+  ) async {
+    final repository = _SettingsRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(
+          builder: AppNoticeHost.builder,
+          home: const Scaffold(body: SettingsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final left = find.widgetWithText(ChoiceChip, '靠左');
+    final center = find.widgetWithText(ChoiceChip, '居中');
+    expect(find.text('宽屏顶部标签栏布局'), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(left).selected, isTrue);
+    await tester.ensureVisible(center);
+    await tester.pumpAndSettle();
+    await tester.tap(center);
+    await tester.pumpAndSettle();
+    expect(repository.settings.wideTabAlignment, WideTabAlignment.center);
+    expect(tester.widget<ChoiceChip>(center).selected, isTrue);
+
+    repository.failSave = true;
+    await tester.tap(left);
+    await tester.pumpAndSettle();
+    expect(find.text('设置保存失败，请重试'), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(center).selected, isTrue);
+    expect(repository.settings.wideTabAlignment, WideTabAlignment.center);
+  });
+
   for (final failSave in [false, true]) {
     testWidgets('full text tooltips save or roll back (failure: $failSave)', (
       tester,

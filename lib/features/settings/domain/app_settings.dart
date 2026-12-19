@@ -48,6 +48,8 @@ enum NavigationBarMode { automatic, bottom, sidebar }
 
 enum SidebarStyle { automatic, expanded, compact }
 
+enum WideTabAlignment { left, center }
+
 enum DynamicPageTab { dynamic, videoDynamic }
 
 enum PlayerControlsMode { click, dynamic }
@@ -135,6 +137,7 @@ typedef PlaybackCacheSettings = ({
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
   static const defaultSidebarStyle = SidebarStyle.compact;
+  static const defaultWideTabAlignment = WideTabAlignment.left;
   static const defaultNavigationMode = WorkspaceNavigationMode.singlePage;
   static const defaultTvSafeInsetPercent = 4;
   static const maxTvSafeInsetPercent = 10;
@@ -166,6 +169,7 @@ final class AppSettings {
     this.showFeaturedNavigation = true,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
+    this.wideTabAlignment = defaultWideTabAlignment,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
@@ -284,6 +288,7 @@ final class AppSettings {
     this.showFeaturedNavigation = true,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
+    this.wideTabAlignment = defaultWideTabAlignment,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
@@ -394,6 +399,7 @@ final class AppSettings {
   final bool showFeaturedNavigation;
   final bool fullTextTooltips;
   final SidebarStyle sidebarStyle;
+  final WideTabAlignment wideTabAlignment;
   final bool sidebarCollapsed;
   final ResponsiveLayoutSettings responsiveLayout;
   final DynamicPageTab defaultDynamicTab;
@@ -549,6 +555,7 @@ final class AppSettings {
     bool? showFeaturedNavigation,
     bool? fullTextTooltips,
     SidebarStyle? sidebarStyle,
+    WideTabAlignment? wideTabAlignment,
     bool? sidebarCollapsed,
     ResponsiveLayoutSettings? responsiveLayout,
     DynamicPageTab? defaultDynamicTab,
@@ -656,6 +663,7 @@ final class AppSettings {
         showFeaturedNavigation ?? this.showFeaturedNavigation,
     fullTextTooltips: fullTextTooltips ?? this.fullTextTooltips,
     sidebarStyle: sidebarStyle ?? this.sidebarStyle,
+    wideTabAlignment: wideTabAlignment ?? this.wideTabAlignment,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     responsiveLayout: responsiveLayout ?? this.responsiveLayout,
     defaultDynamicTab: defaultDynamicTab ?? this.defaultDynamicTab,

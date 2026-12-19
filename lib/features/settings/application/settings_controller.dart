@@ -120,6 +120,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(fullTextTooltips: value));
   Future<void> setSidebarStyle(SidebarStyle value) =>
       update((current) => current.copyWith(sidebarStyle: value));
+  Future<void> setWideTabAlignment(WideTabAlignment value) =>
+      update((current) => current.copyWith(wideTabAlignment: value));
   Future<void> setSidebarCollapsed(bool value) =>
       update((current) => current.copyWith(sidebarCollapsed: value));
   Future<void> setCardCoverRatio(CardCoverGroup group, CardCoverRatio value) =>

@@ -856,7 +856,10 @@ void main() {
       final sidebar = key('workspace-sidebar-region');
       expectLeftAlignedTabs();
       expect(tester.getSize(sidebar).width, 76);
-      expect(tester.getCenter(key('home-channel-strip')).dx, 640);
+      expect(
+        tester.getRect(key('home-channel-strip')).left,
+        closeTo(tester.getRect(key('workspace-search')).right + 10, .1),
+      );
       router.go('/video/BV1234567890');
       await tester.pumpAndSettle();
       final video = key('body-tab-1');

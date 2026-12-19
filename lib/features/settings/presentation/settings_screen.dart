@@ -681,6 +681,10 @@ final class _SettingsCategoryPageState
                             '随窗口宽度模式按下方阈值展开。左上角可收放侧栏，移动端横屏时仅在侧栏已收起时显示展开按钮。',
                             style: TextStyle(fontSize: 12),
                           ),
+                          _choices('宽屏顶部标签栏布局', s.wideTabAlignment, const {
+                            WideTabAlignment.left: '靠左',
+                            WideTabAlignment.center: '居中',
+                          }, controller.setWideTabAlignment),
                           _toggle(
                             '显示全文提示',
                             s.fullTextTooltips,

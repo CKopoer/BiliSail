@@ -129,6 +129,7 @@ void main() {
           theme: AppThemePreference.dark,
           orientation: AppOrientationPreference.landscape,
           defaultDynamicTab: DynamicPageTab.videoDynamic,
+          wideTabAlignment: WideTabAlignment.center,
           navigationMode: WorkspaceNavigationMode.multipleTabs,
           recommendations: defaults.recommendations.copyWith(
             source: RecommendationSource.desktop,
@@ -236,6 +237,7 @@ void main() {
         expect(settings.featuredOverlayBackgroundOpacity, 54);
         expect(settings.featuredAutoPlay, isTrue);
         expect(settings.defaultDynamicTab, DynamicPageTab.dynamic);
+        expect(settings.wideTabAlignment, WideTabAlignment.left);
         expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.checkPrereleaseUpdates, isFalse);
         expect(settings.navigationMode, defaults.navigationMode);

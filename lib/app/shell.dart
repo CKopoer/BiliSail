@@ -184,6 +184,7 @@ final class BiliAppShell extends StatefulWidget {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.sidebarStyle = AppSettings.defaultSidebarStyle,
+    this.wideTabAlignment = AppSettings.defaultWideTabAlignment,
     this.navigationBarBreakpoint = 600,
     this.sidebarExpandedWidth = 1600,
     this.navigationBarMode = NavigationBarMode.automatic,
@@ -205,6 +206,7 @@ final class BiliAppShell extends StatefulWidget {
   final bool closeTabOnRightClick;
   final bool closeTabOnDoubleClick;
   final SidebarStyle sidebarStyle;
+  final WideTabAlignment wideTabAlignment;
   final int navigationBarBreakpoint;
   final int sidebarExpandedWidth;
   final NavigationBarMode navigationBarMode;
@@ -1500,7 +1502,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final centerX =
         width / 2 - inset - desktopCaptionButtonWidth * actions.length;
     Widget center(BuildContext context, {bool allowSearch = true}) {
-      final navigation = switch (tab) {
+      final tabs = switch (tab) {
         _ when search => _searchCategories(tab),
         _ when tab.isAccount => _accountTabs(context),
         _ when tab.isBrowse => _channelBar(
@@ -1508,9 +1510,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
           compact: false,
           integrated: true,
         ),
-        _ => _pageHeading(context, tab, title: details?.title),
+        _ => null,
       };
+      final alignTabsLeft =
+          tabs != null && widget.wideTabAlignment == WideTabAlignment.left;
+      final navigation =
+          tabs ?? _pageHeading(context, tab, title: details?.title);
       if (!showTools || !allowSearch) {
+        if (alignTabsLeft) {
+          return Align(alignment: Alignment.centerLeft, child: navigation);
+        }
         return CustomSingleChildLayout(
           delegate: ToolbarCenter(centerX, ellipsize: playback),
           child: navigation,
@@ -1524,6 +1533,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           onSearch: _search,
           navigation: navigation,
           integrated: true,
+          alignNavigationLeft: alignTabsLeft,
           toolbarCenterX: centerX,
         ),
       );

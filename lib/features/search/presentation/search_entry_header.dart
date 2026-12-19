@@ -30,6 +30,7 @@ final class SearchEntryHeader extends StatefulWidget {
     this.navigation,
     this.inlineNavigation = false,
     this.integrated = false,
+    this.alignNavigationLeft = false,
     this.toolbarCenterX,
   });
   final TextEditingController controller;
@@ -39,6 +40,9 @@ final class SearchEntryHeader extends StatefulWidget {
 
   /// The window has already reserved space for its native buttons and account.
   final bool integrated;
+
+  /// Place the tabs immediately after the collapsed search field.
+  final bool alignNavigationLeft;
 
   /// Center of the full toolbar in this widget's local coordinates.
   final double? toolbarCenterX;
@@ -332,6 +336,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
               centerX: widget.toolbarCenterX ?? constraints.maxWidth / 2,
               preferredWidth: toolWidth,
               integrated: widget.integrated,
+              alignNavigationLeft: widget.alignNavigationLeft,
               expansion: t,
             ),
             children: slots,
@@ -479,11 +484,12 @@ final class _SearchHeaderLayout extends MultiChildLayoutDelegate {
     required this.centerX,
     required this.preferredWidth,
     required this.integrated,
+    required this.alignNavigationLeft,
     required this.expansion,
   });
 
   final double centerX, preferredWidth, expansion;
-  final bool integrated;
+  final bool integrated, alignNavigationLeft;
 
   @override
   void performLayout(Size size) {
@@ -510,17 +516,19 @@ final class _SearchHeaderLayout extends MultiChildLayoutDelegate {
         _HeaderSlot.navigation,
         integrated ? BoxConstraints.loose(room) : BoxConstraints.tight(room),
       );
-      final left = integrated
+      final centeredLeft = integrated
           ? (centerX - navigation.width / 2).clamp(
               reserve,
               size.width - navigation.width,
             )
           : reserve;
+      // Only remove the extra gap. Keep search sizing and expansion unchanged.
+      searchEnd = math.min(searchEnd, centeredLeft);
+      final left = alignNavigationLeft ? searchEnd : centeredLeft;
       positionChild(
         _HeaderSlot.navigation,
         Offset(left, (size.height - navigation.height) / 2),
       );
-      searchEnd = math.min(searchEnd, left);
     }
     final available = math.max(0.0, size.width - start - gap);
     final collapsed = (searchEnd - start - gap).clamp(0.0, available);
@@ -544,6 +552,7 @@ final class _SearchHeaderLayout extends MultiChildLayoutDelegate {
       centerX != oldDelegate.centerX ||
       preferredWidth != oldDelegate.preferredWidth ||
       integrated != oldDelegate.integrated ||
+      alignNavigationLeft != oldDelegate.alignNavigationLeft ||
       expansion != oldDelegate.expansion;
 }
 

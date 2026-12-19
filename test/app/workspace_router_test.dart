@@ -2293,12 +2293,16 @@ void main() {
           tester.getCenter(find.byType(SearchCategoryBar)).dy,
           tester.getCenter(searchInput).dy,
         );
-        expect(
-          tester
-              .getCenter(find.byKey(const ValueKey('search-category-strip')))
-              .dx,
-          closeTo(720, .1),
-        );
+        final categories = find.byKey(const ValueKey('search-category-strip'));
+        final field = tester.getRect(searchInput);
+        expect(tester.getRect(categories).left, closeTo(field.right + 10, .1));
+        await root
+            .read(settingsControllerProvider.notifier)
+            .setWideTabAlignment(WideTabAlignment.center);
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(categories).dx, closeTo(720, .1));
+        expect(tester.getRect(searchInput), field);
+        expect(tabScope(), same(catScope));
         expect(find.text('99+'), findsOneWidget);
         expect(find.text('0'), findsOneWidget);
         expect(

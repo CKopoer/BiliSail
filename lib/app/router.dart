@@ -155,6 +155,7 @@ GoRouter createBiliRouter({
             showFeaturedNavigation: settings.showFeaturedNavigation,
             predictiveBackEnabled: settings.predictiveBackEnabled,
             sidebarStyle: settings.sidebarStyle,
+            wideTabAlignment: settings.wideTabAlignment,
             navigationBarBreakpoint:
                 settings.responsiveLayout.navigationBarBreakpoint,
             sidebarExpandedWidth:
