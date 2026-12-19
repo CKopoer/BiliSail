@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bili_player/src/native_load_observer.dart';
 import 'package:bili_player/src/native_media_options.dart';
 import 'package:bili_player/src/native_player_properties.dart';
+import 'package:bili_player/src/native_playback_policy.dart';
 import 'package:bili_player/src/native_readiness.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -13,6 +14,61 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final library = Platform.environment['BILI_TEST_NATIVE_MPV'];
   final directory = Platform.environment['BILI_TEST_MEDIA_DIR'];
+  test(
+    'silent mobile output keeps the EDL pair and resumes PCM in place',
+    () async {
+      mk.MediaKit.ensureInitialized(libmpv: library);
+      final temp = await Directory.systemTemp.createTemp('bilisail-output-');
+      addTearDown(() => temp.delete(recursive: true));
+      final player = await createNativePlayer();
+      addTearDown(player.dispose);
+      player.setProperty('vo', 'null');
+      player.setProperty('vid', 'auto');
+      player.setProperty('ao-pcm-file', '${temp.path}/audio.wav');
+      player.setProperty('ao', 'pcm');
+      final route = MobileAudioRoute();
+      Future<void> mute(bool silent) async {
+        await player.setVolume(silent ? 0 : 73);
+        route.update(
+          muted: silent,
+          read: player.getProperty,
+          write: player.setProperty,
+        );
+      }
+
+      await mute(true);
+      await player.open(
+        mk.Media(
+          nativeMediaUri(
+            File('$directory/video.mp4').uri,
+            File('$directory/audio.m4a').uri,
+          ),
+        ),
+      );
+      final handle = player.nativeHandle;
+      for (final output in ['null', 'pcm', 'null']) {
+        final start = player.state.position;
+        await mute(output == 'null');
+        await player.play();
+        await waitForNativeState(
+          ready: () =>
+              player.getProperty('current-ao') == output &&
+              player.state.position > start + const Duration(milliseconds: 200),
+          superseded: () => false,
+          changes: [player.stream.position],
+          timeout: const Duration(seconds: 5),
+        );
+        await player.pause();
+        expect(player.nativeHandle, handle);
+        expect(player.getProperty('current-tracks/audio/selected'), 'yes');
+        expect(player.getProperty('current-tracks/video/selected'), 'yes');
+        expect(player.state.audioParams.sampleRate, greaterThan(0));
+      }
+    },
+    skip: library == null || directory == null
+        ? 'Set BILI_TEST_NATIVE_MPV and BILI_TEST_MEDIA_DIR for native EDL validation'
+        : false,
+  );
   test(
     'EDL loads both tracks with headers and observes each reused playlist entry',
     () async {

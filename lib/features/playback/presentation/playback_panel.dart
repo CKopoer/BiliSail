@@ -72,6 +72,7 @@ import 'playback_snapshot_builder.dart';
 import 'live_stream_menu.dart';
 import 'live_stream_picker.dart';
 import 'mini_player.dart';
+import 'playback_audio_notice.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/shortcut_hint.dart';
@@ -3042,6 +3043,17 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                     snapshot.desiredPlaying &&
                                     snapshot.phase != PlaybackPhase.ended &&
                                     snapshot.isBuffering,
+                              ),
+                            if (!locked &&
+                                (session.audioNotice != null ||
+                                    session.roomOffline))
+                              Positioned(
+                                left: 8,
+                                right: 8,
+                                top: controls ? 44 : 8,
+                                child: Center(
+                                  child: PlaybackAudioNotice(session: session),
+                                ),
                               ),
                             if (!locked &&
                                 !controls &&

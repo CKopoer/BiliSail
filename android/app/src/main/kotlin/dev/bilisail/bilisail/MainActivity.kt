@@ -45,6 +45,9 @@ class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(DownloadExecutionPlugin::class.java)) {
             flutterEngine.plugins.add(DownloadExecutionPlugin())
         }
+        if (!flutterEngine.plugins.has(PlaybackAudioPlugin::class.java)) {
+            flutterEngine.plugins.add(PlaybackAudioPlugin())
+        }
         if (!flutterEngine.plugins.has(CastMulticastPlugin::class.java)) {
             flutterEngine.plugins.add(CastMulticastPlugin())
         }

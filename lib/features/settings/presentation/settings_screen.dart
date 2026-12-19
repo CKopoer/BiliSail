@@ -1154,6 +1154,14 @@ final class _SettingsCategoryPageState
         controller.setBackgroundPlayback,
         '允许移动端在后台继续播放；关闭后切到后台自动暂停，回到前台后需手动继续',
       ),
+      if (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)
+        _toggle(
+          '允许与其他应用同时播放',
+          s.allowAudioMixing,
+          controller.setAllowAudioMixing,
+          '视频和直播可与其他应用一起播放，通话仍会暂停。能否同时出声取决于系统和其他应用',
+        ),
       _toggle(
         '卡片悬停播放',
         s.videoCardHoverPlayback,

@@ -691,8 +691,10 @@ extension FeaturedSessionPreparation on PlaybackSession {
         final canPlay =
             wantsPlayback() &&
             (audioFocus == null ||
-                await _requestAudioFocus(_generation)
-                    .timeout(remainingBudget()));
+                await _requestAudioFocus(
+                  _generation,
+                  opening: true,
+                ).timeout(remainingBudget()));
         if (ownsClaim() && (!canPlay || !wantsPlayback())) {
           await incoming.pause().timeout(remainingBudget());
         }
@@ -713,7 +715,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
       final budget = remainingBudget();
       const volumeTimeout = Duration(seconds: 2);
       await incoming
-          .setVolume(_featuredOpeningVolume)
+          .setVolume(temporarilyMuted ? 0 : _featuredOpeningVolume)
           .timeout(budget < volumeTimeout ? budget : volumeTimeout);
     } on Object {
       // The normal foreground open will reset this engine's source and volume.

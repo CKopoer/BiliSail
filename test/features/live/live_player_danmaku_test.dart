@@ -51,6 +51,7 @@ void main() {
   Future<void> show(
     WidgetTester tester, {
     bool active = true,
+    int streamGeneration = 0,
     double topMargin = 0,
     AppSettings? settings,
   }) async {
@@ -68,6 +69,7 @@ void main() {
                     width: 600,
                     height: 240,
                     child: LivePlayerDanmaku(
+                      streamGeneration: streamGeneration,
                       roomId: canonical,
                       builder: (_, overlay) => overlay,
                       settings:
@@ -469,6 +471,34 @@ void main() {
         4,
       );
       controller.setActive(false);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'live reconnect drops pending and visible chat without remounting',
+    (tester) async {
+      await show(tester);
+      container
+          .read(liveControllerProvider(requested).notifier)
+          .setActive(true);
+      await tester.pump();
+      realtime.events.add(const [
+        LiveChatReceived(
+          LiveChatMessage(userName: '甲', text: '旧消息', id: 'old'),
+        ),
+      ]);
+      await tester.pump();
+      await tester.pump();
+      final overlay = drawing(tester);
+      expect(overlay.frame(), isNotEmpty);
+      await show(tester, streamGeneration: 1);
+      expect(drawing(tester), same(overlay));
+      expect(overlay.frame(), isEmpty);
+      container
+          .read(liveControllerProvider(requested).notifier)
+          .setActive(false);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },

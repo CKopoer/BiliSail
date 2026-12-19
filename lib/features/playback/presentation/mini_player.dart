@@ -11,6 +11,7 @@ import '../../settings/domain/app_settings.dart';
 import '../application/playback_session.dart';
 import 'player_controls_interaction.dart';
 import 'playback_snapshot_builder.dart';
+import 'playback_audio_notice.dart';
 
 /// The surrounding overlay is non-modal, so leaving the controls can return
 /// focus to the browser. Its output replaces the inline surface after a frame.
@@ -527,6 +528,21 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
             onPanStart: (_) => widget.window.startDraggingPlaybackWindow(),
           ),
         if (!widget.systemPip) Positioned.fill(child: _controlsLayer()),
+        Positioned(
+          left: 4,
+          right: 4,
+          top: 4,
+          child: Center(
+            child: ListenableBuilder(
+              listenable: widget.session,
+              builder: (_, _) => PlaybackAudioNotice(
+                session: widget.session,
+                compact: true,
+                interactive: !widget.systemPip,
+              ),
+            ),
+          ),
+        ),
       ],
     );
     return Material(

@@ -34,10 +34,12 @@ final class LivePlayerDanmaku extends ConsumerStatefulWidget {
     super.key,
     required this.roomId,
     required this.settings,
+    this.streamGeneration = 0,
     required this.builder,
   });
   final RoomId roomId;
   final AppSettings settings;
+  final int streamGeneration;
 
   /// Builds the player around a shared overlay. Keep this owner above the
   /// player's inline/fullscreen views so their replacement preserves arrivals.
@@ -107,7 +109,8 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
   void didUpdateWidget(covariant LivePlayerDanmaku oldWidget) {
     super.didUpdateWidget(oldWidget);
     _configure();
-    if (oldWidget.settings.danmakuBlockColored !=
+    if (oldWidget.streamGeneration != widget.streamGeneration ||
+        oldWidget.settings.danmakuBlockColored !=
             widget.settings.danmakuBlockColored ||
         oldWidget.settings.danmakuScrollEnabled !=
             widget.settings.danmakuScrollEnabled ||

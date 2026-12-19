@@ -19,6 +19,29 @@ Map<String, String> nativeHttpOptions(ValidatedSource plan) {
   };
 }
 
+/// Keep the decoder and DASH pair alive without opening a physical output.
+/// mpv's timed null driver still supplies the audio clock and decoded params.
+final class MobileAudioRoute {
+  String? _savedDriver;
+  bool get silent => _savedDriver != null;
+
+  void update({
+    required bool muted,
+    required String Function(String) read,
+    required void Function(String, String) write,
+  }) {
+    if (muted == silent) return;
+    if (muted) {
+      final driver = read('ao');
+      write('ao', 'null');
+      _savedDriver = driver;
+    } else {
+      write('ao', _savedDriver!);
+      _savedDriver = null;
+    }
+  }
+}
+
 /// The ao option itself reloads mpv's output. A mode-only change needs an
 /// explicit reload only when the active output's mode changes.
 Future<void> applyAndroidAudioOutput(

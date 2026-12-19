@@ -37,6 +37,7 @@ import 'vod_route_health.dart';
 import '../../settings/domain/app_settings.dart';
 
 part 'featured_session_preparation.dart';
+part 'playback_session_audio.dart';
 
 enum SponsorLoadState { idle, disabled, loading, loaded, failed }
 
@@ -134,6 +135,16 @@ class PlaybackSession extends ChangeNotifier {
             _closing) {
           return;
         }
+        if (canResumeLive &&
+            !_desiredPlaying &&
+            (failure.kind == PlayerFailureKind.liveReadTerminated ||
+                failure.kind == PlayerFailureKind.networkRead ||
+                failure.kind == PlayerFailureKind.networkRejected)) {
+          // mpv may report a failed reader instead of EOF during a call.
+          _liveDisconnected = true;
+          _notify();
+          return;
+        }
         if (_scheduleNetworkRetry(failure.kind, failure.generation, media)) {
           return;
         }
@@ -150,69 +161,26 @@ class PlaybackSession extends ChangeNotifier {
 
   final SponsorRepository? sponsorRepository;
   final PlaybackAudioFocus? audioFocus;
+  late final PlaybackAudioListener _focusListener = _onAudioFocus;
   int? _interruptedGeneration;
   int _audioIntentRevision = 0;
   bool _ducked = false;
 
-  void _onAudioFocus(PlaybackAudioEvent event) {
-    if (_closing || _disposed || !sourceMatchesAccount) return;
-    switch (event) {
-      case PlaybackAudioEvent.interrupt:
-        if (!_playbackAllowed || !_desiredPlaying) return;
-        _setDucked(false);
-        ++_audioIntentRevision;
-        _interruptedGeneration = _generation;
-        unawaited(_pause());
-      case PlaybackAudioEvent.stop:
-        unawaited(pause());
-      case PlaybackAudioEvent.endWithoutResume:
-        if (_interruptedGeneration == _generation) {
-          unawaited(_releaseAudioFocus());
-        }
-      case PlaybackAudioEvent.resume:
-        final interrupted = _interruptedGeneration;
-        if (interrupted == _generation &&
-            _playbackAllowed &&
-            !sleepTimer.elapsed) {
-          unawaited(play());
-        }
-      case PlaybackAudioEvent.duck:
-      case PlaybackAudioEvent.unduck:
-        _setDucked(event == PlaybackAudioEvent.duck);
-    }
-  }
-
-  void _setDucked(bool ducked) {
-    if (_ducked == ducked) return;
-    _ducked = ducked;
-    unawaited(_applyAudioGain());
-  }
-
-  Future<void> _releaseAudioFocus() async {
-    _interruptedGeneration = null;
-    _setDucked(false);
-    await audioFocus?.release(_onAudioFocus);
-  }
-
-  Future<bool> _requestAudioFocus(int generation) async {
-    final revision = _audioIntentRevision;
-    final granted = await audioFocus!.request(_onAudioFocus);
-    if (_disposed ||
-        _closing ||
-        revision != _audioIntentRevision ||
-        generation != _generation ||
-        !_desiredPlaying ||
-        !_playbackAllowed ||
-        !sourceMatchesAccount) {
-      return false;
-    }
-    if (!granted) {
-      _desiredPlaying = false;
-      await _releaseAudioFocus();
-      _notify();
-    }
-    return granted;
-  }
+  int? _manualAudioRevision;
+  double? _suppressedVolume;
+  bool _audioUnavailable = false;
+  Duration? _livePausedAt;
+  bool _roomOffline = false;
+  bool _liveDisconnected = false;
+  static const _liveResumeLimit = Duration(seconds: 30);
+  bool get temporarilyMuted => _suppressedVolume != null;
+  String? get audioNotice => temporarilyMuted
+      ? (_desiredPlaying ? '音频被占用，正在静音播放' : '已临时静音')
+      : _audioUnavailable
+      ? '音频被占用，请稍后再试'
+      : null;
+  bool get canResumeLive => isLive && !_roomOffline && _livePausedAt != null;
+  bool get roomOffline => _roomOffline;
 
   final PlaybackRateMemory _rateMemory;
   final PlaybackVolumeMemory _volumeMemory;
@@ -401,44 +369,9 @@ class PlaybackSession extends ChangeNotifier {
             _playbackAllowed &&
             sourceMatchesAccount;
         if (!current()) return;
-        final readStatus = isRoomLive;
-        if (terminalLiveRead && readStatus != null) {
-          final token = _roomStatusRequest = RequestCancellation();
-          try {
-            final onAir = await readStatus(
-              target,
-              token,
-            ).timeout(const Duration(seconds: 8));
-            if (token.isCancelled || !current()) return;
-            onLiveRecovery?.call(
-              engineGeneration,
-              onAir
-                  ? LiveRecoveryOutcome.roomLive
-                  : LiveRecoveryOutcome.roomOffline,
-            );
-            if (!onAir) {
-              _desiredPlaying = false;
-              unawaited(_releaseAudioFocus());
-              return;
-            }
-          } on Exception {
-            if (!token.isCancelled && current()) {
-              onLiveRecovery?.call(
-                engineGeneration,
-                LiveRecoveryOutcome.statusUnavailable,
-              );
-              _desiredPlaying = false;
-              error = '无法确认直播状态，请重新加载。';
-              unawaited(_releaseAudioFocus());
-            }
-            return;
-          } finally {
-            token.cancel();
-            if (identical(_roomStatusRequest, token)) {
-              _roomStatusRequest = null;
-              _notify();
-            }
-          }
+        if (terminalLiveRead &&
+            !await _checkLiveRoom(target, engineGeneration, current)) {
+          return;
         }
         if (current()) {
           await _retry(
@@ -455,6 +388,50 @@ class PlaybackSession extends ChangeNotifier {
     );
     _notify();
     return true;
+  }
+
+  Future<bool> _checkLiveRoom(
+    LivePlaybackTarget target,
+    int engineGeneration,
+    bool Function() current,
+  ) async {
+    final readStatus = isRoomLive;
+    if (readStatus == null) return current();
+    final token = _roomStatusRequest = RequestCancellation();
+    _notify();
+    try {
+      final onAir = await readStatus(
+        target,
+        token,
+      ).timeout(const Duration(seconds: 8));
+      if (token.isCancelled || !current()) return false;
+      onLiveRecovery?.call(
+        engineGeneration,
+        onAir ? LiveRecoveryOutcome.roomLive : LiveRecoveryOutcome.roomOffline,
+      );
+      if (onAir) return true;
+      _roomOffline = true;
+      _desiredPlaying = false;
+      unawaited(_releaseAudioFocus());
+      return false;
+    } on Exception {
+      if (!token.isCancelled && current()) {
+        onLiveRecovery?.call(
+          engineGeneration,
+          LiveRecoveryOutcome.statusUnavailable,
+        );
+        _desiredPlaying = false;
+        error = '无法确认直播状态，请重新加载。';
+        unawaited(_releaseAudioFocus());
+      }
+      return false;
+    } finally {
+      token.cancel();
+      if (identical(_roomStatusRequest, token)) {
+        _roomStatusRequest = null;
+        _notify();
+      }
+    }
   }
 
   void _cancelRecovery() {
@@ -1222,6 +1199,7 @@ class PlaybackSession extends ChangeNotifier {
     PlaybackMedia? incompatibleMedia,
     Duration? startupBudget,
     PlaybackMedia? retryMedia,
+    bool manualPlay = false,
     bool refreshUrls = false,
     PlaybackMedia? selectedLiveMedia,
     RecommendationPlaybackContext? recommendation,
@@ -1268,6 +1246,11 @@ class PlaybackSession extends ChangeNotifier {
     _featuredPlaying = null;
     _featuredWaitingForBuffer = false;
     final generation = ++_generation;
+    _manualAudioRevision = manualPlay ? _audioIntentRevision : null;
+    _audioUnavailable = false;
+    _liveDisconnected = false;
+    _roomOffline = false;
+    _livePausedAt = null;
     final failedRoute = retryMedia == null || refreshUrls ? null : _vodRoute;
     _vodRoute = null;
     _confirmRoute = null;
@@ -1334,6 +1317,7 @@ class PlaybackSession extends ChangeNotifier {
         detail?.summary.id == video?.summary.id &&
         part?.playbackKey == selected?.playbackKey &&
         contentTarget == target;
+    if (!samePart || requestedAudioOnly) _suppressedVolume = null;
     _audioQuality = audioQuality ?? (samePart ? _audioQuality : null);
     final requestedAudioQuality = _audioQuality;
     _liveLinePinned = liveLinePinned ?? (samePart && _liveLinePinned);
@@ -1673,13 +1657,17 @@ class PlaybackSession extends ChangeNotifier {
       late final PlaybackCacheLimits openedCacheLimits;
       Future<void> openSource() async {
         if (!isCurrent()) return;
+        if (audioFocus != null) {
+          await audioFocus!.configure(_settings.allowAudioMixing);
+          if (!isCurrent()) return;
+        }
         var playLive =
             isLive &&
             _playbackAllowed &&
             _desiredPlaying &&
             !sleepTimer.elapsed;
         if (playLive && audioFocus != null) {
-          playLive = await _requestAudioFocus(generation);
+          playLive = await _requestAudioFocus(generation, opening: true);
           if (!isCurrent()) return;
         }
         if (isLive) _openingLiveGeneration = generation;
@@ -1693,7 +1681,9 @@ class PlaybackSession extends ChangeNotifier {
               _desiredPlaying &&
               !sleepTimer.elapsed,
           rate: isLive ? 1 : oldRate,
-          volume: openingFeatured
+          volume: temporarilyMuted
+              ? 0
+              : openingFeatured
               ? _featuredOpeningVolume
               : _tabMuted
               ? 0
@@ -2087,6 +2077,9 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     sleepTimer.checkDeadline();
+    if (_suppressedVolume case final volume?) {
+      value = value.copyWith(volume: volume);
+    }
     final previous = snapshots.value;
     if ((_confirmRoute, _vodRecoveryPosition) case (
       final confirm?,
@@ -2122,7 +2115,8 @@ class PlaybackSession extends ChangeNotifier {
     if (previous.duration != value.duration && value.duration > Duration.zero) {
       unawaited(ensureHighEnergy());
     }
-    if (enteredEnded && !_resolving) {
+    if (enteredEnded && !_resolving && canResumeLive) _liveDisconnected = true;
+    if (enteredEnded && !_resolving && !canResumeLive) {
       // Both a disconnected live reader and a finished broadcast can deliver
       // a plain EOF. The room status distinguishes them for every live format.
       final recovering =
@@ -2438,6 +2432,10 @@ class PlaybackSession extends ChangeNotifier {
     final previous = _settings;
     final previousFeaturedProfile = _featuredProfile;
     _settings = settings.normalized();
+    if (audioFocus != null &&
+        previous.allowAudioMixing != _settings.allowAudioMixing) {
+      unawaited(_changeMixing(_settings.allowAudioMixing));
+    }
     if (previous.playbackProgressReporting !=
         _settings.playbackProgressReporting) {
       _historyReporter?.clear();
@@ -3197,20 +3195,73 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> togglePlaying() async {
     if (isCastingRemotely || _featuredWaitingForPanel) return;
-    ++_audioIntentRevision;
-    final reclaimFocus = audioFocus != null && !_desiredPlaying;
+    if (!_desiredPlaying ||
+        (snapshots.value.phase == PlaybackPhase.ended &&
+            _roomStatusRequest == null)) {
+      await play();
+    } else {
+      await pause();
+    }
+  }
+
+  /// Idempotent system play commands must never toggle a playing source off.
+  Future<void> play() => _play(manual: true);
+
+  Future<void> _play({required bool manual}) async {
+    if (isCastingRemotely ||
+        _featuredWaitingForPanel ||
+        _disposed ||
+        _closing ||
+        !sourceMatchesAccount ||
+        (_roomStatusRequest != null && _desiredPlaying)) {
+      return;
+    }
+    sleepTimer.checkDeadline();
+    if (manual) sleepTimer.acknowledgeElapsed();
+    if (sleepTimer.elapsed) return;
+    final intentChanged = !_desiredPlaying;
+    final reclaimFocus = audioFocus != null && intentChanged;
+    if (intentChanged) {
+      ++_audioIntentRevision;
+      _manualAudioRevision = manual && _playbackAllowed
+          ? _audioIntentRevision
+          : null;
+    }
     _interruptedGeneration = null;
     _automaticRepeat = null;
-    if (!_desiredPlaying || snapshots.value.phase == PlaybackPhase.ended) {
-      sleepTimer.checkDeadline();
-      sleepTimer.acknowledgeElapsed();
-    }
-    if (snapshots.value.phase == PlaybackPhase.ended && !_resolving) {
-      if (isLive) {
-        _desiredPlaying = true;
-        await retry();
-        return;
+    final ended = snapshots.value.phase == PlaybackPhase.ended;
+    final pausedAt = _livePausedAt;
+    if (!_resolving &&
+        isLive &&
+        (ended ||
+            _liveDisconnected ||
+            error != null ||
+            snapshots.value.phase == PlaybackPhase.failed ||
+            (pausedAt != null &&
+                (startupNow?.call() ?? _clock.elapsed) - pausedAt >=
+                    _liveResumeLimit))) {
+      final generation = _generation;
+      final revision = _audioIntentRevision;
+      _desiredPlaying = true;
+      bool current() => _canStartAudio(generation, revision);
+      if (current() &&
+          await _checkLiveRoom(
+            contentTarget! as LivePlaybackTarget,
+            engine.currentSnapshot.generation,
+            current,
+          ) &&
+          current()) {
+        await _retry(null, manualPlay: manual);
       }
+      return;
+    }
+    _livePausedAt = null;
+    if (error != null && !_resolving) {
+      _desiredPlaying = true;
+      await _retry(null, manualPlay: manual);
+      return;
+    }
+    if (ended && !_resolving) {
       final generation = _generation;
       _cancelCloudResume();
       _desiredPlaying = true;
@@ -3232,37 +3283,6 @@ class PlaybackSession extends ChangeNotifier {
       }
       return;
     }
-    _desiredPlaying = !_desiredPlaying;
-    if (!_desiredPlaying) _cancelRecovery();
-    _notify();
-    if (_resolving) {
-      if (_openingLiveGeneration == _generation) await _command(_syncPlayback);
-      return;
-    }
-    await _command(() => _syncPlayback(forcePlay: reclaimFocus));
-    await _saveProgress();
-  }
-
-  /// Idempotent system play commands must never toggle a playing source off.
-  Future<void> play() async {
-    if (isCastingRemotely || _featuredWaitingForPanel) return;
-    final intentChanged = !_desiredPlaying;
-    final reclaimFocus = audioFocus != null && intentChanged;
-    if (intentChanged) ++_audioIntentRevision;
-    _interruptedGeneration = null;
-    _automaticRepeat = null;
-    if (_disposed || _closing) return;
-    sleepTimer.checkDeadline();
-    sleepTimer.acknowledgeElapsed();
-    if (error != null && !_resolving) {
-      _desiredPlaying = true;
-      await retry();
-      return;
-    }
-    if (snapshots.value.phase == PlaybackPhase.ended && !_resolving) {
-      await togglePlaying();
-      return;
-    }
     _desiredPlaying = true;
     if (intentChanged) _notify();
     if (_resolving) {
@@ -3279,7 +3299,14 @@ class PlaybackSession extends ChangeNotifier {
     await _pause();
   }
 
+  void _markLivePaused() {
+    if (isLive && audioFocus != null) {
+      _livePausedAt ??= startupNow?.call() ?? _clock.elapsed;
+    }
+  }
+
   Future<void> _pause() async {
+    _markLivePaused();
     _automaticRepeat = null;
     _desiredPlaying = false;
     _cancelRecovery();
@@ -3306,7 +3333,9 @@ class PlaybackSession extends ChangeNotifier {
       _discardFeaturedClaimed();
     }
     if (!allowed) {
+      ++_audioIntentRevision;
       _interruptedGeneration = null;
+      if (canResumeLive && _roomStatusRequest != null) _desiredPlaying = false;
       _cancelRecovery();
       _notify();
     }
@@ -3359,6 +3388,10 @@ class PlaybackSession extends ChangeNotifier {
             } finally {
               if (_startingPlayback == generation) _startingPlayback = null;
             }
+          } else if (generation == _generation &&
+              !_desiredPlaying &&
+              engine.currentSnapshot.desiredPlaying) {
+            await engine.pause();
           }
         } else if (!_desiredPlaying &&
             (forcePause && !interrupt ||
@@ -3638,6 +3671,32 @@ class PlaybackSession extends ChangeNotifier {
   double _volumeBeforeMute = 100;
   bool _tabMuted = false;
 
+  /// Only an explicit action may restore sound after an interrupted play.
+  Future<void> restoreAudio() {
+    final generation = _generation;
+    final intent = _audioIntentRevision;
+    return _volumeCommands.submit(
+      () => _command(() async {
+        if (!temporarilyMuted || !_canStartAudio(generation, intent)) return;
+        final access = await audioFocus!.acquire(_focusListener);
+        if (!_canStartAudio(generation, intent) || !temporarilyMuted) return;
+        if (access != PlaybackAudioAccess.granted) {
+          await _releaseAudioFocus();
+          return;
+        }
+        await engine.setVolume(_suppressedVolume!);
+        if (generation != _generation) return;
+        if (!_canStartAudio(generation, intent)) {
+          await engine.setVolume(0);
+          return;
+        }
+        _suppressedVolume = null;
+        _audioUnavailable = false;
+        _notify();
+      }),
+    );
+  }
+
   Future<void> setVolume(double volume) {
     if (volume == 0 && commandVolume > 0) _volumeBeforeMute = commandVolume;
     return _applyVolume(volume, remember: true);
@@ -3668,10 +3727,44 @@ class PlaybackSession extends ChangeNotifier {
       () => _command(() async {
         if (_disposed || _closing || generation != _generation) return;
         final wasTabMuted = _tabMuted;
+        final wasSuppressed = temporarilyMuted;
         _tabMuted = tabMuted;
         try {
-          await engine.setVolume(volume);
+          if (volume > 0 &&
+              !temporarilyMuted &&
+              audioFocus != null &&
+              (wasTabMuted || snapshots.value.volume == 0) &&
+              _desiredPlaying &&
+              _playbackAllowed) {
+            final intent = _audioIntentRevision;
+            final result = await audioFocus!.acquire(_focusListener);
+            if (!_canStartAudio(generation, intent)) {
+              if (generation == _generation) _tabMuted = wasTabMuted;
+              return;
+            }
+            _audioUnavailable = result != PlaybackAudioAccess.granted;
+            if (_audioUnavailable && _audioOnly) {
+              // Keep the requested level for the next play, which must still
+              // acquire focus. Do not run a silent listening session.
+              await pause();
+            } else if (_audioUnavailable) {
+              _suppressedVolume = volume;
+              await _releaseAudioFocus();
+            }
+          }
+          if (generation != _generation || _disposed || _closing) return;
+          if (temporarilyMuted) _suppressedVolume = volume > 0 ? volume : null;
+          if (volume == 0) _audioUnavailable = false;
+          await engine.setVolume(temporarilyMuted ? 0 : volume);
+          if (volume == 0 && generation == _generation && audioFocus != null) {
+            await _releaseAudioFocus();
+          }
           if (_disposed || _closing || generation != _generation) return;
+          if (wasSuppressed || temporarilyMuted) {
+            // A second native zero may not produce a new volume snapshot.
+            snapshots.value = snapshots.value.copyWith(volume: volume);
+            _notify();
+          }
           if (_resolving && _isFeaturedClip(detail, part) && !tabMuted) {
             _openingVolume = volume;
           }
@@ -3921,6 +4014,7 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _retry(
     PlaybackMedia? retryMedia, {
     int? liveLine,
+    bool manualPlay = false,
     bool refreshUrls = false,
   }) async {
     final video = detail;
@@ -3942,6 +4036,7 @@ class PlaybackSession extends ChangeNotifier {
         title: contentTitle,
         allowColorFallback: _allowColorFallback,
         retryMedia: retryMedia,
+        manualPlay: manualPlay,
         refreshUrls: refreshUrls,
         liveLine: liveLine,
       );
@@ -3966,6 +4061,11 @@ class PlaybackSession extends ChangeNotifier {
     _featuredWaitingForPanel = false;
     if (_ownsSleepTimer) sleepTimer.cancel();
     _cancelRecovery();
+    _suppressedVolume = null;
+    _audioUnavailable = false;
+    _livePausedAt = null;
+    _liveDisconnected = false;
+    _roomOffline = false;
     _audioOnly = false;
     _audioQuality = null;
     _nextSourceIntent = null;

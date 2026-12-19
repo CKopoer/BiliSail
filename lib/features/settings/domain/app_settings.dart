@@ -195,6 +195,7 @@ final class AppSettings {
     this.autoPlay = true,
     this.featuredAutoPlay = true,
     this.backgroundPlayback = true,
+    this.allowAudioMixing = false,
     this.defaultShowComments = false,
     this.autoCollapsePlaybackSidebar = false,
     this.videoCardHoverPlayback = true,
@@ -327,6 +328,7 @@ final class AppSettings {
        autoPlay = true,
        featuredAutoPlay = true,
        backgroundPlayback = true,
+       allowAudioMixing = false,
        defaultShowComments = false,
        autoCollapsePlaybackSidebar = false,
        continuousPlayback = false,
@@ -445,6 +447,7 @@ final class AppSettings {
   final bool autoPlay;
   final bool featuredAutoPlay;
   final bool backgroundPlayback;
+  final bool allowAudioMixing;
   final bool defaultShowComments;
   final bool autoCollapsePlaybackSidebar;
   final bool videoCardHoverPlayback;
@@ -580,6 +583,7 @@ final class AppSettings {
     bool? autoPlay,
     bool? featuredAutoPlay,
     bool? backgroundPlayback,
+    bool? allowAudioMixing,
     bool? defaultShowComments,
     bool? autoCollapsePlaybackSidebar,
     bool? videoCardHoverPlayback,
@@ -695,6 +699,7 @@ final class AppSettings {
     autoPlay: autoPlay ?? this.autoPlay,
     featuredAutoPlay: featuredAutoPlay ?? this.featuredAutoPlay,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    allowAudioMixing: allowAudioMixing ?? this.allowAudioMixing,
     defaultShowComments: defaultShowComments ?? this.defaultShowComments,
     autoCollapsePlaybackSidebar:
         autoCollapsePlaybackSidebar ?? this.autoCollapsePlaybackSidebar,

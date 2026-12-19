@@ -85,6 +85,10 @@ final class MediaKitBackend
   bool _hdrHint = false;
   String? _appleCodecHint;
   OpenOptions? _lastOptions;
+  final _audioRoute = MobileAudioRoute();
+  AndroidAudioOutput _androidOutput = defaultAndroidAudioOutput;
+  bool _deferOutput = false;
+  bool _muted = false;
   bool? _liveCache;
   Map<String, String>? _foregroundCacheWindow;
   int _generation = 0;
@@ -517,7 +521,12 @@ final class MediaKitBackend
       await operation.wait(attaching);
       _attachingLoad = null;
     }
-    await operation.wait(setAndroidAudioOutput(options.androidAudioOutput));
+    // A paused iOS open must not activate AVAudioSession before the session
+    // owner is allowed to play. Suppress the output before loading the file.
+    _deferOutput = Platform.isIOS && !options.play;
+    _muted = options.volume == 0;
+    _androidOutput = options.androidAudioOutput;
+    await operation.wait(_syncAudioOutput());
     await operation.wait(player.setVolume(options.volume));
 
     _audioGain = NativeAudioGain(
@@ -1240,6 +1249,10 @@ final class MediaKitBackend
 
   @override
   Future<void> play() async {
+    if (_deferOutput) {
+      _deferOutput = false;
+      await _syncAudioOutput();
+    }
     await _player!.play();
   }
 
@@ -1284,10 +1297,21 @@ final class MediaKitBackend
 
   @override
   Future<void> setAndroidAudioOutput(AndroidAudioOutput output) async {
+    _androidOutput = output;
+    await _syncAudioOutput();
+  }
+
+  Future<void> _syncAudioOutput() async {
     final player = _player;
-    if (!Platform.isAndroid || player == null) return;
+    if (player == null || (!Platform.isAndroid && !Platform.isIOS)) return;
+    _audioRoute.update(
+      muted: _muted || _deferOutput,
+      read: player.getProperty,
+      write: player.setProperty,
+    );
+    if (!Platform.isAndroid || _audioRoute.silent) return;
     await applyAndroidAudioOutput(
-      output,
+      _androidOutput,
       read: player.getProperty,
       write: player.setProperty,
       reload: () => player.native.command(['ao-reload']),
@@ -1327,6 +1351,10 @@ final class MediaKitBackend
       if (volume != 100) output.apply();
     }
     await _player!.setVolume(volume);
+    if (_muted != (volume == 0)) {
+      _muted = volume == 0;
+      await _syncAudioOutput();
+    }
     _dolbyOutput?.apply();
   }
 

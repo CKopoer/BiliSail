@@ -46,10 +46,12 @@ final class PlaybackSystemMediaController {
       _listeners.containsKey(session) &&
       session.sourceMatchesAccount &&
       !session.isCastingRemotely &&
+      !session.roomOffline &&
       _suppressed[session] != session.sourceGeneration &&
       (session.isResolving ||
           (session.media != null &&
-              session.snapshots.value.phase != PlaybackPhase.ended));
+              (session.canResumeLive ||
+                  session.snapshots.value.phase != PlaybackPhase.ended)));
 
   void _sync({bool force = false}) {
     if (_closed) return;
@@ -70,6 +72,8 @@ final class PlaybackSystemMediaController {
     final id = '${identityHashCode(target)}:${target.sourceGeneration}';
     final phase = target.isResolving
         ? SystemMediaPhase.loading
+        : target.canResumeLive && target.error == null
+        ? SystemMediaPhase.ready
         : target.error != null || snapshot.phase == PlaybackPhase.failed
         ? SystemMediaPhase.failed
         : snapshot.phase == PlaybackPhase.ended
@@ -80,6 +84,7 @@ final class PlaybackSystemMediaController {
         ? SystemMediaPhase.buffering
         : SystemMediaPhase.ready;
     final playing =
+        !target.canResumeLive &&
         phase != SystemMediaPhase.completed &&
         phase != SystemMediaPhase.failed &&
         snapshot.desiredPlaying;

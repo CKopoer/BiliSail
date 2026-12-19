@@ -117,7 +117,7 @@ class AudioPlaybackView extends StatelessWidget {
                     null => _content(context),
                   },
                 ),
-                if (session.error case final error?)
+                if ((session.error ?? session.audioNotice) case final error?)
                   SizedBox(
                     height: _audioErrorHeight,
                     child: Row(
@@ -131,7 +131,11 @@ class AudioPlaybackView extends StatelessWidget {
                           ),
                         ),
                         TextButton(
-                          onPressed: () => unawaited(session.retry()),
+                          onPressed: () => unawaited(
+                            session.error == null
+                                ? session.play()
+                                : session.retry(),
+                          ),
                           child: const Text('重试'),
                         ),
                       ],
@@ -329,7 +333,9 @@ class AudioPlaybackView extends StatelessWidget {
         _verticalPadding +
         _audioTimelineHeight +
         _audioToolbarHeight +
-        (session.error == null ? 0 : _audioErrorHeight);
+        (session.error == null && session.audioNotice == null
+            ? 0
+            : _audioErrorHeight);
     return Stack(
       fit: StackFit.expand,
       children: [

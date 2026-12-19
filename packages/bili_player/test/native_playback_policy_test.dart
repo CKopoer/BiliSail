@@ -6,6 +6,27 @@ import 'package:bili_player/src/native_readiness.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('mobile mute keeps paired tracks selected and restores the original output only once', () {
+    for (final driver in ['', 'audiotrack,aaudio,opensles']) {
+      final route = MobileAudioRoute();
+      final properties = {'ao': driver, 'aid': '2'};
+      final writes = <String>[];
+      for (final muted in [false, true, true, false, false]) {
+        route.update(
+          muted: muted,
+          read: (key) => properties[key]!,
+          write: (key, value) {
+            properties[key] = value;
+            writes.add(value);
+          },
+        );
+        expect(properties['aid'], '2');
+        expect(properties['ao'], muted ? 'null' : driver);
+      }
+      expect(writes, ['null', driver]);
+    }
+  });
+
   test('changing the driver or its active mode reloads once', () async {
     final properties = {
       'ao': 'audiotrack,aaudio,opensles',

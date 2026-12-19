@@ -40,6 +40,7 @@ final class AndroidDolbyBackend
 
   static bool candidate(ValidatedSource plan) {
     if (plan.silent ||
+        plan.options.volume == 0 ||
         plan.live ||
         plan.options.audioGainDb != 0 ||
         (!plan.audioOnly &&

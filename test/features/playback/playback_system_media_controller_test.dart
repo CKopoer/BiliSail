@@ -130,14 +130,87 @@ void main() {
       },
     );
 
-    test('denied focus stays paused and the next tap can retry', () async {
+    test('listening stays paused on denial and one tap can retry', () async {
       final session = await open('one');
+      await session.setAudioOnly(true);
       await send(PlaybackAudioEvent.stop);
       allowFocus = false;
       await session.togglePlaying();
       expect(controls.state?.playing, isFalse);
+      expect(session.temporarilyMuted, isFalse);
+      expect(session.audioNotice, isNotEmpty);
       allowFocus = true;
       await session.togglePlaying();
+      expect(session.audioNotice, isNull);
+      expect(controls.state?.playing, isTrue);
+    });
+
+    test(
+      'denied automatic starts and focus gains never opt into silent play',
+      () async {
+        allowFocus = false;
+        final session = await open('one');
+        expect(session.temporarilyMuted, isFalse);
+        expect(controls.state?.playing, isFalse);
+        allowFocus = true;
+        await session.play();
+        await send(PlaybackAudioEvent.interrupt);
+        allowFocus = false;
+        await send(PlaybackAudioEvent.resume);
+        expect(session.temporarilyMuted, isFalse);
+        expect(controls.state?.playing, isFalse);
+      },
+    );
+
+    test(
+      'only audible tabs hold focus, unmuting requires a fresh grant',
+      () async {
+        final one = await open('one');
+        final two = await open('two');
+        await one.setVolume(0);
+        expect(activations, [true]);
+        await two.toggleMute(tabOnly: true);
+        expect(activations, [true, false]);
+        allowFocus = false;
+        await one.setVolume(67);
+        expect(one.temporarilyMuted, isTrue);
+        expect(engines.first.snapshot.volume, 0);
+        expect(one.commandVolume, 67);
+        allowFocus = true;
+        await one.restoreAudio();
+        expect(engines.first.snapshot.volume, 67);
+        expect(engines.last.snapshot.volume, 0);
+      },
+    );
+
+    test('changing volume while temporarily muted cannot unmute or reset the preferred level', () async {
+      final session = await open('one');
+      await send(PlaybackAudioEvent.interrupt);
+      allowFocus = false;
+      await session.play();
+      await session.setVolume(61);
+      expect(session.commandVolume, 61);
+      expect(engines.single.snapshot.volume, 0);
+      allowFocus = true;
+      await session.restoreAudio();
+      expect(engines.single.snapshot.volume, 61);
+      expect(session.audioNotice, isNull);
+    });
+
+    test('a denied unmute in listening mode stays paused', () async {
+      final session = await open('one');
+      await session.setAudioOnly(true);
+      await session.setVolume(0);
+      allowFocus = false;
+      await session.setVolume(64);
+      expect(session.temporarilyMuted, isFalse);
+      expect(session.audioNotice, isNotNull);
+      expect(controls.state?.playing, isFalse);
+      await session.play();
+      expect(controls.state?.playing, isFalse);
+      allowFocus = true;
+      await session.play();
+      expect(engines.single.snapshot.volume, 64);
       expect(controls.state?.playing, isTrue);
     });
 

@@ -42,6 +42,7 @@ import '../features/video/application/video_extras_controller.dart';
 import '../features/library/application/library_controller.dart';
 import '../features/playback/presentation/playback_panel.dart';
 import '../features/playback/application/playback_session.dart';
+import '../features/playback/presentation/playback_snapshot_builder.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/presentation/app_update_host.dart';
 import '../features/settings/domain/app_settings.dart';
@@ -313,30 +314,35 @@ class _BiliAppState extends ConsumerState<BiliApp> {
           final settings =
               ref.watch(settingsControllerProvider).value ??
               ref.read<AppSettings>(settingsDefaultsProvider);
-          return LivePlayerDanmaku(
-            roomId: requestedId,
-            settings: settings,
-            builder: (context, overlay) => PlaybackPanel(
-              // Both room APIs accept short IDs. Keep the session identity stable
-              // when the independent room metadata supplies its canonical ID.
-              target: LivePlaybackTarget(playbackId.value),
-              title: room?.title ?? '直播间',
-              danmakuComposerBuilder: (context) => LiveDanmakuComposer(
-                roomId: requestedId,
-                playerStyle: true,
-                onLogin: () => showAppDialog<void>(
-                  context: context,
-                  builder: (_) => const AccountDialog(),
-                ),
-              ),
+          return PlaybackSnapshotBuilder(
+            snapshots: ref.watch(playbackSessionProvider).snapshots,
+            select: (snapshot) => snapshot.generation,
+            builder: (context, snapshot) => LivePlayerDanmaku(
+              streamGeneration: snapshot.generation,
+              roomId: requestedId,
               settings: settings,
-              danmakuOverlayBuilder: (_) => overlay,
-              window:
-                  WindowServiceScope.maybeOf(context) ??
-                  widget.dependencies.window,
-              onToggleComments: () => ref
-                  .read(settingsControllerProvider.notifier)
-                  .setDanmakuEnabled(!settings.danmakuEnabled),
+              builder: (context, overlay) => PlaybackPanel(
+                // Both room APIs accept short IDs. Keep the session identity stable
+                // when the independent room metadata supplies its canonical ID.
+                target: LivePlaybackTarget(playbackId.value),
+                title: room?.title ?? '直播间',
+                danmakuComposerBuilder: (context) => LiveDanmakuComposer(
+                  roomId: requestedId,
+                  playerStyle: true,
+                  onLogin: () => showAppDialog<void>(
+                    context: context,
+                    builder: (_) => const AccountDialog(),
+                  ),
+                ),
+                settings: settings,
+                danmakuOverlayBuilder: (_) => overlay,
+                window:
+                    WindowServiceScope.maybeOf(context) ??
+                    widget.dependencies.window,
+                onToggleComments: () => ref
+                    .read(settingsControllerProvider.notifier)
+                    .setDanmakuEnabled(!settings.danmakuEnabled),
+              ),
             ),
           );
         },

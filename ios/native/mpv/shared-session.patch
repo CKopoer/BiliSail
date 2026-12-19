@@ -67,8 +67,8 @@ index 944a1ba..4812d47 100644
 +    AVAudioSession *session = AVAudioSession.sharedInstance;
 +    bool joc = ao->format == AF_FORMAT_APPLE_JOC;
 +    AVAudioSessionCategoryOptions options = 0;
-+    if (!joc && !(ao->init_flags & AO_INIT_EXCLUSIVE))
-+        options = AVAudioSessionCategoryOptionMixWithOthers;
++    if ([session.category isEqualToString:AVAudioSessionCategoryPlayback])
++        options = session.categoryOptions & AVAudioSessionCategoryOptionMixWithOthers;
 +
 +    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback
 +                      options:options error:nil] || ![session setActive:YES error:nil]) {
