@@ -1123,6 +1123,102 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('wide tab alignment follows settings across retained pages', (
+    tester,
+  ) async {
+    final router = await mount(
+      tester,
+      width: 1440,
+      initialLocation: '/downloads',
+    );
+    final settings = find.byType(SettingsScreen);
+    final categories = find.byKey(const ValueKey('settings-category-strip'));
+    final downloadPage = find.byType(DownloadsScreen);
+    final queue = find.byType(PagingTabStrip<bool>);
+    final heading = find.byKey(const ValueKey('workspace-page-heading'));
+    final refresh = find.byTooltip('刷新下载');
+    final reset = find.byKey(const ValueKey('reset-settings'));
+    final originalRefresh = tester.getRect(refresh);
+    expect(tester.getRect(queue).left, tester.getRect(downloadPage).left + 10);
+    await tester.tap(find.text('已完成'));
+    await tester.pumpAndSettle();
+    final filter = find.descendant(
+      of: downloadPage,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(filter, '测试筛选');
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    final originalReset = tester.getRect(reset);
+    final originalTitle = tester.getRect(heading);
+    final stripElement = tester.element(categories);
+    expect(tester.getRect(categories).left, tester.getRect(settings).left);
+    final center = find.widgetWithText(ChoiceChip, '居中');
+    await tester.ensureVisible(center);
+    await tester.pumpAndSettle();
+    await tester.tap(center);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(categories).dx, tester.getCenter(settings).dx);
+    expect(tester.element(categories), same(stripElement));
+    expect(tester.getRect(heading), originalTitle);
+    expect(tester.getRect(reset), originalReset);
+
+    router.go('/downloads');
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(queue).dx, tester.getCenter(downloadPage).dx);
+    expect(tester.widget<PagingTabStrip<bool>>(queue).value, isTrue);
+    expect(tester.widget<TextField>(filter).controller?.text, '测试筛选');
+    expect(tester.getRect(refresh), originalRefresh);
+    expect(downloads.initializations, 1);
+
+    router.go('/me?section=downloads');
+    await tester.pumpAndSettle();
+    expect(tester.widget<PagingTabStrip<bool>>(queue).filledSelection, isFalse);
+    expect(tester.getRect(queue).left, tester.getRect(downloadPage).left + 10);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('alignment only moves horizontal message categories', (
+    tester,
+  ) async {
+    await mount(tester, width: 900, initialLocation: '/messages');
+    final messages = find.byType(MessagesScreen);
+    final controller = ProviderScope.containerOf(
+      tester.element(messages),
+      listen: false,
+    ).read(settingsControllerProvider.notifier);
+    final heading = find.byKey(const ValueKey('workspace-page-heading'));
+    final strip = find.byKey(const ValueKey('message-section-strip'));
+    final fans = findMaterialTooltip('新增粉丝');
+    final title = tester.getRect(heading);
+    final action = tester.getRect(fans);
+    expect(tester.getRect(strip).left, tester.getRect(messages).left);
+    await controller.setWideTabAlignment(WideTabAlignment.center);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(strip).dx,
+      closeTo(tester.getCenter(messages).dx, .1),
+    );
+    expect(tester.getRect(heading), title);
+    expect(tester.getRect(fans), action);
+
+    tester.view.physicalSize = const Size(1280, 820);
+    await tester.pumpAndSettle();
+    final sidebar = find.byKey(const ValueKey('message-sidebar'));
+    final rail = tester.getRect(sidebar);
+    final wideTitle = tester.getRect(heading);
+    await controller.setWideTabAlignment(WideTabAlignment.left);
+    await tester.pumpAndSettle();
+    expect(strip, findsNothing);
+    expect(tester.getRect(sidebar), rail);
+    expect(tester.getRect(heading), wideTitle);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('messages downloads and settings retain one primary workspace', (
     tester,
   ) async {

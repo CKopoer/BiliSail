@@ -1061,6 +1061,7 @@ void main() {
               builder: (_, enabled, _) => PageToolbarLeading(
                 leading: null,
                 integrated: enabled,
+                centerTabs: true,
                 child: const SettingsScreen(),
               ),
             ),

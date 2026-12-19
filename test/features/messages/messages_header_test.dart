@@ -35,6 +35,7 @@ void main() {
               builder: (context, state, child) => BiliAppShell(
                 location: state.uri.toString(),
                 navigationMode: mode,
+                wideTabAlignment: WideTabAlignment.center,
                 pageBuilder: (_, tab) => tab.isMessages
                     ? const MessagesScreen()
                     : const Center(child: Text('原来的页面')),

@@ -615,6 +615,7 @@ class _MessageSections extends ConsumerWidget {
       height: PageTabStyle.integratedBarHeight,
       child: NavigationToolbar(
         middle: strip,
+        centerMiddle: PageToolbarLeading.centerTabsOf(context),
         middleSpacing: 0,
         trailing: Padding(
           padding: const EdgeInsets.only(right: 12),

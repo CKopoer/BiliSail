@@ -4,18 +4,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/workspace_activity.dart';
 
-/// Centers page titles and categories on the full toolbar's midpoint when
-/// they fit between the neighboring controls.
-class ToolbarCenter extends SingleChildLayoutDelegate {
-  const ToolbarCenter(this.centerX, {this.ellipsize = false});
+/// Positions titles and tabs within the space left by the toolbar actions.
+class ToolbarLayout extends SingleChildLayoutDelegate {
+  const ToolbarLayout(
+    this.centerX, {
+    this.centered = true,
+    this.ellipsize = false,
+  });
+
+  ToolbarLayout.tabs(BuildContext context, double width)
+    : this(width / 2, centered: PageToolbarLeading.centerTabsOf(context));
 
   final double centerX;
+  final bool centered;
   final bool ellipsize;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final room = constraints.loosen();
-    if (!ellipsize) return room;
+    if (!centered || !ellipsize) return room;
     // Long media titles can truncate symmetrically. Scrollable tabs use the
     // whole slot instead, keeping as many destinations visible as possible.
     final width = 2.0 * math.min(centerX, room.maxWidth - centerX);
@@ -24,13 +31,20 @@ class ToolbarCenter extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) => Offset(
-    (centerX - childSize.width / 2).clamp(0.0, size.width - childSize.width),
+    centered
+        ? (centerX - childSize.width / 2).clamp(
+            0.0,
+            size.width - childSize.width,
+          )
+        : 0,
     (size.height - childSize.height) / 2,
   );
 
   @override
-  bool shouldRelayout(ToolbarCenter oldDelegate) =>
-      centerX != oldDelegate.centerX || ellipsize != oldDelegate.ellipsize;
+  bool shouldRelayout(ToolbarLayout oldDelegate) =>
+      centerX != oldDelegate.centerX ||
+      centered != oldDelegate.centered ||
+      ellipsize != oldDelegate.ellipsize;
 }
 
 /// Coordinates page titles and back actions with the workspace header.
@@ -39,6 +53,7 @@ class PageToolbarLeading extends InheritedWidget {
     super.key,
     required this.leading,
     this.integrated = false,
+    this.centerTabs = false,
     this.hasHeaderBack = false,
     this.details,
     required super.child,
@@ -48,6 +63,9 @@ class PageToolbarLeading extends InheritedWidget {
 
   /// Shared by retained primary pages, even when another tab is on top.
   final bool integrated;
+
+  /// Only applies to horizontal category tabs in integrated page toolbars.
+  final bool centerTabs;
 
   /// The current page can use the workspace's back action.
   final bool hasHeaderBack;
@@ -63,6 +81,12 @@ class PageToolbarLeading extends InheritedWidget {
           ?.integrated ??
       false;
 
+  static bool centerTabsOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<PageToolbarLeading>()
+          ?.centerTabs ??
+      false;
+
   static bool hasHeaderBackOf(BuildContext context) =>
       context
           .dependOnInheritedWidgetOfExactType<PageToolbarLeading>()
@@ -73,6 +97,7 @@ class PageToolbarLeading extends InheritedWidget {
   bool updateShouldNotify(PageToolbarLeading oldWidget) =>
       leading != oldWidget.leading ||
       integrated != oldWidget.integrated ||
+      centerTabs != oldWidget.centerTabs ||
       hasHeaderBack != oldWidget.hasHeaderBack ||
       details != oldWidget.details;
 }

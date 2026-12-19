@@ -197,7 +197,10 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ? SizedBox(
                             height: PageTabStyle.integratedBarHeight,
                             child: CustomSingleChildLayout(
-                              delegate: ToolbarCenter(constraints.maxWidth / 2),
+                              delegate: ToolbarLayout.tabs(
+                                context,
+                                constraints.maxWidth,
+                              ),
                               child: _categoryStrip(context, integrated: true),
                             ),
                           )

@@ -363,8 +363,9 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                       Expanded(
                         child: integrated
                             ? CustomSingleChildLayout(
-                                delegate: ToolbarCenter(
-                                  constraints.maxWidth / 2,
+                                delegate: ToolbarLayout.tabs(
+                                  context,
+                                  constraints.maxWidth,
                                 ),
                                 child: tabs,
                               )

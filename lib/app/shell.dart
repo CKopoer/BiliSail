@@ -300,6 +300,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
         availableWidth: width,
       );
   bool get _compactChannels => _compactLayout(_navigationWidth);
+  bool get _centerWideTabs =>
+      widget.wideTabAlignment == WideTabAlignment.center;
   double get _navigationWidth =>
       MediaQuery.sizeOf(context).width -
       MediaQuery.paddingOf(context).horizontal;
@@ -1403,6 +1405,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                         : const SizedBox.shrink(),
                                     PageToolbarLeading(
                                       integrated: integrated,
+                                      centerTabs: integrated && _centerWideTabs,
                                       hasHeaderBack: headerBack,
                                       details: details,
                                       leading:
@@ -1512,16 +1515,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
         ),
         _ => null,
       };
-      final alignTabsLeft =
-          tabs != null && widget.wideTabAlignment == WideTabAlignment.left;
+      final centered = tabs == null || _centerWideTabs;
       final navigation =
           tabs ?? _pageHeading(context, tab, title: details?.title);
       if (!showTools || !allowSearch) {
-        if (alignTabsLeft) {
-          return Align(alignment: Alignment.centerLeft, child: navigation);
-        }
         return CustomSingleChildLayout(
-          delegate: ToolbarCenter(centerX, ellipsize: playback),
+          delegate: ToolbarLayout(
+            centerX,
+            centered: centered,
+            ellipsize: playback,
+          ),
           child: navigation,
         );
       }
@@ -1533,7 +1536,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           onSearch: _search,
           navigation: navigation,
           integrated: true,
-          alignNavigationLeft: alignTabsLeft,
+          alignNavigationLeft: !centered,
           toolbarCenterX: centerX,
         ),
       );
