@@ -8,16 +8,20 @@ import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/app_dialog.dart';
 import 'video_grid_breakpoint_editor.dart';
 
+enum LayoutBreakpoint { grid, navigation, playback }
+
 class ResponsiveLayoutSettingsControls extends StatelessWidget {
   const ResponsiveLayoutSettingsControls({
     super.key,
     required this.settings,
+    this.field,
     required this.onVideoGridChanged,
     required this.onNavigationChanged,
     required this.onPlaybackChanged,
   });
 
   final ResponsiveLayoutSettings settings;
+  final LayoutBreakpoint? field;
   final Future<void> Function(List<int>?) onVideoGridChanged;
   final Future<void> Function(int, int) onNavigationChanged;
   final Future<void> Function(int) onPlaybackChanged;
@@ -25,78 +29,83 @@ class ResponsiveLayoutSettingsControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('视频卡片列数阈值'),
-        subtitle: Text(
-          settings.videoGridMinWidths == null
-              ? '默认规则：2 列 300、3 列 492、4 列 1100 起'
-              : '自定义：2 列 ${settings.videoGridMinWidths?[0]}、'
-                    '3 列 ${settings.videoGridMinWidths?[1]}、'
-                    '4 列 ${settings.videoGridMinWidths?[2]} 起',
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showAppDialog<void>(
-          context: context,
-          builder: (_) => _BreakpointDialog(
-            title: '视频卡片列数阈值',
-            description:
-                '拖动滑块设置进入 2–12 列的最小宽度，以扣除侧栏和边距后的网格宽度为准。'
-                '首页、搜索和历史同步生效；放大标题字号时阈值同比提高，恢复默认则沿用原有规则。',
-            labels: [
-              for (var columns = 2; columns <= 12; columns++) '$columns 列起',
-            ],
-            initial:
-                settings.videoGridMinWidths ??
-                ResponsiveLayoutSettings.defaultVideoGridMinWidths,
-            defaults: ResponsiveLayoutSettings.defaultVideoGridMinWidths,
-            useDefaultRules: settings.videoGridMinWidths == null,
-            grid: true,
-            onSave: onVideoGridChanged,
+      if (field == null || field == LayoutBreakpoint.grid)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('视频卡片列数阈值'),
+          subtitle: Text(
+            settings.videoGridMinWidths == null
+                ? '默认规则：2 列 300、3 列 492、4 列 1100 起'
+                : '自定义：2 列 ${settings.videoGridMinWidths?[0]}、'
+                      '3 列 ${settings.videoGridMinWidths?[1]}、'
+                      '4 列 ${settings.videoGridMinWidths?[2]} 起',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showAppDialog<void>(
+            context: context,
+            builder: (_) => _BreakpointDialog(
+              title: '视频卡片列数阈值',
+              description:
+                  '拖动滑块设置进入 2–12 列的最小宽度，以扣除侧栏和边距后的网格宽度为准。'
+                  '首页、搜索和历史同步生效；放大标题字号时阈值同比提高，恢复默认则沿用原有规则。',
+              labels: [
+                for (var columns = 2; columns <= 12; columns++) '$columns 列起',
+              ],
+              initial:
+                  settings.videoGridMinWidths ??
+                  ResponsiveLayoutSettings.defaultVideoGridMinWidths,
+              defaults: ResponsiveLayoutSettings.defaultVideoGridMinWidths,
+              useDefaultRules: settings.videoGridMinWidths == null,
+              grid: true,
+              onSave: onVideoGridChanged,
+            ),
           ),
         ),
-      ),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('导航栏自动切换阈值'),
-        subtitle: Text(
-          '侧边栏 ${settings.navigationBarBreakpoint}、完整侧栏 ${settings.sidebarExpandedWidth} 逻辑像素起',
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showAppDialog<void>(
-          context: context,
-          builder: (_) => _BreakpointDialog(
-            title: '导航栏自动切换阈值',
-            description: '按安全区内窗口可用宽度调整。第一个阈值在导航栏模式为“自动”时控制底栏与侧边栏切换；第二个阈值在侧栏样式为“随窗口宽度”时控制完整侧栏展开。手机的小屏底栏保护仍生效。',
-            labels: const ['底栏 → 侧边栏', '侧边栏 → 完整侧栏'],
-            initial: [
-              settings.navigationBarBreakpoint,
-              settings.sidebarExpandedWidth,
-            ],
-            defaults: const [600, 1600],
-            minimums: const [320, 600],
-            onSave: (values) =>
-                onNavigationChanged(values?[0] ?? 600, values?[1] ?? 1600),
+      if (field == null || field == LayoutBreakpoint.navigation)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('导航栏自动切换阈值'),
+          subtitle: Text(
+            '侧边栏 ${settings.navigationBarBreakpoint}、完整侧栏 ${settings.sidebarExpandedWidth} 逻辑像素起',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showAppDialog<void>(
+            context: context,
+            builder: (_) => _BreakpointDialog(
+              title: '导航栏自动切换阈值',
+              description: '按安全区内窗口可用宽度调整。第一个阈值在导航栏模式为“自动”时控制底栏与侧边栏切换；第二个阈值在侧栏样式为“随窗口宽度”时控制完整侧栏展开。手机的小屏底栏保护仍生效。',
+              labels: const ['底栏 → 侧边栏', '侧边栏 → 完整侧栏'],
+              initial: [
+                settings.navigationBarBreakpoint,
+                settings.sidebarExpandedWidth,
+              ],
+              defaults: const [600, 1600],
+              minimums: const [320, 600],
+              onSave: (values) =>
+                  onNavigationChanged(values?[0] ?? 600, values?[1] ?? 1600),
+            ),
           ),
         ),
-      ),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('播放页左右布局阈值'),
-        subtitle: Text('${settings.playbackSideBySideWidth} 逻辑像素（视频、影视和直播间共用）'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showAppDialog<void>(
-          context: context,
-          builder: (_) => _BreakpointDialog(
-            title: '播放页左右布局阈值',
-            description: '播放页自身可用宽度达到此值时使用左右布局，否则使用上下布局。',
-            labels: const ['左右布局宽度'],
-            initial: [settings.playbackSideBySideWidth],
-            defaults: const [1000],
-            onSave: (values) => onPlaybackChanged(values?.first ?? 1000),
+      if (field == null || field == LayoutBreakpoint.playback)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('播放页左右布局阈值'),
+          subtitle: Text(
+            '${settings.playbackSideBySideWidth} 逻辑像素（视频、影视和直播间共用）',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showAppDialog<void>(
+            context: context,
+            builder: (_) => _BreakpointDialog(
+              title: '播放页左右布局阈值',
+              description: '播放页自身可用宽度达到此值时使用左右布局，否则使用上下布局。',
+              labels: const ['左右布局宽度'],
+              initial: [settings.playbackSideBySideWidth],
+              defaults: const [1000],
+              onSave: (values) => onPlaybackChanged(values?.first ?? 1000),
+            ),
           ),
         ),
-      ),
     ],
   );
 }

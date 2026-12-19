@@ -1,3 +1,5 @@
+import 'package:bilisail/features/settings/presentation/settings_screen.dart';
+
 import '../support/material_tooltip_finder.dart';
 import '../support/playback_info_finder.dart';
 
@@ -722,7 +724,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      router.go('/settings');
+      router.go('/settings?section=layout');
       await tester.pumpAndSettle();
       final option = find.widgetWithText(FilterChip, label);
       await tester.ensureVisible(option);
@@ -880,6 +882,11 @@ void main() {
           } else {
             await enter('settings');
           }
+          final layout = find.byKey(const ValueKey('settings-category-layout'));
+          await tester.ensureVisible(layout);
+          await tester.pumpAndSettle();
+          await tester.tap(layout);
+          await tester.pumpAndSettle();
           // Changing the preference replaces the previous in-session choice.
           for (final label in ['动态', '视频动态']) {
             final choice = find.widgetWithText(ChoiceChip, label);
@@ -907,7 +914,7 @@ void main() {
         final settings = _SettingsRepository()
           ..settings = AppSettings(appIcon: AppIconPreference.bilibili);
         final router = createBiliRouter(
-          initialLocation: '/settings',
+          initialLocation: '/settings?section=appearance',
           playerBuilder: (_, _, _) => const SizedBox(),
         );
         addTearDown(router.dispose);
@@ -925,7 +932,7 @@ void main() {
         await tester.pumpAndSettle();
         final shell = tester.state(find.byType(BiliAppShell));
         final pager = tester.element(
-          find.byKey(const ValueKey('settings-category-swipe')),
+          find.byKey(const ValueKey('settings-detail-pages')),
         );
         final logo = find.byKey(const ValueKey('workspace-brand-logo'));
         String asset() =>
@@ -943,9 +950,7 @@ void main() {
           expect(tester.getSize(logo), const Size(36, 36));
           expect(tester.state(find.byType(BiliAppShell)), same(shell));
           expect(
-            tester.element(
-              find.byKey(const ValueKey('settings-category-swipe')),
-            ),
+            tester.element(find.byKey(const ValueKey('settings-detail-pages'))),
             same(pager),
           );
           expect(tester.takeException(), isNull);
@@ -2527,7 +2532,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(search.queries, ['cat']);
-      router.go('/settings');
+      router.go('/settings?section=layout');
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, '双标签页'));
       await tester.pumpAndSettle();
@@ -2546,7 +2551,15 @@ void main() {
       // transient visit. The retained search can still be selected explicitly.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(ChoiceChip, '双标签页'), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/settings');
+      expect(
+        find.byKey(const ValueKey('settings-category-layout')),
+        findsOneWidget,
+      );
+      expect(
+        settings.settings.navigationMode,
+        WorkspaceNavigationMode.dualTabs,
+      );
       router.go('/search?q=cat');
       await tester.pumpAndSettle();
       router.go('/search?q=dog');
@@ -2562,7 +2575,16 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(signals.every((signal) => signal.isCancelled), isTrue);
-      expect(find.widgetWithText(ChoiceChip, '双标签页'), findsOneWidget);
+      final layout = find.byKey(const ValueKey('settings-category-layout'));
+      expect(layout, findsOneWidget);
+      await tester.tap(layout);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '双标签页'))
+            .selected,
+        isTrue,
+      );
       final container = ProviderScope.containerOf(
         tester.element(find.byType(BiliAppShell)),
         listen: false,
@@ -3085,12 +3107,12 @@ void main() {
           }
 
           await openSettings();
-          final settingsPager = tester.element(
-            find.byKey(const ValueKey('settings-category-swipe')),
-          );
-          await tester.tap(
-            find.byKey(const ValueKey('settings-category-cache')),
-          );
+          final settingsPager = tester.state(find.byType(SettingsScreen));
+          final cache = find.byKey(const ValueKey('settings-category-cache'));
+          await tester.ensureVisible(cache);
+          await tester.pumpAndSettle();
+          await tester.tap(cache);
+
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(ValueKey('$prefix-home')));
           await tester.pumpAndSettle();
@@ -3111,24 +3133,41 @@ void main() {
           }
           await openSettings();
           expect(
-            tester.element(
-              find.byKey(const ValueKey('settings-category-swipe')),
-            ),
+            tester.state(find.byType(SettingsScreen)),
             same(settingsPager),
           );
           for (final category in ['cache', 'appearance']) {
             final button = find.byKey(ValueKey('settings-category-$category'));
+            if (button.evaluate().isEmpty) {
+              await tester.tap(
+                find.byWidgetPredicate(
+                  (w) =>
+                      w is BackButton ||
+                      w.key == const ValueKey('workspace-back'),
+                ),
+              );
+              await tester.pumpAndSettle();
+            }
+            await tester.ensureVisible(button);
+            await tester.pumpAndSettle();
             await tester.tap(button);
             await tester.pumpAndSettle();
             expect(
-              tester
-                  .widget<TextButton>(button)
-                  .style
-                  ?.foregroundColor
-                  ?.resolve({}),
-              colors.primary,
+              find.byKey(PageStorageKey('settings-$category')),
+              findsOneWidget,
             );
+            if (button.evaluate().isNotEmpty) {
+              expect(
+                tester
+                    .widget<TextButton>(button)
+                    .style
+                    ?.foregroundColor
+                    ?.resolve({}),
+                colors.primary,
+              );
+            }
           }
+
           if (width >= 600) {
             await tester.tap(find.byKey(const ValueKey('workspace-nav-live')));
             await tester.pumpAndSettle();
@@ -3155,7 +3194,7 @@ void main() {
   }
 
   _workspaceTestWidgets(
-    'settings swipe updates the same workspace route and animated strip',
+    'settings directory and detail share one workspace route',
     (tester) async {
       tester.view.physicalSize = const Size(375, 800);
       tester.view.devicePixelRatio = 1;
@@ -3178,58 +3217,29 @@ void main() {
       );
       await tester.pumpAndSettle();
       final title = find.byKey(const ValueKey('settings-page-title'));
-      final strip = find.byKey(const ValueKey('settings-category-strip'));
-      expect(title, findsOneWidget);
-      expect(strip, findsOneWidget);
-      expect(
-        tester.getBottomLeft(title).dy,
-        lessThan(tester.getTopLeft(strip).dy),
-      );
-      expect(
-        tester.getBottomLeft(strip).dy,
-        lessThan(
-          tester
-              .getTopLeft(find.byKey(const ValueKey('settings-category-swipe')))
-              .dy,
-        ),
-      );
-      final originalPager = tester.element(
-        find.byKey(const ValueKey('settings-category-swipe')),
-      );
-      final outgoing = find.byKey(
-        const ValueKey('settings-category-appearance'),
-      );
-      final incoming = find.byKey(const ValueKey('settings-category-cache'));
-      Color? color(Finder tab) =>
-          tester.widget<TextButton>(tab).style?.foregroundColor?.resolve({});
-      final selectedColor = color(outgoing);
-      final inactiveColor = color(incoming);
-      final surface = find.byKey(const ValueKey('settings-category-swipe'));
-      final drag = await tester.startGesture(
-        tester.getBottomRight(surface) - const Offset(5, 80),
-      );
-      await drag.moveBy(const Offset(-100, 0));
-      await tester.pump();
-      await tester.pump();
-      expect(color(outgoing), isNot(selectedColor));
-      expect(color(incoming), isNot(inactiveColor));
-      expect(
-        router.routeInformationProvider.value.uri.queryParameters['section'],
-        isNot('cache'),
-      );
-      await drag.moveBy(const Offset(-140, 0));
-      await drag.up();
+      expect(tester.widget<Text>(title).data, '设置');
+      final cache = find.byKey(const ValueKey('settings-category-cache'));
+      await tester.ensureVisible(cache);
       await tester.pumpAndSettle();
-      expect(
-        router.routeInformationProvider.value.uri.queryParameters['section'],
-        'cache',
+      await tester.tap(cache);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(title).data, '网络与缓存');
+      final route = router.routeInformationProvider.value.uri;
+      expect(route.queryParameters['section'], 'cache');
+      expect(route.queryParameters['tab'], isNotEmpty);
+      await tester.drag(
+        find.byKey(const ValueKey('settings-detail-pages')),
+        const Offset(-230, 0),
       );
-      expect(
-        router.routeInformationProvider.value.uri.queryParameters['tab'],
-        isNotEmpty,
-      );
-      expect(tester.element(surface), same(originalPager));
-      expect(color(incoming), selectedColor);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri, route);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(cache.hitTestable(), findsOneWidget);
+      final directory = router.routeInformationProvider.value.uri;
+      expect(directory.queryParameters['section'], isNull);
+      expect(directory.queryParameters['tab'], route.queryParameters['tab']);
+
       expect(find.byKey(const ValueKey('workspace-tab-tab-2')), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -3239,6 +3249,9 @@ void main() {
   _workspaceTestWidgets(
     'settings deep links and category changes show only their matching controls',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
       final router = createBiliRouter(
         initialLocation: '/settings?section=shortcuts',
         playerBuilder: (_, _, _) => const SizedBox(),
@@ -3255,20 +3268,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final group = find.text('标签页与页面');
+      await tester.ensureVisible(group);
+      await tester.pumpAndSettle();
+      await tester.tap(group);
+      await tester.pumpAndSettle();
       expect(find.text('关闭当前标签页'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'HarmonyOS Sans'), findsNothing);
+      expect(find.text('抖音美好体'), findsNothing);
       await tester.tap(
         find.byKey(const ValueKey('settings-category-appearance')),
       );
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(ChoiceChip, 'HarmonyOS Sans'), findsOneWidget);
+      expect(find.text('抖音美好体'), findsOneWidget);
       expect(find.text('关闭当前标签页'), findsNothing);
       await tester.tap(
         find.byKey(const ValueKey('settings-category-playback')),
       );
       await tester.pumpAndSettle();
       expect(find.text('自动播放'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'HarmonyOS Sans'), findsNothing);
+      expect(find.text('抖音美好体'), findsNothing);
       expect(find.byKey(const ValueKey('workspace-tab-tab-2')), findsNothing);
       expect(tester.takeException(), isNull);
     },

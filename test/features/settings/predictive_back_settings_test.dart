@@ -82,7 +82,7 @@ void main() {
       (tester) async {
         final repository = MemorySettingsRepository()..failWrites = failSave;
         final router = createBiliRouter(
-          initialLocation: '/settings',
+          initialLocation: '/settings?section=layout',
           playerBuilder: (_, _, _) => const SizedBox(),
         );
         addTearDown(router.dispose);
@@ -144,7 +144,7 @@ void main() {
     'predictive Back switch is only shown on Android',
     (tester) async {
       final router = createBiliRouter(
-        initialLocation: '/settings',
+        initialLocation: '/settings?section=layout',
         playerBuilder: (_, _, _) => const SizedBox(),
       );
       addTearDown(router.dispose);

@@ -94,7 +94,7 @@ void main() {
           overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
           child: const MaterialApp(
             home: Scaffold(
-              body: SettingsScreen(category: SettingsCategory.playback),
+              body: SettingsScreen(category: SettingsCategory.quality),
             ),
           ),
         ),
@@ -130,7 +130,7 @@ void main() {
         overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
         child: const MaterialApp(
           home: Scaffold(
-            body: SettingsScreen(category: SettingsCategory.playback),
+            body: SettingsScreen(category: SettingsCategory.quality),
           ),
         ),
       ),
@@ -263,7 +263,7 @@ void main() {
         child: const MaterialApp(
           builder: AppNoticeHost.builder,
           home: Scaffold(
-            body: SettingsScreen(category: SettingsCategory.playback),
+            body: SettingsScreen(category: SettingsCategory.quality),
           ),
         ),
       ),
@@ -283,6 +283,8 @@ void main() {
       AndroidVideoOutputPreference.directTexture,
     );
     repository.failWrites = true;
+    await tester.ensureVisible(find.text('兼容渲染（默认）'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('兼容渲染（默认）'));
     await tester.pumpAndSettle();
     expect(

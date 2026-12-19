@@ -1,3 +1,5 @@
+import 'package:bilisail/shared/ui/settings_group.dart';
+
 import '../support/material_tooltip_finder.dart';
 
 import 'package:bilisail/app/router.dart';
@@ -355,7 +357,7 @@ void main() {
           final repository = _SettingsRepository(workspaceMode)
             ..failSave = failSave;
           final router = createBiliRouter(
-            initialLocation: '/settings',
+            initialLocation: '/settings?section=layout',
             playerBuilder: (_, detail, part) => const SizedBox(),
           );
           addTearDown(router.dispose);
@@ -379,7 +381,10 @@ void main() {
             ('自动', NavigationBarMode.automatic),
           ]) {
             final group = find
-                .ancestor(of: find.text('导航栏模式'), matching: find.byType(Column))
+                .ancestor(
+                  of: find.text('导航栏模式'),
+                  matching: find.byType(SettingControlRow),
+                )
                 .first;
             final choice = find.descendant(
               of: group,

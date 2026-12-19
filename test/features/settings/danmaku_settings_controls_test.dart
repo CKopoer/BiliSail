@@ -64,8 +64,10 @@ void main() {
           final dropdown = find.byKey(ValueKey(entry.key));
           await tester.ensureVisible(dropdown);
           await tester.pumpAndSettle();
-          await tester.tap(dropdown);
-          await tester.pumpAndSettle();
+          if (inPlayer || entry.key == 'danmaku-font') {
+            await tester.tap(dropdown);
+            await tester.pumpAndSettle();
+          }
           await tester.tap(find.text(entry.value).last);
           await tester.pumpAndSettle();
         }

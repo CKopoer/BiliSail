@@ -47,6 +47,7 @@ import 'package:bilisail/features/library/presentation/history_screen.dart';
 import 'package:bilisail/features/messages/application/messages_controller.dart';
 import 'package:bilisail/features/messages/domain/message_repository.dart';
 import 'package:bilisail/features/messages/presentation/messages_screen.dart';
+import 'package:bilisail/features/settings/domain/settings_category.dart';
 import 'package:bilisail/features/settings/presentation/settings_screen.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
@@ -852,17 +853,25 @@ void main() {
         for (final systemBack in [false, true]) {
           await tester.tap(openSettings);
           await tester.pumpAndSettle();
-          await tester.tap(
-            find.byKey(const ValueKey('settings-category-cache')),
-          );
+          final cache = find.byKey(const ValueKey('settings-category-cache'));
+          await tester.ensureVisible(cache);
           await tester.pumpAndSettle();
-          expect(back, findsOneWidget);
-          if (systemBack) {
-            await tester.binding.handlePopRoute();
-          } else {
-            await tester.tap(back);
+          await tester.tap(cache);
+          await tester.pumpAndSettle();
+          Future<void> goBack() async {
+            expect(back, findsOneWidget);
+            if (systemBack) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(back);
+            }
+            await tester.pumpAndSettle();
           }
-          await tester.pumpAndSettle();
+
+          await goBack();
+          expect(cache.hitTestable(), findsOneWidget);
+          expect(router.routeInformationProvider.value.uri.path, '/settings');
+          await goBack();
           final location = router.routeInformationProvider.value.uri;
           expect(location.path, '/me');
           expect(location.queryParameters['section'], 'watchLater');
@@ -1131,8 +1140,8 @@ void main() {
       width: 1440,
       initialLocation: '/downloads',
     );
-    final settings = find.byType(SettingsScreen);
-    final categories = find.byKey(const ValueKey('settings-category-strip'));
+    final settings = find.byKey(const ValueKey('settings-pages'));
+    final categories = find.byType(PagingTabStrip<SettingsCategory>);
     final downloadPage = find.byType(DownloadsScreen);
     final queue = find.byType(PagingTabStrip<bool>);
     final heading = find.byKey(const ValueKey('workspace-page-heading'));
@@ -1149,19 +1158,24 @@ void main() {
     await tester.enterText(filter, '测试筛选');
     FocusManager.instance.primaryFocus?.unfocus();
 
-    router.go('/settings');
+    router.go('/settings?section=danmaku');
     await tester.pumpAndSettle();
     final originalReset = tester.getRect(reset);
     final originalTitle = tester.getRect(heading);
-    final stripElement = tester.element(categories);
-    expect(tester.getRect(categories).left, tester.getRect(settings).left);
+    final directory = find.byKey(const ValueKey('settings-category-layout'));
+    final initialPosition = tester.getRect(directory);
+    expect(tester.getRect(categories).left, tester.getRect(settings).left + 10);
+    await tester.tap(directory);
+    await tester.pumpAndSettle();
     final center = find.widgetWithText(ChoiceChip, '居中');
     await tester.ensureVisible(center);
     await tester.pumpAndSettle();
     await tester.tap(center);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-category-danmaku')));
+    await tester.pumpAndSettle();
     expect(tester.getCenter(categories).dx, tester.getCenter(settings).dx);
-    expect(tester.element(categories), same(stripElement));
+    expect(tester.getRect(directory), initialPosition);
     expect(tester.getRect(heading), originalTitle);
     expect(tester.getRect(reset), originalReset);
 
@@ -1305,7 +1319,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(SettingsScreen)), same(settingsState));
     expect(
-      tester.widget<SettingsScreen>(find.byType(SettingsScreen)).category.name,
+      tester.widget<SettingsScreen>(find.byType(SettingsScreen)).category?.name,
       'playback',
     );
     expect(find.byKey(const ValueKey('workspace-tab-home')), findsOneWidget);

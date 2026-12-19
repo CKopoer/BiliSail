@@ -288,7 +288,7 @@ void main() {
           addTearDown(tester.view.resetPhysicalSize);
           final repository = _SettingsRepository(mode)..failSave = failSave;
           final router = createBiliRouter(
-            initialLocation: '/settings',
+            initialLocation: '/settings?section=layout',
             playerBuilder: (_, detail, part) => const SizedBox(),
           );
           addTearDown(router.dispose);

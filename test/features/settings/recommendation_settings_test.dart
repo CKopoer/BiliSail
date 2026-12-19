@@ -1,3 +1,5 @@
+import '../../support/settings_choice.dart';
+
 import 'dart:convert';
 
 import 'package:bilisail/core/storage/app_database.dart';
@@ -106,14 +108,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final group = find.byKey(const ValueKey('recommendation-like-ratio'));
-    final custom = find.descendant(
-      of: group,
-      matching: find.widgetWithText(ActionChip, '自定义'),
-    );
-    await tester.ensureVisible(custom);
-    await tester.pumpAndSettle();
-    await tester.tap(custom);
-    await tester.pumpAndSettle();
+    await chooseSetting(tester, '最低点赞率', '自定义');
     final field = find.byKey(const ValueKey('recommendation-custom-threshold'));
     await tester.enterText(field, '101');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
@@ -124,9 +119,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.value.recommendations.minimumLikeRatio, 7);
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '7%')).selected,
-      isTrue,
+      find.descendant(of: group, matching: find.text('7%')),
+      findsOneWidget,
     );
+    await chooseSetting(tester, '最低点赞率', '7%');
+    expect(repository.value.recommendations.minimumLikeRatio, 7);
     expect(tester.takeException(), isNull);
   });
   test(
@@ -222,7 +219,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('推荐流设置'), findsOneWidget);
+        expect(find.text('推荐与精选'), findsOneWidget);
         final columns = find.byKey(const ValueKey('recommendation-app-column'));
         Finder choice(int column) => find.descendant(
           of: columns,

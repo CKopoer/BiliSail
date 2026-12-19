@@ -325,6 +325,7 @@ void main() {
       ]) {
         final choice = find.widgetWithText(ChoiceChip, label).first;
         await tester.ensureVisible(choice);
+        await tester.pumpAndSettle();
         await tester.tap(choice);
         await tester.pumpAndSettle();
         expect(repository.value.orientation, orientation);

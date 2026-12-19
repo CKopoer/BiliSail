@@ -112,7 +112,11 @@ void main() {
         await tester.tap(find.text('打开播放器配置'));
         await tester.pumpAndSettle();
       }
-      if (entry != 'appearance') {
+      if (entry == 'appearance') {
+        await tester.ensureVisible(find.text('界面字体'));
+        await tester.tap(find.text('界面字体'));
+        await tester.pumpAndSettle();
+      } else {
         final dropdown = find.byKey(const ValueKey('danmaku-font'));
         await tester.ensureVisible(dropdown);
         await tester.pumpAndSettle();

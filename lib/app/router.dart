@@ -12,7 +12,6 @@ import 'package:go_router/go_router.dart';
 
 import '../shared/ui/app_dialog.dart';
 import '../shared/ui/app_notice.dart';
-import '../shared/ui/page_toolbar.dart';
 import '../domain/article_address.dart';
 import '../domain/video.dart';
 import '../features/downloads/domain/download_models.dart';
@@ -23,7 +22,6 @@ import '../domain/user.dart';
 import '../core/platform/external_links.dart';
 import '../core/platform/message_webview.dart';
 import '../core/platform/window_size_policy.dart';
-import '../core/presentation/page_back_scope.dart';
 import '../features/profile/domain/profile_repository.dart';
 import '../features/messages/application/messages_controller.dart';
 import '../features/messages/presentation/messages_screen.dart';
@@ -689,37 +687,19 @@ final class _WorkspacePage extends ConsumerWidget {
       if (canReturn) context.go(origin.toString());
     }
 
-    return PageBackHandler(
-      enabled: canReturn,
-      onBack: () {
-        back();
-        return true;
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (canReturn && !PageToolbarLeading.integratedOf(context))
-            BackButton(onPressed: back),
-          Expanded(
-            child: SettingsScreen(
-              key: PageStorageKey('settings-${tab.id}'),
-              category: SettingsCategory.fromName(
-                uri.queryParameters['section'],
-              ),
-              onCategoryChanged: (category) => context.go(
-                Uri(
-                  path: '/settings',
-                  queryParameters: {
-                    ...uri.queryParameters,
-                    'tab': tab.id,
-                    'section': category.name,
-                  },
-                ).toString(),
-              ),
-            ),
-          ),
-        ],
-      ),
+    final section = uri.queryParameters['section'];
+    void go(SettingsCategory? category) {
+      final query = {...uri.queryParameters, 'tab': tab.id}..remove('section');
+      if (category != null) query['section'] = category.name;
+      context.go(Uri(path: '/settings', queryParameters: query).toString());
+    }
+
+    return SettingsScreen(
+      key: PageStorageKey('settings-${tab.id}'),
+      category: section == null ? null : SettingsCategory.fromName(section),
+      onCategoryChanged: go,
+      onDirectory: () => go(null),
+      onExit: canReturn ? back : null,
     );
   }
 

@@ -1,5 +1,3 @@
-import '../../support/material_tooltip_finder.dart';
-
 import 'dart:async';
 
 import 'package:bilisail/domain/app_failure.dart';
@@ -43,21 +41,42 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('export-logs')));
+        final more = find.byKey(const ValueKey('settings-more'));
+        if (initialWidth < 600) {
+          await tester.tap(more);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('导出日志'));
         await tester.pump();
         // Avoid pumpAndSettle while the export progress indicator is animating.
         for (final width in [320.0, 600.0, 1280.0, 375.0]) {
           tester.view.physicalSize = Size(width, 800);
           await tester.pump();
-          final export = find.byKey(const ValueKey('export-logs'));
+          final export = width < 600
+              ? more
+              : find.byKey(const ValueKey('export-logs'));
           if (width < 600) {
-            expect(findMaterialTooltip('正在导出…'), findsOneWidget);
-            expect(tester.widget<IconButton>(export).onPressed, isNull);
+            expect(
+              find.descendant(
+                of: more,
+                matching: find.byType(CircularProgressIndicator),
+              ),
+              findsOneWidget,
+            );
           } else {
             expect(find.text('正在导出…'), findsOneWidget);
             expect(tester.widget<TextButton>(export).onPressed, isNull);
           }
-          expect(tester.getRect(export).right, width - 20);
+          final last = width < 600
+              ? more
+              : find.byKey(const ValueKey('reset-settings'));
+          if (width >= 600) {
+            expect(
+              tester.getRect(export).right,
+              lessThanOrEqualTo(tester.getRect(last).left),
+            );
+          }
+          expect(tester.getRect(last).right, width - (width < 600 ? 6 : 16));
           expect(
             tester.getCenter(export).dy,
             tester
@@ -72,7 +91,9 @@ void main() {
         expect(find.text('日志已导出'), findsOneWidget);
         await tester.tap(find.text('完成'));
         await tester.pumpAndSettle();
-        expect(findMaterialTooltip('导出日志').hitTestable(), findsOneWidget);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(find.text('导出日志').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

@@ -1,3 +1,7 @@
+import '../support/settings_choice.dart';
+
+import 'package:bilisail/shared/ui/settings_group.dart';
+
 import 'dart:convert';
 
 import 'package:bilisail/app/interface_scale.dart';
@@ -65,26 +69,18 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final section = find
-        .ancestor(of: find.text('界面缩放'), matching: find.byType(Column))
-        .first;
-    Finder choice(String label) => find.descendant(
-      of: section,
-      matching: find.widgetWithText(ChoiceChip, label),
-    );
     final screen = find.byType(SettingsScreen);
     final state = tester.state(screen);
     for (final (label, scale) in [
       ('150%', InterfaceScalePreference.percent150),
       ('自动', InterfaceScalePreference.automatic),
     ]) {
-      final chip = choice(label);
-      await tester.ensureVisible(chip);
-      await tester.pumpAndSettle();
-      await tester.tap(chip);
-      await tester.pumpAndSettle();
+      await chooseSetting(tester, '界面缩放', label);
       expect((await repository.load()).interfaceScale, scale);
-      expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      expect(
+        find.widgetWithText(SettingChoice<InterfaceScalePreference>, label),
+        findsOneWidget,
+      );
       expect(tester.state(screen), same(state));
     }
   });

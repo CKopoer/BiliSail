@@ -78,7 +78,7 @@ void main() {
     expect(_selected(tester, SettingsCategory.cache), isTrue);
   });
   testWidgets(
-    'TV category rail visits all nine categories without changing preferences',
+    'TV category rail visits every category without changing preferences',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(640, 360));
       addTearDown(() => tester.binding.setSurfaceSize(null));

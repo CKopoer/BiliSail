@@ -263,7 +263,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   final _featuredSelection = ValueNotifier(0);
   final _lastChannels = <WorkspaceSection, HomeChannel>{};
   final _lastSections = <HomeChannel, String>{};
-  SettingsCategory _lastSettingsCategory = SettingsCategory.appearance;
+  SettingsCategory? _lastSettingsCategory;
   bool _windowFailed = false;
   int _windowActivation = 0;
   bool _detachedPlaybackSelected = false;
@@ -937,9 +937,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   void _rememberSection(Uri location, {bool compact = false}) {
     if (location.path == '/settings') {
-      _lastSettingsCategory = SettingsCategory.fromName(
-        location.queryParameters['section'],
-      );
+      final section = location.queryParameters['section'];
+      _lastSettingsCategory = section == null
+          ? null
+          : SettingsCategory.fromName(section);
       return;
     }
     if (location.path != '/') return;
@@ -2034,7 +2035,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
         context.go(
           Uri(
             path: '/settings',
-            queryParameters: {'section': _lastSettingsCategory.name},
+            queryParameters: {
+              if (_lastSettingsCategory case final category?)
+                'section': category.name,
+            },
           ).toString(),
         );
     }

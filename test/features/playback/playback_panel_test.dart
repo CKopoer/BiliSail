@@ -8142,7 +8142,7 @@ void main() {
         await _pumpFrames(tester);
         expect(firstSession.snapshots.value.phase, PlaybackPhase.playing);
         // The real settings page changes policy without replacing either source.
-        router.go('/settings?section=playback');
+        router.go('/settings?section=layout');
         await _pumpFrames(tester);
         final toggle = find.widgetWithText(SwitchListTile, '允许多个标签页同时播放');
         await tester.ensureVisible(toggle);

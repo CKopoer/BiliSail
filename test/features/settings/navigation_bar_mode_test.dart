@@ -143,7 +143,7 @@ void main() {
         sidebarStyle: SidebarStyle.automatic,
       );
     final router = createBiliRouter(
-      initialLocation: '/settings',
+      initialLocation: '/settings?section=layout',
       playerBuilder: (_, _, _) => const SizedBox(),
     );
     addTearDown(router.dispose);
