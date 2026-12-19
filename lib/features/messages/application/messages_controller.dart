@@ -37,9 +37,11 @@ final homeMessageCountProvider = AsyncNotifierProvider<HomeMessageCount, int>(
 class HomeMessageCount extends AsyncNotifier<int> {
   static const _interval = Duration(minutes: 5);
   DateTime? _checkedAt;
+  ({String scope, int epoch, InboxUnread unread})? _pending;
 
   @override
   Future<int> build() async {
+    _pending = null;
     final account = ref.watch(
       authControllerProvider.select((s) => (s.isSignedIn, s.mid)),
     );
@@ -53,10 +55,30 @@ class HomeMessageCount extends AsyncNotifier<int> {
     _checkedAt = now;
     final cancellation = RequestCancellation();
     ref.onDispose(cancellation.cancel);
-    final unread = await ref
-        .watch(messageRepositoryProvider)
-        .unread(home: true, cancellation: cancellation);
+    final repository = ref.watch(messageRepositoryProvider);
+    final scope = repository.accountScope, epoch = repository.sessionEpoch;
+    final unread = await repository.unread(
+      home: true,
+      cancellation: cancellation,
+    );
+    // A first visit already loads the inbox. Keep only a later successful
+    // breakdown for the retained page, including repeated identical totals.
+    if (!cancellation.isCancelled && visited != null && unread.total > 0) {
+      _pending = (scope: scope, epoch: epoch, unread: unread);
+    }
     return unread.total;
+  }
+
+  InboxUnread? _takePending() {
+    final pending = _pending;
+    _pending = null;
+    if (pending == null || state.isLoading || state.hasError) return null;
+    final repository = ref.read(messageRepositoryProvider);
+    if (pending.scope != repository.accountScope ||
+        pending.epoch != repository.sessionEpoch) {
+      return null;
+    }
+    return pending.unread;
   }
 
   void check({bool retry = false}) {
@@ -107,6 +129,16 @@ class UnreadMessagesController extends AsyncNotifier<InboxUnread> {
 
   InboxUnread _visible(InboxUnread source) =>
       _opened.keys.fold(source, (counts, section) => counts.clear(section));
+
+  void _applyHomeCounts(InboxUnread home) {
+    // Home already fetched all four feed counts together. If only the
+    // private subtotal succeeded, leave the existing feed snapshot alone.
+    final feed = {...home.counts}..remove(InboxSection.private);
+    if (feed.isEmpty || state.isLoading) return;
+    _opened = {};
+    final source = _source = InboxUnread(feed);
+    state = AsyncData(source);
+  }
 
   /// The feed GET itself records the visit. Hide its badge on tap, and
   /// restore it on failure only if this is still the same visit and snapshot.
@@ -213,7 +245,7 @@ class MessagesController extends Notifier<MessagesState> {
   RequestCancellation? _inboxRead, _threadRead;
   final Set<RequestCancellation> _writes = {};
   BigInt? _systemReadCursor;
-  bool _threadReadAttempted = false;
+  bool _pendingThreadRead = false;
   (String, int)? _inboxAccount;
   (String, int)? _threadAccount;
   void Function()? _restoreSystemBadge;
@@ -259,7 +291,7 @@ class MessagesController extends Notifier<MessagesState> {
     _emoteLookup.clear();
     ++_emoteVersion;
     _systemReadCursor = null;
-    _threadReadAttempted = false;
+    _pendingThreadRead = false;
     _inboxAccount = null;
     _threadAccount = null;
     _restoreSystemBadge = null;
@@ -295,7 +327,15 @@ class MessagesController extends Notifier<MessagesState> {
       : '消息加载失败，请重试';
 
   void selectSection(InboxSection section) {
-    if (section == state.section) return;
+    if (section == state.section) {
+      // A retained category can receive a new badge without reloading its
+      // content. Only an explicit tap should open the new notifications.
+      if (section != InboxSection.private &&
+          ref.read(unreadMessagesProvider).visible?.has(section) == true) {
+        unawaited(loadInbox(refresh: true));
+      }
+      return;
+    }
     _inboxRead?.cancel();
     _threadRead?.cancel();
     ++_threadVersion;
@@ -309,6 +349,22 @@ class MessagesController extends Notifier<MessagesState> {
       clearWriteMessage: true,
     );
     unawaited(loadInbox());
+  }
+
+  /// A visit never opens a notification feed or reloads the selected thread.
+  /// Both can advance read state, even when the request itself is a GET.
+  void inboxOpened() {
+    final home = ref.exists(homeMessageCountProvider)
+        ? ref.read(homeMessageCountProvider.notifier)._takePending()
+        : null;
+    ref.read(inboxVisitProvider.notifier).opened();
+    if (home == null) return;
+    ref.read(unreadMessagesProvider.notifier)._applyHomeCounts(home);
+    if (home.has(InboxSection.private) &&
+        hasCurrentPrivateInbox &&
+        !state.inbox.loading) {
+      unawaited(_loadInbox(refresh: true, retainPrivate: true));
+    }
   }
 
   Future<void> refresh() async {
@@ -338,8 +394,12 @@ class MessagesController extends Notifier<MessagesState> {
     await _loadInbox(refresh: refresh);
   }
 
-  Future<void> _loadInbox({bool refresh = false}) async {
+  Future<void> _loadInbox({
+    bool refresh = false,
+    bool retainPrivate = false,
+  }) async {
     final old = refresh ? const MessageListState<InboxEntry>() : state.inbox;
+    final visible = retainPrivate ? state.inbox : old;
     if (!refresh && (old.loading || !old.hasMore)) return;
     final repository = ref.read(messageRepositoryProvider);
     if (repository.accountScope == 'guest') return;
@@ -362,9 +422,9 @@ class MessagesController extends Notifier<MessagesState> {
     state = state.copy(
       canReadAll: old.cursor == null ? false : state.canReadAll,
       inbox: MessageListState(
-        items: old.items,
-        cursor: old.cursor,
-        hasMore: old.hasMore,
+        items: visible.items,
+        cursor: visible.cursor,
+        hasMore: visible.hasMore,
         loading: true,
       ),
     );
@@ -377,11 +437,21 @@ class MessagesController extends Notifier<MessagesState> {
       if (!_current(generation, scope, epoch) || version != _inboxVersion) {
         return;
       }
-      final unique = {for (final item in state.inbox.items) item.id: item};
+      final unique = {
+        if (!refresh)
+          for (final item in state.inbox.items) item.id: item,
+      };
       for (final item in page.items) {
         unique[item.id] = _enrichEntry(item);
       }
       if (section == InboxSection.private) {
+        // Keep previously loaded rows below the new first page so the
+        // retained list does not collapse or lose its scroll position.
+        if (retainPrivate && page.hasMore) {
+          for (final item in state.inbox.items) {
+            unique.putIfAbsent(item.id, () => item);
+          }
+        }
         if (refresh) _privateOrder.clear();
         for (final id in unique.keys) {
           if (_privateOrder.length < 500) {
@@ -428,8 +498,8 @@ class MessagesController extends Notifier<MessagesState> {
             items: section == InboxSection.private
                 ? List.unmodifiable(_sortConversations(restored.values))
                 : old.items,
-            cursor: old.cursor,
-            hasMore: old.hasMore,
+            cursor: visible.cursor,
+            hasMore: visible.hasMore,
             error: _error(error),
           ),
         );
@@ -438,7 +508,11 @@ class MessagesController extends Notifier<MessagesState> {
   }
 
   void selectConversation(InboxEntry entry) {
-    if (entry.sessionType == null || entry.id == state.selected?.id) return;
+    if (entry.sessionType == null ||
+        (entry.id == state.selected?.id &&
+            (!entry.showUnread || state.thread.loading))) {
+      return;
+    }
     _threadRead?.cancel();
     ++_threadVersion;
     _threadAccount = null;
@@ -538,7 +612,9 @@ class MessagesController extends Notifier<MessagesState> {
           ? sorted.sublist(sorted.length - 500)
           : sorted;
       _threadAccount = (scope, epoch);
-      if (old.cursor == null) _threadReadAttempted = false;
+      // Eligibility belongs to the opened thread. Updating a group badge
+      // later must never acknowledge the previously displayed messages.
+      if (old.cursor == null) _pendingThreadRead = entry.autoAcknowledge;
       state = state.copy(
         thread: MessageListState(
           items: List.unmodifiable(bounded),
@@ -722,8 +798,7 @@ class MessagesController extends Notifier<MessagesState> {
     );
   }
 
-  bool get hasPendingThreadRead =>
-      _threadAccount != null && !_threadReadAttempted;
+  bool get hasPendingThreadRead => _threadAccount != null && _pendingThreadRead;
 
   Future<bool> markRead({bool automatic = false}) async {
     final entry = state.selected;
@@ -737,7 +812,7 @@ class MessagesController extends Notifier<MessagesState> {
         thread.loading ||
         thread.error != null ||
         _threadAccount != (repository.accountScope, repository.sessionEpoch) ||
-        (automatic && (_threadReadAttempted || !entry.autoAcknowledge))) {
+        (automatic && (!_pendingThreadRead || !entry.autoAcknowledge))) {
       return false;
     }
     // Acknowledge only a sequence that was actually displayed, not the session's unseen latest one.
@@ -747,7 +822,7 @@ class MessagesController extends Notifier<MessagesState> {
       return false;
     }
     // Rebuilds must not replay a failed or uncertain automatic write.
-    _threadReadAttempted = true;
+    _pendingThreadRead = false;
     return _write(
       entry,
       send: false,

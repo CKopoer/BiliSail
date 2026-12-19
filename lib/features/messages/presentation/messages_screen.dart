@@ -163,7 +163,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           if (mounted &&
               _visibleAccount == visibleAccount &&
               WorkspaceActivity.isActive(context)) {
-            ref.read(inboxVisitProvider.notifier).opened();
+            ref.read(messagesControllerProvider.notifier).inboxOpened();
           }
         });
       }
