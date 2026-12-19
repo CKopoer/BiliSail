@@ -94,6 +94,7 @@ class _ContentSectionTabsState<T extends Object>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tv = TelevisionScope.active(context);
+    final rowHeight = tv ? 52.0 : 44.0;
     if (!tv || !widget.entries.any((e) => e.$1 == _focused)) _focused = null;
     final colors = theme.colorScheme;
     final ids = widget.entries.map((entry) => entry.$1).toSet();
@@ -165,11 +166,7 @@ class _ContentSectionTabsState<T extends Object>
     ];
     return SizedBox(
       width: double.infinity,
-      height: widget.wrap
-          ? null
-          : tv
-          ? 52
-          : 44,
+      height: widget.wrap ? null : rowHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: LayoutBuilder(
@@ -179,9 +176,16 @@ class _ContentSectionTabsState<T extends Object>
               _revealSelection();
             }
             if (widget.wrap) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Wrap(runSpacing: 4, children: tabs),
+              // Match the scrolling row's center even when density or text
+              // scaling changes the intrinsic button height.
+              return Wrap(
+                children: [
+                  for (final tab in tabs)
+                    SizedBox(
+                      height: rowHeight,
+                      child: Center(widthFactor: 1, child: tab),
+                    ),
+                ],
               );
             }
             return ScrollConfiguration(

@@ -9,6 +9,8 @@ void main() {
   testWidgets('wrapped choices remain selectable and visible after collapse', (
     tester,
   ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     late StateSetter rebuild;
     var wrap = false;
     var selected = 0;
@@ -39,10 +41,12 @@ void main() {
     await tester.pumpAndSettle();
     final first = find.byKey(const ValueKey('section-0'));
     final last = find.byKey(const ValueKey('section-3'));
+    final firstRect = tester.getRect(first);
     expect(last.hitTestable(), findsNothing);
 
     rebuild(() => wrap = true);
     await tester.pumpAndSettle();
+    expect(tester.getRect(first), firstRect);
     expect(tester.getRect(last).top, greaterThan(tester.getRect(first).top));
     for (final (id, _) in _entries) {
       expect(find.byKey(ValueKey('section-$id')).hitTestable(), findsOneWidget);

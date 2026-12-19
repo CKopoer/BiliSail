@@ -28,8 +28,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [homeRepositoryProvider.overrideWithValue(repository)],
-        child: const MaterialApp(
-          home: Scaffold(
+        child: MaterialApp(
+          theme: ThemeData(visualDensity: VisualDensity.compact),
+          home: const Scaffold(
             body: HomeContent(
               channel: HomeChannel.live,
               section: '推荐直播',
@@ -42,6 +43,8 @@ void main() {
     await tester.pumpAndSettle();
     final game = find.widgetWithText(TextButton, '单机');
     final music = find.widgetWithText(TextButton, '演奏');
+    final parent = find.text('游戏');
+    final parentRect = tester.getRect(parent);
     final room = find.byType(LiveRoomCard).first;
     final initialTop = tester.getTopLeft(room).dy;
     final initialCalls = repository.calls.length;
@@ -50,11 +53,12 @@ void main() {
 
     await tester.tap(findMaterialTooltip('展开分区'));
     await tester.pumpAndSettle();
+    expect(tester.getRect(parent), parentRect);
     expect(game.hitTestable(), findsOneWidget);
     expect(music.hitTestable(), findsOneWidget);
     expect(
       tester.getTopLeft(game).dy,
-      greaterThan(tester.getBottomLeft(find.text('游戏')).dy),
+      greaterThan(tester.getBottomLeft(parent).dy),
     );
     expect(
       tester.getTopLeft(room).dy,
@@ -65,7 +69,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(game, findsNothing);
     expect(music, findsNothing);
-    expect(find.text('游戏').hitTestable(), findsOneWidget);
+    expect(parent.hitTestable(), findsOneWidget);
     tester.view.physicalSize = const Size(600, 900);
     await tester.pumpAndSettle();
     expect(game.hitTestable(), findsOneWidget);
@@ -73,6 +77,7 @@ void main() {
 
     await tester.tap(findMaterialTooltip('收起分区'));
     await tester.pumpAndSettle();
+    expect(tester.getRect(parent), parentRect);
     expect(game, findsNothing);
     expect(music, findsNothing);
     expect(tester.getTopLeft(room).dy, initialTop);
