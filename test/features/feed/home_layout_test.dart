@@ -14,7 +14,89 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:bilisail/shared/ui/bili_badges.dart';
 
+import '../../support/material_tooltip_finder.dart';
+
 void main() {
+  testWidgets('wide live recommendations expand child areas before filtering', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _Repository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [homeRepositoryProvider.overrideWithValue(repository)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: HomeContent(
+              channel: HomeChannel.live,
+              section: '推荐直播',
+              isSignedIn: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final game = find.widgetWithText(TextButton, '单机');
+    final music = find.widgetWithText(TextButton, '演奏');
+    final room = find.byType(LiveRoomCard).first;
+    final initialTop = tester.getTopLeft(room).dy;
+    final initialCalls = repository.calls.length;
+    expect(game, findsNothing);
+    expect(music, findsNothing);
+
+    await tester.tap(findMaterialTooltip('展开分区'));
+    await tester.pumpAndSettle();
+    expect(game.hitTestable(), findsOneWidget);
+    expect(music.hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopLeft(game).dy,
+      greaterThan(tester.getBottomLeft(find.text('游戏')).dy),
+    );
+    expect(
+      tester.getTopLeft(room).dy,
+      greaterThan(tester.getBottomLeft(music).dy),
+    );
+
+    tester.view.physicalSize = const Size(599, 900);
+    await tester.pumpAndSettle();
+    expect(game, findsNothing);
+    expect(music, findsNothing);
+    expect(find.text('游戏').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(600, 900);
+    await tester.pumpAndSettle();
+    expect(game.hitTestable(), findsOneWidget);
+    expect(music.hitTestable(), findsOneWidget);
+
+    await tester.tap(findMaterialTooltip('收起分区'));
+    await tester.pumpAndSettle();
+    expect(game, findsNothing);
+    expect(music, findsNothing);
+    expect(tester.getTopLeft(room).dy, initialTop);
+    expect(repository.calls, hasLength(initialCalls));
+
+    await tester.tap(findMaterialTooltip('展开分区'));
+    await tester.pumpAndSettle();
+    await tester.tap(music);
+    await tester.pumpAndSettle();
+    expect(repository.calls.skip(initialCalls).map((q) => q.folderId), [
+      '3:31',
+    ]);
+    expect(game, findsNothing);
+    expect(music.hitTestable(), findsOneWidget);
+
+    await tester.tap(findMaterialTooltip('收起分区'));
+    await tester.pumpAndSettle();
+    expect(music.hitTestable(), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '全部').last);
+    await tester.pumpAndSettle();
+    expect(repository.calls.last.folderId, '3');
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (channel, group) in [
     (HomeChannel.videoDynamic, CardCoverGroup.videoDynamic),
     (HomeChannel.live, CardCoverGroup.home),
@@ -266,6 +348,14 @@ final class _Repository implements HomeRepository {
           kind: HomeEntryKind.folder,
           children: [
             HomeEntry(id: '2:21', title: '单机', kind: HomeEntryKind.folder),
+          ],
+        ),
+        HomeEntry(
+          id: '3',
+          title: '音乐',
+          kind: HomeEntryKind.folder,
+          children: [
+            HomeEntry(id: '3:31', title: '演奏', kind: HomeEntryKind.folder),
           ],
         ),
       ], hasMore: false);
