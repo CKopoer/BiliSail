@@ -1627,15 +1627,14 @@ class PlaybackSession extends ChangeNotifier {
               audioOnly: requestedAudioOnly,
               failedRoute: failedRoute,
             );
-      VodRoute? choose(VodRoute? exclude) =>
-          health?.select(
-            candidates,
-            scope: sourceScope,
-            epoch: sourceEpoch,
-            network: network,
-            exclude: exclude,
-          ) ??
-          candidates.where((route) => route != exclude).firstOrNull;
+      VodRoute? choose(VodRoute? exclude) => selectVodRoute(
+        candidates,
+        health: health,
+        scope: sourceScope,
+        epoch: sourceEpoch,
+        network: network,
+        exclude: exclude,
+      );
       var route = choose(failedRoute) ?? candidates.firstOrNull;
       var replaced = failedRoute;
       selectSource() => selectPlaybackSource(
@@ -1645,8 +1644,27 @@ class PlaybackSession extends ChangeNotifier {
         requestedLiveLine: requestedLiveLine,
         vodRoute: route,
       );
-      final (:source, :liveLineIndex) = selectSource();
+      final initial = selectSource();
+      final liveLineIndex = initial.liveLineIndex;
+      var source = initial.source;
       final canSwitchRoute = candidates.length > 1;
+      // A matching standby failure and a foreground failure share the same
+      // recovery allowance, route diagnostics and sustained playback check.
+      ResolvedMediaSource? switchRoute() {
+        if (!isCurrent() || _vodRecoveryUsed || !canSwitchRoute) return null;
+        final attempted = route;
+        if (attempted == null ||
+            vodRouteNeedsRefresh(attempted, DateTime.now())) {
+          return null;
+        }
+        _vodRecoveryPosition = resume;
+        replaced = attempted;
+        route = choose(attempted);
+        if (network == null) readNetwork();
+        source = selectSource().source;
+        return source;
+      }
+
       final canSwitchLive =
           isLive &&
           !_liveLinePinned &&
@@ -1718,6 +1736,7 @@ class PlaybackSession extends ChangeNotifier {
           parked = false;
           if (!isCurrent()) return;
         }
+        final pausedEngine = _featuredPaused?.engine;
         if (_featuredOwner != null &&
             video != null &&
             selected != null &&
@@ -1733,10 +1752,16 @@ class PlaybackSession extends ChangeNotifier {
               cancellation,
               isCurrent,
               remainingBudget: remainingBudget,
+              onPrimaryFailure: switchRoute,
               park: parked ? outgoingClip : null,
               useVisited: resumeFeaturedMedia,
             )) {
           if (!isCurrent()) return;
+          // A parked engine still owns its original pair, even if the CDN
+          // health order has changed since it opened.
+          if (resumeFeaturedMedia && identical(engine, pausedEngine)) {
+            route = featuredVisit?.route ?? route;
+          }
           _awaitingOpen = null;
           final target = pendingSeek();
           _seekTarget = null;
@@ -1786,15 +1811,8 @@ class PlaybackSession extends ChangeNotifier {
               _vodRoute = attempted;
               rethrow;
             }
-            if (!canSwitchRoute) rethrow;
-            _vodRecoveryPosition = resume;
-            replaced = route;
-            route = choose(replaced);
-            if (network == null) readNetwork();
-            await engine.open(
-              selectSource().source,
-              optionsFor(remainingBudget()),
-            );
+            if (switchRoute() == null) rethrow;
+            await engine.open(source, optionsFor(remainingBudget()));
             return;
           }
           if (!isCurrent() ||

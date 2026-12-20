@@ -290,7 +290,12 @@ extension FeaturedSessionPreparation on PlaybackSession {
       return;
     }
     _featuredVisits.remove(clip);
-    _featuredVisits[clip] = _FeaturedVisit(checkpoint, resolved, profile);
+    _featuredVisits[clip] = _FeaturedVisit(
+      checkpoint,
+      resolved,
+      profile,
+      _vodRoute,
+    );
     if (_featuredVisits.length > featuredPlaybackHistoryLimit) {
       final oldest = _featuredVisits.keys.first;
       _featuredVisits.remove(oldest);
@@ -470,13 +475,18 @@ extension FeaturedSessionPreparation on PlaybackSession {
         restored?.rate ?? _rateMemory.rateFor(settings.defaultPlaybackRate);
     standby.prepare((scope, epoch, id, cid), (cancel) async {
       void check() {
-        if (cancel.isCancelled) {
+        if (cancel.isCancelled ||
+            scope != accountScope() ||
+            epoch != sessionEpoch()) {
           throw const AppFailure(AppFailureKind.cancelled, '预加载已取消');
         }
       }
 
       check();
-      final (media, position) = await (
+      final health = settings.mediaCdn == MediaCdnPreference.automatic
+          ? vodRouteHealth
+          : null;
+      final (media, position, network) = await (
         cached == null
             ? resolve(
                 id,
@@ -501,6 +511,9 @@ extension FeaturedSessionPreparation on PlaybackSession {
                 return position;
               })
             : Future<Duration?>.value(),
+        health != null && health.hasObservations
+            ? health.readNetwork()
+            : Future<int?>.value(),
       ).wait;
       check();
       final audioQuality = restored?.audioQuality;
@@ -514,14 +527,35 @@ extension FeaturedSessionPreparation on PlaybackSession {
       }
       if (_retiringEngine case final retired?) await retired;
       check();
-      final source = selectPlaybackSource(
+      final candidates = vodRoutes(resolved, audioOnly: false);
+      VodRoute? choose([VodRoute? exclude]) => selectVodRoute(
+        candidates,
+        health: health,
+        scope: scope,
+        epoch: epoch,
+        network: network,
+        exclude: exclude,
+      );
+      final route = choose();
+      ResolvedMediaSource sourceFor(VodRoute? route) => selectPlaybackSource(
         resolved,
         requestedAudioOnly: false,
         isLive: false,
         requestedLiveLine: 0,
+        vodRoute: route,
       ).source;
-      return (
-        source: source,
+      ResolvedMediaSource backup() {
+        check();
+        return sourceFor(choose(route));
+      }
+
+      final canSwitch =
+          candidates.length > 1 &&
+          route != null &&
+          !vodRouteNeedsRefresh(route, DateTime.now());
+      return FeaturedEnginePlan(
+        source: sourceFor(route),
+        backup: canSwitch ? backup : null,
         options: OpenOptions(
           startPosition: position ?? Duration.zero,
           rate: rate,
@@ -615,6 +649,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
     RequestCancellation cancellation,
     bool Function() isCurrent, {
     required Duration Function() remainingBudget,
+    required ResolvedMediaSource? Function() onPrimaryFailure,
     required (VideoId, String)? park,
     required bool useVisited,
   }) async {
@@ -644,6 +679,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
             cancellation,
             owner: this,
             keepPreviewPlaying: keepPreviewPlaying,
+            onPrimaryFailure: onPrimaryFailure,
           );
     ready ??= await pending;
     if (ready == null) return false;
@@ -814,10 +850,11 @@ extension FeaturedSessionPreparation on PlaybackSession {
 }
 
 final class _FeaturedVisit {
-  const _FeaturedVisit(this.checkpoint, this.media, this.profile);
+  const _FeaturedVisit(this.checkpoint, this.media, this.profile, this.route);
   final _PlaybackCheckpoint checkpoint;
   final PlaybackMedia media;
   final Object profile;
+  final VodRoute? route;
 }
 
 final class _FeaturedCommentPreparation {

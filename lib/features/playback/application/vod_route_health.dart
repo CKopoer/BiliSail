@@ -48,6 +48,23 @@ List<VodRoute> vodRoutes(
   ];
 }
 
+VodRoute? selectVodRoute(
+  List<VodRoute> candidates, {
+  required VodRouteHealth? health,
+  required String scope,
+  required int epoch,
+  required int? network,
+  VodRoute? exclude,
+}) =>
+    health?.select(
+      candidates,
+      scope: scope,
+      epoch: epoch,
+      network: network,
+      exclude: exclude,
+    ) ??
+    candidates.where((route) => route != exclude).firstOrNull;
+
 /// mpv observes the combined EDL reader. Penalize only the exact host pair
 /// after a different pair delivers sustained playback on a network recovery.
 final class VodRouteHealth {

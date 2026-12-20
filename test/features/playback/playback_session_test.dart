@@ -274,6 +274,318 @@ void main() {
     );
   }
 
+  group('featured route recovery', () {
+    final owner = Object();
+    final a = _detail('11'), b = _detail('22');
+    final next = (b.summary.id, '22');
+    final media = _backupMedia();
+    late _FakeEngine primary, spare;
+    late _FakeRepository repository;
+    late PlaybackSession session;
+    late VodRouteHealth health;
+    late List<OpenedPlaybackRoute> opened;
+    late List<_FakeEngine> spares;
+    late int epoch;
+
+    setUp(() {
+      primary = _FakeEngine();
+      spare = _FakeEngine();
+      spares = [];
+      opened = [];
+      epoch = 0;
+      repository = _FakeRepository(autoResolve: true)..resolvedMedia = media;
+      health = VodRouteHealth(readNetwork: () async => 1);
+      session = PlaybackSession(
+        engine: primary,
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        sessionEpoch: () => epoch,
+        vodRouteHealth: health,
+        onRouteOpened: (_, route) => opened.add(route),
+        featuredStandby: FeaturedPreparedEngine(
+          createEngine: () {
+            spares.add(spares.isEmpty ? spare : _FakeEngine());
+            return spares.last;
+          },
+        ),
+        resolveFeatured: repository.resolve,
+      );
+      addTearDown(session.close);
+    });
+
+    Future<void> prepare() async {
+      session.setFeaturedNeighbor(owner, (a.summary.id, '11'), next);
+      await session.open(a, a.parts.single, desiredPlaying: true);
+      await _flush();
+    }
+
+    Future<void> select() async {
+      session.setFeaturedNeighbor(owner, next, null);
+      await session.open(b, b.parts.single, desiredPlaying: true);
+    }
+
+    test(
+      'opens the backup once and adopts it without disturbing playback',
+      () async {
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        // Native open publishes the same failure before its Future throws.
+        spare.onOpenFailure = () => spare._failures.add(
+          PlayerFailure(
+            PlayerFailureKind.networkOpen,
+            'open',
+            spare.currentSnapshot.generation,
+          ),
+        );
+        await prepare();
+        expect(spare.openedUris, media.video.urls.take(2));
+        expect(
+          (spare.sources.last as DashPairSource).audio?.uri,
+          media.audio!.urls[1],
+        );
+        expect(spare.openOptions.map((o) => o.hasNetworkAlternative), [
+          true,
+          false,
+        ]);
+        expect(
+          spare.openOptions.every((o) => o.preload && !o.play && o.volume == 0),
+          isTrue,
+        );
+        expect(
+          spare.openOptions.last.openTimeout,
+          lessThanOrEqualTo(const Duration(seconds: 12)),
+        );
+        expect(session.engine, same(primary));
+        expect(primary.currentSnapshot.phase, PlaybackPhase.playing);
+        expect(primary.openedUris, [media.video.urls.first]);
+        expect(opened, hasLength(1));
+        expect(health.hasObservations, isFalse);
+        session.setFeaturedSwipePreview(owner, next);
+        await _flush();
+        expect(spare.currentSnapshot.desiredPlaying, isTrue);
+        expect(spare.currentSnapshot.volume, 0);
+        await select();
+        expect(session.engine, same(spare));
+        expect(spares, hasLength(1));
+        expect(spare.sources, hasLength(2));
+        expect(opened.last.videoIndex, 1);
+        expect(opened.last.audioIndex, 1);
+        expect(opened.last.recovery, isTrue);
+        expect(health.hasObservations, isFalse);
+        for (var i = 1; i <= 6; i++) {
+          spare.emit(
+            spare.currentSnapshot.copyWith(position: Duration(seconds: i)),
+          );
+        }
+        expect(health.hasObservations, isTrue);
+        expect(spare.confirmedRoutes, [true]);
+      },
+    );
+
+    test(
+      'reverse swipes retain the backup pair on the parked player',
+      () async {
+        final panel = Object();
+        session.attach(panel);
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        session.setFeaturedNeighbor(owner, (a.summary.id, '11'), next);
+        await session.activate(panel, a, a.parts.single, featured: true);
+        await _flush();
+        Future<void> visit(VideoDetail clip) async {
+          final part = clip.parts.single;
+          session.setFeaturedNeighbor(owner, (clip.summary.id, part.cid), null);
+          await session.activate(panel, clip, part, featured: true);
+        }
+
+        await visit(b);
+        expect(session.engine, same(spare));
+        await visit(a);
+        expect(session.engine, same(primary));
+        await visit(b);
+        expect(session.engine, same(spare));
+        expect(spare.sources, hasLength(2));
+        expect(opened.last.videoIndex, 1);
+        expect(opened.last.audioIndex, 1);
+      },
+    );
+
+    test('uses the same automatic health choice as the foreground', () async {
+      final routes = vodRoutes(media, audioOnly: false);
+      health.recovered('guest', 0, 1, routes.first, routes[1]);
+      await prepare();
+      expect(primary.openedUris, [media.video.urls[1]]);
+      expect(spare.openedUris, [media.video.urls[1]]);
+      await select();
+      expect(session.engine, same(spare));
+      expect(opened.last.videoIndex, 1);
+      expect(opened.last.recovery, isFalse);
+    });
+
+    test(
+      'manual CDN keeps its first choice despite automatic health history',
+      () async {
+        final routes = vodRoutes(media, audioOnly: false);
+        health.recovered('guest', 0, 1, routes.first, routes[1]);
+        session.configureSettings(
+          AppSettings(mediaCdn: MediaCdnPreference.regular),
+        );
+        await prepare();
+        await select();
+        expect(session.engine, same(spare));
+        expect(spare.openedUris, [media.video.urls.first]);
+        expect(opened.last.recovery, isFalse);
+      },
+    );
+
+    test(
+      'a claimed primary failure switches directly in the foreground',
+      () async {
+        final gate = spare.nextOpen = Completer<void>();
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        await prepare();
+        final opening = select();
+        await _flush();
+        expect(session.isResolving, isTrue);
+        gate.complete();
+        await opening;
+        expect(spare.openedUris, [media.video.urls.first]);
+        expect(spare.disposed, isTrue);
+        expect(spares.last.openedUris, [media.video.urls[1]]);
+        expect(spares.last.openOptions.single.hasNetworkAlternative, isFalse);
+        expect(opened.last.videoIndex, 1);
+        expect(opened.last.recovery, isTrue);
+      },
+    );
+
+    test(
+      'a swipe can claim an in-flight backup without reopening it',
+      () async {
+        final gate = Completer<void>();
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        spare.onOpenFailure = () => spare.nextOpen = gate;
+        await prepare();
+        final opening = select();
+        await _flush();
+        expect(spare.openedUris, media.video.urls.take(2));
+        expect(session.isResolving, isTrue);
+        gate.complete();
+        await opening;
+        expect(session.engine, same(spare));
+        expect(spare.sources, hasLength(2));
+        expect(opened.last.videoIndex, 1);
+        expect(opened.last.recovery, isTrue);
+      },
+    );
+
+    test(
+      'leaving while the backup opens releases it and leaves no health record',
+      () async {
+        final gate = Completer<void>();
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        spare.onOpenFailure = () => spare.nextOpen = gate;
+        await prepare();
+        expect(spare.openedUris, media.video.urls.take(2));
+        session.leaveFeatured(owner);
+        gate.complete();
+        await _flush();
+        expect(spare.disposed, isTrue);
+        expect(health.hasObservations, isFalse);
+        expect(session.engine, same(primary));
+        expect(primary.currentSnapshot.phase, PlaybackPhase.playing);
+        expect(opened, hasLength(1));
+      },
+    );
+
+    test(
+      'two failed routes cannot loop when the same neighbor is nominated again',
+      () async {
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        spare.onOpenFailure = () =>
+            spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        await prepare();
+        session.setFeaturedSwipePreview(owner, next);
+        await _flush();
+        expect(spare.openedUris, media.video.urls.take(2));
+        expect(spare.disposed, isTrue);
+        expect(spares, hasLength(1));
+        expect(health.hasObservations, isFalse);
+        await select();
+        expect(spares.last.openOptions.single.preload, isFalse);
+        expect(session.error, isNull);
+      },
+    );
+
+    test(
+      'a different primary invalidates the whole speculative result',
+      () async {
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        await prepare();
+        final changed = _backupMedia();
+        changed.audio!.urls[0] = changed.audio!.urls[0].replace(query: 'k=new');
+        repository.resolvedMedia = changed;
+        await select();
+        expect(spare.disposed, isTrue);
+        expect(spares.last.openedUris, [changed.video.urls.first]);
+        expect(opened.last.recovery, isFalse);
+      },
+    );
+
+    test('a changed signed backup cannot be claimed', () async {
+      spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+      await prepare();
+      final changed = _backupMedia();
+      changed.video.urls[1] = changed.video.urls[1].replace(query: 'k=new');
+      repository.resolvedMedia = changed;
+      await select();
+      expect(spare.disposed, isTrue);
+      expect(session.engine, isNot(same(spare)));
+      expect(spares.last.openedUris, [changed.video.urls[1]]);
+      expect(opened.last.recovery, isTrue);
+    });
+
+    test(
+      'a non-network failure never triggers a speculative route change',
+      () async {
+        spare.nextOpenFailure = PlayerFailureKind.nativePlayback;
+        await prepare();
+        expect(spare.openedUris, [media.video.urls.first]);
+        expect(spare.disposed, isTrue);
+        await select();
+        expect(spares.last.openedUris, [media.video.urls.first]);
+        expect(opened.last.recovery, isFalse);
+      },
+    );
+
+    test(
+      'a late open failure cannot start a backup for an old session',
+      () async {
+        final gate = spare.nextOpen = Completer<void>();
+        spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+        await prepare();
+        epoch++;
+        gate.complete();
+        await _flush();
+        expect(spare.openedUris, [media.video.urls.first]);
+        expect(spare.disposed, isTrue);
+        expect(health.hasObservations, isFalse);
+      },
+    );
+
+    test('a near-expiry track cannot open a same-batch backup', () async {
+      final expiring = _backupMedia();
+      final until = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 45;
+      expiring.audio!.urls[0] = expiring.audio!.urls[0].replace(
+        query: 'deadline=$until',
+      );
+      repository.resolvedMedia = expiring;
+      spare.nextOpenFailure = PlayerFailureKind.networkOpen;
+      await prepare();
+      expect(spare.openedUris, [expiring.video.urls.first]);
+      expect(spare.openOptions.single.hasNetworkAlternative, isFalse);
+      expect(spare.disposed, isTrue);
+    });
+  });
+
   test('featured slots use the target engine while foreground resolution is pending', () async {
     final primary = _FakeEngine();
     final spare = _FakeEngine();

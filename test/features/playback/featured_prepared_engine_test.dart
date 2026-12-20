@@ -25,7 +25,8 @@ void main() {
       final feed = Object(), other = Object();
       standby.prepare(
         'next',
-        (_) async => (source: _dash(), options: const OpenOptions()),
+        (_) async =>
+            FeaturedEnginePlan(source: _dash(), options: const OpenOptions()),
         owner: feed,
       );
       await _turn();
@@ -65,7 +66,7 @@ void main() {
       );
       standby.prepare(
         'next',
-        (_) async => (source: _dash(), options: foreground),
+        (_) async => FeaturedEnginePlan(source: _dash(), options: foreground),
       );
       await _turn();
       final engine = engines.single;
@@ -161,7 +162,8 @@ void main() {
       () async {
         standby.prepare(
           'next',
-          (_) async => (source: _dash(), options: const OpenOptions()),
+          (_) async =>
+              FeaturedEnginePlan(source: _dash(), options: const OpenOptions()),
         );
         await _turn();
         final engine = engines.single;
@@ -192,7 +194,10 @@ void main() {
     );
     final source = _dash();
     const options = OpenOptions();
-    standby.prepare('first', (_) async => (source: source, options: options));
+    standby.prepare(
+      'first',
+      (_) async => FeaturedEnginePlan(source: source, options: options),
+    );
     await _turn();
     final first = engines.single;
     final claim = standby.take(
@@ -201,7 +206,10 @@ void main() {
       options,
       RequestCancellation(),
     )!;
-    standby.prepare('second', (_) async => (source: source, options: options));
+    standby.prepare(
+      'second',
+      (_) async => FeaturedEnginePlan(source: source, options: options),
+    );
     await _turn();
     expect(engines, [first]);
 
@@ -231,7 +239,10 @@ void main() {
         if (!gate.isCompleted) gate.complete();
       });
       const options = OpenOptions();
-      standby.prepare('slow', (_) async => (source: _dash(), options: options));
+      standby.prepare(
+        'slow',
+        (_) async => FeaturedEnginePlan(source: _dash(), options: options),
+      );
       await _turn();
       expect(
         await standby.take('slow', _dash(), options, RequestCancellation()),
@@ -241,7 +252,10 @@ void main() {
       final closing = standby.clear();
       expect(standby.clear(), same(closing));
 
-      standby.prepare('soon', (_) async => (source: _dash(), options: options));
+      standby.prepare(
+        'soon',
+        (_) async => FeaturedEnginePlan(source: _dash(), options: options),
+      );
       await _turn();
       expect(engines, hasLength(1));
       disposing.complete();
@@ -261,7 +275,9 @@ void main() {
     });
     await standby.clear();
     expect(token.isCancelled, isTrue);
-    unresolved.complete((source: _dash(), options: const OpenOptions()));
+    unresolved.complete(
+      FeaturedEnginePlan(source: _dash(), options: const OpenOptions()),
+    );
     await _turn();
     expect(engines, isEmpty);
   });
@@ -282,10 +298,12 @@ void main() {
         );
         expect(taking, isNotNull);
         expect(engines, isEmpty);
-        plan.complete((
-          source: matches ? source : _dash(videoQuery: 'other'),
-          options: options,
-        ));
+        plan.complete(
+          FeaturedEnginePlan(
+            source: matches ? source : _dash(videoQuery: 'other'),
+            options: options,
+          ),
+        );
         if (matches) {
           final ready = await taking;
           expect(ready, same(engines.single));
@@ -304,7 +322,10 @@ void main() {
     final engine = CardFakeEngine()..opening = opening;
     standby = FeaturedPreparedEngine(createEngine: () => engine);
     const options = OpenOptions();
-    standby.prepare('next', (_) async => (source: _dash(), options: options));
+    standby.prepare(
+      'next',
+      (_) async => FeaturedEnginePlan(source: _dash(), options: options),
+    );
     await _turn();
     final token = RequestCancellation();
     final taking = standby.take('next', _dash(), options, token)!;
@@ -324,7 +345,8 @@ void main() {
       standby = FeaturedPreparedEngine(createEngine: () => engine);
       standby.prepare(
         'next',
-        (_) async => (source: _dash(), options: const OpenOptions()),
+        (_) async =>
+            FeaturedEnginePlan(source: _dash(), options: const OpenOptions()),
       );
       await _turn();
       expect(engine.currentSnapshot.phase, PlaybackPhase.opening);
@@ -341,7 +363,10 @@ void main() {
         maximumAge: Duration.zero,
       );
       const options = OpenOptions();
-      standby.prepare('next', (_) async => (source: _dash(), options: options));
+      standby.prepare(
+        'next',
+        (_) async => FeaturedEnginePlan(source: _dash(), options: options),
+      );
       await _turn();
       expect(
         standby.take('next', _dash(), options, RequestCancellation()),
@@ -354,7 +379,10 @@ void main() {
 
   test('speculative failures discard the engine', () async {
     const options = OpenOptions();
-    standby.prepare('next', (_) async => (source: _dash(), options: options));
+    standby.prepare(
+      'next',
+      (_) async => FeaturedEnginePlan(source: _dash(), options: options),
+    );
     await _turn();
     final engine = engines.single;
     engine.errors.add(
