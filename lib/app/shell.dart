@@ -229,6 +229,14 @@ final class BiliAppShell extends StatefulWidget {
   State<BiliAppShell> createState() => _BiliAppShellState();
 }
 
+typedef _TabClick = ({
+  String id,
+  Offset position,
+  Stopwatch age,
+  WorkspaceTab origin,
+  String route,
+});
+
 final class _BiliAppShellState extends State<BiliAppShell>
     with WidgetsBindingObserver {
   static const _bottomNavigationHeight = 52.0;
@@ -250,6 +258,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   final _searchControllers = <String, TextEditingController>{};
   final _categoryScopes = <String, ValueNotifier<ProviderContainer?>>{};
   final _tabKeys = <(String, String, String), GlobalKey>{};
+  _TabClick? _tabClick;
   final _pageKeys = <String, GlobalKey>{};
   final _viewStorage = <(String, String), PageStorageBucket>{};
   final _viewIds = <(String, String), String>{};
@@ -455,6 +464,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
   @override
   void didUpdateWidget(covariant BiliAppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.closeTabOnDoubleClick != oldWidget.closeTabOnDoubleClick ||
+        widget.navigationMode != oldWidget.navigationMode ||
+        widget.accountIdentity != oldWidget.accountIdentity) {
+      _tabClick = null;
+    }
     if (widget.defaultDynamicTab != oldWidget.defaultDynamicTab) {
       _lastChannels.remove(WorkspaceSection.dynamic);
     }
@@ -534,6 +548,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }
 
   void _prunePages() {
+    if (_tabClick?.id != _workspace.activeId) _tabClick = null;
     final liveIds = _workspace.tabs.map((tab) => tab.id).toSet();
     _tabKeys.removeWhere(
       (key, _) => !liveIds.contains(key.$1) || !liveIds.contains(key.$3),
@@ -611,7 +626,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   void _revealActiveTab() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      // Centering a clicked tab would move it away from the second click.
+      if (!mounted || _recentTabClick?.id == _workspace.activeId) return;
       final frame = _viewKey(_displayTab);
       final tabContext =
           _tabKeys[(frame.$1, frame.$2, _workspace.activeId)]?.currentContext;
@@ -621,9 +637,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
     });
   }
 
-  void _commitWorkspace() {
+  void _commitWorkspace({String? route}) {
     _restoreSearch();
-    context.go(_workspace.active.route.toString());
+    context.go(route ?? _workspace.active.route.toString());
     _revealActiveTab();
   }
 
@@ -674,6 +690,58 @@ final class _BiliAppShellState extends State<BiliAppShell>
       _detachedPlaybackSelected = _workspace.active.isPlayback;
     });
     _commitWorkspace();
+  }
+
+  _TabClick? get _recentTabClick {
+    final click = _tabClick;
+    return click != null && click.age.elapsed < kDoubleTapTimeout
+        ? click
+        : null;
+  }
+
+  void _tapTab(WorkspaceTab tab, TapUpDetails? tap) {
+    final first = _recentTabClick;
+    _tabClick = null;
+    if (_multipleTabs &&
+        !tab.pinned &&
+        widget.closeTabOnDoubleClick &&
+        tap != null &&
+        tap.kind == PointerDeviceKind.mouse) {
+      if (first != null &&
+          first.id == tab.id &&
+          _workspace.activeId == tab.id &&
+          first.age.elapsed >= kDoubleTapMinTime &&
+          (first.position - tap.globalPosition).distance <= kDoubleTapSlop) {
+        _closeDoubleClickedTab(first);
+        return;
+      }
+      _tabClick = (
+        id: tab.id,
+        position: tap.globalPosition,
+        age: GestureBinding.instance.samplingClock.stopwatch()..start(),
+        origin: _workspace.active,
+        route: widget.location,
+      );
+    }
+    if (_workspace.activeId != tab.id) _selectTab(tab.id);
+  }
+
+  void _closeDoubleClickedTab(_TabClick first) {
+    // Undo only the visit introduced by the first click. A double-click on
+    // the already active tab uses the ordinary close destination.
+    final restore =
+        first.origin.id != first.id &&
+        _workspace.backDestination(includePlayback: true)?.id ==
+            first.origin.id &&
+        _workspace.goBack();
+    _closeTab(first.id);
+    if (restore) {
+      _commitWorkspace(
+        route: _workspace.active.location == first.origin.location
+            ? first.route
+            : null,
+      );
+    }
   }
 
   void _returnToPlayback() {
@@ -2651,6 +2719,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final selected = tab.id == _frameTab(context).id;
     final canCloseWithMouse = !_singlePage && !_dualTabs && !tab.pinned;
     final colors = Theme.of(context).colorScheme;
+    TapUpDetails? pointerTap;
     return Padding(
       key: _tabKeys.putIfAbsent((
         _frameTab(context).id,
@@ -2666,15 +2735,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
         onSecondaryTapUp: canCloseWithMouse && widget.closeTabOnRightClick
             ? (_) => _closeTab(tab.id)
             : null,
-        onDoubleTap: canCloseWithMouse && widget.closeTabOnDoubleClick
-            ? () => _closeTab(tab.id)
-            : null,
         child: Material(
           color: selected ? colors.surface : Colors.transparent,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
           child: InkWell(
             key: ValueKey('workspace-tab-${tab.id}'),
-            onTap: () => _selectTab(tab.id),
+            // InkWell reports accepted pointer taps before onTap. Keyboard
+            // and accessibility activation invoke onTap directly.
+            onTapUp: (details) => pointerTap = details,
+            onTap: () {
+              final tap = pointerTap;
+              pointerTap = null;
+              _tapTab(tab, tap);
+            },
             borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
             child: Semantics(
               selected: selected,

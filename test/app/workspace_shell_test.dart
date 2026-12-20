@@ -76,6 +76,69 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  for (final path in ['/video/BV123456789', '/user/']) {
+    _workspaceTestWidgets(
+      'mouse selects $path tabs immediately with double-click close enabled',
+      (tester) async {
+        final router = _router(
+          (_, tab) => Text('page ${tab.id}'),
+          closeTabOnDoubleClick: true,
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+        for (final id in [1, 2]) {
+          router.go('$path$id');
+          await tester.pumpAndSettle();
+        }
+        for (final id in [1, 2, 1]) {
+          final tab = find.byKey(ValueKey('workspace-tab-tab-$id'));
+          await tester.tap(tab, kind: PointerDeviceKind.mouse);
+          await tester.pump();
+          expect(find.text('page tab-$id'), findsOneWidget);
+          expect(router.routeInformationProvider.value.uri.path, '$path$id');
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        await tester.pump(kDoubleTapTimeout);
+        final first = find.byKey(const ValueKey('workspace-tab-tab-1'));
+        await tester.tap(first, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(first, findsOneWidget);
+        expect(find.text('page tab-1'), findsOneWidget);
+      },
+    );
+  }
+
+  _workspaceTestWidgets(
+    'double-click keeps an overflowing tab under the mouse and returns to the previous page',
+    (tester) async {
+      final router = _router(
+        (_, tab) => Text('page ${tab.id}'),
+        closeTabOnDoubleClick: true,
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      for (var id = 1; id <= 6; id++) {
+        router.go('/user/$id');
+        await tester.pumpAndSettle();
+      }
+      final previous = router.routeInformationProvider.value.uri;
+      final target = find.byKey(const ValueKey('workspace-tab-tab-4'));
+      final position = tester.getCenter(target);
+      await tester.tapAt(position, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(find.text('page tab-4'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.getCenter(target), position);
+      await tester.tapAt(position, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(target, findsNothing);
+      expect(find.text('page tab-6'), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri, previous);
+    },
+  );
+
   for (final method in ['middle', 'right', 'double']) {
     for (final enabled in [false, true]) {
       _workspaceTestWidgets('tab mouse close $method enabled=$enabled', (

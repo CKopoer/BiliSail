@@ -8050,6 +8050,7 @@ void main() {
           ..value = AppSettings.defaults(
             navigationMode: mode,
             allowConcurrentPlayback: concurrent,
+            closeTabOnDoubleClick: true,
           );
         final second = VideoDetail(
           summary: const VideoSummary(
@@ -8189,7 +8190,7 @@ void main() {
             final activeRoute = router.routeInformationProvider.value.uri;
             final secondVolume = secondSession.commandVolume;
             await firstSession.setVolume(37);
-            await tester.tap(muteButton.first);
+            await tester.tap(muteButton.first, kind: PointerDeviceKind.mouse);
             await _pumpFrames(tester);
             expect(firstSession.snapshots.value.volume, 0);
             expect(firstSession.snapshots.value.phase, PlaybackPhase.playing);
@@ -8201,7 +8202,7 @@ void main() {
             expect(unmuteButton, findsNothing);
             await firstSession.togglePlaying();
             await _pumpFrames(tester);
-            await tester.tap(unmuteButton);
+            await tester.tap(unmuteButton, kind: PointerDeviceKind.mouse);
             await _pumpFrames(tester);
             expect(firstSession.snapshots.value.volume, 37);
             expect(muteButton, findsNWidgets(2));
@@ -8220,6 +8221,34 @@ void main() {
         expect(firstSession.sourceGeneration, generation);
         expect((firstSession.engine as _FakeEngine).activeSurfaces, 0);
         expect((secondSession.engine as _FakeEngine).activeSurfaces, 1);
+        // The click hands off the surface and playback before the double-click
+        // window expires. Switching back quickly must not close either tab.
+        for (final (id, target, other) in [
+          (1, firstSession, secondSession),
+          (2, secondSession, firstSession),
+        ]) {
+          final tab = find.byKey(ValueKey('workspace-tab-tab-$id'));
+          // A playing tab's center can fall inside the mute button.
+          await tester.tap(
+            find.descendant(of: tab, matching: find.byType(Text)),
+            kind: PointerDeviceKind.mouse,
+          );
+          await _pumpFrames(tester);
+          expect(
+            router.routeInformationProvider.value.uri.queryParameters['tab'],
+            'tab-$id',
+          );
+          expect(manager.selectedSession, same(target));
+          expect((target.engine as _FakeEngine).activeSurfaces, 1);
+          expect((other.engine as _FakeEngine).activeSurfaces, 0);
+          expect(target.snapshots.value.phase, PlaybackPhase.playing);
+          expect(
+            other.snapshots.value.phase,
+            concurrent ? PlaybackPhase.playing : PlaybackPhase.paused,
+          );
+        }
+        expect(sessions, hasLength(2));
+        expect(firstSession.sourceGeneration, generation);
         // Mode changes preserve the page/provider identity and media sources.
         final container = ProviderScope.containerOf(
           tester.element(find.byType(PlaybackPanel).last),
