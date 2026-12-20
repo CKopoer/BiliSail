@@ -7187,6 +7187,105 @@ void main() {
     await _pumpFrames(tester);
   });
 
+  group('featured More menu', () {
+    Future<ValueListenable<double>> pumpPlayer(
+      WidgetTester tester,
+      PlayerControlsMode mode,
+    ) async {
+      final session = _session(_FakeEngine());
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        _app(
+          session,
+          _FakeWindowService(),
+          AppSettings(playerControlsMode: mode),
+          featured: true,
+          playerHeight: 440,
+        ),
+      );
+      await _pumpFrames(tester);
+      final overlay = find.byType(FeaturedVideoOverlay);
+      return tester.widget<FeaturedVideoOverlay>(overlay).controlsOpacity;
+    }
+
+    Future<void> waitForAutoHide(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    testWidgets('does not reveal controls in click mode', (tester) async {
+      final opacity = await pumpPlayer(tester, PlayerControlsMode.click);
+      expect(opacity.value, 0);
+      await tester.tap(findMaterialTooltip('更多'));
+      await _pumpSurfaceTap(tester);
+      expect(find.text('重新加载'), findsOneWidget);
+      expect(opacity.value, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _pumpSurfaceTap(tester);
+      expect(opacity.value, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    for (final dismiss in ['cancel', 'select', 'resize']) {
+      testWidgets('holds and releases dynamic controls on $dismiss', (
+        tester,
+      ) async {
+        final opacity = await pumpPlayer(tester, PlayerControlsMode.dynamic);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(-10, -10));
+        final more = findMaterialTooltip('更多');
+        final button = tester.getCenter(more);
+        await mouse.moveTo(button);
+        await mouse.down(button);
+        await mouse.up();
+        await _pumpFrames(tester);
+        await tester.pump(const Duration(milliseconds: 350));
+        final reload = find.text('重新加载');
+        expect(reload, findsOneWidget);
+        // The modal barrier blocks hit testing even when controls are visible.
+        expect(opacity.value, 1);
+        await mouse.moveTo(tester.getCenter(reload));
+        await waitForAutoHide(tester);
+        expect(opacity.value, 1);
+        expect(tester.getCenter(more), button);
+
+        if (dismiss == 'resize') {
+          final actions = find.byType(FeaturedVideoActions);
+          expect(
+            tester.widget<FeaturedVideoActions>(actions).horizontal,
+            isFalse,
+          );
+          tester.view.physicalSize =
+              const Size(800, 340) * tester.view.devicePixelRatio;
+          addTearDown(tester.view.resetPhysicalSize);
+          await _pumpFrames(tester);
+          expect(
+            tester.widget<FeaturedVideoActions>(actions).horizontal,
+            isTrue,
+          );
+          await waitForAutoHide(tester);
+          expect(reload, findsOneWidget);
+          expect(opacity.value, 1);
+        }
+        if (dismiss == 'select') {
+          await mouse.down(tester.getCenter(reload));
+          await mouse.up();
+        } else {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        }
+        await _pumpFrames(tester);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(reload, findsNothing);
+        await mouse.moveTo(_surfacePoint(tester));
+        await waitForAutoHide(tester);
+        expect(opacity.value, 0);
+        await mouse.removePointer();
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      });
+    }
+  });
+
   testWidgets('featured overlays settle immediately with reduced motion', (
     tester,
   ) async {

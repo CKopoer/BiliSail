@@ -1905,14 +1905,14 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     _interaction.scheduleHide();
   }
 
-  void _onControlsMenuChanged(bool open) {
+  void _onControlsMenuChanged(bool open, {bool reveal = true}) {
     if (!mounted) return;
     if (open) {
       _openControlsMenus++;
     } else if (_openControlsMenus > 0) {
       _openControlsMenus--;
     }
-    if (open) widget.controlsVisible.value = true;
+    if (open && reveal) widget.controlsVisible.value = true;
     _interaction.scheduleHide();
   }
 
@@ -2426,7 +2426,14 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     final featured = widget.fullScreen
         ? null
         : FeaturedPagingScope.maybeOf(context);
-    final videoOverlay = featured?.videoOverlay?.call(_featuredControlsOpacity);
+    final overlay = featured?.videoOverlay?.call(_featuredControlsOpacity);
+    // The featured menu is accessible even when playback controls are hidden.
+    final videoOverlay = overlay == null
+        ? null
+        : PlayerControlsMenuScope(
+            onChanged: (open) => _onControlsMenuChanged(open, reveal: false),
+            child: overlay,
+          );
     final usesSlotPicture = featured?.inlinePicture != null;
     final featuredNavigation = featured == null
         ? null

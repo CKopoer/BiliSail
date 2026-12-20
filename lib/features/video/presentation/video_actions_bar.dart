@@ -17,6 +17,7 @@ import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/interaction_icon.dart';
+import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/video_card.dart';
 import '../application/video_actions_controller.dart';
 import '../domain/video_actions_repository.dart';
@@ -56,6 +57,9 @@ class VideoActionsScope extends ConsumerStatefulWidget {
 
 class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
   bool _active = false;
+  // Keep the popup button mounted when featured actions change orientation.
+  late final _featuredMenuKey = GlobalKey();
+  ValueChanged<bool>? _onMenuChanged;
   Object? _interaction;
   RequestCancellation? _coinLifetime;
   int _revision = 0;
@@ -96,8 +100,19 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
 
   @override
   void dispose() {
+    _closeMenu();
     _coinLifetime?.cancel();
     super.dispose();
+  }
+
+  void _openMenu() {
+    _onMenuChanged = PlayerControlsMenuScope.maybeOf(context);
+    _onMenuChanged?.call(true);
+  }
+
+  void _closeMenu() {
+    _onMenuChanged?.call(false);
+    _onMenuChanged = null;
   }
 
   bool Function() _currentOperation() {
@@ -420,7 +435,10 @@ class VideoActionsBar extends StatelessWidget {
       return PopupMenuButton<String>(
         tooltip: '更多',
         iconColor: menuIconColor,
+        onOpened: owner._openMenu,
+        onCanceled: owner._closeMenu,
         onSelected: (value) {
+          owner._closeMenu();
           if (value == 'story') onOpenStory?.call();
           if (value == 'download') onDownload?.call();
           if (value == 'watchLater') {
@@ -719,6 +737,7 @@ class FeaturedVideoActions extends StatelessWidget {
           onPressed: () => owner._invoke(ShortcutAction.shareVideo),
         ),
         SizedBox(
+          key: owner._featuredMenuKey,
           width: buttonWidth,
           height: horizontal ? height : _menuHeight,
           child: const VideoActionsBar(
