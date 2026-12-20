@@ -66,6 +66,7 @@ class MobilePlayerControls extends ConsumerStatefulWidget {
     super.key,
     required this.layout,
     required this.insets,
+    this.rateFeedback,
     required this.title,
     required this.viewers,
     required this.leading,
@@ -81,6 +82,7 @@ class MobilePlayerControls extends ConsumerStatefulWidget {
   });
   final MobilePlayerLayout layout;
   final EdgeInsets insets;
+  final Widget? rateFeedback;
   final String title;
   final String? viewers;
   final List<Widget> leading, buttons;
@@ -313,6 +315,12 @@ class _MobilePlayerControlsState extends ConsumerState<MobilePlayerControls> {
             ),
           ),
         ),
+        if (widget.rateFeedback case final feedback?)
+          Positioned(
+            left: insets.left + 16,
+            top: insets.top + extra + MobilePlayerLayout.navigationHeight,
+            child: feedback,
+          ),
         if (layout.showLock && widget.onLock != null)
           Positioned(
             left: insets.left + 12,

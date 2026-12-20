@@ -10764,6 +10764,79 @@ void main() {
     },
   );
 
+  for (final visible in [false, true]) {
+    testWidgets(
+      'portrait fullscreen rate hint clears the safe area and header with controls=$visible',
+      (tester) async {
+        const size = Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = tester.view.display.size = size;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.resetSize);
+        final session = _session(_FakeEngine());
+        addTearDown(session.close);
+        final window = _FakeWindowService(desktop: false, phoneRotation: false);
+        await tester.pumpWidget(
+          _app(
+            session,
+            window,
+            const AppSettings.defaults(),
+            showNavigationInPlayer: true,
+            onBack: () {},
+            onHome: () {},
+          ),
+        );
+        await _pumpFrames(tester);
+        await _showControls(tester);
+        await tester.tap(findMaterialTooltip('全屏（F）'));
+        await _pumpFrames(tester);
+        final center = tester.getCenter(
+          find.byKey(const ValueKey('player-surface-tap-target')),
+        );
+        if (!visible) {
+          await tester.tapAt(center);
+          await _pumpSurfaceTap(tester);
+        }
+
+        final hold = await tester.startGesture(center);
+        await tester.pump(const Duration(milliseconds: 450));
+        for (final top in [47.0, 0.0]) {
+          tester.view.padding = tester.view.viewPadding = FakeViewPadding(
+            top: top,
+          );
+          await _pumpFrames(tester);
+          final hint = tester.getRect(
+            find.byKey(const ValueKey('player-rate-feedback')),
+          );
+          final back = find.byKey(const ValueKey('player-back'));
+          if (visible) {
+            final title = find.byKey(const ValueKey('player-mobile-title'));
+            expect(
+              tester.getBottomLeft(title).dy,
+              lessThan(tester.getTopLeft(back).dy),
+            );
+            expect(
+              hint.top,
+              greaterThanOrEqualTo(tester.getBottomLeft(back).dy),
+            );
+          } else {
+            expect(back, findsNothing);
+            expect(hint.top, top + 16);
+          }
+          expect(find.text('长按倍速 2.0x'), findsOneWidget);
+          expect(find.text('上滑固定倍速'), findsOneWidget);
+        }
+        await hold.up();
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
   for (final fullscreen in [false, true]) {
     for (final visible in [false, true]) {
       testWidgets(

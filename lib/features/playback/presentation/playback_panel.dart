@@ -1707,6 +1707,38 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
       ? _captureAction()
       : null;
 
+  Widget _rateFeedback(double rate) => IgnorePointer(
+    key: const ValueKey('player-rate-hud'),
+    child: Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('player-rate-feedback'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: .7),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: DefaultTextStyle(
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.shortcuts.isHoldingRate
+                    ? '长按倍速 ${rate}x'
+                    : widget.shortcuts.isRateFixed
+                    ? '固定倍速 ${rate}x'
+                    : '播放速度 ${rate}x',
+              ),
+              if (widget.shortcuts.touchHoldHint case final hint?) Text(hint),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _mobileHeader(
     _HeaderConstraints space,
     List<Widget> leading,
@@ -1718,10 +1750,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     required bool completed,
     required bool social,
     required bool controls,
+    required EdgeInsets padding,
+    required Widget? rateFeedback,
   }) {
-    final padding = widget.fullScreen
-        ? MediaQuery.paddingOf(context)
-        : EdgeInsets.zero;
     final geometry = MobilePlayerLayout(
       size: Size(
         math.max(0, space.maxWidth - padding.horizontal),
@@ -1748,6 +1779,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
       child: MobilePlayerControls(
         layout: geometry,
         insets: padding,
+        rateFeedback: rateFeedback,
         title: _mobileTitle(),
         editing: editing,
         viewers: smallWindow ? null : viewers,
@@ -2599,6 +2631,18 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                       ?.hiddenHeight ??
                                   0) ==
                               0);
+                  final mobileFullScreen = mobile && widget.fullScreen;
+                  final insets = mobileFullScreen
+                      ? MediaQuery.paddingOf(context)
+                      : EdgeInsets.zero;
+                  final rateFeedback =
+                      !locked &&
+                          (widget.shortcuts.rateFeedback ||
+                              widget.shortcuts.isHoldingRate)
+                      ? _rateFeedback(snapshot.rate)
+                      : null;
+                  // Only the mobile header knows whether the title needs its own row.
+                  final rateInHeader = mobileFullScreen && controls;
                   return WidthLayoutBuilder(
                     builder: (context, width) {
                       final layout = _controlsLayout(
@@ -2634,6 +2678,10 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                           videoOverlay != null &&
                                           (featured?.showVideoOverlays ?? true),
                                       controls: controls,
+                                      padding: insets,
+                                      rateFeedback: rateInHeader
+                                          ? rateFeedback
+                                          : null,
                                     );
                                   },
                             onCast: () => unawaited(widget.onCast(context)),
@@ -2876,56 +2924,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                     : const SizedBox.shrink(),
                               ),
                             ),
-                            if (!locked &&
-                                (widget.shortcuts.rateFeedback ||
-                                    widget.shortcuts.isHoldingRate))
+                            if (rateFeedback != null && !rateInHeader)
                               Positioned(
-                                key: const ValueKey('player-rate-hud'),
-                                left: 16,
-                                top: controls ? 52 : 16,
-                                child: IgnorePointer(
-                                  child: Semantics(
-                                    liveRegion: true,
-                                    child: Container(
-                                      key: const ValueKey(
-                                        'player-rate-feedback',
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(
-                                          alpha: .7,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: DefaultTextStyle(
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              widget.shortcuts.isHoldingRate
-                                                  ? '长按倍速 ${snapshot.rate}x'
-                                                  : widget.shortcuts.isRateFixed
-                                                  ? '固定倍速 ${snapshot.rate}x'
-                                                  : '播放速度 ${snapshot.rate}x',
-                                            ),
-                                            if (widget.shortcuts.touchHoldHint
-                                                case final hint?)
-                                              Text(hint),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                                left: insets.left + 16,
+                                top: insets.top + (controls ? 52 : 16),
+                                child: rateFeedback,
                               ),
                             if (!smallWindow &&
                                 layout.compact &&
