@@ -1634,7 +1634,6 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   void _lock() {
     if (!widget.active || !widget.fullScreen || widget.locked.value) return;
     widget.shortcuts.cancel();
-    _doubleTapKind = null;
     _swipeSeekPreview.value = null;
     widget.locked.value = true;
   }
@@ -1820,7 +1819,6 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   Timer? _cursorHideTimer;
   final _cursorHidden = ValueNotifier(false);
   ValueListenable<PointerEvent?>? _featuredMouseEvents;
-  PointerDeviceKind? _doubleTapKind;
   bool _multiplePictureTouches = false;
   bool _controlEditorFocused = false;
   int _openControlsMenus = 0;
@@ -2001,16 +1999,17 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
       return;
     }
     _focusNode.requestFocus();
-    _interaction.onSurfaceTap();
+    _interaction.onSurfaceTap(
+      controlsOnly:
+          widget.settings.value.playerDoubleTapAction ==
+          PlayerDoubleTapAction.playPause,
+    );
   }
 
   void _onSurfaceDoubleTap() {
-    if (widget.locked.value) return;
-    final kind = _doubleTapKind;
-    _doubleTapKind = null;
-    if (!widget.active ||
+    if (widget.locked.value ||
+        !widget.active ||
         !_appActive ||
-        kind == null ||
         _multiplePictureTouches) {
       return;
     }
@@ -2019,10 +2018,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
       return;
     }
     _focusNode.requestFocus();
-    if (kind == PointerDeviceKind.touch) {
-      unawaited(widget.session.togglePlaying());
-    } else {
-      _toggleFullScreen();
+    switch (widget.settings.value.playerDoubleTapAction) {
+      case PlayerDoubleTapAction.playPause:
+        unawaited(widget.session.togglePlaying());
+      case PlayerDoubleTapAction.toggleFullscreen:
+        _toggleFullScreen();
     }
   }
 
@@ -2846,10 +2846,6 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                           // can claim a swipe before our drags.
                                           behavior: HitTestBehavior.opaque,
                                           onTap: _onSurfaceTap,
-                                          onDoubleTapDown: (details) =>
-                                              _doubleTapKind = details.kind,
-                                          onDoubleTapCancel: () =>
-                                              _doubleTapKind = null,
                                           onDoubleTap: _onSurfaceDoubleTap,
                                         ),
                                       ),

@@ -86,7 +86,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 82);
+          expect(saved['schemaVersion'], 83);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -381,7 +381,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 82);
+        expect(snapshot['schemaVersion'], 83);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1375,6 +1375,47 @@ void main() {
       }
     },
   );
+  for (final defaultAction in PlayerDoubleTapAction.values) {
+    test(
+      'player double tap falls back to $defaultAction until saved',
+      () async {
+        repository = SqliteSettingsRepository(
+          database,
+          defaultPlayerDoubleTapAction: defaultAction,
+        );
+        expect((await repository.load()).playerDoubleTapAction, defaultAction);
+        for (final oldValue in [null, 'future', 42, true]) {
+          await database.writeSetting(
+            'preferences.v1',
+            jsonEncode({
+              'schemaVersion': 82,
+              'playerControlsMode': 'dynamic',
+              'playerDoubleTapAction': ?oldValue,
+            }),
+          );
+          final loaded = await repository.load();
+          expect(loaded.playerDoubleTapAction, defaultAction);
+          expect(loaded.playerControlsMode, PlayerControlsMode.dynamic);
+        }
+        for (final action in PlayerDoubleTapAction.values) {
+          final settings = (await repository.load()).copyWith(
+            playerDoubleTapAction: action,
+          );
+          await repository.save(settings.copyWith(autoPlay: false));
+          final saved = await repository.load();
+          expect(saved.playerDoubleTapAction, action);
+          expect(saved.playerControlsMode, PlayerControlsMode.dynamic);
+          expect(saved.autoPlay, isFalse);
+          final snapshot = jsonDecode(
+            (await database.readSetting('preferences.v1'))!,
+          ) as Map<String, Object?>;
+          expect(snapshot['schemaVersion'], 83);
+          expect(snapshot['playerDoubleTapAction'], action.name);
+        }
+        expect(database.schemaVersion, 4);
+      },
+    );
+  }
   for (final defaultMode in PlayerControlsMode.values) {
     test(
       'player controls default to $defaultMode and saved modes survive reload',
@@ -1614,7 +1655,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 82);
+      expect(snapshot['schemaVersion'], 83);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1672,7 +1713,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 82,
+        'schemaVersion': 83,
         'font': 'douyinSans',
       });
 

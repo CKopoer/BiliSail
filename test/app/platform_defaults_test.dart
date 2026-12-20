@@ -87,6 +87,12 @@ void main() {
         TargetPlatform.linux => .8,
         _ => 1.0,
       });
+      expect(defaultPlayerDoubleTapAction, switch (platform) {
+        TargetPlatform.windows ||
+        TargetPlatform.macOS ||
+        TargetPlatform.linux => PlayerDoubleTapAction.toggleFullscreen,
+        _ => PlayerDoubleTapAction.playPause,
+      });
       expect(
         defaultPlayerControlsMode,
         [

@@ -100,6 +100,9 @@ void main() {
         defaultDanmakuArea: danmakuAreaForPlatform(platform),
         defaultDanmakuFontScale: danmakuFontScaleForPlatform(platform),
         defaultPlayerControlsMode: playerControlsModeForPlatform(platform),
+        defaultPlayerDoubleTapAction: playerDoubleTapActionForPlatform(
+          platform,
+        ),
         defaultVideoCardHoverPlayback: videoCardHoverPlaybackForPlatform(
           platform,
         ),
@@ -187,6 +190,10 @@ void main() {
               defaults.playerControlsMode == PlayerControlsMode.click
               ? PlayerControlsMode.dynamic
               : PlayerControlsMode.click,
+          playerDoubleTapAction:
+              defaults.playerDoubleTapAction == PlayerDoubleTapAction.playPause
+              ? PlayerDoubleTapAction.toggleFullscreen
+              : PlayerDoubleTapAction.playPause,
           danmakuBlockedWords: ['blocked'],
           subtitlesEnabled: true,
           sponsorBlockMode: SponsorBlockMode.disabled,
@@ -265,6 +272,10 @@ void main() {
         expect(settings.danmakuFontFamily, 'HarmonyOS Sans');
         expect(settings.androidAudioOutput, defaultAndroidAudioOutput);
         expect(settings.playerControlsMode, defaults.playerControlsMode);
+        expect(
+          settings.playerDoubleTapAction,
+          playerDoubleTapActionForPlatform(platform),
+        );
         expect(
           settings.fullTextTooltips,
           fullTextTooltipsForPlatform(platform),

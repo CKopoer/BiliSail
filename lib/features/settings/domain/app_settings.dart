@@ -54,6 +54,8 @@ enum DynamicPageTab { dynamic, videoDynamic }
 
 enum PlayerControlsMode { click, dynamic }
 
+enum PlayerDoubleTapAction { playPause, toggleFullscreen }
+
 enum SwipeVolumeTarget { system, player }
 
 enum AppFontPreference { douyinSans, harmonyOsSans, system, installed }
@@ -208,6 +210,7 @@ final class AppSettings {
     this.showCollapsedProgress = true,
     this.highEnergyProgressEnabled = false,
     this.playerControlsMode = PlayerControlsMode.click,
+    this.playerDoubleTapAction = PlayerDoubleTapAction.toggleFullscreen,
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
@@ -301,6 +304,7 @@ final class AppSettings {
     this._danmakuFontScale = 1.0,
     this.androidDanmakuDefaults,
     this.playerControlsMode = PlayerControlsMode.click,
+    this.playerDoubleTapAction = PlayerDoubleTapAction.toggleFullscreen,
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
@@ -459,6 +463,7 @@ final class AppSettings {
   final bool showCollapsedProgress;
   final bool highEnergyProgressEnabled;
   final PlayerControlsMode playerControlsMode;
+  final PlayerDoubleTapAction playerDoubleTapAction;
   final double featuredOverlayBackgroundOpacity;
   final bool fullscreenSwipeControls;
   final SwipeVolumeTarget swipeVolumeTarget;
@@ -595,6 +600,7 @@ final class AppSettings {
     bool? showCollapsedProgress,
     bool? highEnergyProgressEnabled,
     PlayerControlsMode? playerControlsMode,
+    PlayerDoubleTapAction? playerDoubleTapAction,
     double? featuredOverlayBackgroundOpacity,
     bool? fullscreenSwipeControls,
     SwipeVolumeTarget? swipeVolumeTarget,
@@ -729,6 +735,7 @@ final class AppSettings {
     highEnergyProgressEnabled:
         highEnergyProgressEnabled ?? this.highEnergyProgressEnabled,
     playerControlsMode: playerControlsMode ?? this.playerControlsMode,
+    playerDoubleTapAction: playerDoubleTapAction ?? this.playerDoubleTapAction,
     featuredOverlayBackgroundOpacity:
         featuredOverlayBackgroundOpacity ??
         this.featuredOverlayBackgroundOpacity,

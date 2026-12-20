@@ -13,6 +13,7 @@ import 'package:bilisail/features/playback/domain/casting.dart';
 import '../../support/input_test_app.dart';
 import '../../support/detached_window_fake.dart';
 
+import 'package:bilisail/app/platform_defaults.dart';
 import 'package:bilisail/app/workspace_playback_window.dart';
 import 'package:bilisail/core/platform/detached_playback_window.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
@@ -11338,7 +11339,10 @@ void main() {
                 _app(
                   session,
                   window,
-                  AppSettings(playerControlsMode: mode),
+                  AppSettings(
+                    playerControlsMode: mode,
+                    playerDoubleTapAction: PlayerDoubleTapAction.playPause,
+                  ),
                   target: target,
                 ),
               );
@@ -11400,25 +11404,49 @@ void main() {
     TargetPlatform.macOS,
     TargetPlatform.linux,
   ]) {
-    testWidgets('touch double tap pauses on ${platform.name}', (tester) async {
-      final engine = _FakeEngine();
-      final session = _session(engine);
-      final window = _FakeWindowService();
-      addTearDown(session.close);
-      await tester.pumpWidget(
-        _app(session, window, const AppSettings.defaults()),
-      );
-      await _pumpFrames(tester);
-      expect(engine.currentSnapshot.desiredPlaying, isTrue);
-      await tester.tapAt(_surfacePoint(tester));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tapAt(_surfacePoint(tester));
-      await _pumpSurfaceTap(tester);
-      expect(engine.currentSnapshot.desiredPlaying, isFalse);
-      expect(window.fullScreen, isFalse);
-      await tester.pumpWidget(const SizedBox());
-      await _pumpFrames(tester);
-    }, variant: TargetPlatformVariant.only(platform));
+    testWidgets(
+      'double tap follows ${platform.name} defaults for touch and mouse',
+      (tester) async {
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        final window = _FakeWindowService();
+        addTearDown(session.close);
+        await tester.pumpWidget(
+          _app(
+            session,
+            window,
+            AppSettings.defaults(
+              playerControlsMode: defaultPlayerControlsMode,
+              playerDoubleTapAction: defaultPlayerDoubleTapAction,
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        expect(engine.currentSnapshot.desiredPlaying, isTrue);
+        final mobile =
+            platform == TargetPlatform.android ||
+            platform == TargetPlatform.iOS;
+        for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+          final playing = engine.currentSnapshot.desiredPlaying;
+          final fullscreen = window.fullScreen;
+          final point = _surfacePoint(tester);
+          await tester.tapAt(point, kind: kind);
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.tapAt(point, kind: kind);
+          await _pumpFrames(tester);
+          await _pumpSurfaceTap(tester);
+          expect(
+            engine.currentSnapshot.desiredPlaying,
+            mobile ? !playing : playing,
+          );
+          expect(window.fullScreen, mobile ? fullscreen : !fullscreen);
+        }
+        expect(engine.opens, 1);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
   }
 
   for (final cancel in [false, true]) {
@@ -11430,7 +11458,13 @@ void main() {
         final window = _FakeWindowService();
         addTearDown(session.close);
         await tester.pumpWidget(
-          _app(session, window, const AppSettings.defaults()),
+          _app(
+            session,
+            window,
+            const AppSettings.defaults(
+              playerDoubleTapAction: PlayerDoubleTapAction.playPause,
+            ),
+          ),
         );
         await _pumpFrames(tester);
         await session.pause();
@@ -11459,7 +11493,11 @@ void main() {
     );
   }
 
-  for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.stylus]) {
+  for (final kind in [
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.touch,
+  ]) {
     for (final visible in [true, false]) {
       testWidgets(
         '${kind.name} double tap preserves ${visible ? 'visible' : 'hidden'} controls across fullscreen',
@@ -11632,21 +11670,28 @@ void main() {
 
       for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
         testWidgets(
-          'dynamic ${kind.name} surface taps toggle playback only for video live=$live fullscreen=$fullscreen',
+          'dynamic ${kind.name} single taps follow double tap changes live=$live fullscreen=$fullscreen',
           (tester) async {
             final engine = _FakeEngine();
             final session = _session(engine);
             final window = _FakeWindowService();
             addTearDown(session.close);
-            await tester.pumpWidget(
-              _app(
-                session,
-                window,
-                AppSettings(playerControlsMode: PlayerControlsMode.dynamic),
-                target: live ? const LivePlaybackTarget('12') : null,
-              ),
-            );
-            await _pumpFrames(tester);
+            Future<void> setAction(PlayerDoubleTapAction action) async {
+              await tester.pumpWidget(
+                _app(
+                  session,
+                  window,
+                  AppSettings(
+                    playerControlsMode: PlayerControlsMode.dynamic,
+                    playerDoubleTapAction: action,
+                  ),
+                  target: live ? const LivePlaybackTarget('12') : null,
+                ),
+              );
+              await _pumpFrames(tester);
+            }
+
+            await setAction(PlayerDoubleTapAction.toggleFullscreen);
             if (fullscreen) {
               await tester.tap(findMaterialTooltip('全屏（F）'));
               await _pumpFrames(tester);
@@ -11677,20 +11722,32 @@ void main() {
             expect(engine.currentSnapshot.desiredPlaying, playing);
             expect(controls, live ? findsNothing : findsOneWidget);
 
-            // Double taps suppress single taps and dispatch by pointer kind.
-            final point = _surfacePoint(tester);
-            await tester.tapAt(point, kind: kind);
-            await tester.pump(const Duration(milliseconds: 50));
-            await tester.tapAt(point, kind: kind);
-            await _pumpFrames(tester);
-            expect(
-              window.fullScreen,
-              kind == PointerDeviceKind.touch ? fullscreen : !fullscreen,
-            );
-            expect(
-              engine.currentSnapshot.desiredPlaying,
-              kind == PointerDeviceKind.touch ? !playing : playing,
-            );
+            Future<void> doubleTap() async {
+              final point = _surfacePoint(tester);
+              await tester.tapAt(point, kind: kind);
+              await tester.pump(const Duration(milliseconds: 50));
+              await tester.tapAt(point, kind: kind);
+              await _pumpFrames(tester);
+              await _pumpSurfaceTap(tester);
+            }
+
+            await setAction(PlayerDoubleTapAction.playPause);
+            for (var i = 0; i < 2; i++) {
+              final wasVisible = controls.evaluate().isNotEmpty;
+              await tester.tapAt(_surfacePoint(tester), kind: kind);
+              await _pumpSurfaceTap(tester);
+              expect(engine.currentSnapshot.desiredPlaying, playing);
+              expect(controls, wasVisible ? findsNothing : findsOneWidget);
+            }
+            await doubleTap();
+            expect(engine.currentSnapshot.desiredPlaying, !playing);
+            expect(window.fullScreen, fullscreen);
+            expect(controls, live ? findsNothing : findsOneWidget);
+
+            await setAction(PlayerDoubleTapAction.toggleFullscreen);
+            await doubleTap();
+            expect(window.fullScreen, !fullscreen);
+            expect(engine.currentSnapshot.desiredPlaying, !playing);
             expect(engine.opens, 1);
             expect(engine.maxSurfaces, 1);
             if (mouse != null) await mouse.removePointer();

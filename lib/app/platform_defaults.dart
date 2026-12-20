@@ -98,6 +98,18 @@ PlayerControlsMode playerControlsModeForPlatform(TargetPlatform platform) =>
 PlayerControlsMode get defaultPlayerControlsMode =>
     playerControlsModeForPlatform(defaultTargetPlatform);
 
+PlayerDoubleTapAction playerDoubleTapActionForPlatform(
+  TargetPlatform platform,
+) => switch (platform) {
+  TargetPlatform.windows ||
+  TargetPlatform.macOS ||
+  TargetPlatform.linux => PlayerDoubleTapAction.toggleFullscreen,
+  _ => PlayerDoubleTapAction.playPause,
+};
+
+PlayerDoubleTapAction get defaultPlayerDoubleTapAction =>
+    playerDoubleTapActionForPlatform(defaultTargetPlatform);
+
 FeaturedSource featuredSourceForPlatform(
   FeaturedSource preference,
   TargetPlatform platform,

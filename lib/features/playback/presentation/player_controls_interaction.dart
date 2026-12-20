@@ -171,9 +171,9 @@ final class PlayerControlsInteraction {
     if (_pressedPointers.remove(event.pointer)) scheduleHide();
   }
 
-  void onSurfaceTap() {
+  void onSurfaceTap({bool controlsOnly = false}) {
     if (!_active || locked?.value == true) return;
-    if (dynamicMode) {
+    if (dynamicMode && !controlsOnly) {
       if (!session.isLive) {
         _showDynamicControls();
         unawaited(session.togglePlaying());

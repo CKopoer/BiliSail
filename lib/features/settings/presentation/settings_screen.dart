@@ -1413,8 +1413,11 @@ final class _SettingsCategoryPageState
     SettingsGroup('画面控件', [
       PlayerControlsModeSetting(
         value: s.playerControlsMode,
+        doubleTapAction: s.playerDoubleTapAction,
         onChanged: (mode) =>
             unawaited(_save(() => controller.setPlayerControlsMode(mode))),
+        onDoubleTapChanged: (action) =>
+            unawaited(_save(() => controller.setPlayerDoubleTapAction(action))),
       ),
       _toggle(
         '隐藏控件时显示底部进度条',

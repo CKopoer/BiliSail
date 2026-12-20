@@ -650,7 +650,16 @@ void main() {
         await tester.tap(find.text('播放配置'));
         await tester.pumpAndSettle();
         final dropdown = find.byType(DropdownButton<PlaybackMode>);
-        await tester.ensureVisible(dropdown);
+        await tester.scrollUntilVisible(
+          dropdown,
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await tester.pumpAndSettle();
         expect(find.text('精选页始终单集循环。'), findsOneWidget);
         await tester.tap(dropdown);
@@ -1668,51 +1677,87 @@ void main() {
     );
   }
   for (final inPlayer in [false, true]) {
-    testWidgets('player control modes save and reload (player: $inPlayer)', (
-      tester,
-    ) async {
-      final repository = _SettingsRepository();
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: inPlayer
-                  ? Builder(
-                      builder: (context) => ElevatedButton(
-                        onPressed: () => showPlayerSettings(context),
-                        child: const Text('播放配置'),
-                      ),
-                    )
-                  : const SettingsScreen(category: SettingsCategory.controls),
+    testWidgets(
+      'control mode and double tap save independently (player: $inPlayer)',
+      (tester) async {
+        final repository = _SettingsRepository();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              settingsRepositoryProvider.overrideWithValue(repository),
+            ],
+            child: MaterialApp(
+              builder: AppNoticeHost.builder,
+              home: Scaffold(
+                body: inPlayer
+                    ? Builder(
+                        builder: (context) => ElevatedButton(
+                          onPressed: () => showPlayerSettings(context),
+                          child: const Text('播放配置'),
+                        ),
+                      )
+                    : const SettingsScreen(category: SettingsCategory.controls),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      if (inPlayer) {
-        await tester.tap(find.text('播放配置'));
+        );
         await tester.pumpAndSettle();
-      }
-      final click = find.widgetWithText(ChoiceChip, '点击');
-      final dynamic = find.widgetWithText(ChoiceChip, '动态');
-      expect(tester.widget<ChoiceChip>(click).selected, isTrue);
-      for (final (choice, mode) in [
-        (dynamic, PlayerControlsMode.dynamic),
-        (click, PlayerControlsMode.click),
-      ]) {
-        await Scrollable.ensureVisible(tester.element(choice), alignment: .5);
-        await tester.pumpAndSettle();
-        await tester.tap(choice);
-        await tester.pumpAndSettle();
-        expect(repository.settings.playerControlsMode, mode);
-        final container = ProviderScope.containerOf(tester.element(choice));
-        container.invalidate(settingsControllerProvider);
-        await tester.pumpAndSettle();
-        expect(tester.widget<ChoiceChip>(choice).selected, isTrue);
-      }
-      expect(tester.takeException(), isNull);
-    });
+        if (inPlayer) {
+          await tester.tap(find.text('播放配置'));
+          await tester.pumpAndSettle();
+        }
+        final click = find.widgetWithText(ChoiceChip, '点击');
+        final dynamic = find.widgetWithText(ChoiceChip, '动态');
+        final playPause = find.widgetWithText(ChoiceChip, '播放／暂停');
+        final fullscreen = find.widgetWithText(ChoiceChip, '切换全屏');
+        expect(tester.widget<ChoiceChip>(click).selected, isTrue);
+        expect(tester.widget<ChoiceChip>(fullscreen).selected, isTrue);
+        Future<void> choose(Finder choice, {bool succeeds = true}) async {
+          await Scrollable.ensureVisible(tester.element(choice), alignment: .5);
+          await tester.pumpAndSettle();
+          await tester.tap(choice);
+          await tester.pumpAndSettle();
+          expect(tester.widget<ChoiceChip>(choice).selected, succeeds);
+          if (!succeeds) {
+            expect(find.text('设置保存失败，请重试'), findsOneWidget);
+          }
+          final container = ProviderScope.containerOf(tester.element(choice));
+          container.invalidate(settingsControllerProvider);
+          await tester.pumpAndSettle();
+          expect(tester.widget<ChoiceChip>(choice).selected, succeeds);
+        }
+
+        await choose(dynamic);
+        expect(
+          repository.settings.playerControlsMode,
+          PlayerControlsMode.dynamic,
+        );
+        expect(find.textContaining('单击视频画面播放或暂停'), findsOneWidget);
+        await choose(playPause);
+        expect(
+          repository.settings.playerDoubleTapAction,
+          PlayerDoubleTapAction.playPause,
+        );
+        expect(tester.widget<ChoiceChip>(dynamic).selected, isTrue);
+        expect(find.text('单击画面显示或隐藏控件。'), findsOneWidget);
+        await choose(click);
+        expect(
+          repository.settings.playerControlsMode,
+          PlayerControlsMode.click,
+        );
+        expect(tester.widget<ChoiceChip>(playPause).selected, isTrue);
+        await choose(fullscreen);
+        expect(
+          repository.settings.playerDoubleTapAction,
+          PlayerDoubleTapAction.toggleFullscreen,
+        );
+        expect(find.text('单击画面显示或隐藏控件。'), findsOneWidget);
+        repository.failSave = true;
+        await choose(playPause, succeeds: false);
+        expect(tester.widget<ChoiceChip>(fullscreen).selected, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
   testWidgets('playback CDN choices persist and default to automatic', (
     tester,

@@ -356,6 +356,7 @@ class AppDependencies {
               ),
             ),
       defaultPlayerControlsMode: defaultPlayerControlsMode,
+      defaultPlayerDoubleTapAction: defaultPlayerDoubleTapAction,
       defaultVideoCardHoverPlayback: defaultVideoCardHoverPlayback,
       defaultFullTextTooltips: defaultFullTextTooltips,
       defaultHomeCardCoverRatio: defaultHomeCardCoverRatio,

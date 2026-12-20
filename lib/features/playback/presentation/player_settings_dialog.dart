@@ -165,9 +165,16 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: PlayerControlsModeSetting(
                             value: s.playerControlsMode,
+                            doubleTapAction: s.playerDoubleTapAction,
                             onChanged: (mode) => unawaited(
                               _update(
                                 (c) => c.copyWith(playerControlsMode: mode),
+                              ),
+                            ),
+                            onDoubleTapChanged: (action) => unawaited(
+                              _update(
+                                (c) =>
+                                    c.copyWith(playerDoubleTapAction: action),
                               ),
                             ),
                           ),

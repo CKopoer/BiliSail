@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 82;
+  static const _snapshotVersion = 83;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -25,6 +25,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     this.defaultDanmakuFontScale = 1.0,
     this.androidDanmakuDefaults,
     this.defaultPlayerControlsMode = PlayerControlsMode.click,
+    this.defaultPlayerDoubleTapAction = PlayerDoubleTapAction.toggleFullscreen,
     this.defaultVideoCardHoverPlayback = true,
     this.defaultFullTextTooltips = true,
     this.defaultShortcuts = const ShortcutSettings.defaults(),
@@ -41,6 +42,7 @@ class SqliteSettingsRepository implements SettingsRepository {
   final double defaultDanmakuFontScale;
   final AndroidDanmakuDefaults? androidDanmakuDefaults;
   final PlayerControlsMode defaultPlayerControlsMode;
+  final PlayerDoubleTapAction defaultPlayerDoubleTapAction;
   final bool defaultVideoCardHoverPlayback;
   final bool defaultFullTextTooltips;
   final ShortcutSettings defaultShortcuts;
@@ -59,6 +61,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     danmakuFontScale: defaultDanmakuFontScale,
     androidDanmakuDefaults: androidDanmakuDefaults,
     playerControlsMode: defaultPlayerControlsMode,
+    playerDoubleTapAction: defaultPlayerDoubleTapAction,
     videoCardHoverPlayback: defaultVideoCardHoverPlayback,
     fullTextTooltips: defaultFullTextTooltips,
   );
@@ -272,6 +275,11 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['playerControlsMode'])
               .firstOrNull ??
           defaultPlayerControlsMode,
+      playerDoubleTapAction:
+          PlayerDoubleTapAction.values
+              .where((item) => item.name == decoded['playerDoubleTapAction'])
+              .firstOrNull ??
+          defaultPlayerDoubleTapAction,
       featuredOverlayBackgroundOpacity: number(
         'featuredOverlayBackgroundOpacity',
         defaults.featuredOverlayBackgroundOpacity,
@@ -518,6 +526,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'showCollapsedProgress': value.showCollapsedProgress,
         'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
         'playerControlsMode': value.playerControlsMode.name,
+        'playerDoubleTapAction': value.playerDoubleTapAction.name,
         'featuredOverlayBackgroundOpacity':
             value.featuredOverlayBackgroundOpacity,
         'preferredQuality': value.preferredQuality,
