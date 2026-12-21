@@ -179,6 +179,7 @@ final class MessageClient {
           final system = _count(row['system_msg_type']) != 0;
           final account = _optionalMap(row['account_info']);
           final user = users[mid] ?? account;
+          final badge = webSessionUnread(row);
           final last = row['last_msg'];
           final message = last == null ? null : _message(_map(last, e), e);
           return ApiInboxEntry(
@@ -201,7 +202,8 @@ final class MessageClient {
                   row['group_cover'],
             ),
             time: message?.time,
-            unread: _count(row['unread_count']),
+            unread: badge.count,
+            unreadDot: badge.dot,
             pinned:
                 _yes(row['is_top']) || _positiveDecimal(row['top_ts']) != null,
             muted: _yes(row['is_dnd']),

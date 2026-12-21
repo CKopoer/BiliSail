@@ -3,6 +3,16 @@ import '../grpc/proto.dart';
 import '../models.dart';
 import '../models/message_models.dart';
 
+/// Web session rows show business notifications as a dot, even when the
+/// same row also has an ordinary unread count.
+ApiUnreadBadge webSessionUnread(Map<String, Object?> row) {
+  if (row['biz_msg_unread_count'] case int count when count > 0) {
+    return const ApiUnreadBadge(dot: true);
+  }
+  final count = row['unread_count'];
+  return ApiUnreadBadge(count: count is int ? count.clamp(0, 0x7fffffff) : 0);
+}
+
 ApiUnreadBadge decodeUnread(ProtoMessage? badge) {
   switch (badge?.integer(1)) {
     case 1:

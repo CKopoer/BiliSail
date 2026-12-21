@@ -41,6 +41,7 @@
 - 切回保留的消息页时，如果上次进入后头像查到了未读，复用同一账号、同一会话代次的最新分类明细。每份明细只用一次，只有私信小计时保留原通知角标。仅在私信有未读且当前显示私信时更新会话首屏，保留已加载的后续行和草稿。已有列表或未读请求继续执行，不重复发起。
 - 切回时不重读通知列表或聊天正文。已选分类或会话出现新角标后，可以再次点击查看。群聊是否可自动确认取决于打开正文时的未读状态，后来的列表角标不能触发旧正文的回执。宽窄屏、请求并发和账号代次的离线回归见[消息页组件测试](../../test/features/messages/messages_screen_test.dart)。
 - [会话列表](../../packages/bili_api/lib/src/clients/grpc_sessions.dart)中，折叠类型 2/3、4、5、6、7/10、9 分别打开粉丝团、未关注人、陌生人、垃圾箱、客服、AI。系统类型 8 进入系统通知。免打扰和只有网页的条目不展示会话角标。已有店铺网页可继续访问，店铺 ID、系统 ID、折叠类型均不能用作私信 UID。
+- 创作助手、社区中心等会话随 `SessionMain` 的列表行展示。`SessionId` 字段 7 的子字段 1 是会话 UID，子字段 2 区分助手类型。只用有效 UID 打开只读单聊，沿用服务端的名称、头像、摘要、置顶和未读样式。“UP 助手”菜单按同一 UID 合并快捷入口与列表行，纯菜单入口不插入私信主列表。
 - 诊断事件 `messageUnread` 和 `messageSessionPage` 记录请求用途、分类数量及跳过的会话行数，不记录用户、店铺、私信正文、链接或登录凭据。
 
 ## 查看消息和确认已读
@@ -70,6 +71,7 @@ WebView 使用独立临时会话，Android 与极验共用互斥锁，打开前�
 
 - `api.bilibili.com` GET `/x/relation/followers/Unread/detail` 大小写固定。沿用 Web Cookie，无查询参数、签名或分页，来源页为 `https://www.bilibili.com/h5/follow/newFans`。按 `prior_unread`、`normal_unread`、`has_read` 顺序展示 JSON 结果，按 MID 保留首条。此请求和下列互动列表首屏可能改变已读时间，单次发送，不自动重试。
 - Web Cookie GET `api.vc.bilibili.com/session_svr/v1/session_svr/single_unread` 和 `api.bilibili.com/x/msgfeed/unread` 均传 `build=0`、`mobi_app=web`、`web_location=333.1365`，私信另传 `unread_type=0`。无签名和分页。前者读取 JSON 的 `follow_unread`、`unfollow_unread`、`biz_msg_follow_unread`、`biz_msg_unfollow_unread`、`unfollow_push_msg`、`custom_unread`，后者读取 `reply`、`at`、`like`、`sys_msg`。
+- 纯 Cookie 会话的私信列表和助手菜单共用 `get_sessions` 行角标规则。按官方 Web 消息页的处理，`biz_msg_unread_count` 为正时显示红点，否则显示 `unread_count` 的正数。免打扰隐藏角标。头像仍按首页明细计数。
 - `api.vc.bilibili.com` GET `/session_svr/v1/session_svr/update_ack` 使用 Web Cookie 和 WBI 查询签名，字段为 `talker_id`、`session_type`、`ack_seqno`、`build=0`、`mobi_app=web`、`csrf` 和 `csrf_token`，十进制序号不经过浮点数。签名密钥就绪后复核账号代次，读取 JSON 业务码，无分页。实际写入只发送一次。
 - `message.bilibili.com` GET `/x/sys-msg/update_cursor` 携带 Web Cookie、`cursor` 和 `csrf`。不使用 WBI，无分页，校验 JSON 业务码，不重放。
 - `api.bilibili.com` GET `/x/msgfeed/reply`、`/x/msgfeed/at`、`/x/msgfeed/like` 继续使用项目 ID 和时间翻页，补齐 `web_location=333.40164`。
@@ -78,6 +80,8 @@ WebView 使用独立临时会话，Android 与极验共用互斥锁，打开前�
 - 以上 Web 读取均为 JSON，沿用 Web Cookie 与现有请求期限和取消机制。仅允许共享管线对可重试读错误额外尝试两次，风控不重试。
 
 ## 验证边界
+
+2026-12-21 在 Windows 上只读核对同一账号的 Web 未读明细、会话列表和 App `SessionMain`。首屏 30 行中有 3 条使用字段 7，子字段 1 与 Web 会话 UID、App 聊天链接中的目标一致。修复前只解析 27 行，修复后保留全部 30 行。首次排查时，Web 的两条业务未读对应 App 会话的一枚红点。修复后复查时线上未读已归零，红点、未读筛选及查看正文后只确认一次由[协议测试](../../packages/bili_api/test/message_sessions_grpc_test.dart)和[宽窄屏组件测试](../../test/features/messages/private_message_layout_navigation_test.dart)覆盖。未打开真实私信正文或提交线上回执。
 
 本轮离线回归使用 [gRPC 合成响应](../../packages/bili_api/test/message_management_grpc_test.dart)、[会话测试](../../packages/bili_api/test/message_sessions_grpc_test.dart)、[卡片测试](../../packages/bili_api/test/message_content_test.dart)、[工作区路由](../../test/app/account_workspace_test.dart)和[模拟 WebView](../../test/core/platform/message_webview_test.dart)。上线前需在真实账号核对客服与 AI 二级列表、创作中心登录态、网页已读同步和重启后角标。没有把模拟测试作为线上验收。
 

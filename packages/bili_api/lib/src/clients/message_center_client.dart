@@ -6,6 +6,7 @@ import '../models.dart';
 import '../models/message_center_models.dart';
 import '../models/message_models.dart';
 import 'grpc_sessions.dart';
+import 'grpc_unread.dart';
 
 final class MessageCenterClient {
   const MessageCenterClient(this.api);
@@ -301,6 +302,7 @@ final class MessageCenterClient {
       }
       final type = row['session_type'];
       if (type != (fanGroups ? 2 : 1)) continue;
+      final badge = webSessionUnread(row);
       entries.add(
         ApiInboxEntry(
           id: '$type:$mid',
@@ -319,9 +321,9 @@ final class MessageCenterClient {
           ),
           sessionType: type as int,
           system: true,
-          unread: row['unread_count'] is int
-              ? (row['unread_count'] as int).clamp(0, 2147483647)
-              : 0,
+          unread: badge.count,
+          unreadDot: badge.dot,
+          muted: row['is_dnd'] == 1 || row['is_dnd'] == true,
         ),
       );
     }

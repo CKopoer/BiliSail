@@ -19,6 +19,10 @@ const _assistants = {
 };
 const _systemTalkers = {..._assistants, 844424930131965};
 
+// SessionId field 7 carries a private talker UID in field 1. Field 2
+// identifies the assistant kind and must never be used as a talker.
+int? _assistantMid(ProtoMessage id) => id.message(7)?.integer(1);
+
 Map<int, ProtoMessage> _assistantMenu(ProtoMessage reply) {
   final menu = <int, ProtoMessage>{};
   for (final field in [6, 7]) {
@@ -46,8 +50,8 @@ Map<int, ProtoMessage> _assistantMenu(ProtoMessage reply) {
   return menu;
 }
 
-/// Unlike group folders, UP assistants are menu links in SessionMain.
-/// IM links carry a talker identity. Web-only entries carry no chat identity.
+/// SessionMain can list assistants as conversations, menu links or both.
+/// Merge by talker, keeping the live row's badge and the menu's fallback icon.
 Future<ApiPage<ApiInboxEntry>?> grpcAssistants(
   BiliApiClient api, {
   ApiRequestContext? context,
@@ -75,9 +79,14 @@ Future<ApiPage<ApiInboxEntry>?> grpcAssistants(
       );
     });
     for (final row in reply.messages(5)) {
-      final mid = row.message(1)?.message(1)?.integer(1);
-      if (mid == null ||
-          (!_assistants.contains(mid) && !entries.containsKey(mid))) {
+      final id = row.message(1);
+      if (id == null) continue;
+      final assistant = _assistantMid(id);
+      final mid = assistant ?? id.message(1)?.integer(1);
+      if (mid == null || mid <= 0) continue;
+      if (assistant == null &&
+          !_assistants.contains(mid) &&
+          !entries.containsKey(mid)) {
         continue;
       }
       if (_session(row, null, menu: entries[mid]) case final entry?) {
@@ -245,9 +254,11 @@ ApiInboxEntry? _session(
   ApiInboxEntry? menu,
 }) {
   final id = row.message(1);
-  if (id == null || [1, 2, 3, 4, 5].where(id.has).length > 1) {
+  if (id == null || [1, 2, 3, 4, 5, 7].where(id.has).length > 1) {
     throw const FormatException();
   }
+  final assistantMid = _assistantMid(id);
+  if (assistantMid != null && assistantMid <= 0) return null;
   // Fold, system and customer IDs are discriminators or shop IDs. They
   // cannot be used as talker UIDs for chat, acknowledgements or writes.
   final folder = switch (id.message(3)?.integer(1)) {
@@ -259,7 +270,7 @@ ApiInboxEntry? _session(
     9 => ApiSessionFolder.ai,
     _ => null,
   };
-  final type = id.has(1)
+  final type = id.has(1) || assistantMid != null
       ? 1
       : id.has(2)
       ? 2
@@ -310,7 +321,8 @@ ApiInboxEntry? _session(
       type != (parent == ApiSessionFolder.fanGroups ? 2 : 1)) {
     return null;
   }
-  final talker = type == null ? null : id.message(type)?.integer(1);
+  final talker =
+      assistantMid ?? (type == null ? null : id.message(type)?.integer(1));
   if (type != null && (talker == null || talker <= 0)) {
     throw const FormatException();
   }
@@ -319,6 +331,7 @@ ApiInboxEntry? _session(
   final summary = row.message(4)?.string(1) ?? '';
   final micros = row.integer(5);
   final assistant =
+      assistantMid != null ||
       menu != null ||
       _systemTalkers.contains(talker) ||
       assistants.contains(talker);
@@ -330,19 +343,19 @@ ApiInboxEntry? _session(
     system: type != 1 || assistant,
     // A real talker takes precedence over chat_url. Links inside its
     // messages remain available once the native conversation is displayed.
-    title:
-        menu?.title ??
-        (name.isNotEmpty
-            ? name
-            : switch (folder) {
+    title: name.isNotEmpty
+        ? name
+        : menu?.title ??
+              switch (folder) {
                 ApiSessionFolder.unfollowed => '未关注人消息',
                 ApiSessionFolder.stranger => '陌生人消息',
                 ApiSessionFolder.fanGroups => '粉丝团',
                 ApiSessionFolder.customer => '客服消息',
                 ApiSessionFolder.ai => 'AI 助手',
                 ApiSessionFolder.dustbin => '垃圾箱',
+                null when assistant => '系统助手',
                 null => type == 2 ? '粉丝团 $talker' : '用户 $talker',
-              }),
+              },
     text: summary.isEmpty ? '暂无消息' : summary,
     avatarUrl: _avatar(info?.message(3)) ?? menu?.avatarUrl,
     time: micros > 0 && micros <= 8640000000000000000

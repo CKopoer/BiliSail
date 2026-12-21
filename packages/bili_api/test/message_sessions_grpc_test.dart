@@ -13,6 +13,21 @@ ProtoWriter _session(int type, int id) =>
     ProtoWriter()
       ..message(1, ProtoWriter()..message(type, ProtoWriter()..integer(1, id)));
 
+// SessionMain assistant rows use a separate SessionId variant. Field 2 is
+// the assistant kind, not the talker, even when no menu item is present.
+ProtoWriter _assistant(int mid, int kind, String name) => ProtoWriter()
+  ..message(
+    1,
+    ProtoWriter()..message(
+      7,
+      ProtoWriter()
+        ..integer(1, mid)
+        ..integer(2, kind),
+    ),
+  )
+  ..message(2, ProtoWriter()..string(1, name))
+  ..string(9, 'bilibili://im/chat/assistant/$mid');
+
 ProtoWriter _offset(int key, int normal, int top) => ProtoWriter()
   ..integer(1, key)
   ..message(
@@ -138,6 +153,127 @@ void main() {
       }
       expect(page.items.last.system, isTrue);
       expect(page.hasMore, isFalse);
+    },
+  );
+
+  test(
+    'SessionMain keeps server assistant rows in place and merges menu duplicates by talker',
+    () async {
+      final fixture = GrpcFixture((path, body) {
+        expect(path, _main);
+        return ProtoWriter()
+          ..message(
+            5,
+            _assistant(_large, 2, '创作助手')
+              ..message(3, ProtoWriter()..integer(1, 1))
+              ..message(4, ProtoWriter()..string(1, '创作提醒'))
+              ..integer(5, 1700000000123456)
+              ..integer(6, 1),
+          )
+          ..message(5, _session(1, 42))
+          ..message(
+            5,
+            _assistant(202, 4, '社区中心')
+              ..message(
+                3,
+                ProtoWriter()
+                  ..integer(1, 2)
+                  ..integer(2, 3),
+              )
+              ..integer(8, 1),
+          )
+          ..message(5, _assistant(303, 3, '其他助手'))
+          ..message(
+            6,
+            ProtoWriter()
+              ..string(1, '助手入口')
+              ..string(3, 'bilibili://im/chat/assistant/$_large')
+              ..integer(4, 4),
+          );
+      });
+      addTearDown(fixture.api.close);
+      final stats = <(int, int, int, int)>[];
+      final page = await MessageClient(
+        fixture.api,
+        onSessionPage: (r, f, s, u) => stats.add((r, f, s, u)),
+      ).sessions();
+      expect(stats, [(4, 0, 0, 0)]);
+      expect(page.items.map((e) => e.id), [
+        '1:$_large',
+        '1:42',
+        '1:202',
+        '1:303',
+      ]);
+      expect(page.items[1].system, isFalse);
+      final menu = await MessageCenterClient(
+        fixture.api,
+      ).assistantSessions(fanGroups: false);
+      for (final items in [page.items.where((e) => e.system), menu.items]) {
+        expect(items.map((e) => e.title), ['创作助手', '社区中心', '其他助手']);
+        expect(items.map((e) => e.userMid), ['$_large', '202', '303']);
+        for (final e in items) {
+          expect(e.sessionType, 1);
+          expect(e.system, isTrue);
+          expect(e.targetUrl, isNull);
+          expect(e.canClearSessionUnread, isTrue);
+          expect(e.lastSequence, isNull);
+        }
+        expect(items.first.text, '创作提醒');
+        expect(items.first.time?.microsecondsSinceEpoch, 1700000000123456);
+        expect(items.first.pinned && items.first.unreadDot, isTrue);
+        expect(items.elementAt(1).unread, 3);
+        expect(items.elementAt(1).muted, isTrue);
+      }
+      expect(fixture.paths, [_main, _main]);
+    },
+  );
+
+  test(
+    'assistant kind alone cannot identify a chat or a read receipt',
+    () async {
+      final fixture = GrpcFixture(
+        (path, body) => ProtoWriter()
+          ..message(
+            5,
+            ProtoWriter()
+              ..message(
+                1,
+                ProtoWriter()..message(7, ProtoWriter()..integer(2, 4)),
+              )
+              ..message(3, ProtoWriter()..integer(1, 1)),
+          )
+          ..message(5, _session(1, 42)),
+      );
+      addTearDown(fixture.api.close);
+      final page = await MessageClient(fixture.api).sessions();
+      expect(page.items.single.id, '1:42');
+      final menu = await MessageCenterClient(
+        fixture.api,
+      ).assistantSessions(fanGroups: false);
+      expect(menu.items, isEmpty);
+    },
+  );
+
+  test(
+    'conflicting assistant and direct IDs do not select either talker',
+    () async {
+      final fixture = GrpcFixture(
+        (path, body) => ProtoWriter()
+          ..message(
+            5,
+            ProtoWriter()..message(
+              1,
+              ProtoWriter()
+                ..message(1, ProtoWriter()..integer(1, 42))
+                ..message(7, ProtoWriter()..integer(1, 202)),
+            ),
+          ),
+      );
+      addTearDown(fixture.api.close);
+      await expectLater(
+        MessageClient(fixture.api).sessions(),
+        throwsA(protocol),
+      );
     },
   );
 

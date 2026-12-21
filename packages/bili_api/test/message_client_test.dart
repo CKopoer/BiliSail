@@ -188,6 +188,39 @@ void main() {
     },
   );
   test(
+    'Web assistant business notifications use a dot instead of a numeric badge',
+    () async {
+      transport.handler = (uri) {
+        expect(uri.path, '/session_svr/v1/session_svr/get_sessions');
+        return {
+          'session_list': [
+            for (final (id, count, biz) in [
+              (101, 0, 2),
+              (102, 1, 3),
+              (103, 4, -1),
+            ])
+              {
+                'talker_id': id,
+                'session_type': 1,
+                'system_msg_type': 7,
+                'session_ts': 1700000000000000 - id,
+                'account_info': {'name': '助手$id'},
+                'unread_count': count,
+                'biz_msg_unread_count': biz,
+              },
+          ],
+          'has_more': 0,
+        };
+      };
+      final page = await client.sessions();
+      expect(page.items.map((e) => e.unreadDot), [true, true, false]);
+      expect(page.items.map((e) => e.unread), [0, 0, 4]);
+      expect(page.items.every((e) => e.system && e.sessionType == 1), isTrue);
+      expect(transport.gets, 2);
+      expect(transport.posts, 0);
+    },
+  );
+  test(
     'empty sessions stop without fetching cards; malformed responses fail',
     () async {
       transport.handler = (_) => {'session_list': null, 'has_more': 1};

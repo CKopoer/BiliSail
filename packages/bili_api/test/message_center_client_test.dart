@@ -188,6 +188,9 @@ void main() {
             'session_type': 1,
             'session_ts': '12344',
             'account_info': {'uname': 'UP主助手'},
+            'biz_msg_unread_count': 2,
+            'unread_count': 0,
+            'is_dnd': 1,
           },
         ],
       };
@@ -195,6 +198,8 @@ void main() {
       expect(result.items.single.system, isTrue);
       expect(result.items.single.userMid, '844424930131966');
       expect(result.items.single.sessionType, 1);
+      expect(result.items.single.unreadDot, isTrue);
+      expect(result.items.single.muted, isTrue);
       expect(result.nextCursor, '12344');
       transport.handler = (_) => {
         'has_more': 0,

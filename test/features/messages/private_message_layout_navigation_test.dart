@@ -294,6 +294,65 @@ void main() {
   }
 
   for (final width in [390.0, 1440.0]) {
+    testWidgets(
+      'private list opens assistant rows and acknowledges only the displayed thread at $width',
+      (tester) async {
+        const creator = InboxEntry(
+          id: '1:101',
+          title: '创作助手',
+          text: '创作提醒',
+          userId: UserId('101'),
+          sessionType: 1,
+          system: true,
+          unreadDot: true,
+          canClearSessionUnread: true,
+        );
+        const community = InboxEntry(
+          id: '1:202',
+          title: '社区中心',
+          text: '社区提醒',
+          userId: UserId('202'),
+          sessionType: 1,
+          system: true,
+        );
+        final body = Completer<MessagePage<PrivateMessage>>();
+        final messages = MessageRepositoryFake()
+          ..entries = const [creator, otherConversation, community]
+          ..threadPending = body
+          ..more = false;
+        final page = await mount(tester, messages, width: width);
+        final row = find.widgetWithText(ListTile, creator.title);
+        final badge = tester.widget<Badge>(
+          find.descendant(of: row, matching: find.byType(Badge)),
+        );
+        expect(badge.isLabelVisible, isTrue);
+        expect(badge.label, isNull);
+        expect(find.text(community.title), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('message-unread-filter')));
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+        expect(find.text(community.title), findsNothing);
+        expect(messages.lastThread, isNull);
+        expect(messages.marks + messages.systemMarks, 0);
+        await tester.tap(row);
+        await tester.pump();
+        expect(messages.lastThread?.userId, creator.userId);
+        expect(messages.marks, 0);
+        body.complete(const MessagePage([privateMessage], hasMore: false));
+        await tester.pumpAndSettle();
+        expect(
+          page.read(messagesControllerProvider).section,
+          InboxSection.private,
+        );
+        expect(find.text(privateMessage.text), findsOneWidget);
+        expect(find.text('此会话仅支持查看'), findsOneWidget);
+        expect(messages.lastMarked?.userId, creator.userId);
+        expect(messages.lastAck, privateMessage.sequence);
+        expect(messages.marks, 1);
+        expect(messages.systemMarks + messages.sends, 0);
+      },
+    );
+
     for (var index = 0; index < _assistants.length; index++) {
       final assistant = _assistants[index];
       final titleIndex = index == 1 ? 1 : 0;
