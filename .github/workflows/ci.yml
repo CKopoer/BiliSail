@@ -396,7 +396,7 @@ jobs:
         id: windows-mux
         if: startsWith(matrix.target, 'windows-') && steps.mux-cache.outputs.valid != 'true'
         continue-on-error: true
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           cache: ${{ needs.prepare.outputs.cache-write == 'true' }}
           msystem: ${{ steps.mux-cache.outputs.msystem }}
@@ -404,7 +404,7 @@ jobs:
       - name: Retry Windows mux compiler setup
         id: windows-mux-retry
         if: startsWith(matrix.target, 'windows-') && steps.windows-mux.outcome == 'failure'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           cache: ${{ needs.prepare.outputs.cache-write == 'true' }}
           msystem: ${{ steps.mux-cache.outputs.msystem }}
