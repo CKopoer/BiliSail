@@ -11,6 +11,7 @@ import '../../core/input/input_stroke.dart';
 import '../../core/input/shortcut_dispatcher.dart';
 import '../../core/presentation/app_image_provider.dart';
 import '../../core/presentation/input_scope.dart';
+import '../../core/presentation/motion_preferences.dart';
 import '../../core/presentation/television_scope.dart';
 import '../../domain/shortcut_command.dart';
 
@@ -84,10 +85,12 @@ class ImageViewer extends ConsumerStatefulWidget {
 }
 
 class _ImageViewerState extends ConsumerState<ImageViewer>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final _transform = TransformationController();
   final _focus = FocusNode();
   late final AnimationController _slideOffset;
+  late final AnimationController _zoomAnimation;
+  final _zoomTween = Matrix4Tween();
   bool _panning = false;
   bool _showingTile = false;
   OriginalImage? _shown;
@@ -105,6 +108,10 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _slideOffset = AnimationController.unbounded(vsync: this);
+    _zoomAnimation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(_applyZoomFrame);
     final initial = ref.read(imageViewerControllerProvider(widget.request));
     _shown = initial.image;
     _shownIndex = initial.index;
@@ -190,12 +197,19 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     _evict(_shown);
     _evict(_neighbor?.preview?.image);
     _slideOffset.dispose();
+    _zoomAnimation.dispose();
     _transform.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _scale(double scale, {Offset? focalPoint}) {
+  void _applyZoomFrame() {
+    final progress = Curves.easeInOutCubic.transform(_zoomAnimation.value);
+    _transform.value = _zoomTween.transform(progress);
+  }
+
+  void _scale(double scale, {Offset? focalPoint, bool animate = false}) {
+    _zoomAnimation.stop();
     final image = _shown;
     if (image == null || _viewport.isEmpty) return;
     final clamped = scale.clamp(.0001, 8.0);
@@ -205,10 +219,18 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
             (_viewport.height - image.height * clamped) / 2,
           )
         : focalPoint - _transform.toScene(focalPoint) * clamped;
-    _transform.value = Matrix4.identity()
+    final target = Matrix4.identity()
       ..translateByDouble(offset.dx, offset.dy, 0, 1)
       // InteractiveViewer reads the maximum scale across all three axes.
       ..scaleByDouble(clamped, clamped, clamped, 1);
+    if (!animate || shouldReduceMotion(context)) {
+      _transform.value = target;
+      return;
+    }
+    _zoomTween
+      ..begin = _transform.value
+      ..end = target;
+    _zoomAnimation.forward(from: 0);
   }
 
   double get _fitScale {
@@ -225,11 +247,12 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     if (_slideOffset.isAnimating) return;
     final fit = _fitScale;
     final scale = _transform.value.getMaxScaleOnAxis();
-    if ((scale - fit).abs() <= precisionErrorTolerance) {
-      _scale(fit * 2, focalPoint: _pointerDownPosition);
-    } else {
-      _fit();
-    }
+    final zoomIn = (scale - fit).abs() <= precisionErrorTolerance;
+    _scale(
+      zoomIn ? fit * 2 : fit,
+      focalPoint: zoomIn ? _pointerDownPosition : null,
+      animate: true,
+    );
   }
 
   bool get _canSwipe =>
@@ -358,6 +381,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   }
 
   void _panImage(double dx, double dy) {
+    _zoomAnimation.stop();
     final image = _shown;
     if (image == null || _viewport.isEmpty) return;
     final matrix = _transform.value.clone();
@@ -576,6 +600,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
         builder: (_, _, child) => RepaintBoundary(
           child: InteractiveViewer(
             transformationController: _transform,
+            onInteractionStart: (_) => _zoomAnimation.stop(),
             panEnabled: !_canSwipe,
             constrained: false,
             minScale: .0001,
@@ -632,31 +657,42 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       if (identical(next.image, _shown) && next.index == _shownIndex) return;
       final old = _shown;
       final image = next.image;
-      final scale = _transform.value.getMaxScaleOnAxis();
+      final oldFit = _fitScale;
       final upgrading =
           old != null && next.index == _shownIndex && image != null;
-      final zoom = scale / _fitScale;
+      final zoom = _transform.value.getMaxScaleOnAxis() / oldFit;
       if (!identical(old?.bytes, image?.bytes)) _evict(old);
       if (!upgrading) _panning = false;
       _shown = next.image;
       _showingTile = next.loading && image != null;
       _shownIndex = next.index;
-      if (upgrading && zoom > 1.001) {
+      if (upgrading && (zoom > 1.001 || _zoomAnimation.isAnimating)) {
         // Preserve the point under the viewport center during a resolution
-        // change, even if the viewer is being panned while the GET finishes.
-        final matrix = _transform.value;
+        // change, including both ends of an in-flight double tap.
         final center = _viewport.center(Offset.zero);
-        final x = (center.dx - matrix.storage[12]) / (old.width * scale);
-        final y = (center.dy - matrix.storage[13]) / (old.height * scale);
-        final target = (zoom * _fitScale).clamp(.0001, 8.0);
-        _transform.value = Matrix4.identity()
-          ..translateByDouble(
-            center.dx - x * image.width * target,
-            center.dy - y * image.height * target,
-            0,
-            1,
-          )
-          ..scaleByDouble(target, target, target, 1);
+        Matrix4 remap(Matrix4 matrix) {
+          final scale = matrix.getMaxScaleOnAxis();
+          final x = (center.dx - matrix.storage[12]) / (old.width * scale);
+          final y = (center.dy - matrix.storage[13]) / (old.height * scale);
+          final target = (scale / oldFit * _fitScale).clamp(.0001, 8.0);
+          return Matrix4.identity()
+            ..translateByDouble(
+              center.dx - x * image.width * target,
+              center.dy - y * image.height * target,
+              0,
+              1,
+            )
+            ..scaleByDouble(target, target, target, 1);
+        }
+
+        if (_zoomAnimation.isAnimating) {
+          _zoomTween
+            ..begin = remap(_zoomTween.transform(0))
+            ..end = remap(_zoomTween.transform(1));
+          _applyZoomFrame();
+        } else {
+          _transform.value = remap(_transform.value);
+        }
       } else {
         _fit();
       }

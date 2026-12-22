@@ -445,11 +445,20 @@ void main() {
         final point = viewport.center + const Offset(60, -30);
         final focus = transform.toScene(point - viewport.topLeft);
 
-        await _doubleTapAt(tester, point);
+        await _startDoubleTap(tester, point);
+        final fit = fitted.getMaxScaleOnAxis();
+        expect(transform.value, fitted);
+        await tester.pump(const Duration(milliseconds: 100));
         expect(
           transform.value.getMaxScaleOnAxis(),
-          closeTo(fitted.getMaxScaleOnAxis() * 2, .000001),
+          inExclusiveRange(fit, fit * 2),
         );
+        expect(
+          transform.toScene(point - viewport.topLeft),
+          offsetMoreOrLessEquals(focus),
+        );
+        await tester.pumpAndSettle();
+        expect(transform.value.getMaxScaleOnAxis(), closeTo(fit * 2, .000001));
         expect(
           transform.toScene(point - viewport.topLeft),
           offsetMoreOrLessEquals(focus),
@@ -458,7 +467,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('2 / 3'), findsOneWidget);
 
-        await _doubleTapAt(tester, viewport.center);
+        final panned = transform.value.clone();
+        await _startDoubleTap(tester, viewport.center);
+        expect(transform.value, panned);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          transform.value.getMaxScaleOnAxis(),
+          inExclusiveRange(fit, fit * 2),
+        );
+        expect(
+          transform.value.storage[12],
+          inExclusiveRange(panned.storage[12], fitted.storage[12]),
+        );
+        await tester.pumpAndSettle();
         expect(transform.value, fitted);
         expect(repository.sources, hasLength(1));
         await tester.drag(viewer, const Offset(-120, 0));
@@ -638,48 +659,122 @@ void main() {
       await tester.tap(findMaterialTooltip(action));
       await tester.pumpAndSettle();
       expect(transform.value, isNot(fitted));
-      await _doubleTapAt(tester, center, kind: PointerDeviceKind.mouse);
+      await _startDoubleTap(tester, center, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
       expect(transform.value, fitted, reason: action);
     }
-    await _doubleTapAt(tester, center, kind: PointerDeviceKind.mouse);
+    await _startDoubleTap(tester, center, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
     expect(
       transform.value.getMaxScaleOnAxis(),
       greaterThan(fitted.getMaxScaleOnAxis()),
     );
   });
 
-  testWidgets('double tap stays anchored if the original loads mid-gesture', (
+  testWidgets('reduced motion skips both double tap transitions', (
     tester,
   ) async {
-    final repository = _PendingRepository();
-    await _openViewer(tester, repository, pending: true);
-    final preview = (await _swipeRepository(tester)).image;
-    repository.reads.single.result.complete(preview);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('查看原图'));
-    await tester.pump();
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(reduceMotion: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await _openViewer(tester, await _swipeRepository(tester));
     final viewer = find.byType(InteractiveViewer);
     final transform = tester
         .widget<InteractiveViewer>(viewer)
         .transformationController!;
-    final viewport = tester.getRect(viewer);
-    final point = viewport.center + const Offset(60, -30);
-    await tester.tapAt(point);
-    await tester.pump(const Duration(milliseconds: 80));
-    final second = await tester.startGesture(point);
-    repository.reads.last.result.complete(
-      OriginalImage(bytes: preview.bytes, width: 2400, height: 1600),
+    final fitted = transform.value.clone();
+    final center = tester.getCenter(viewer);
+    await _startDoubleTap(tester, center);
+    expect(
+      transform.value.getMaxScaleOnAxis(),
+      closeTo(fitted.getMaxScaleOnAxis() * 2, .000001),
     );
+    await _startDoubleTap(tester, center);
+    expect(transform.value, fitted);
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('原图 2'), findsOneWidget);
-    final local = point - viewport.topLeft;
-    final focus = transform.toScene(local);
-    final scale = transform.value.getMaxScaleOnAxis();
-    await second.up();
-    await tester.pumpAndSettle();
-    expect(transform.value.getMaxScaleOnAxis(), closeTo(scale * 2, .000001));
-    expect(transform.toScene(local), offsetMoreOrLessEquals(focus));
   });
+
+  testWidgets('manual input and changing pictures interrupt double tap zoom', (
+    tester,
+  ) async {
+    await _openViewer(tester, await _swipeRepository(tester));
+    final viewer = find.byType(InteractiveViewer);
+    final transform = tester
+        .widget<InteractiveViewer>(viewer)
+        .transformationController!;
+    final fitted = transform.value.clone();
+    final center = tester.getCenter(viewer);
+    await _startDoubleTap(tester, center);
+    await tester.pump(const Duration(milliseconds: 100));
+    final scale = transform.value.getMaxScaleOnAxis();
+    await tester.drag(viewer, const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect(transform.value.getMaxScaleOnAxis(), closeTo(scale, .000001));
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    await _startDoubleTap(tester, center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(findMaterialTooltip('实际大小'));
+    await tester.pumpAndSettle();
+    expect(transform.value.getMaxScaleOnAxis(), 1);
+    await tester.tap(findMaterialTooltip('适应窗口'));
+    await tester.pumpAndSettle();
+    await _startDoubleTap(tester, center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(findMaterialTooltip('下一张'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 / 3'), findsOneWidget);
+    expect(transform.value, fitted);
+  });
+
+  for (final phase in ['gesture', 'animation']) {
+    testWidgets('double tap stays anchored if the original loads mid-$phase', (
+      tester,
+    ) async {
+      final repository = _PendingRepository();
+      await _openViewer(tester, repository, pending: true);
+      final preview = (await _swipeRepository(tester)).image;
+      repository.reads.single.result.complete(preview);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看原图'));
+      await tester.pump();
+      final viewer = find.byType(InteractiveViewer);
+      final transform = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!;
+      final viewport = tester.getRect(viewer);
+      final point = viewport.center + const Offset(60, -30);
+      await tester.tapAt(point);
+      await tester.pump(const Duration(milliseconds: 80));
+      final second = await tester.startGesture(point);
+      final local = point - viewport.topLeft;
+      final focus = transform.toScene(local);
+      final fit = transform.value.getMaxScaleOnAxis();
+      if (phase == 'animation') {
+        await second.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(
+          transform.value.getMaxScaleOnAxis(),
+          inExclusiveRange(fit, fit * 2),
+        );
+      }
+      final before = transform.value.getMaxScaleOnAxis();
+      repository.reads.last.result.complete(
+        OriginalImage(bytes: preview.bytes, width: 2400, height: 1600),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.bySemanticsLabel('原图 2'), findsOneWidget);
+      // Double the image resolution without changing its on-screen geometry.
+      expect(transform.value.getMaxScaleOnAxis(), closeTo(before / 2, .000001));
+      expect(transform.toScene(local), offsetMoreOrLessEquals(focus * 2));
+      if (phase == 'gesture') await second.up();
+      await tester.pumpAndSettle();
+      expect(transform.value.getMaxScaleOnAxis(), closeTo(fit, .000001));
+      expect(transform.toScene(local), offsetMoreOrLessEquals(focus * 2));
+    });
+  }
 
   testWidgets('swiping during loading or failure cancels stale originals', (
     tester,
@@ -1157,7 +1252,7 @@ void main() {
   });
 }
 
-Future<void> _doubleTapAt(
+Future<void> _startDoubleTap(
   WidgetTester tester,
   Offset point, {
   PointerDeviceKind kind = PointerDeviceKind.touch,
@@ -1165,7 +1260,7 @@ Future<void> _doubleTapAt(
   await tester.tapAt(point, kind: kind);
   await tester.pump(const Duration(milliseconds: 80));
   await tester.tapAt(point, kind: kind);
-  await tester.pumpAndSettle();
+  await tester.pump();
 }
 
 Future<_Repository> _swipeRepository(WidgetTester tester) async {
