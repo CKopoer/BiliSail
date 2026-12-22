@@ -297,11 +297,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(_height(tester), 390 * 9 / 16);
         expect(replies.offset, greaterThan(0));
-        await tester.tap(find.text('最热'));
+        await tester.tap(find.text('最新'));
         await tester.pumpAndSettle();
         expect(
           container.read(commentsProviderFor(_target)).replySort,
-          CommentSort.hot,
+          CommentSort.latest,
         );
         expect(replies.offset, 0);
         expect(_height(tester), 390 * 9 / 16);

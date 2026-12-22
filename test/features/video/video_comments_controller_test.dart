@@ -634,13 +634,15 @@ void main() {
     },
   );
   test(
-    'switching reply sort cancels stale pages and keeps the main list',
+    'replies default to hot and switching sort cancels only reply pages',
     () async {
       repo.nextCursor = 'main';
       await controller.load(sort: CommentSort.latest);
       final main = state().items;
-      repo.replyNextCursor = '2';
+      repo.replyNextCursor = 'hot-offset';
       await controller.openReplies(root);
+      expect(state().activeSort, CommentSort.hot);
+      expect(state().sort, CommentSort.latest);
       controller.target(child);
       final pending = Completer<CommentPage>();
       repo.replyPending = pending;
@@ -648,45 +650,44 @@ void main() {
       final cancellation = repo.replyCancellation;
       repo.replyPending = null;
       repo.replyItems = [
-        const CommentEntry(id: '31', author: '丙', message: '热评'),
+        const CommentEntry(id: '31', author: '丙', message: '新回复'),
       ];
-      repo.replyNextCursor = 'hot-offset';
-      await controller.sortReplies(CommentSort.hot);
+      repo.replyNextCursor = '2';
+      await controller.sortReplies(CommentSort.latest);
       expect(cancellation?.isCancelled, isTrue);
       pending.complete(const CommentPage(items: [child], hasMore: false));
       await oldRead;
       expect(state().replyItems.single.id, '31');
       expect(state().replyPage, 1);
-      expect(state().replyCursor, 'hot-offset');
+      expect(state().replyCursor, '2');
       expect(state().replyTarget, same(child));
       expect(state().openRoot, same(root));
       expect(state().sort, CommentSort.latest);
       expect(state().items, same(main));
       expect(state().nextCursor, 'main');
-      await controller.sortReplies(CommentSort.hot);
+      await controller.sortReplies(CommentSort.latest);
       repo.replyItems = [child];
       repo.replyNextCursor = null;
       await controller.loadReplies();
       expect(state().replyItems.map((entry) => entry.id), ['31', '11']);
       expect(state().replyCursor, isNull);
       expect(repo.replyReads, [
-        (CommentSort.latest, 1, null),
-        (CommentSort.latest, 2, '2'),
         (CommentSort.hot, 1, null),
         (CommentSort.hot, 2, 'hot-offset'),
+        (CommentSort.latest, 1, null),
+        (CommentSort.latest, 2, '2'),
       ]);
       controller.closeReplies();
       await controller.openReplies(root);
-      expect(repo.replyReads.last, (CommentSort.latest, 1, null));
+      expect(repo.replyReads.last, (CommentSort.hot, 1, null));
     },
   );
 
   test(
     'retry keeps the sorted reply cursor and switching clears failures',
     () async {
-      await controller.openReplies(root);
       repo.replyNextCursor = 'next';
-      await controller.sortReplies(CommentSort.hot);
+      await controller.openReplies(root);
       final pending = Completer<CommentPage>();
       repo.replyPending = pending;
       final failed = controller.loadReplies();
@@ -697,7 +698,8 @@ void main() {
       expect(state().replyPage, 1);
       repo.replyPending = null;
       await controller.loadReplies();
-      expect(repo.replyReads.skip(2), [
+      expect(repo.replyReads, [
+        (CommentSort.hot, 1, null),
         (CommentSort.hot, 2, 'next'),
         (CommentSort.hot, 2, 'next'),
       ]);
@@ -711,6 +713,7 @@ void main() {
     'reply to nested comment sends original root and selected parent',
     () async {
       await controller.openReplies(root);
+      await controller.sortReplies(CommentSort.latest);
       expect(state().replyItems.single.id, '11');
       controller.target(child);
       expect(await controller.send(' hello '), true);
@@ -1267,9 +1270,10 @@ void main() {
     expect(find.text('回复 @乙'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '保留这条回复');
     await tester.pump();
-    await tester.tap(find.text('最热'));
-    await tester.pumpAndSettle();
     expect(state().replySort, CommentSort.hot);
+    await tester.tap(find.text('最新'));
+    await tester.pumpAndSettle();
+    expect(state().replySort, CommentSort.latest);
     expect(find.text('保留这条回复'), findsOneWidget);
     expect(find.text('回复 @乙'), findsOneWidget);
     await tester.tap(find.byType(TextField));

@@ -243,12 +243,13 @@ void main() {
       final controller = container.read(provider.notifier);
       await controller.openReplies(container.read(provider).items.first);
       await tester.pumpAndSettle();
+      expect(container.read(provider).activeSort, CommentSort.hot);
       await _bottom(tester);
       await tester.pumpAndSettle();
       expect(repo.replyPages, [1, 2]);
-      await tester.tap(find.text('最热'));
+      await tester.tap(find.text('最新'));
       await tester.pumpAndSettle();
-      expect(container.read(provider).activeSort, CommentSort.hot);
+      expect(container.read(provider).activeSort, CommentSort.latest);
       expect(container.read(provider).replyItems, hasLength(20));
       expect(
         tester.widget<ListView>(find.byType(ListView)).controller!.offset,
@@ -256,9 +257,9 @@ void main() {
       );
       await _bottom(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('最新'));
+      await tester.tap(find.text('最热'));
       await tester.pumpAndSettle();
-      expect(container.read(provider).activeSort, CommentSort.latest);
+      expect(container.read(provider).activeSort, CommentSort.hot);
       expect(repo.replyPages, [1, 2, 1, 2, 1]);
       expect(repo.pages, [1]);
       controller.closeReplies();

@@ -2,9 +2,9 @@
 
 ## 楼中楼排序
 
-普通评论详情默认选中“最新”。标题右侧的“最热｜最新”使用主评论区的按钮和选中色，空间不足时换行。切换时只取消和重载当前楼的回复，返回楼顶，保留主评论排序、阅读位置、正在回复的对象和草稿。消息定位先突出目标回复，沿原页码向后读，点选排序后退出定位。排序仅在本次详情中生效，无设置迁移。
+从评论区打开楼中楼时默认选中“最热”，即使主评论按“最新”排序也一样。标题右侧的“最热｜最新”使用主评论区的按钮和选中色，空间不足时换行。切换时只取消和重载当前楼的回复，返回楼顶，保留主评论排序、阅读位置、正在回复的对象和草稿。消息定位先突出目标回复，沿原页码向后读，点选排序后退出定位。排序仅在本次详情中生效，无设置迁移。
 
-只读对照[官方 Android 客户端](https://dl.hdslb.com/mobile/latest/android64/iBiliPlayer-bili.apk) 9.24.0 的 `DetailListReducer.handleSwitchSortMode`、`SortMode` 和排序文案，以及 [PiliPlus 2.2.1 的楼中楼控制器](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/72422c23d816e7d0b227f43f8917b04a1e2c2dd2/lib/pages/video/reply_reply/controller.dart)、`lib/pages/common/reply/reply_controller.dart`、`lib/utils/storage_pref.dart` 和 `lib/grpc/reply.dart`。参考独立选择排序、按时间打开与切换后重置分页的行为。沿用本项目 Web 会话独立实现，无参考源码、资源或依赖引入。
+只读对照[官方 Android 客户端](https://dl.hdslb.com/mobile/latest/android64/iBiliPlayer-bili.apk) 9.24.0 的 `DetailListReducer.handleSwitchSortMode`、`SortMode` 和排序文案，以及 [PiliPlus 2.2.1 的楼中楼控制器](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/72422c23d816e7d0b227f43f8917b04a1e2c2dd2/lib/pages/video/reply_reply/controller.dart)、`lib/pages/common/reply/reply_controller.dart`、`lib/utils/storage_pref.dart` 和 `lib/grpc/reply.dart`。参考独立选择排序与切换后重置分页的行为。沿用本项目 Web 会话独立实现，无参考源码、资源或依赖引入。
 
 游客只读核对公开视频 `av170001` 的根评论 `669376635`，样本有 572 条回复。
 
