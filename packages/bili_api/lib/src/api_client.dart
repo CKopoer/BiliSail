@@ -375,6 +375,7 @@ final class BiliApiClient {
     const feedPaths = {
       '/x/v2/feed/index',
       '/x/v2/feed/index/story',
+      '/x/v2/view',
       '/x/feed/dislike',
       '/x/feed/dislike/cancel',
     };
@@ -443,7 +444,10 @@ final class BiliApiClient {
         'referer': 'https://www.bilibili.com/',
         'x-bili-aurora-zone': 'sh001',
         if (appAccountMid != null) ...appAccountHeaders(appAccountMid),
-      } else if (path == '/x/v2/feed/index' || path == '/x/v2/feed/index/story')
+      } else if (path == '/x/v2/feed/index' ||
+          path == '/x/v2/feed/index/story' ||
+          path == '/x/v2/view' ||
+          feedback && parameters.containsKey('spmid'))
         ...AndroidPhoneProfile.recommendationHeaders(
           appAccountMid,
           sessionId: _appSessionId,
@@ -2685,6 +2689,7 @@ final class BiliApiClient {
         _videoSummary({
           ...entry,
           'bvid': id,
+          'aid': aid,
           'cid': cid,
           if (mobile) 'pic': entry['cover'],
         }, endpoint),
@@ -4253,7 +4258,16 @@ final class BiliApiClient {
           id,
         _ => null,
       },
-      recommendationFeedback: endpoint == 'recommended'
+      storyFeedback: endpoint == 'story_featured'
+          ? (
+              goto: data['goto'] == 'av' || data['goto'] == 'vertical_av'
+                  ? '${data['goto']}'
+                  : '${data['card_goto']}',
+              reasons: ApiAppFeedbackReason.forVideo(data),
+            )
+          : null,
+      recommendationFeedback:
+          endpoint == 'recommended' || endpoint == 'desktop_featured'
           ? _recommendationFeedback(data, owner)
           : null,
     );

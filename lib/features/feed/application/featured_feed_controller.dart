@@ -20,6 +20,7 @@ class FeaturedFeedController extends ChangeNotifier {
       _items.add(
         VideoSummary(
           id: first.video,
+          aid: first.aid,
           previewCid: first.cid,
           title: '',
           coverUrl: '',
@@ -27,6 +28,7 @@ class FeaturedFeedController extends ChangeNotifier {
           duration: Duration.zero,
         ),
       );
+      _seedItem = _items.first;
       _remember((first.video, first.cid));
     }
   }
@@ -36,6 +38,48 @@ class FeaturedFeedController extends ChangeNotifier {
   final FeaturedSeed? seed;
   final _items = <VideoSummary>[];
   final _seen = <(VideoId, String?)>{};
+  VideoSummary? _seedItem;
+  bool isSeed(VideoSummary item) => identical(_seedItem, item);
+  RecommendationFeedback? _seedFeedback;
+  String get feedbackFromSpmid =>
+      seed?.storyCard?.fromSpmid ??
+      (seed == null ? '' : 'main.ugc-video-detail.0.0');
+
+  RecommendationFeedback? feedbackFor(VideoSummary item, VideoDetail detail) {
+    final card =
+        item.recommendationFeedback ?? (isSeed(item) ? _seedFeedback : null);
+    final aid = detail.aid;
+    if (source != FeaturedSource.desktop || aid == null) return card;
+    final matching = card?.aid == aid ? card : null;
+    return RecommendationFeedback(
+      aid: aid,
+      goto: 'av',
+      trackId:
+          matching?.trackId ??
+          item.recommendationPlayback?.trackId ??
+          (isSeed(item) ? seed?.trackId : null) ??
+          '',
+      ownerMid: matching != null && matching.ownerMid != '0'
+          ? matching.ownerMid
+          : detail.authorMid ?? detail.summary.authorId?.value ?? '0',
+      source: RecommendationSource.desktop,
+    );
+  }
+
+  void removeRejected(VideoSummary item) {
+    if (!active || !identical(at(selected), item)) return;
+    _items.removeAt(selected - first);
+    _rejected.add(item.id);
+    if (_rejected.length > 128) _rejected.remove(_rejected.first);
+    // Keep the following card at the current page. At the tail, fall back
+    // to the previous page, or load another batch if this was the only card.
+    if (selected == end && selected > first) selected--;
+    if (_items.isEmpty) first = selected = 0;
+    notifyListeners();
+    unawaited(prefetch());
+  }
+
+  final _rejected = <VideoId>{};
   RequestCancellation? _request;
   Future<void>? _loading;
   int refreshRevision = 0;
@@ -120,12 +164,19 @@ class FeaturedFeedController extends ChangeNotifier {
         final keys = <(VideoId, String?)>{};
         for (final video in page.items) {
           final key = (video.id, video.previewCid);
+          if (!replacing &&
+              batch == 1 &&
+              seed?.video == video.id &&
+              (seed?.cid == null || seed?.cid == video.previewCid)) {
+            _seedFeedback ??= video.recommendationFeedback;
+          }
           final repeatsSeed =
               !replacing &&
               seed?.cid == null &&
               seed?.video == video.id &&
               _items.any((item) => item.id == video.id);
-          if (filter.allows(video, RecommendationSurface.recommended) &&
+          if (!_rejected.contains(video.id) &&
+              filter.allows(video, RecommendationSurface.recommended) &&
               (replacing || !_seen.contains(key)) &&
               !repeatsSeed &&
               keys.add(key)) {
@@ -148,6 +199,8 @@ class FeaturedFeedController extends ChangeNotifier {
         if (replacing) {
           _items.clear();
           _seen.clear();
+          _seedItem = null;
+          _seedFeedback = null;
           first = 0;
           selected = 0;
           _replacementBatch = null;

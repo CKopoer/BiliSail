@@ -605,6 +605,11 @@ class AppDependencies {
 
   Widget scope(Widget child) {
     final videos = ApiVideoRepository(api, requests);
+    final feed = ApiFeedRepository(
+      api,
+      requests,
+      appIdentity: appRecommendationIdentity,
+    );
     final live = ApiLiveRepository(
       LiveClient(api),
       requests,
@@ -752,14 +757,9 @@ class AppDependencies {
             accountScope: () => session.accountScope,
           ),
         ),
-        feedRepositoryProvider.overrideWithValue(
-          ApiFeedRepository(
-            api,
-            requests,
-            appIdentity: appRecommendationIdentity,
-          ),
-        ),
+        feedRepositoryProvider.overrideWithValue(feed),
         guestFeedRepositoryProvider.overrideWith((ref) => _guestFeed),
+        videoFeedbackRepositoryProvider.overrideWithValue(feed),
         appRecommendationIdentityRepositoryProvider.overrideWithValue(
           appRecommendationIdentity,
         ),

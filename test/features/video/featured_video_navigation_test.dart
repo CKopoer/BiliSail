@@ -20,12 +20,15 @@ import 'package:bilisail/features/playback/presentation/playback_panel.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
+import 'package:bilisail/features/video/application/video_actions_controller.dart';
+import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/features/video/application/video_extras_controller.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
 import 'package:bilisail/features/video/presentation/video_screen.dart';
 import 'package:bilisail/shared/ui/comments_panel.dart';
+import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/featured_navigation_scope.dart';
 import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/measured_list_view.dart';
@@ -45,8 +48,126 @@ import '../../support/system_media_playback_fixture.dart';
 import '../../support/text_selection.dart';
 import '../../support/video_card_fake_engine.dart';
 import '../../support/window_service_fake.dart';
+import 'video_actions_bar_test.dart'
+    show FakeActions, FakeAuth, FakeVideoFeedback;
 
 void main() {
+  for (final seeded in [false, true]) {
+    testWidgets('feedback removes only the confirmed card (seeded: $seeded)', (
+      tester,
+    ) async {
+      _size(tester, seeded ? 390 : 1200);
+      final videos = _Videos(withPanelContent: true);
+      if (seeded) {
+        videos.items[0] = VideoSummary(
+          id: videos.items[0].id,
+          previewCid: '1',
+          title: '片段 1',
+          coverUrl: '',
+          author: '作者',
+          duration: const Duration(minutes: 1),
+          recommendationFeedback: RecommendationFeedback.app(
+            aid: '1',
+            ownerMid: '8',
+            identityRevision: 1,
+            goto: 'vertical_av',
+            trackId: 'seed-track',
+            reasons: const [
+              RecommendationFeedbackReason(
+                id: '3',
+                name: '不看频道 #旅行#',
+                kind: RecommendationFeedbackReasonKind.dislike,
+                tagId: '32',
+              ),
+              RecommendationFeedbackReason(
+                id: '3',
+                name: '内容不适',
+                kind: RecommendationFeedbackReasonKind.feedback,
+              ),
+            ],
+          ),
+        );
+      }
+      final feedback = FakeVideoFeedback();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(FakeAuth(true)),
+            videoRepositoryProvider.overrideWithValue(videos),
+            videoActionsRepositoryProvider.overrideWithValue(FakeActions()),
+            videoFeedbackRepositoryProvider.overrideWithValue(feedback),
+          ],
+          child: InputTestApp(
+            builder: AppNoticeHost.builder,
+            home: Scaffold(
+              body: _screen(
+                videos,
+                seeded: seeded,
+                source: seeded ? FeaturedSource.mobile : FeaturedSource.desktop,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> submit({bool channel = false}) async {
+        await tester.tap(findMaterialTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('不感兴趣'));
+        await tester.pumpAndSettle();
+        if (channel) expect(find.text('内容反馈'), findsOneWidget);
+        await tester.tap(find.text(channel ? '不看频道 #旅行#' : '我不想看该视频'));
+        await tester.pumpAndSettle();
+      }
+
+      final first = feedback.pending = Completer<void>();
+      await submit(channel: seeded);
+      expect(feedback.writes.single.aid, '1');
+      if (seeded) {
+        expect(feedback.writes.single.trackId, 'seed-track');
+        expect(feedback.writes.single.selectedReason?.tagId, '32');
+      }
+      await tester.tap(findMaterialTooltip('更多'));
+      await tester.pumpAndSettle();
+      for (final label in ['不感兴趣', '一键三连']) {
+        final busyItem = tester.widget<PopupMenuItem<String>>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(PopupMenuItem<String>),
+          ),
+        );
+        expect(busyItem.enabled, isFalse);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
+      first.completeError(const UnknownWriteOutcome());
+      await tester.pumpAndSettle();
+      expect(feedback.writes, hasLength(1));
+      expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
+      feedback.pending = null;
+      await submit(channel: seeded);
+      expect(feedback.writes, hasLength(2));
+      expect(feedback.reads, 0);
+      expect(find.byKey(const ValueKey('playing-2')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('playing-2')), findsOneWidget);
+
+      // Swipe while the second write is pending. A late response must not
+      // remove the new video or advance playback a second time.
+      final delayed = feedback.pending = Completer<void>();
+      await submit();
+      expect(feedback.writes.last.aid, '2');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('playing-3')), findsOneWidget);
+      expect(feedback.lastWrite?.isCancelled, isTrue);
+      delayed.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('playing-3')), findsOneWidget);
+    });
+  }
   for (final (width, prefix) in [
     (390.0, 'workspace-bottom'),
     (1200.0, 'workspace-nav'),
@@ -1027,6 +1148,7 @@ Widget _withVideos(_Videos videos, Widget child) => ProviderScope(
 
 Widget _screen(
   _Videos videos, {
+  FeaturedSource source = FeaturedSource.desktop,
   bool withEditor = false,
   bool withNavigationToggle = false,
   bool seeded = false,
@@ -1040,7 +1162,7 @@ Widget _screen(
   onReturnToVideo: onReturnToVideo,
   createController: () => FeaturedFeedController(
     videos,
-    FeaturedSource.desktop,
+    source,
     RecommendationFilter(const RecommendationSettings.defaults()),
     seed: seeded
         ? (

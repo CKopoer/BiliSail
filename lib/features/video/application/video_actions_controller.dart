@@ -1,12 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/recommendation_source.dart';
 import '../../../domain/request_cancellation.dart';
+import '../../../domain/video.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../feed/domain/feed_repository.dart';
 import '../domain/video_actions_repository.dart';
 
 final videoActionsRepositoryProvider = Provider<VideoActionsRepository>(
   (ref) => throw UnimplementedError('VideoActionsRepository'),
+);
+final videoFeedbackRepositoryProvider = Provider<VideoFeedbackRepository>(
+  (ref) => throw UnimplementedError('VideoFeedbackRepository'),
 );
 final videoActionsControllerProvider = NotifierProvider.autoDispose
     .family<VideoActionsController, VideoActionsState, VideoActionTarget>(
@@ -22,6 +28,7 @@ final class VideoActionsState {
     this.signedIn = false,
     this.busy = false,
     this.watchLaterAdded = false,
+    this.rejected,
     this.message,
     this.uncertain = const {},
   });
@@ -30,6 +37,7 @@ final class VideoActionsState {
   final bool loading, loaded, signedIn, busy, watchLaterAdded;
   final String? message;
   final Set<String> uncertain;
+  final RecommendationFeedback? rejected;
 
   int remainingCoins(int limit) => (limit - interaction.coins).clamp(0, limit);
 
@@ -40,6 +48,8 @@ final class VideoActionsState {
     bool? loaded,
     bool? busy,
     bool? watchLaterAdded,
+    RecommendationFeedback? rejected,
+    bool undoFeedback = false,
     String? message,
     Set<String>? uncertain,
   }) => VideoActionsState(
@@ -50,6 +60,7 @@ final class VideoActionsState {
     signedIn: signedIn,
     busy: busy ?? this.busy,
     watchLaterAdded: watchLaterAdded ?? this.watchLaterAdded,
+    rejected: undoFeedback ? null : rejected ?? this.rejected,
     message: message,
     uncertain: uncertain ?? this.uncertain,
   );
@@ -262,6 +273,57 @@ class VideoActionsController extends Notifier<VideoActionsState> {
     (r, c) => r.watchLater(target, c),
     (s) => s.copyWith(watchLaterAdded: true),
   );
+
+  Future<RecommendationFeedback> feedbackOptions({
+    required String ownerMid,
+    required String trackId,
+    required String fromSpmid,
+    required bool story,
+    RecommendationFeedback? card,
+    required RequestCancellation cancellation,
+  }) {
+    final matching = card?.aid == target.aid ? card : null;
+    if (matching != null && matching.source == RecommendationSource.desktop) {
+      return Future.value(matching);
+    }
+    return ref
+        .read(videoFeedbackRepositoryProvider)
+        .videoFeedback(
+          aid: target.aid,
+          ownerMid: ownerMid,
+          trackId: matching?.trackId ?? trackId,
+          story: story,
+          storyCard: matching,
+          fromSpmid: fromSpmid,
+          cancellation: cancellation,
+        );
+  }
+
+  Future<bool> submitFeedback(
+    RecommendationFeedback feedback, {
+    required bool undo,
+    required RequestCancellation lifetime,
+  }) {
+    if (target.aid != feedback.aid ||
+        (undo ? state.rejected != feedback : state.rejected != null)) {
+      return Future.value(false);
+    }
+    final repository = ref.read(videoFeedbackRepositoryProvider);
+    return _perform(
+      'feedback',
+      (_, cancellation) => undo
+          ? repository.undoRecommendationFeedback(
+              feedback,
+              cancellation: cancellation,
+            )
+          : repository.rejectRecommendation(
+              feedback,
+              cancellation: cancellation,
+            ),
+      (s) => s.copyWith(rejected: feedback, undoFeedback: undo),
+      lifetime: lifetime,
+    );
+  }
 
   void acknowledgeDanmaku() {
     if (state.busy || !state.uncertain.contains('send')) return;

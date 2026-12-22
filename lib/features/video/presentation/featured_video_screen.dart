@@ -38,6 +38,7 @@ import '../application/video_controller.dart';
 import '../application/video_extras_controller.dart';
 import '../application/featured_video_preparation.dart';
 import 'featured_video_overlay.dart';
+import 'video_actions_bar.dart';
 import 'video_casting_episodes.dart';
 import 'video_comments_panel.dart';
 import 'video_introduction.dart';
@@ -655,11 +656,33 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     screen.onOpenDetails?.call(id, cid, position);
   }
 
+  FeaturedVideoFeedback _feedback(VideoSummary item, VideoDetail detail) {
+    return (
+      item: item,
+      card: feed.feedbackFor(item, detail),
+      fromSpmid: feed.feedbackFromSpmid,
+      onRejected: () {
+        if (!mounted || !active || !identical(item, feed.at(feed.selected))) {
+          return;
+        }
+        _touchDrag = null;
+        _clearSwipePreview();
+        seedPositionPending = false;
+        _direction = 1;
+        panel = null;
+        feed.removeRejected(item);
+        if (pages.hasClients && pages.page != feed.selected) {
+          pages.jumpToPage(feed.selected);
+        }
+      },
+    );
+  }
+
   Widget _page(int index, AsyncValue<VideoDetail>? result) {
     final item = feed.at(index);
     if (item == null) return const ColoredBox(color: Colors.black);
     final selected = index == feed.selected;
-    final seed = refreshRevision == 0 && index == 0 && feed.seed != null;
+    final seed = feed.isSeed(item);
     final provider = videoDetailProvider(item.id);
     final detail = selected
         ? result?.value
@@ -695,6 +718,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                           detail != null
                       ? (opacity) => FeaturedVideoOverlay(
                           detail: detail,
+                          feedback: _feedback(item, detail),
                           controlsOpacity: opacity,
                           onLogin: screen.onLogin,
                           onOpenUser: screen.onOpenUser,
@@ -782,16 +806,24 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         detail.summary.authorId ??
         item.authorId;
     final player = _television
-        ? TelevisionPlaybackActions(
-            blocked: panel != null,
-            previousFeatured: () => _step(-1),
-            nextFeatured: () => _step(1),
-            openAuthor: author != null && author.isValid
-                ? () => screen.onOpenUser(author)
-                : null,
-            openComments: () => _toggle(_Info.comments),
-            openDetails: () => _toggle(_Info.description),
-            child: builder,
+        ? VideoActionsScope(
+            detail: detail,
+            onLogin: screen.onLogin,
+            featuredFeedback: _feedback(item, detail),
+            child: Builder(
+              builder: (context) => TelevisionPlaybackActions(
+                blocked: panel != null,
+                feedback: VideoActionsScope.feedbackActionOf(context),
+                previousFeatured: () => _step(-1),
+                nextFeatured: () => _step(1),
+                openAuthor: author != null && author.isValid
+                    ? () => screen.onOpenUser(author)
+                    : null,
+                openComments: () => _toggle(_Info.comments),
+                openDetails: () => _toggle(_Info.description),
+                child: builder,
+              ),
+            ),
           )
         : builder;
     return RecommendationPlaybackScope(
@@ -886,10 +918,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             kind == _Info.description)
           TextButton(
             onPressed: () {
-              final seed =
-                  refreshRevision == 0 &&
-                  feed.selected == 0 &&
-                  feed.seed != null;
+              final seed = feed.isSeed(current);
               final part = _partFor(current, result?.value, seed: seed);
               if (part != null) _openDetails(current.id, part.cid, seed: seed);
             },

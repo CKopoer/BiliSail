@@ -73,6 +73,19 @@ abstract interface class RecommendationFeedbackRepository {
   });
 }
 
+abstract interface class VideoFeedbackRepository
+    implements RecommendationFeedbackRepository {
+  Future<RecommendationFeedback> videoFeedback({
+    required String aid,
+    required String ownerMid,
+    required String trackId,
+    required bool story,
+    RecommendationFeedback? storyCard,
+    required String fromSpmid,
+    required RequestCancellation cancellation,
+  });
+}
+
 abstract interface class AppRecommendationFeedRepository {
   Future<PageResult<VideoSummary>> loadAppRecommendations({
     required AppRecommendationRequest request,

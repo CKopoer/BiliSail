@@ -45,6 +45,40 @@ class _Requests implements FeaturedFeedRepository {
 
 void main() {
   test(
+    'feedback follows the selected card, including the last and only card',
+    () async {
+      final repo = _Requests();
+      final feed = FeaturedFeedController(
+        repo,
+        FeaturedSource.desktop,
+        RecommendationFilter(const RecommendationSettings.defaults()),
+      );
+      addTearDown(feed.dispose);
+      feed.setActive(true);
+      final loading = feed.load();
+      final items = List.generate(3, _item);
+      repo.finish(items, more: false);
+      await loading;
+
+      feed.select(1);
+      feed.removeRejected(items.first);
+      expect(feed.end, 3);
+      feed.removeRejected(items[1]);
+      expect(feed.at(feed.selected), same(items[2]));
+      feed.removeRejected(items[2]);
+      expect(feed.at(feed.selected), same(items.first));
+      feed.removeRejected(items.first);
+      expect(feed.end, 0);
+      expect(feed.selected, 0);
+      final refresh = feed.refresh();
+      repo.finish([_item(1, cid: '2'), _item(4)], more: false);
+      await refresh;
+      expect(feed.end, 1);
+      expect(feed.at(0)?.id, _item(4).id);
+    },
+  );
+
+  test(
     'a sparse first page fills the swipe window without user input',
     () async {
       final repo = _Requests();

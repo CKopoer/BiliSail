@@ -13,20 +13,6 @@ enum ApiAppRecommendationLoadReason {
   bool get pull => this != loadMore;
 }
 
-enum ApiAppFeedbackKind { dislike, feedback }
-
-final class ApiAppFeedbackReason {
-  const ApiAppFeedbackReason({
-    required this.id,
-    required this.name,
-    required this.kind,
-  });
-  final String id, name;
-  final ApiAppFeedbackKind kind;
-
-  bool get targetsUploader => kind == ApiAppFeedbackKind.dislike && id == '4';
-}
-
 final class ApiAppRecommendation {
   const ApiAppRecommendation({
     required this.video,

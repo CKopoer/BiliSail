@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'models/app_feedback.dart';
 import 'models/video_access.dart';
 import 'models/message_models.dart';
 import 'models/audio_loudness.dart';
 export 'models/audio_loudness.dart';
 export 'models/video_access.dart';
+export 'models/app_feedback.dart';
 
 enum ApiFailureCategory {
   cancelled,
@@ -125,6 +127,7 @@ final class ApiVideoSummary {
     this.recommendationReason,
     this.recommendationFeedback,
     this.featuredTrackId,
+    this.storyFeedback,
     this.previewCid,
     this.partCount,
     this.access = const ApiVideoAccess(),
@@ -147,6 +150,7 @@ final class ApiVideoSummary {
   final String? recommendationReason;
   final ApiRecommendationFeedback? recommendationFeedback;
   final String? featuredTrackId;
+  final ({String goto, List<ApiAppFeedbackReason> reasons})? storyFeedback;
   final String? previewCid;
   final int? partCount;
   final ApiVideoAccess access;

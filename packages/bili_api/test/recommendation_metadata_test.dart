@@ -36,6 +36,8 @@ void main() {
         });
         expect(page.items.single.previewCid, '77');
         expect(page.items.single.featuredTrackId, 'sample-track');
+        expect(page.items.single.recommendationFeedback?.aid, '4');
+        expect(page.items.single.recommendationFeedback?.ownerMid, '92');
       }
     },
   );
@@ -82,6 +84,12 @@ void main() {
         expect(uri.queryParameters.containsKey('access_key'), isFalse);
         expect(page.items.single.previewCid, '77');
         expect(page.items.single.coverUrl?.path, '/story.jpg');
+        expect(page.items.single.aid, '4');
+        expect(page.items.single.storyFeedback?.goto, 'vertical_av');
+        expect(
+          page.items.single.storyFeedback?.reasons.single.name,
+          '我不想看 该视频',
+        );
       }
     },
   );
@@ -259,6 +267,21 @@ final class _Transport implements ApiTransport {
                         'card_goto': 'vertical_av',
                         'bvid': 'BV1234567890',
                         'player_args': {'aid': 4, 'cid': 77},
+                        'dislike_reasons_v3': {
+                          'dislike': {
+                            'items': [
+                              {
+                                'id': 1,
+                                'title': '我不想看',
+                                'sub_title': '该视频',
+                                'action_type': 1,
+                              },
+                              {'id': 3, 'title': '无效频道'},
+                              {'id': 4, 'title': '无效作者'},
+                              {'id': 6, 'title': '跳转', 'action_type': 2},
+                            ],
+                          },
+                        },
                         'cover': 'https://i0.hdslb.com/story.jpg',
                         'title': 'Story',
                       },
@@ -283,6 +306,8 @@ final class _Transport implements ApiTransport {
       {
         'bvid': 'BV1234567890',
         'goto': 'av',
+        'id': 4,
+        'owner': {'mid': 92},
         'cid': 77,
         'track_id': 'sample-track',
         'title': '视频',

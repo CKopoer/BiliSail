@@ -113,6 +113,8 @@ final class RecommendationFeedback {
     this.source = RecommendationSource.web,
     this.target = RecommendationFeedbackTarget.content,
   }) : assert(source != RecommendationSource.app),
+       videoSpmid = null,
+       fromSpmid = '',
        reasons = const [],
        selectedReason = null,
        identityRevision = 0;
@@ -123,11 +125,15 @@ final class RecommendationFeedback {
     required this.identityRevision,
     this.selectedReason,
     this.goto = 'av',
+    this.trackId = '',
+    this.videoSpmid,
+    this.fromSpmid = '',
   }) : source = RecommendationSource.app,
-       trackId = '',
        target = selectedReason?.target ?? RecommendationFeedbackTarget.content,
        reasons = List.unmodifiable(reasons);
   final String aid, goto, trackId, ownerMid;
+  final String? videoSpmid;
+  final String fromSpmid;
   final RecommendationSource source;
   final RecommendationFeedbackTarget target;
   final List<RecommendationFeedbackReason> reasons;
@@ -160,7 +166,14 @@ final class RecommendationFeedback {
 
   RecommendationFeedback selectReason(RecommendationFeedbackReason reason) {
     final matchingReason = reasons
-        .where((item) => item.id == reason.id && item.kind == reason.kind)
+        .where(
+          (item) =>
+              item.id == reason.id &&
+              item.kind == reason.kind &&
+              item.tagId == reason.tagId &&
+              item.mid == reason.mid &&
+              item.rid == reason.rid,
+        )
         .firstOrNull;
     if (matchingReason == null) {
       throw ArgumentError('Unknown recommendation feedback reason');
@@ -172,6 +185,9 @@ final class RecommendationFeedback {
       reasons: reasons,
       identityRevision: identityRevision,
       selectedReason: matchingReason,
+      trackId: trackId,
+      videoSpmid: videoSpmid,
+      fromSpmid: fromSpmid,
     );
   }
 }
@@ -184,8 +200,13 @@ final class RecommendationFeedbackReason {
     required this.name,
     required this.kind,
     this.target = RecommendationFeedbackTarget.content,
+    this.mid,
+    this.rid,
+    this.tagId,
+    this.toast,
   });
   final String id, name;
+  final String? mid, rid, tagId, toast;
   final RecommendationFeedbackReasonKind kind;
   final RecommendationFeedbackTarget target;
 }

@@ -5,11 +5,13 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/platform/passport_captcha.dart';
+import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
+import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/video/application/video_actions_controller.dart';
 import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
@@ -186,6 +188,70 @@ void main() {
     await tester.tap(find.text('重新加载'));
     await tester.pumpAndSettle();
     expect(reloads, 1);
+    await tester.tap(findMaterialTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不感兴趣'));
+    await tester.pumpAndSettle();
+    expect(logins, 2);
+    expect(repo.calls, isEmpty);
+  });
+
+  testWidgets(
+    'detail feedback requires a choice and undo reuses the submission',
+    (tester) async {
+      final feedback = FakeVideoFeedback();
+      await pumpActions(
+        tester,
+        FakeActions(),
+        menuOnly: true,
+        signedIn: true,
+        feedback: feedback,
+      );
+      Future<void> choose(String label) async {
+        await tester.tap(findMaterialTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      expect(feedback.reads, 0);
+      await choose('不感兴趣');
+      expect(find.text('我不想看该视频'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(feedback.writes, isEmpty);
+      await choose('不感兴趣');
+      await tester.tap(find.text('我不想看该视频'));
+      await tester.pumpAndSettle();
+      expect(feedback.writes.single.aid, '11');
+      expect(find.text('已反馈，将减少此类内容推荐'), findsOneWidget);
+      await choose('撤销不感兴趣');
+      expect(feedback.undos.single, same(feedback.writes.single));
+      expect(feedback.reads, 2);
+    },
+  );
+
+  testWidgets('a session change invalidates an open feedback picker', (
+    tester,
+  ) async {
+    final feedback = FakeVideoFeedback();
+    var epoch = 1;
+    await pumpActions(
+      tester,
+      FakeActions(),
+      menuOnly: true,
+      signedIn: true,
+      feedback: feedback,
+      epoch: () => epoch,
+    );
+    await tester.tap(findMaterialTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不感兴趣'));
+    await tester.pumpAndSettle();
+    epoch++;
+    await tester.tap(find.text('我不想看该视频'));
+    await tester.pumpAndSettle();
+    expect(feedback.writes, isEmpty);
   });
   testWidgets('guest actions request login without repository access', (
     tester,
@@ -626,6 +692,8 @@ Future<void> pumpActions(
   double textScale = 1,
   VideoDetail detail = testDetail,
   bool menuOnly = false,
+  FakeVideoFeedback? feedback,
+  int Function()? epoch,
   VoidCallback? onReload,
   VoidCallback? onDownload,
   Future<bool> Function(Uri)? openLink,
@@ -636,6 +704,9 @@ Future<void> pumpActions(
       overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuth(signedIn)),
         videoActionsRepositoryProvider.overrideWithValue(repo),
+        if (feedback != null)
+          videoFeedbackRepositoryProvider.overrideWithValue(feedback),
+        if (epoch != null) sessionEpochProvider.overrideWithValue(epoch),
         if (openLink != null)
           externalLinkOpenerProvider.overrideWithValue(openLink),
         if (presentCaptcha != null)
@@ -661,6 +732,53 @@ Future<void> pumpActions(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+class FakeVideoFeedback implements VideoFeedbackRepository {
+  final writes = <RecommendationFeedback>[];
+  final undos = <RecommendationFeedback>[];
+  RequestCancellation? lastWrite;
+  int reads = 0;
+  Completer<void>? pending;
+  @override
+  String get feedbackScope => 'session:1';
+  @override
+  Future<RecommendationFeedback> videoFeedback({
+    required String aid,
+    required String ownerMid,
+    required String trackId,
+    required bool story,
+    RecommendationFeedback? storyCard,
+    required String fromSpmid,
+    required RequestCancellation cancellation,
+  }) async {
+    if (storyCard != null) return storyCard;
+    reads++;
+    return RecommendationFeedback(
+      aid: aid,
+      goto: 'av',
+      trackId: trackId,
+      ownerMid: ownerMid,
+    );
+  }
+
+  @override
+  Future<void> rejectRecommendation(
+    RecommendationFeedback feedback, {
+    required RequestCancellation cancellation,
+  }) async {
+    writes.add(feedback);
+    lastWrite = cancellation;
+    await pending?.future;
+  }
+
+  @override
+  Future<void> undoRecommendationFeedback(
+    RecommendationFeedback feedback, {
+    required RequestCancellation cancellation,
+  }) async {
+    undos.add(feedback);
+  }
 }
 
 class FakeAuth implements AuthRepository {

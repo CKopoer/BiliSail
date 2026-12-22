@@ -96,6 +96,7 @@ class TelevisionPlaybackActions extends InheritedWidget {
     this.openAuthor,
     this.openComments,
     this.openDetails,
+    this.feedback,
     required super.child,
   });
 
@@ -106,6 +107,7 @@ class TelevisionPlaybackActions extends InheritedWidget {
       openAuthor,
       openComments,
       openDetails;
+  final ({String label, VoidCallback? onTap})? feedback;
 
   static TelevisionPlaybackActions? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TelevisionPlaybackActions>();
@@ -118,5 +120,6 @@ class TelevisionPlaybackActions extends InheritedWidget {
       openChat != oldWidget.openChat ||
       openAuthor != oldWidget.openAuthor ||
       openComments != oldWidget.openComments ||
+      feedback != oldWidget.feedback ||
       openDetails != oldWidget.openDetails;
 }

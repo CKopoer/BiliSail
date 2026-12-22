@@ -19,6 +19,7 @@ void _televisionPlaybackCases() {
     WidgetTester tester, {
     VoidCallback? previous,
     VoidCallback? next,
+    VoidCallback? feedback,
     bool autoplay = true,
     ContentPlaybackTarget? target,
     VoidCallback? chat,
@@ -56,6 +57,9 @@ void _televisionPlaybackCases() {
           child: TelevisionPlaybackActions(
             previousFeatured: previous,
             nextFeatured: next,
+            feedback: feedback == null
+                ? null
+                : (label: '不感兴趣', onTap: feedback),
             openChat: chat,
             child: Shortcuts(
               shortcuts: const {
@@ -280,6 +284,21 @@ void _televisionPlaybackCases() {
     await key(tester, enter);
     expect(find.text('更多播放选项'), findsOneWidget);
   }
+
+  testWidgets('TV more menu routes feedback once to the featured video', (
+    tester,
+  ) async {
+    var choices = 0;
+    await mount(tester, feedback: () => choices++);
+    await more(tester);
+    expect(find.text('不感兴趣'), findsOneWidget);
+    await key(tester, down);
+    await key(tester, down);
+    await key(tester, enter);
+    expect(choices, 1);
+    expect(find.text('更多播放选项'), findsNothing);
+    expect(engine.opens, 1);
+  });
 
   testWidgets('temporary speed restores when focus leaves the player', (
     tester,

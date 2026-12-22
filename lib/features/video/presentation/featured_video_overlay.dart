@@ -23,8 +23,10 @@ class FeaturedVideoOverlay extends ConsumerWidget {
     required this.onOpenUser,
     required this.onShowDescription,
     required this.onShowComments,
+    this.feedback,
   });
 
+  final FeaturedVideoFeedback? feedback;
   final VideoDetail detail;
   final ValueListenable<double> controlsOpacity;
   final VoidCallback onLogin, onShowDescription, onShowComments;
@@ -84,6 +86,7 @@ class FeaturedVideoOverlay extends ConsumerWidget {
             VideoActionsScope(
               detail: detail,
               onLogin: onLogin,
+              featuredFeedback: feedback,
               child: FeaturedVideoActions(
                 backgroundColor: backgroundColor,
                 onShowComments: onShowComments,

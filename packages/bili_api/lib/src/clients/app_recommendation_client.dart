@@ -113,18 +113,55 @@ final class AppRecommendationClient {
     );
   }
 
+  Future<List<ApiAppFeedbackReason>> videoFeedbackReasons({
+    required String aid,
+    required String buvid,
+    required String accessToken,
+    required String? appAccountMid,
+    ApiRequestContext? context,
+  }) async {
+    if (_id(aid) == null) throw ArgumentError('Invalid video ID');
+    final data = await api.requestAppJson(
+      '/x/v2/view',
+      {
+        'aid': aid,
+        'build': AndroidPhoneProfile.build,
+        'mobi_app': AndroidPhoneProfile.mobiApp,
+        'platform': 'android',
+      },
+      endpoint: 'video_feedback_reasons',
+      buvid: buvid,
+      accessToken: accessToken,
+      appAccountMid: appAccountMid,
+      context: context,
+    );
+    if (_id(data['aid']) != aid) {
+      throw const ApiFailure(
+        ApiFailureCategory.protocol,
+        'video_feedback_reasons',
+      );
+    }
+    return ApiAppFeedbackReason.forVideo(data);
+  }
+
   Future<void> feedback({
     required String aid,
     required String buvid,
     required String accessToken,
     String goto = 'av',
+    String? appAccountMid,
+    String? spmid,
+    String fromSpmid = '',
+    String trackId = '',
     ApiAppFeedbackReason? reason,
     required bool undo,
     ApiRequestContext? context,
   }) async {
     if (!RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(aid) ||
         !RegExp(r'^[a-zA-Z][a-zA-Z0-9_]{0,63}$').hasMatch(goto) ||
-        (!undo && reason == null)) {
+        (!undo && reason == null) ||
+        trackId.length > 2048 ||
+        fromSpmid.length > 128) {
       throw ArgumentError('Missing App feedback identity');
     }
     await api.requestAppJson(
@@ -132,8 +169,17 @@ final class AppRecommendationClient {
       {
         'id': aid,
         'goto': goto,
-        'build': '1',
+        'build': spmid == null ? '1' : AndroidPhoneProfile.build,
         'mobi_app': 'android',
+        if (spmid != null) ...{
+          'platform': 'android',
+          'spmid': spmid,
+          'from_spmid': fromSpmid,
+          'track_id': trackId,
+          'mid': ?reason?.mid,
+          'rid': ?reason?.rid,
+          'tag_id': ?reason?.tagId,
+        },
         if (!undo && reason != null)
           (reason.kind == ApiAppFeedbackKind.dislike
                   ? 'reason_id'
@@ -141,6 +187,7 @@ final class AppRecommendationClient {
               reason.id,
       },
       endpoint: undo ? 'app_feedback_undo' : 'app_feedback',
+      appAccountMid: appAccountMid,
       buvid: buvid,
       accessToken: accessToken,
       context: context,

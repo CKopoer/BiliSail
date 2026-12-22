@@ -19,11 +19,20 @@ import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/ui/recommendation_playback_scope.dart';
 import '../../../shared/ui/interaction_icon.dart';
 import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/video_card.dart';
 import '../application/video_actions_controller.dart';
 import '../domain/video_actions_repository.dart';
+import 'video_feedback_dialog.dart';
+
+typedef FeaturedVideoFeedback = ({
+  VideoSummary item,
+  RecommendationFeedback? card,
+  String fromSpmid,
+  VoidCallback onRejected,
+});
 
 typedef VideoCoinCaptchaPresenter = Future<PassportCaptchaProof?> Function(
   BuildContext context,
@@ -49,11 +58,29 @@ class VideoActionsScope extends ConsumerStatefulWidget {
     required this.onLogin,
     required this.child,
     this.active = true,
+    this.featuredFeedback,
   });
   final VideoDetail detail;
   final VoidCallback onLogin;
   final Widget child;
   final bool active;
+  final FeaturedVideoFeedback? featuredFeedback;
+
+  static ({String label, VoidCallback? onTap})? feedbackActionOf(
+    BuildContext context,
+  ) {
+    final view = context
+        .dependOnInheritedWidgetOfExactType<_VideoActionsView>();
+    if (view == null || view.owner._target == null) return null;
+    final rejected = view.state.rejected;
+    return (
+      label: rejected == null ? '不感兴趣' : '撤销不感兴趣',
+      onTap: view.owner._enabled(view.state)
+          ? view.owner._feedbackAction(rejected)
+          : null,
+    );
+  }
+
   @override
   ConsumerState<VideoActionsScope> createState() => _VideoActionsScopeState();
 }
@@ -75,6 +102,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
   ValueChanged<bool>? _onMenuChanged;
   Object? _interaction;
   RequestCancellation? _coinLifetime;
+  RequestCancellation? _feedbackLifetime;
   int _revision = 0;
 
   VideoActionTarget? get _target {
@@ -92,7 +120,11 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
   void didUpdateWidget(VideoActionsScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.detail.summary.id != widget.detail.summary.id ||
-        oldWidget.detail.aid != widget.detail.aid) {
+        oldWidget.detail.aid != widget.detail.aid ||
+        !identical(
+          oldWidget.featuredFeedback?.item,
+          widget.featuredFeedback?.item,
+        )) {
       _invalidateInteraction();
     }
     _updateActivity();
@@ -110,6 +142,8 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     _interaction = null;
     _coinLifetime?.cancel();
     _coinLifetime = null;
+    _feedbackLifetime?.cancel();
+    _feedbackLifetime = null;
   }
 
   @override
@@ -117,11 +151,13 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     _cancelHold();
     _closeMenu();
     _coinLifetime?.cancel();
+    _feedbackLifetime?.cancel();
     _tripleProgress.dispose();
     super.dispose();
   }
 
   void _openMenu() {
+    _cancelHold();
     _onMenuChanged = PlayerControlsMenuScope.maybeOf(context);
     _onMenuChanged?.call(true);
   }
@@ -148,6 +184,93 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     if (mounted) {
       showAppNotice(context, message);
     }
+  }
+
+  VoidCallback _feedbackAction(RecommendationFeedback? rejected) {
+    final revision = _revision;
+    final epoch = ref.read(sessionEpochProvider);
+    final startedAt = epoch();
+    final attribution = RecommendationPlaybackScope.of(context);
+    return () async {
+      if (!mounted ||
+          !_active ||
+          revision != _revision ||
+          epoch() != startedAt) {
+        return;
+      }
+      final target = _target;
+      if (target == null) return;
+      final provider = videoActionsControllerProvider(target);
+      final state = ref.read(provider);
+      if (!_enabled(state) || state.rejected != rejected) return;
+      if (!state.signedIn) {
+        widget.onLogin();
+        return;
+      }
+      final controller = ref.read(provider.notifier);
+      final current = _currentOperation();
+      final lifetime = _feedbackLifetime = RequestCancellation();
+      try {
+        await _withInteraction(() async {
+          final featured = widget.featuredFeedback;
+          final detail = widget.detail;
+          final origin =
+              attribution?.matches(target.id.value, startedAt) == true
+              ? attribution
+              : null;
+          final undo = rejected != null;
+          final feedback =
+              rejected ??
+              await showAppDialog<RecommendationFeedback>(
+                context: context,
+                builder: (_) => VideoFeedbackDialog(
+                  author: detail.summary.author,
+                  load: () async {
+                    if (!current() || lifetime.isCancelled) {
+                      throw const AppFailure(AppFailureKind.cancelled, '请求已取消');
+                    }
+                    return controller.feedbackOptions(
+                      ownerMid:
+                          detail.authorMid ??
+                          detail.summary.authorId?.value ??
+                          '0',
+                      trackId: origin?.trackId ?? '',
+                      card: featured?.card,
+                      story: featured != null,
+                      fromSpmid: featured?.fromSpmid ?? origin?.fromSpmid ?? '',
+                      cancellation: lifetime,
+                    );
+                  },
+                ),
+              );
+          if (feedback == null || !current() || lifetime.isCancelled) return;
+          final done = await controller.submitFeedback(
+            feedback,
+            undo: undo,
+            lifetime: lifetime,
+          );
+          if (!current()) return;
+          if (done) {
+            if (undo) {
+              _notice('已撤销反馈');
+            } else {
+              final reason = feedback.selectedReason;
+              final message =
+                  reason?.kind == RecommendationFeedbackReasonKind.feedback
+                  ? '已提交内容反馈'
+                  : '已反馈，${VideoCardFeedback.messageFor(feedback.target)}';
+              _notice(reason?.toast ?? message);
+              featured?.onRejected();
+            }
+          } else if (ref.read(provider).message case final message?) {
+            _notice(message);
+          }
+        });
+      } finally {
+        lifetime.cancel();
+        if (identical(_feedbackLifetime, lifetime)) _feedbackLifetime = null;
+      }
+    };
   }
 
   Future<void> _run(
@@ -665,6 +788,7 @@ class VideoActionsBar extends StatelessWidget {
     bool enabled({bool needsState = false}) =>
         owner._enabled(state, needsState: needsState);
     if (menuOnly) {
+      final feedback = VideoActionsScope.feedbackActionOf(context);
       return PopupMenuButton<String>(
         tooltip: '更多',
         iconColor: menuIconColor,
@@ -701,6 +825,13 @@ class VideoActionsBar extends StatelessWidget {
             enabled: enabled() && !state.watchLaterAdded,
             child: Text(state.watchLaterAdded ? '已加入稍后再看' : '稍后再看'),
           ),
+          if (feedback != null)
+            PopupMenuItem(
+              value: 'notInterested',
+              enabled: feedback.onTap != null,
+              onTap: feedback.onTap,
+              child: Text(feedback.label),
+            ),
           const PopupMenuItem(value: 'reload', child: Text('重新加载')),
         ],
       );

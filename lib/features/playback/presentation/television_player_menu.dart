@@ -320,6 +320,8 @@ extension _TelevisionPlayerMenu on _TelevisionPlayerState {
         ('工作区', scope.openPanel),
         ('查看详情', _actions?.openDetails ?? scope.toggleDetails),
       ],
+      if (_actions?.feedback case (:final label, onTap: final submit?))
+        (label, submit),
       if (!session.isLive) ...[
         if (_temporaryRate == null)
           ('临时 ${settings.shortcuts.holdRate}x', _startTemporary)

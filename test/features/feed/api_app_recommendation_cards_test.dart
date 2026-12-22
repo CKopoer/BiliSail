@@ -9,6 +9,7 @@ import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/core/storage/credential_store.dart';
+import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/domain/video.dart';
@@ -219,6 +220,180 @@ void main() {
     expect(transport.uris.last.queryParameters['access_key'], 'fixture-token');
     expect(transport.headers.last['x-bili-mid'], '7');
   });
+
+  test(
+    'Story keeps the selected channel and separates overlapping feedback IDs',
+    () async {
+      transport.storyEntries = [
+        {
+          ..._entry('vertical_av', param: '170001'),
+          'track_id': 'story +&',
+          'goto': 'vertical_av',
+          'dislike_reasons_v3': {
+            'dislike': {
+              'items': [
+                for (final tag in [17, 23])
+                  {
+                    'id': 3,
+                    'title': '不看频道',
+                    'sub_title': '#$tag#',
+                    'tag_id': tag,
+                    'rid': 9,
+                    'upper_mid': 52,
+                    'action_type': 1,
+                    'toast': '已反馈',
+                  },
+              ],
+            },
+            'feedback': {
+              'items': [
+                {'id': 3, 'title': '内容不适'},
+              ],
+            },
+          },
+        },
+      ];
+      final page = await repository.loadFeatured(
+        source: FeaturedSource.mobile,
+        batch: 1,
+        refresh: false,
+        cancellation: RequestCancellation(),
+      );
+      final card = page.items.single.recommendationFeedback!;
+      final options = await repository.videoFeedback(
+        aid: card.aid,
+        ownerMid: card.ownerMid,
+        trackId: card.trackId,
+        fromSpmid: '',
+        story: true,
+        storyCard: card,
+        cancellation: RequestCancellation(),
+      );
+      expect(options, same(card));
+      expect(transport.uris, hasLength(1));
+      expect(card.reasons.map((r) => r.name), [
+        '不看频道 #17#',
+        '不看频道 #23#',
+        '内容不适',
+      ]);
+      final selected = card.selectReason(card.reasons[1]);
+      expect(selected.selectedReason?.toast, '已反馈');
+      await repository.rejectRecommendation(
+        selected,
+        cancellation: RequestCancellation(),
+      );
+      final uri = transport.uris.last;
+      expect(uri.path, '/x/feed/dislike');
+      expect(uri.queryParameters, containsPair('id', '170001'));
+      expect(uri.queryParameters['goto'], 'vertical_av');
+      expect(uri.queryParameters['track_id'], 'story +&');
+      expect(
+        uri.queryParameters['spmid'],
+        'main.ugc-video-detail-vertical.0.0',
+      );
+      expect(uri.queryParameters['mid'], '52');
+      expect(uri.queryParameters['tag_id'], '23');
+      expect(uri.queryParameters['rid'], '9');
+      expect(uri.queryParameters['reason_id'], '3');
+      expect(uri.queryParameters['feedback_id'], isNull);
+      expect(transport.headers.last['Cookie'], isNull);
+      await repository.rejectRecommendation(
+        card.selectReason(card.reasons.last),
+        cancellation: RequestCancellation(),
+      );
+      expect(transport.uris.last.queryParameters['feedback_id'], '3');
+      expect(transport.uris.last.queryParameters['reason_id'], isNull);
+      expect(transport.uris.last.queryParameters['tag_id'], isNull);
+    },
+  );
+
+  test('details read reasons on demand, preserving uploader and origin for one write', () async {
+    final card = await repository.videoFeedback(
+      aid: '170001',
+      ownerMid: '52',
+      trackId: 'detail',
+      story: false,
+      fromSpmid: 'tm.recommend.0.0',
+      cancellation: RequestCancellation(),
+    );
+    expect(transport.uris.single.path, '/x/v2/view');
+    expect(transport.uris.single.queryParameters['aid'], '170001');
+    expect(card.reasons.single.name, '不看作者');
+    final selected = card.selectUploader()!;
+    await repository.rejectRecommendation(
+      selected,
+      cancellation: RequestCancellation(),
+    );
+    final query = transport.uris.last.queryParameters;
+    expect(transport.uris.length, 2);
+    expect(query['mid'], '52');
+    expect(query['reason_id'], '4');
+    expect(query['spmid'], 'united.player-video-detail.0.0');
+    expect(query['from_spmid'], 'tm.recommend.0.0');
+    expect(query['goto'], 'av');
+    expect(query['track_id'], 'detail');
+    expect(transport.headers.last['x-bili-mid'], '7');
+    expect(transport.headers.last['Cookie'], isNull);
+    await repository.undoRecommendationFeedback(
+      selected,
+      cancellation: RequestCancellation(),
+    );
+    final undo = transport.uris.last;
+    expect(undo.path, '/x/feed/dislike/cancel');
+    expect(undo.queryParameters['id'], '170001');
+    expect(undo.queryParameters['track_id'], 'detail');
+    expect(undo.queryParameters['reason_id'], isNull);
+    expect(undo.queryParameters['feedback_id'], isNull);
+  });
+
+  test(
+    'a different video in the reason response cannot supply feedback',
+    () async {
+      await expectLater(
+        repository.videoFeedback(
+          aid: '170002',
+          ownerMid: '52',
+          trackId: '',
+          story: true,
+          fromSpmid: '',
+          cancellation: RequestCancellation(),
+        ),
+        throwsA(
+          isA<AppFailure>().having(
+            (error) => error.kind,
+            'kind',
+            AppFailureKind.protocol,
+          ),
+        ),
+      );
+      expect(transport.uris.single.path, '/x/v2/view');
+    },
+  );
+
+  test(
+    'Cookie-only users get Web options before any App feedback attempt',
+    () async {
+      final legacy = ApiFeedRepository(api, repository.requests);
+      final options = await legacy.videoFeedback(
+        aid: '170001',
+        ownerMid: '52',
+        trackId: 'story',
+        story: true,
+        fromSpmid: '',
+        storyCard: RecommendationFeedback.app(
+          aid: '170001',
+          ownerMid: '52',
+          reasons: const [],
+          identityRevision: 0,
+        ),
+        cancellation: RequestCancellation(),
+      );
+      expect(options.source, RecommendationSource.web);
+      expect(options.trackId, 'story');
+      expect(options.selectUploader()?.ownerMid, '52');
+      expect(transport.uris, isEmpty);
+    },
+  );
 
   test(
     'Story keeps card context but sends entry fields only on the first pull',
@@ -926,6 +1101,7 @@ final class _Secure implements CredentialStore {
 
 final class _Transport implements ApiTransport, ApiJsonTransport {
   List<Map<String, Object?>> entries = [];
+  List<Map<String, Object?>> storyEntries = [];
   List<Map<String, Object?>> webEntries = [];
   final uris = <Uri>[];
   final headers = <Map<String, String>>[];
@@ -958,7 +1134,15 @@ final class _Transport implements ApiTransport, ApiJsonTransport {
                 'recommend_room_list': [],
               },
               '/x/v2/feed/index' => {'items': entries},
-              '/x/v2/feed/index/story' => {'items': []},
+              '/x/v2/feed/index/story' => {'items': storyEntries},
+              '/x/v2/view' => {
+                'aid': 170001,
+                'dislike_reasons_v2': {
+                  'reasons': [
+                    {'id': 4, 'mid': 52, 'name': '不看作者'},
+                  ],
+                },
+              },
               '/x/web-interface/nav' => {
                 'wbi_img': {
                   'img_url': 'https://i0.hdslb.com/bfs/wbi/${'a' * 32}.png',

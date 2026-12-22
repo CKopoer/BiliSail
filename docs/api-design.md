@@ -408,3 +408,18 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 - 桌面精选使用 `GET https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd`。保留 `CLIENT_SELECTED`、`ps=10`、`plat=1`、`web_location=bilibili-electron` 和首次／刷新／续批的 `fresh_type=0/3/4`。参考渲染包 `index.1f1d2768.js` 的 Selected 调用。桌面首页和精选均不查询或上报微信安装状态。
 - 移动端使用 `GET https://app.bilibili.com/x/v2/feed/index/story`。新流首批 `pull=1`，后续 `pull=0`。当前没有固定正在播放的卡片再刷新的操作，均发 `contain=false`。首批附 `from/from_spmid/spmid`，`goto` 在续批置空，`request_from` 和 `story_param` 随入口保留。参考 `StoryBiliAppService.getStoryList`、`StoryVideoFragment`、`StoryShortcutFragment`、`cun2`、`pvp2` 和 Pegasus 首页卡片跳转。
 - 无种子的精选根页按官方无种子快捷入口映射到 `main.switch-mode.story.0`。有种子的上下滑页使用 `main.ugc-video-detail-vertical.0.0`。普通视频菜单的来源页为 `main.ugc-video-detail.0.0`，与根页一样使用默认 `from=6`。首页 Story 卡默认 `from=7`、`from_spmid=tm.recommend.0.0`，优先采用匹配稿件的跳转信息。卡片上下文仅保存在按视频和账号会话隔离的内存注册表，导航地址只带引用。普通视频菜单进入时不沿用首页卡片的 Story 专属参数。
+
+### 精选、上下滑和普通视频的「不感兴趣」
+
+对照[官方 Android 客户端](https://app.bilibili.com/) 9.24.0（9240300）的 `StoryDislikeDialogManager`、`StoryVideoFragment` 和普通稿件详情的 `more.uninterest`。这项操作用于调整推荐，与稿件点踩独立。用户从「更多」选择「不感兴趣」后再选原因，关闭弹窗不会提交。精选和上下滑在确认成功后移除当前卡片，优先播放下一条。普通详情继续播放，当前菜单可撤销这次反馈。
+
+| 用途 | 请求 | 参数和结果 |
+| --- | --- | --- |
+| 移动 Story 原因 | 沿用上方 Story 请求 | 从当前卡片读取 `dislike_reasons_v3.dislike.items` 和 `feedback.items`。缺少可用的不感兴趣项时读取 `dislike_reasons_v2.reasons`。首批重复返回起始视频时保留匹配的反馈信息，不替换正在播放的内容。 |
+| 普通稿件和缺少原因的 Story | `GET https://app.bilibili.com/x/v2/view` | 仅在打开反馈弹窗时按 `aid` 查询。官方普通详情从联合详情读取原因，哔帆使用同一稿件的 App JSON 接口，核对 `data.aid` 后解析原因。 |
+| App 反馈与撤销 | `GET https://app.bilibili.com/x/feed/dislike` 和 `/x/feed/dislike/cancel` | 携带 `id`、`goto`、`track_id`、`spmid` 和 `from_spmid`。Story 使用 `main.ugc-video-detail-vertical.0.0`，普通详情使用 `united.player-video-detail.0.0`。按所选项携带 `mid`、`rid`、`tag_id`，区分同编号的不同频道。不感兴趣提交 `reason_id`，内容反馈提交 `feedback_id`，撤销不发这两个字段。 |
+| 桌面精选或仅有 Cookie 的会话 | `POST https://api.bilibili.com/x/web-interface/feedback/dislike` 和 `/x/web-interface/feedback/dislike/cancel` | 沿用[推荐卡片的 Web 表单](validation/video-card-menus.md)，使用 Cookie 和 CSRF，无 WBI。支持按视频或有效的 UP 主反馈。 |
+
+手动反馈使用登录账号，即使推荐列表按游客身份读取。App 沿用仓库的 `AndroidPhoneProfile` 签名、设备身份和匹配的 App 授权，参数按查询串编码，不发送 Web Cookie。桌面精选的两个选项参考官方 Windows 1.21.2 推荐卡片的 `DISLIKE_CONTENT` 和 `DISLIKE_UP`，提交沿用哔帆的 Web 反馈接口。原因查询与写入均无分页，沿用 25 秒总期限、取消和会话代次检查。读取使用有界重试。两种写入都只尝试一次，按 JSON 业务码确认，结果不明时保留当前视频，不换协议补发。
+
+游客只读核对了稿件 `170001` 的详情与 Story 返回。提交、撤销和失败路径通过本地传输替身及组件测试验证，未使用真实账号写入或验证推荐排序变化。
