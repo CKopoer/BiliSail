@@ -2,6 +2,7 @@ import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 
 typedef VideoActionTarget = ({VideoId id, String aid});
+typedef VideoTripleResult = ({bool liked, int coinsAdded, bool favorited});
 
 typedef VideoCoinCaptchaProof = ({
   String challenge,
@@ -23,6 +24,7 @@ final class VideoInteraction {
   final bool liked;
   final int coins;
   final bool favorited;
+  bool get hasTriple => liked && coins > 0 && favorited;
   VideoInteraction copyWith({bool? liked, int? coins, bool? favorited}) =>
       VideoInteraction(
         liked: liked ?? this.liked,
@@ -63,6 +65,11 @@ abstract interface class VideoActionsRepository {
     bool liked,
     RequestCancellation cancellation,
   );
+  Future<VideoTripleResult> triple(
+    VideoActionTarget target,
+    RequestCancellation cancellation, {
+    VideoCoinCaptchaSolver? solveCaptcha,
+  });
   Future<void> coin(
     VideoActionTarget target,
     int count,

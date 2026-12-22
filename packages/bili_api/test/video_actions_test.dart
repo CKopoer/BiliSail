@@ -199,6 +199,111 @@ void main() {
       expect(transport.posts, 1);
     });
   }
+  test(
+    'triple posts one Web form and reads the actual coin increment',
+    () async {
+      final transport = _Transport()
+        ..result = response({
+          'like': true,
+          'coin': true,
+          'fav': false,
+          'multiply': 1,
+        });
+      final client = VideoActionsClient(
+        BiliApiClient(transport: transport, cookieJar: cookies()),
+      );
+      final result = await client.triple('BV1234567890', '9007199254740993');
+      expect(result, (liked: true, coinsAdded: 1, favorited: false));
+      expect(transport.posts, 1);
+      expect(
+        transport.uri,
+        Uri.https('api.bilibili.com', '/x/web-interface/archive/like/triple'),
+      );
+      expect(
+        transport.headers['Referer'],
+        'https://www.bilibili.com/video/BV1234567890',
+      );
+      expect(transport.fields, {
+        'aid': '9007199254740993',
+        'source': 'web_normal',
+        'ga': '1',
+        'spmid': '333.788.0.0',
+        'statistics': '{"appId":100,"platform":5}',
+        'csrf': 'fixture-csrf',
+      });
+      transport.result = response({
+        'like': true,
+        'coin': false,
+        'fav': true,
+        'multiply': 2,
+      });
+      expect(await client.triple('BV1234567890', '42'), (
+        liked: true,
+        coinsAdded: 0,
+        favorited: true,
+      ));
+    },
+  );
+
+  test(
+    'triple refuses incomplete outcomes and never guesses the coin count',
+    () async {
+      final transport = _Transport();
+      final client = VideoActionsClient(
+        BiliApiClient(transport: transport, cookieJar: cookies()),
+      );
+      var attempts = 0;
+      for (final data in [
+        null,
+        {'like': 1, 'coin': true, 'fav': true, 'multiply': 1},
+        {'like': true, 'coin': true, 'multiply': 1},
+        for (final n in [null, 0.5, -1, 3, '2'])
+          {'like': true, 'coin': true, 'fav': true, 'multiply': n},
+      ]) {
+        transport.result = response(data);
+        await expectLater(
+          client.triple('BV1234567890', '42'),
+          throwsA(
+            isA<ApiFailure>().having(
+              (e) => e.category,
+              'category',
+              ApiFailureCategory.protocol,
+            ),
+          ),
+        );
+        expect(transport.posts, ++attempts);
+      }
+    },
+  );
+
+  test(
+    'triple requires valid IDs and credentials and does not retry failed writes',
+    () async {
+      final transport = _Transport();
+      final client = VideoActionsClient(
+        BiliApiClient(transport: transport, cookieJar: cookies()),
+      );
+      await expectLater(client.triple('invalid', '42'), throwsArgumentError);
+      await expectLater(
+        client.triple('BV1234567890', '0'),
+        throwsArgumentError,
+      );
+      await expectLater(
+        VideoActionsClient(
+          BiliApiClient(transport: transport),
+        ).triple('BV1234567890', '42'),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(transport.posts, 0);
+      transport.result = response(null, status: 503);
+      await expectLater(
+        client.triple('BV1234567890', '42'),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(transport.posts, 1);
+    },
+  );
+
   test('coin writes use the exact aid and Web form parameters', () async {
     final transport = _Transport();
     final client = VideoActionsClient(

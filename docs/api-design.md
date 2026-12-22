@@ -318,6 +318,8 @@ Cookie 由 domain/path/secure/expiry 规则的 CookieStore 维护，持久化整
 
 普通视频投币优先使用同账号未过期且未作废的 App 授权，单次表单 POST `app.bilibili.com/x/v2/view/coin/add`，沿用 Android 手机端 App profile 签名，发送 `aid/multiply/select_like/access_key`，JSON `code=0` 确认成功。沿用账号 epoch、取消及 25 秒总期限，不携带 Web Cookie 或 CSRF。仅有 Web 授权时在发送前选择现有 Web 端点与应用内验证。App 写入失败不会触发第二条投币请求。已投状态读取及协议对照见[视频互动](validation/ui-controls.md#新增-web-互动端点)。
 
+普通视频一键三连使用 Web Cookie 和 CSRF，向 `api.bilibili.com/x/web-interface/archive/like/triple` 发送一次表单 POST，无 WBI 签名或分页。以 JSON 返回的分项结果及本次实际投币数更新互动状态。仅在服务端明确要求安全验证且用户验证通过后才携带凭证继续原操作。未知结果与单独投币共用核对入口，禁止自动重放、拆成三次写入或切换到 App 补投。参数和交互见[一键三连](validation/ui-controls.md#一键三连)。
+
 端点降级在 Repository/能力策略层可见，不能 `catch (Exception)` 后依次遍历全部 API。网络请求去重只合并相同账号、端点和参数的在途只读请求，不跨账号缓存响应。
 
 只读 HTTP 管线覆盖常规 Web、WBI（含共享 key 获取）、App 推荐和已接入该管线的公开读取。2026-11-30 起，第一次尝试保留 2 秒上限，第二、第三次分别提高到 4、8 秒，计时覆盖连接至完整响应正文。每次尝试使用独立的取消信号，超时取消该次请求后按既有退避规则继续。应用 `ApiRequests` 的总预算仍为 25 秒，前置读取、各次尝试和退避都计入其中。直接使用 API 包时，调用者提供的时限或包默认总预算同样可以缩短单次尝试。分镜最多一次，高能和投屏最多两次。表单、JSON、图片上传以及有副作用的 GET 沿用各自的超时和单次提交。原生播放器、下载传输和独立外部 HTTP 客户端使用各自的传输策略。

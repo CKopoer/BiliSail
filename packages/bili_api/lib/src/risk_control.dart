@@ -56,7 +56,9 @@ ApiFailure? riskControlFailure(
         };
         // The video Web API uses -401 to trigger the official captcha flow.
         verification =
-            hasRiskVoucher(root) || (endpoint == 'video_coin' && code == -401);
+            hasRiskVoucher(root) ||
+            (code == -401 &&
+                (endpoint == 'video_coin' || endpoint == 'video_triple'));
       }
     } on FormatException {
       // An HTTP 412 may contain an HTML challenge instead of JSON.

@@ -23,7 +23,7 @@ enum ShortcutAction {
   doubleRate('设为 2 倍速', [], addedKeys: ['Shift+2']),
   previousPart('上一分 P', ['Z', 'N', 'Comma'], addedKeys: ['BracketLeft']),
   nextPart('下一分 P', ['X', 'M', 'Period'], addedKeys: ['BracketRight']),
-  likeVideo('点赞 / 取消点赞视频', [], addedKeys: ['Q']),
+  likeVideo('点赞 / 取消点赞视频（长按一键三连）', [], addedKeys: ['Q']),
   coinVideo('为视频投币', []),
   favoriteVideo('收藏视频', [], addedKeys: ['E']),
   shareVideo('分享视频（复制链接）', [], addedKeys: ['V']),

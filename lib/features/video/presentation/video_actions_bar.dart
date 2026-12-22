@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,7 +58,17 @@ class VideoActionsScope extends ConsumerStatefulWidget {
   ConsumerState<VideoActionsScope> createState() => _VideoActionsScopeState();
 }
 
-class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
+class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  // A pointer and a shortcut must never complete each other's hold.
+  ({Object source, VideoActionsState state, bool Function() current})? _hold;
+  Timer? _keyDelay;
+  late final _tripleProgress = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 1),
+    // Reduced motion must never shorten a gesture that spends coins.
+    animationBehavior: AnimationBehavior.preserve,
+  );
   bool _active = false;
   // Keep the popup button mounted when featured actions change orientation.
   late final _featuredMenuKey = GlobalKey();
@@ -92,6 +105,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
   }
 
   void _invalidateInteraction() {
+    _cancelHold();
     _revision++;
     _interaction = null;
     _coinLifetime?.cancel();
@@ -100,8 +114,10 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
 
   @override
   void dispose() {
+    _cancelHold();
     _closeMenu();
     _coinLifetime?.cancel();
+    _tripleProgress.dispose();
     super.dispose();
   }
 
@@ -154,7 +170,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     }
   }
 
-  Future<void> _coin() async {
+  Future<void> _coin({bool triple = false, bool confirm = false}) async {
     final target = _target;
     if (target == null) return;
     final provider = videoActionsControllerProvider(target);
@@ -177,11 +193,87 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
       return;
     }
     final available = state.remainingCoins(widget.detail.coinLimit);
-    if (available == 0) {
+    if (triple && state.interaction.hasTriple) {
+      _notice('已完成三连');
+      return;
+    }
+    if (!triple && available == 0) {
       _notice('已为这个视频投币');
       return;
     }
-    final count = await showAppDialog<int>(
+    if (confirm) {
+      final accepted = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('一键三连'),
+          content: Text(
+            '为“${widget.detail.summary.title}”点赞、投币并收藏。${available > 0 ? '本次最多投入 $available 枚硬币。' : '已达到投币上限。'}',
+          ),
+          scrollable: true,
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认三连'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !current()) return;
+    }
+    final count = triple ? null : await _chooseCoins(available);
+    if (!current() || (!triple && count == null)) return;
+    final lifetime = _coinLifetime = RequestCancellation();
+    Future<VideoCoinCaptchaProof?> solveCaptcha(
+      String gt,
+      String challenge,
+      RequestCancellation cancellation,
+    ) async {
+      if (!current()) return null;
+      try {
+        final proof = await ref.read(videoCoinCaptchaPresenterProvider)(
+          context,
+          gt,
+          challenge,
+          cancellation,
+        );
+        if (proof == null || !current()) return null;
+        return (
+          challenge: proof.challenge,
+          validate: proof.validate,
+          seccode: proof.seccode,
+        );
+      } on PassportCaptchaException {
+        throw const AppFailure(AppFailureKind.unknown, '无法加载投币安全验证，请稍后重试');
+      }
+    }
+
+    try {
+      await _run(
+        (controller) => count == null
+            ? controller.triple(
+                limit: widget.detail.coinLimit,
+                lifetime: lifetime,
+                solveCaptcha: solveCaptcha,
+              )
+            : controller.coin(
+                count,
+                limit: widget.detail.coinLimit,
+                lifetime: lifetime,
+                solveCaptcha: solveCaptcha,
+              ),
+      );
+    } finally {
+      if (identical(_coinLifetime, lifetime)) _coinLifetime = null;
+    }
+  }
+
+  Future<int?> _chooseCoins(int available) {
+    return showAppDialog<int>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('为视频投币'),
@@ -203,42 +295,6 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
         ],
       ),
     );
-    if (count != null && current()) {
-      final lifetime = _coinLifetime = RequestCancellation();
-      try {
-        await _run(
-          (controller) => controller.coin(
-            count,
-            limit: widget.detail.coinLimit,
-            lifetime: lifetime,
-            solveCaptcha: (gt, challenge, cancellation) async {
-              if (!current()) return null;
-              try {
-                final proof = await ref.read(videoCoinCaptchaPresenterProvider)(
-                  context,
-                  gt,
-                  challenge,
-                  cancellation,
-                );
-                if (proof == null || !current()) return null;
-                return (
-                  challenge: proof.challenge,
-                  validate: proof.validate,
-                  seccode: proof.seccode,
-                );
-              } on PassportCaptchaException {
-                throw const AppFailure(
-                  AppFailureKind.unknown,
-                  '无法加载投币安全验证，请稍后重试',
-                );
-              }
-            },
-          ),
-        );
-      } finally {
-        if (identical(_coinLifetime, lifetime)) _coinLifetime = null;
-      }
-    }
   }
 
   Future<void> _favorite() async {
@@ -303,14 +359,97 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
       _ => false,
     };
     if (!allowed) return CommandOutcome.noOp;
-    final interaction = Object();
-    setState(() => _interaction = interaction);
-    try {
-      await switch (action) {
+    return _withInteraction(
+      () => switch (action) {
         ShortcutAction.likeVideo => _run((c) => c.toggleLike()),
         ShortcutAction.coinVideo => _coin(),
         _ => _favorite(),
-      };
+      },
+    );
+  }
+
+  bool _beginHold(Object source) {
+    final target = _target;
+    if (!_active || target == null || _hold != null) return false;
+    final state = ref.read(videoActionsControllerProvider(target));
+    if (!_enabled(state, needsState: true)) return false;
+    _hold = (source: source, state: state, current: _currentOperation());
+    WidgetsBinding.instance.addObserver(this);
+    return true;
+  }
+
+  void _cancelHold([Object? source]) {
+    if (_hold == null || (source != null && source != _hold?.source)) return;
+    _hold = null;
+    _keyDelay?.cancel();
+    _keyDelay = null;
+    WidgetsBinding.instance.removeObserver(this);
+    if (!_tripleProgress.isDismissed) _tripleProgress.reset();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _cancelHold();
+  }
+
+  void _charge(Object source) {
+    final hold = _hold;
+    if (hold == null || hold.source != source || !hold.current()) return;
+    final state = hold.state;
+    if (!state.signedIn ||
+        state.interaction.hasTriple ||
+        state.uncertain.contains('coin')) {
+      _triple();
+      return;
+    }
+    if (_keyDelay != null) {
+      // The action bar can be offscreen in fullscreen playback.
+      _notice('继续按住一键三连，松开取消');
+    } else {
+      HapticFeedback.lightImpact();
+    }
+    _tripleProgress.forward(from: 0).then((_) {
+      if (_hold == hold && hold.current()) _triple();
+    });
+  }
+
+  FutureOr<CommandOutcome> _likeShortcut(InputStroke stroke) {
+    if (stroke.device != InputDevice.keyboard) {
+      return stroke.phase == InputPhase.down
+          ? _invoke(ShortcutAction.likeVideo)
+          : CommandOutcome.noOp;
+    }
+    final key = stroke.identity;
+    if (stroke.phase == InputPhase.down) {
+      if (!_beginHold(key)) return CommandOutcome.noOp;
+      _keyDelay = Timer(kLongPressTimeout, () => _charge(key));
+      return CommandOutcome.completed;
+    }
+    final hold = _hold;
+    if (stroke.phase != InputPhase.up || hold == null || hold.source != key) {
+      return CommandOutcome.noOp;
+    }
+    final tap = _keyDelay?.isActive == true && hold.current();
+    _cancelHold(key);
+    if (tap) return _invoke(ShortcutAction.likeVideo);
+    if (hold.current()) _notice('已取消三连');
+    return CommandOutcome.noOp;
+  }
+
+  void _triple({bool confirm = false}) {
+    final target = _target;
+    if (!_active || target == null) return;
+    final state = ref.read(videoActionsControllerProvider(target));
+    if (!_enabled(state, needsState: true)) return;
+    _withInteraction(() => _coin(triple: true, confirm: confirm));
+  }
+
+  Future<CommandOutcome> _withInteraction(Future<void> Function() run) async {
+    _cancelHold();
+    final interaction = Object();
+    setState(() => _interaction = interaction);
+    try {
+      await run();
       return CommandOutcome.completed;
     } finally {
       if (mounted && identical(_interaction, interaction)) {
@@ -351,14 +490,18 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     final state = target == null
         ? const VideoActionsState()
         : ref.watch(videoActionsControllerProvider(target));
+    if (_hold != null && _hold?.state != state) _cancelHold();
     return CommandTargetScope<Object>(
       scope: CommandScope.page,
+      onCancel: () {
+        if (_keyDelay != null) _cancelHold();
+      },
       active: _active,
       revision: () => _revision,
       commands: {
+        if (target != null) ShortcutAction.likeVideo: _likeShortcut,
         for (final action in [
           if (target != null) ...[
-            ShortcutAction.likeVideo,
             ShortcutAction.coinVideo,
             ShortcutAction.favoriteVideo,
           ],
@@ -392,12 +535,102 @@ class _VideoActionsView extends InheritedWidget {
   final VideoActionsState state;
   final bool pending;
 
+  int? _adjust(int? total, int Function(VideoInteraction) count) {
+    final initial = state.initialInteraction;
+    if (total == null || initial == null) return total;
+    final adjusted = total + count(state.interaction) - count(initial);
+    return adjusted < 0 ? 0 : adjusted;
+  }
+
+  int? get likes => _adjust(
+    detail.likeCount ?? detail.summary.likeCount,
+    (s) => s.liked ? 1 : 0,
+  );
+  int? get coins => _adjust(detail.coinCount, (s) => s.coins);
+  int? get favorites =>
+      _adjust(detail.favoriteCount, (s) => s.favorited ? 1 : 0);
+
+  String likeLabel(String caption) {
+    final label = state.interaction.liked ? '已点赞' : caption;
+    return state.interaction.hasTriple ? label : '$label · 长按一键三连';
+  }
+
+  Widget icon(InteractionGlyph glyph, bool selected, {Color? progressColor}) {
+    final progress = owner._tripleProgress;
+    return AnimatedBuilder(
+      animation: progress,
+      child: InteractionIcon(
+        glyph,
+        key: ValueKey((detail.summary.id, state.loaded)),
+        selected: selected,
+      ),
+      builder: (context, child) {
+        final holding = progress.value > 0;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Transform.scale(scale: holding ? .88 : 1, child: child),
+            if (holding)
+              Positioned.fill(
+                left: -1,
+                top: -1,
+                right: -1,
+                bottom: -1,
+                child: CircularProgressIndicator(
+                  value: progress.value,
+                  strokeWidth: 1.8,
+                  strokeCap: StrokeCap.round,
+                  color: progressColor ?? Theme.of(context).colorScheme.primary,
+                  semanticsLabel: '一键三连',
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   bool updateShouldNotify(_VideoActionsView oldWidget) =>
       owner != oldWidget.owner ||
       detail != oldWidget.detail ||
       state != oldWidget.state ||
       pending != oldWidget.pending;
+}
+
+/// Keep taps and focus activation on the button itself. Removing this button
+/// during a layout change also ends the gesture that started on it.
+class _TripleHold extends StatefulWidget {
+  const _TripleHold({required this.owner, required this.child});
+  final _VideoActionsScopeState owner;
+  final Widget child;
+
+  @override
+  State<_TripleHold> createState() => _TripleHoldState();
+}
+
+class _TripleHoldState extends State<_TripleHold> {
+  void _cancel() => widget.owner._cancelHold(this);
+
+  @override
+  void dispose() {
+    _cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    excludeFromSemantics: true,
+    onLongPressDown: (_) => widget.owner._beginHold(this),
+    onLongPress: () => widget.owner._charge(this),
+    onLongPressMoveUpdate: (details) {
+      final size = context.size;
+      if (size == null || !size.contains(details.localPosition)) _cancel();
+    },
+    onLongPressEnd: (_) => _cancel(),
+    onLongPressCancel: _cancel,
+    child: widget.child,
+  );
 }
 
 class VideoActionsBar extends StatelessWidget {
@@ -439,6 +672,10 @@ class VideoActionsBar extends StatelessWidget {
         onCanceled: owner._closeMenu,
         onSelected: (value) {
           owner._closeMenu();
+          if (value == 'triple' &&
+              owner._target?.id == view.detail.summary.id) {
+            owner._triple(confirm: true);
+          }
           if (value == 'story') onOpenStory?.call();
           if (value == 'download') onDownload?.call();
           if (value == 'watchLater') {
@@ -450,6 +687,11 @@ class VideoActionsBar extends StatelessWidget {
           }
         },
         itemBuilder: (_) => [
+          PopupMenuItem(
+            value: 'triple',
+            enabled: enabled(needsState: true) && !state.interaction.hasTriple,
+            child: Text(state.interaction.hasTriple ? '已完成三连' : '一键三连'),
+          ),
           if (onOpenStory != null)
             const PopupMenuItem(value: 'story', child: Text('上下滑观看')),
           if (onDownload != null)
@@ -469,10 +711,12 @@ class VideoActionsBar extends StatelessWidget {
       String caption,
       VoidCallback? onTap, {
       bool selected = false,
+      bool isLike = false,
     }) {
       final colors = Theme.of(context).colorScheme;
       return Tooltip(
         message: label,
+        triggerMode: isLike ? TooltipTriggerMode.manual : null,
         child: TextButton(
           onPressed: onTap,
           style: TextButton.styleFrom(
@@ -497,36 +741,31 @@ class VideoActionsBar extends StatelessWidget {
     }
 
     final detail = view.detail;
-    final selectionKey = ValueKey((detail.summary.id, state.loaded));
-    final likes = compactCount(detail.likeCount ?? detail.summary.likeCount);
-    final coins = compactCount(detail.coinCount);
+    final likes = compactCount(view.likes);
+    final coins = compactCount(view.coins);
     final coinUncertain = state.uncertain.contains('coin');
-    final favorites = compactCount(detail.favoriteCount);
+    final favorites = compactCount(view.favorites);
     return SizedBox(
       height: heightFor(context),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            action(
-              InteractionIcon(
-                InteractionGlyph.like,
-                key: selectionKey,
+            _TripleHold(
+              owner: owner,
+              child: action(
+                view.icon(InteractionGlyph.like, state.interaction.liked),
+                view.likeLabel('点赞 $likes'),
+                likes,
+                enabled(needsState: true)
+                    ? () => owner._invoke(ShortcutAction.likeVideo)
+                    : null,
                 selected: state.interaction.liked,
+                isLike: true,
               ),
-              state.interaction.liked ? '已点赞' : '点赞 $likes',
-              likes,
-              enabled(needsState: true)
-                  ? () => owner._invoke(ShortcutAction.likeVideo)
-                  : null,
-              selected: state.interaction.liked,
             ),
             action(
-              InteractionIcon(
-                InteractionGlyph.coin,
-                key: selectionKey,
-                selected: state.interaction.coins > 0,
-              ),
+              view.icon(InteractionGlyph.coin, state.interaction.coins > 0),
               coinUncertain
                   ? '核对投币状态'
                   : state.interaction.coins > 0
@@ -539,11 +778,7 @@ class VideoActionsBar extends StatelessWidget {
               selected: state.interaction.coins > 0,
             ),
             action(
-              InteractionIcon(
-                InteractionGlyph.favorite,
-                key: selectionKey,
-                selected: state.interaction.favorited,
-              ),
+              view.icon(InteractionGlyph.favorite, state.interaction.favorited),
               state.interaction.favorited ? '已收藏' : '收藏 $favorites',
               favorites,
               enabled()
@@ -622,7 +857,6 @@ class FeaturedVideoActions extends StatelessWidget {
     final interaction = view.state.interaction;
     final coinUncertain = view.state.uncertain.contains('coin');
     final detail = view.detail;
-    final selectionKey = ValueKey((detail.summary.id, view.state.loaded));
     final owner = view.owner;
     final height = actionHeight(context);
     final buttonWidth = horizontal ? _horizontalButtonWidth : width;
@@ -639,6 +873,7 @@ class FeaturedVideoActions extends StatelessWidget {
       required VoidCallback? onPressed,
       String? caption,
       bool selected = false,
+      bool isLike = false,
     }) => SizedBox(
       width: buttonWidth,
       height: height,
@@ -647,6 +882,7 @@ class FeaturedVideoActions extends StatelessWidget {
         selected: selected ? true : null,
         child: Tooltip(
           message: label,
+          triggerMode: isLike ? TooltipTriggerMode.manual : null,
           excludeFromSemantics: true,
           child: TextButton(
             onPressed: onPressed,
@@ -686,41 +922,45 @@ class FeaturedVideoActions extends StatelessWidget {
       direction: horizontal ? Axis.horizontal : Axis.vertical,
       mainAxisSize: MainAxisSize.min,
       children: [
-        action(
-          icon: InteractionIcon(
-            InteractionGlyph.like,
-            key: selectionKey,
+        _TripleHold(
+          owner: owner,
+          child: action(
+            icon: view.icon(
+              InteractionGlyph.like,
+              interaction.liked,
+              progressColor: const Color(0xffff81a9),
+            ),
+            label: view.likeLabel('点赞'),
+            count: view.likes,
+            onPressed: onAction(ShortcutAction.likeVideo, needsState: true),
             selected: interaction.liked,
+            isLike: true,
           ),
-          label: interaction.liked ? '已点赞' : '点赞',
-          count: detail.likeCount ?? detail.summary.likeCount,
-          onPressed: onAction(ShortcutAction.likeVideo, needsState: true),
-          selected: interaction.liked,
         ),
         action(
-          icon: InteractionIcon(
+          icon: view.icon(
             InteractionGlyph.coin,
-            key: selectionKey,
-            selected: interaction.coins > 0,
+            interaction.coins > 0,
+            progressColor: const Color(0xffff81a9),
           ),
           label: coinUncertain
               ? '核对投币状态'
               : interaction.coins > 0
               ? '已投 ${interaction.coins} 枚'
               : '投币',
-          count: detail.coinCount,
+          count: view.coins,
           caption: coinUncertain ? '核对' : null,
           onPressed: onAction(ShortcutAction.coinVideo, needsState: true),
           selected: interaction.coins > 0,
         ),
         action(
-          icon: InteractionIcon(
+          icon: view.icon(
             InteractionGlyph.favorite,
-            key: selectionKey,
-            selected: interaction.favorited,
+            interaction.favorited,
+            progressColor: const Color(0xffff81a9),
           ),
           label: interaction.favorited ? '已收藏' : '收藏',
-          count: detail.favoriteCount,
+          count: view.favorites,
           onPressed: onAction(ShortcutAction.favoriteVideo),
           selected: interaction.favorited,
         ),

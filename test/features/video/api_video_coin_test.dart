@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 const _target = (id: VideoId('BV1234567890'), aid: '42');
 const _proof = (challenge: 'solved', validate: 'result', seccode: 'proof');
 const _coin = '/x/web-interface/coin/add';
+const _triple = '/x/web-interface/archive/like/triple';
 const _appCoin = '/x/v2/view/coin/add';
 const _register = '/x/gaia-vgate/v1/register';
 const _validate = '/x/gaia-vgate/v1/validate';
@@ -24,6 +25,69 @@ const _challenge = {
 };
 
 void main() {
+  test(
+    'triple stays on Web even with matching App credentials and verification',
+    () async {
+      final transport = _Transport();
+      final result =
+          await _repository(
+            transport,
+            ApiRequests(),
+            app: _appCredential(),
+          ).triple(
+            _target,
+            RequestCancellation(),
+            solveCaptcha: (_, _, _) async => _proof,
+          );
+      expect(transport.paths, [_triple, _register, _validate, _triple]);
+      expect(transport.posts.last.fields, {
+        ...transport.posts.first.fields,
+        'tk': 'fixture-token',
+      });
+      expect(transport.posts.last.fields['aid'], '42');
+      expect(transport.posts.last.fields, isNot(contains('access_key')));
+      expect(result, (liked: true, coinsAdded: 1, favorited: true));
+    },
+  );
+
+  test('triple cannot submit proof from an old session', () async {
+    final transport = _Transport();
+    final requests = ApiRequests();
+    await expectLater(
+      _repository(transport, requests).triple(
+        _target,
+        RequestCancellation(),
+        solveCaptcha: (_, _, _) async {
+          requests.advanceSession();
+          return _proof;
+        },
+      ),
+      throwsA(
+        isA<AppFailure>().having(
+          (e) => e.kind,
+          'kind',
+          AppFailureKind.cancelled,
+        ),
+      ),
+    );
+    expect(transport.paths, [_triple, _register]);
+  });
+
+  test('triple with an unknown outcome never sends separate actions', () async {
+    final transport = _Transport()
+      ..webChallenge = false
+      ..finalStatus = 503;
+    await expectLater(
+      _repository(
+        transport,
+        ApiRequests(),
+        app: _appCredential(),
+      ).triple(_target, RequestCancellation()),
+      throwsA(isA<UnknownWriteOutcome>()),
+    );
+    expect(transport.paths, [_triple]);
+  });
+
   test(
     'matching App authorization chooses the App coin route up front',
     () async {
@@ -280,11 +344,12 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     expect(uri.host, 'api.bilibili.com');
     expect(headers['Cookie'], contains('SESSDATA=fixture-session'));
     expect(fields['csrf'], 'fixture-csrf');
-    final challengeCoin =
-        webChallenge && uri.path == _coin && uri.query.isEmpty;
+    final isCoinWrite = uri.path == _coin || uri.path == _triple;
+    final challengeCoin = webChallenge && isCoinWrite && uri.query.isEmpty;
     final data = switch (uri.path) {
-      _coin when challengeCoin => {'ga_data': _challenge},
+      _coin || _triple when challengeCoin => {'ga_data': _challenge},
       _coin => null,
+      _triple => {'like': true, 'coin': true, 'fav': true, 'multiply': 1},
       _register => {
         'token': 'fixture-token',
         'type': 'geetest',
@@ -294,7 +359,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
       _ => throw StateError('Unexpected write'),
     };
     return ApiHttpResponse(
-      uri.path == _coin && uri.hasQuery ? finalStatus : 200,
+      isCoinWrite && !challengeCoin ? finalStatus : 200,
       Uint8List.fromList(
         utf8.encode(
           jsonEncode({'code': challengeCoin ? -401 : 0, 'data': data}),

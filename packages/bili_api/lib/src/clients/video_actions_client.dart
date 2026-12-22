@@ -26,6 +26,9 @@ final class ApiVideoActionState {
   final bool favorited;
 }
 
+/// Outcomes of this write only. The relation endpoint returns totals instead.
+typedef ApiVideoTripleResult = ({bool liked, int coinsAdded, bool favorited});
+
 final class ApiFavoriteFolder {
   const ApiFavoriteFolder({
     required this.id,
@@ -142,6 +145,40 @@ final class VideoActionsClient {
       'bvid': bvid,
       'like': liked ? '1' : '2',
     }, context: context);
+  }
+
+  Future<ApiVideoTripleResult> triple(
+    String bvid,
+    String aid, {
+    bool captureChallenge = false,
+    ApiVideoCoinToken? verification,
+    ApiRequestContext? context,
+  }) async {
+    _target(bvid, aid);
+    final data = await api.submitVideoCoinForm(
+      {
+        'aid': aid,
+        'source': 'web_normal',
+        'ga': '1',
+        'spmid': '333.788.0.0',
+        'statistics': '{"appId":100,"platform":5}',
+      },
+      tripleBvid: bvid,
+      captureChallenge: captureChallenge,
+      verifiedToken: verification?._value,
+      context: context,
+    );
+    if (data case {
+      'like': final bool liked,
+      'coin': final bool coined,
+      'fav': final bool favorited,
+    }) {
+      final count = coined ? data['multiply'] : 0;
+      if (count is int && count >= 0 && count <= 2) {
+        return (liked: liked, coinsAdded: count, favorited: favorited);
+      }
+    }
+    throw const ApiFailure(ApiFailureCategory.protocol, 'video_triple');
   }
 
   Future<void> coin(

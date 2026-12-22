@@ -821,22 +821,27 @@ final class BiliApiClient {
     return _submitForm(_api.replace(path: path), endpoint, fields, context);
   }
 
-  Future<void> submitVideoCoinForm(
+  Future<Object?> submitVideoCoinForm(
     Map<String, String> fields, {
     required bool captureChallenge,
+    String? tripleBvid,
     String? verifiedToken,
     ApiRequestContext? context,
-  }) async {
-    await _submitForm(
+  }) {
+    if (tripleBvid != null) _validateBvid(tripleBvid);
+    return _submitForm(
       _api.replace(
-        path: '/x/web-interface/coin/add',
+        path: tripleBvid == null
+            ? '/x/web-interface/coin/add'
+            : '/x/web-interface/archive/like/triple',
         queryParameters: verifiedToken == null
             ? null
             : {'token': verifiedToken, 'gaia_vtoken': verifiedToken},
       ),
-      'video_coin',
+      tripleBvid == null ? 'video_coin' : 'video_triple',
       {...fields, 'tk': ?verifiedToken},
       context,
+      videoBvid: tripleBvid,
       captureCoinChallenge: captureChallenge && verifiedToken == null,
     );
   }
@@ -1195,6 +1200,7 @@ final class BiliApiClient {
     ({Uint8List bytes, String mimeType})? upload,
     Map<String, String>? wbiParameters,
     bool captureCoinChallenge = false,
+    String? videoBvid,
   }) async {
     final live = uri.host == 'api.live.bilibili.com';
     final message = uri.host == 'api.vc.bilibili.com';
@@ -1245,6 +1251,8 @@ final class BiliApiClient {
             ? 'https://live.bilibili.com/'
             : space
             ? 'https://space.bilibili.com/${fields['mid']}/'
+            : videoBvid != null
+            ? 'https://www.bilibili.com/video/$videoBvid'
             : 'https://www.bilibili.com/',
         'Origin': message
             ? 'https://message.bilibili.com'

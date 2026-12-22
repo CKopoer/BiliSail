@@ -93,7 +93,6 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     RequestCancellation c, {
     VideoCoinCaptchaSolver? solveCaptcha,
   }) async {
-    final epoch = requests.sessionEpoch;
     final scope = accountScope;
     final app = _appCredentials?.call();
     // Choose the transport before sending the write. A rejected App write must
@@ -116,6 +115,43 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
       );
       return;
     }
+    return _webCoinWrite(
+      c,
+      solveCaptcha,
+      (ctx, token) => client.coin(
+        t.aid,
+        count,
+        captureChallenge: solveCaptcha != null,
+        verification: token,
+        context: ctx,
+      ),
+    );
+  }
+
+  @override
+  Future<VideoTripleResult> triple(
+    VideoActionTarget t,
+    RequestCancellation c, {
+    VideoCoinCaptchaSolver? solveCaptcha,
+  }) => _webCoinWrite(
+    c,
+    solveCaptcha,
+    (ctx, token) => client.triple(
+      t.id.value,
+      t.aid,
+      captureChallenge: solveCaptcha != null,
+      verification: token,
+      context: ctx,
+    ),
+  );
+
+  Future<T> _webCoinWrite<T>(
+    RequestCancellation c,
+    VideoCoinCaptchaSolver? solveCaptcha,
+    Future<T> Function(ApiRequestContext, ApiVideoCoinToken?) submit,
+  ) async {
+    final epoch = requests.sessionEpoch;
+    final scope = accountScope;
     void checkCurrent() {
       if (c.isCancelled ||
           requests.sessionEpoch != epoch ||
@@ -126,15 +162,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
 
     final untrack = requests.trackLifetime(c);
     try {
-      await _write(
-        (ctx) => client.coin(
-          t.aid,
-          count,
-          captureChallenge: solveCaptcha != null,
-          context: ctx,
-        ),
-        c,
-      );
+      return await _write((ctx) => submit(ctx, null), c);
     } on ApiVideoCoinChallenge catch (challenge) {
       if (solveCaptcha == null) rethrow;
       checkCurrent();
@@ -159,11 +187,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
         cancellation: c,
       );
       checkCurrent();
-      await _write(
-        (ctx) =>
-            client.coin(t.aid, count, verification: verified, context: ctx),
-        c,
-      );
+      return await _write((ctx) => submit(ctx, verified), c);
     } finally {
       untrack();
     }

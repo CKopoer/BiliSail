@@ -281,3 +281,7 @@ smoke 时，记录 keyWindow/view、active、responder 类型／所属关系、�
 - 触发后暂停已打开的播放会话。Windows 最小化主窗口和独立播放窗，Linux 最小化主窗口，macOS 通过 AppKit 隐藏应用。通过任务栏或 Dock 恢复窗口，标签、播放源和进度保留，播放由用户继续。
 - 对照了 PiliPlus 2.2.1（`217fb54f51f6764176319bbdedab2a7522d75401`）、[上游老板键需求](https://github.com/bggRGjQaUbCoE/PiliPlus/issues/2719)和[参考分支的托盘显隐](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/e03a02072aae781afcf35980d3973cead9324831/lib/pages/main/view.dart#L148-L189)。发布版未提供对应老板键，本项目借鉴窗口可恢复的交互，并沿用自己的快捷键和窗口服务独立实现。
 - 定向测试通过 503 项，涵盖默认关闭、开启后保存、恢复默认、旧键位、录制优先级、双窗口的最小化调用、准备中的窗口、暂停保留进度和迟到的播放源。按要求未构建，三个桌面平台的实际窗口行为待实机验收。
+
+## 视频点赞键长按三连
+
+普通视频和精选页沿用 `likeVideo` 键盘绑定，默认 `Q`，可在设置中更改或停用。短按在抬键时切换点赞，长按进入与触屏、鼠标共用的三连进度。进度结束前抬键、失焦、切页或打开弹窗会取消。重复按键事件不追加提交，编辑器和模态窗口的输入保护仍由 `AppInputHost` 处理。鼠标侧键的自定义点赞绑定保留原有单次点击行为。详见[三连交互与接口](../validation/ui-controls.md#一键三连)。

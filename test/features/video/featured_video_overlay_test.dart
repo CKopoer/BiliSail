@@ -155,9 +155,9 @@ void main() {
     expect(commentsShown, 1);
     expect(authors.writes, [('81', true)]);
 
-    await tester.tap(findMaterialTooltip('点赞'));
+    await tester.tap(findMaterialTooltip('点赞 · 长按一键三连'));
     await tester.pumpAndSettle();
-    expect(findMaterialTooltip('已点赞'), findsOneWidget);
+    expect(findMaterialTooltip('已点赞 · 长按一键三连'), findsOneWidget);
     await tester.tap(findMaterialTooltip('投币'));
     await tester.pumpAndSettle();
     expect(actions.calls, ['load', 'like:true']);
@@ -166,6 +166,38 @@ void main() {
     expect(actions.calls, ['load', 'like:true', 'coin:1']);
     expect(findMaterialTooltip('已投 1 枚'), findsOneWidget);
   });
+
+  testWidgets(
+    'paging during a hold cancels triple and the next video can be tripled',
+    (tester) async {
+      final detail = ValueNotifier(_detail);
+      addTearDown(detail.dispose);
+      final actions = FakeActions();
+      await _pump(
+        tester,
+        detail: detail,
+        authors: _Authors(),
+        actions: actions,
+        signedIn: true,
+      );
+      final like = findMaterialTooltip('点赞 · 长按一键三连');
+      final first = await tester.startGesture(tester.getCenter(like));
+      await tester.pump(const Duration(milliseconds: 510));
+      await tester.pump(const Duration(milliseconds: 450));
+      detail.value = _other;
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      await first.up();
+      expect(actions.calls, ['load', 'load']);
+      final second = await tester.startGesture(tester.getCenter(like));
+      await tester.pump(const Duration(milliseconds: 510));
+      await tester.pump(const Duration(milliseconds: 1050));
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(actions.calls, ['load', 'load', 'triple']);
+      expect(findMaterialTooltip('已收藏'), findsOneWidget);
+    },
+  );
 
   testWidgets('guest shares the currently visible video after paging', (
     tester,

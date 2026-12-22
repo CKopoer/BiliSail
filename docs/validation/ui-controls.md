@@ -97,12 +97,25 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 | 点赞、已投币数和视频收藏状态 | GET /x/web-interface/archive/relation | `aid`、`bvid`，一次读取 `data.like`、`data.coin` 和 `data.favorite`，无分页 |
 | 收藏夹选择 | GET /x/v3/fav/folder/created/list-all | up_mid、rid=aid、type=2；data.list[].id/title/fav_state；无分页，最多1000个 |
 | 点赞/取消点赞 | POST /x/web-interface/archive/like | bvid、like=1/2、csrf；JSON code=0 确认成功 |
+| 一键三连 | POST /x/web-interface/archive/like/triple | Web Cookie、csrf、aid、source=web_normal、ga=1、spmid、statistics，Referer 指向当前 BV 视频页。JSON code=0 后分别读取 data.like、coin、fav、multiply，无分页 |
 | App 投币 | POST app.bilibili.com/x/v2/view/coin/add | 同账号有效 App 授权，Android 手机端签名，表单 aid、multiply=1/2、select_like=0、access_key、appkey、ts、sign；JSON code=0 确认成功 |
 | Web 投币 | POST api.bilibili.com/x/web-interface/coin/add | 仅在没有同账号有效 App 授权时选择。Web Cookie 和 CSRF；aid、multiply=1/2、select_like=0、cross_domain=true、source=web_normal、ga=1 |
 | 投币验证 | POST /x/gaia-vgate/v1/register、/x/gaia-vgate/v1/validate | Web Cookie 和 CSRF；注册传 `-401` 的 `ga_data` 作为 `json_payload`，校验传极验的 challenge／validate／seccode 与注册 token；仅在 `is_valid=1` 后提交确认过的投币 |
 | 收藏夹变更 | POST /x/v3/fav/resource/deal | rid=aid、type=2、add_media_ids/del_media_ids、csrf；只发差集 |
 | 稍后再看 | POST /x/v2/history/toview/add | bvid、csrf；成功后按钮标记已加入 |
 | 发送弹幕 | POST /x/v2/dm/post | bvid、oid=cid、type=1、msg、progress毫秒、mode=1/4/5、color、fontsize=25、pool=0、plat=1、rnd秒、csrf；最多100字符 |
+
+### 一键三连
+
+普通视频与精选的横排、竖排操作栏共用点赞手势。短按点赞按钮或点赞快捷键（默认 `Q`）切换点赞。用触屏、鼠标主键或键盘长按，识别长按后再保持一秒，三个进度环走满后提交一次。全屏下使用快捷键会显示松开取消的提示。中途松开、移出按钮、切换视频、离开页面或应用失去活动状态都会取消蓄力。减少动画设置不会缩短长按时间。键盘和遥控器也可以从“更多”选择“一键三连”，核对视频标题和最多投入的硬币数后确认。游客先登录，登录后需重新操作。
+
+已点赞、已投至少一枚硬币且已收藏时，长按仅提示已完成。服务端决定本次投币数与收藏目标。只在 `coin=true` 时累加 `multiply`，保留先前已完成的项，部分成功时提示尚未完成的项。账号互动状态与页面公共计数分别记录，避免重复增加已有的点赞或收藏。超时、响应不完整或累计币数超过稿件上限时，下一次投币或三连只读核对互动状态。验证与单独 Web 投币共用 Gaia 流程，关闭验证、切换账号或取消操作后停止提交。
+
+只读核对[官方 macOS 客户端](https://dl.hdslb.com/mobile/fixed/pc_electron_mac/bili_mac.dmg) 1.21.2.5348（安装包 SHA-256 `319f5824a9b3e8183e9b593d42928a3a5c5d9b3553f09daec7d7015b9931a219`）。`render/assets/index.cc3c747a.js` 的 `VideoToolBar` 处理登录、已三连判断和蓄力取消，`index.f25ab9b9.js` 的 `setTriple` 区分普通稿件与影视、处理验证挑战和分项计数，`lib/core.js` 列出长按 `Q` 的操作。哔帆沿用普通视频已有的点赞绑定和输入分发，不新增默认键位。未引入客户端代码或资源，未运行该安装包。
+
+移动端交互参考[哔哩哔哩创作中心对移动端三连的说明](https://www.bilibili.com/opus/762095209073868801)和 PiliPlus 的[长按手势](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/pages/video/introduction/ugc/widgets/triple_mixin.dart)。对照 [PiliPlus 的 ugcTriple](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/b361d3e80baaa4471d06229574159303a4929a19/lib/http/video.dart) 和[官网视频页脚本](https://s1.hdslb.com/bfs/static/jinkela/video/video.1c844672f6c28a9d90567bb0d4993ae0069bda16.js)中的 `startCombo`、`cancelCombo`、`comboFinish`，独立实现请求、进度环与结果反馈。离线测试使用模拟账号、仓储和传输，未在真实账号上投币或验证移动端实机手感。
+
+### 视频互动状态读取
 
 2026-12-12 对照 PiliPlus 的[视频关系请求](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/http/video.dart#L389-L402)、[状态读取](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/video/introduction/ugc/controller.dart#L214-L228)与[已投币数判断](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/video/introduction/ugc/widgets/triple_mixin.dart#L29-L58)，将视频收藏状态及同次加载的点赞、投币信息从三次并发读取合并为一次。游客仍不请求。两项布尔状态和非负整数币数必须齐全，读取不完整时保留投币结果待核对状态。合集订阅仍独立读取 `season_fav`。本次通过离线测试核对请求次数和响应映射，未验证真实账号读写或风控频率。
 

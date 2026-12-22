@@ -3023,6 +3023,26 @@ void main() {
         expect(decorator.decoration.filled, isNot(true));
         await tester.tap(findMaterialTooltip('关闭发送窗口'));
         await tester.pumpAndSettle();
+        // Remove the like so a triple can fill the remaining actions.
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+        await _pumpFrames(tester);
+        expect(actions.calls.last, 'like:false');
+        actions.tripleCoins = 1;
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyQ);
+        await tester.pump(const Duration(milliseconds: 510));
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyQ);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('继续按住一键三连，松开取消'), findsOneWidget);
+        expect(actions.calls.last, 'like:false');
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyQ);
+        await _pumpFrames(tester);
+        expect(actions.calls.last, 'triple');
+        expect(
+          actions.calls.where((action) => action == 'triple'),
+          hasLength(1),
+        );
+        expect(find.text('三连成功'), findsOneWidget);
         expect(window.fullScreen, fullscreen);
         await tester.pumpWidget(const SizedBox());
         await _pumpFrames(tester);
