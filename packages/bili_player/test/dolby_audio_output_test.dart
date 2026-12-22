@@ -137,6 +137,49 @@ void main() {
     final combined = ProgressiveSource(offline('ec-3'));
     final dolby = ProgressiveSource(offline('ec-3', true));
 
+    testWidgets(
+      'Media3 exports only eligible surfaces and rejects late frames',
+      (tester) async {
+        final plan = ValidatedSource.validate(combined, const OpenOptions(), 1);
+        final operation = PlaybackOperation(1, const Duration(seconds: 5));
+        final state = {...video, 'surface': 42, 'canExportFrame': false};
+        var captures = 0;
+        int? session;
+        final pending = Completer<Uint8List>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'open') session = call.arguments['id'] as int;
+          expectSync(call.arguments['id'], session);
+          if (call.method == 'state') return state;
+          if (call.method == 'capture') {
+            captures++;
+            return captures == 1
+                ? Uint8List.fromList([1, 2, 3])
+                : pending.future;
+          }
+          return null;
+        });
+        final backend =
+            (await AndroidDolbyBackend.tryOpen(plan, operation))!
+                as AndroidDolbyBackend;
+        await backend.prepare(plan, operation);
+        expect(backend.canExportFrame.value, isFalse);
+        expect(await backend.exportFrame(), isNull);
+        state['canExportFrame'] = true;
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(backend.canExportFrame.value, isTrue);
+        expect(await backend.exportFrame(), [1, 2, 3]);
+        final stale = backend.exportFrame();
+        await backend.seekTo(Duration.zero, operation);
+        pending.complete(Uint8List(3));
+        expect(await stale, isNull);
+        state['frame'] = false;
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(backend.canExportFrame.value, isFalse);
+        expect(captures, 2);
+        await backend.dispose();
+      },
+    );
+
     testWidgets('only HTTP tracks pass segment sizes to Media3', (
       tester,
     ) async {

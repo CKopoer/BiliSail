@@ -962,6 +962,9 @@ final class MediaKitBackend
     _videoOutput.identifyHdrSource(hinted: _hdrHint);
     _videoOutput.confirmSourceFrame(
       appleTextureMapped: _requiresVideoColorMapping,
+      androidDriver: Platform.isAndroid
+          ? player.getProperty('current-vo')
+          : null,
     );
     _readinessStage = null;
     return videoDisplayDimensions(player.state.videoParams);
@@ -1014,6 +1017,7 @@ final class MediaKitBackend
     final player = _player!;
     final generation = _generation;
     final revision = ++_seekRevision;
+    _videoOutput.invalidateFrameExport();
     final watch = Stopwatch()..start();
     final budget = operation.remaining;
     // Keep the confirmed source's video barrier while native events settle.

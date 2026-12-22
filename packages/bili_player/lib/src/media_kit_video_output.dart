@@ -261,37 +261,64 @@ final class MediaKitVideoOutput
   bool get hasHdrSource => _hdrSource;
 
   final _exportable = ValueNotifier(false);
-  bool _directTexture = false;
+  String? _androidDriver;
+  int _exportRevision = 0;
+
+  void invalidateFrameExport() => _exportRevision++;
 
   @override
   ValueListenable<bool> get canExportFrame => _exportable;
 
-  // Native HDR planes need a verified SDR conversion before enabling export.
-  // Bound the transient uncompressed allocation as well as the encoded file.
   void _updateExport() {
+    if (_disposed) return;
     final size = _videoDimensions;
+    final colorReady = _hdr.value != null
+        ? hasNativeSurface
+        : !_hdrSource ||
+              _appleTextureMapped ||
+              _androidDriver == 'gpu' ||
+              _androidDriver == 'gpu-next';
     _exportable.value =
-        !_disposed &&
         _player != null &&
         _frameReady.value &&
         !_preview &&
-        !_directTexture &&
-        !_hdrSource &&
-        _hdr.value == null &&
+        !_selectingHdr &&
+        _hdrAttempt == null &&
+        !_hdrRetired &&
+        colorReady &&
         size != null &&
+        size.width > 0 &&
+        size.height > 0 &&
         size.width * size.height <= 4096 * 2304;
   }
 
   @override
   Future<Uint8List?> exportFrame() async {
     final player = _player;
-    if (player == null || !_exportable.value) return null;
+    final size = _videoDimensions;
+    if (player == null || size == null || !_exportable.value) return null;
     final generation = _sourceGeneration;
-    final revision = _bindingRevision;
-    final bytes = await player.screenshot(includeLibassSubtitles: false);
+    final binding = _bindingRevision;
+    final revision = _exportRevision;
+    final Uint8List? bytes;
+    if (!_hdrSource && _androidDriver == 'mediacodec_embed') {
+      bytes = await _viewportChannel.invokeMethod<Uint8List>(
+        'BiliSail.CaptureFrame',
+        {
+          'handle': (await player.handle).toString(),
+          'generation': generation.toString(),
+          'width': size.width,
+          'height': size.height,
+        },
+      );
+    } else {
+      bytes = await player.captureSdrFrame(hdrSource: _hdrSource);
+    }
     if (_disposed ||
         generation != _sourceGeneration ||
-        revision != _bindingRevision ||
+        binding != _bindingRevision ||
+        revision != _exportRevision ||
+        size != _videoDimensions ||
         !_exportable.value) {
       return null;
     }
@@ -354,8 +381,8 @@ final class MediaKitVideoOutput
       transfer: player.getProperty('video-params/gamma'),
       hdrHint: hinted,
     );
-    _updateExport();
     _selectingHdr = _hdrSource && !_hdrDisplay.initialized;
+    _updateExport();
     _hdrDolby = profile == '5' || profile == '8' || matrix == 'dolbyvision';
     if (Platform.isAndroid &&
         _hdrSource &&
@@ -384,6 +411,7 @@ final class MediaKitVideoOutput
       await _refreshHdrDisplay();
     } finally {
       _selectingHdr = false;
+      _updateExport();
       if (!_hdrRetired) _refreshReadiness?.call();
     }
   }
@@ -404,8 +432,10 @@ final class MediaKitVideoOutput
   Future<void> _refreshHdrDisplay({bool poll = false}) {
     final running = _hdrAttempt;
     if (running != null) return running;
-    return _hdrAttempt = _selectHdrDisplay(poll: poll)
-        .whenComplete(() => _hdrAttempt = null);
+    return _hdrAttempt = _selectHdrDisplay(poll: poll).whenComplete(() {
+      _hdrAttempt = null;
+      _updateExport();
+    });
   }
 
   Future<void> _selectHdrDisplay({required bool poll}) async {
@@ -460,8 +490,10 @@ final class MediaKitVideoOutput
       windowsHdr?.release();
       return;
     }
-    if (usesPresentationFeedback && (old != null || transfer != null)) {
-      _frameReady.value = false;
+    if (old != null || transfer != null) {
+      invalidateFrameExport();
+      _exportable.value = false;
+      if (usesPresentationFeedback) _frameReady.value = false;
     }
     if (old != null) {
       try {
@@ -523,6 +555,7 @@ final class MediaKitVideoOutput
 
   Future<void> retireHdr() async {
     _hdrRetired = true;
+    _updateExport();
     _windowsHdr?.release();
     _hdrDisplayTimer?.cancel();
     try {
@@ -701,9 +734,7 @@ final class MediaKitVideoOutput
   }) async {
     if (_disposed) throw StateError('Video output is disposed.');
     _exportable.value = false;
-    _directTexture =
-        Platform.isAndroid &&
-        androidOutput == AndroidVideoOutputMode.directTexture;
+    _androidDriver = null;
     _player = player;
     _decoding = decoding;
     _sourceGeneration = generation;
@@ -854,8 +885,13 @@ final class MediaKitVideoOutput
     _viewportRevision++;
   }
 
-  void confirmSourceFrame({bool appleTextureMapped = false}) {
+  void confirmSourceFrame({
+    bool appleTextureMapped = false,
+    String? androidDriver,
+  }) {
     _appleTextureMapped = appleTextureMapped;
+    _androidDriver = androidDriver;
+    _updateExport();
     final frame = _sourceFrame;
     if (frame != null && !frame.isCompleted) frame.complete();
     if (usesPresentationFeedback && hasNativeSurface) _refreshReadiness?.call();

@@ -18,7 +18,11 @@ import 'video_composition.dart';
 /// Tries the platform Dolby decoder while paused. The shared engine owns the
 /// sole timeline and falls back to mpv after a rejected player is released.
 final class AndroidDolbyBackend
-    implements PlaybackBackend, FlutterVideoOutput, VideoFrameReadiness {
+    implements
+        PlaybackBackend,
+        FlutterVideoOutput,
+        VideoFrameReadiness,
+        VideoFrameExporter {
   AndroidDolbyBackend._(this._generation, this._expectsDolbyVideo);
   static const _channel = MethodChannel('bilisail/dolby_player');
   static int _nextId = 0;
@@ -27,6 +31,7 @@ final class AndroidDolbyBackend
   final bool _expectsDolbyVideo;
   final _events = StreamController<BackendEvent>.broadcast();
   final _frame = ValueNotifier(false);
+  final _exportable = ValueNotifier(false);
   Map<Object?, Object?> _state = const {};
   Timer? _samples;
   bool _closed = false, _polling = false;
@@ -96,6 +101,7 @@ final class AndroidDolbyBackend
           'position': plan.options.startPosition.inMilliseconds,
           'volume': plan.options.volume,
           'allowDolbyVideo': _probeDolbyVideo(plan),
+          'hdr': plan.media.isHdr,
           'bufferMs': plan.options.maxBufferAhead.inMilliseconds,
         }),
       );
@@ -168,6 +174,12 @@ final class AndroidDolbyBackend
     if (_closed) return;
     _state = state ?? const {'failed': true};
     _frame.value = _state['frame'] == true;
+    _exportable.value =
+        _frame.value &&
+        _state['failed'] != true &&
+        _state['surface'] != null &&
+        _dimensions != null &&
+        _state['canExportFrame'] == true;
   }
 
   int _number(String key) => (_state[key] as int?) ?? 0;
@@ -345,6 +357,26 @@ final class AndroidDolbyBackend
   @override
   ValueListenable<bool> get frameReady => _frame;
   @override
+  ValueListenable<bool> get canExportFrame => _exportable;
+
+  @override
+  Future<Uint8List?> exportFrame() async {
+    if (_closed || !_exportable.value) return null;
+    final seek = _seek;
+    final surface = _state['surface'];
+    final bytes = await _channel.invokeMethod<Uint8List>('capture', {
+      'id': _id,
+    });
+    if (_closed ||
+        seek != _seek ||
+        surface != _state['surface'] ||
+        !_exportable.value) {
+      return null;
+    }
+    return bytes;
+  }
+
+  @override
   Widget buildVideoSurface() {
     final id = _state['surface'] as int?;
     final dimensions = _dimensions;
@@ -379,6 +411,7 @@ final class AndroidDolbyBackend
   Future<void> dispose() => _release ??= _dispose();
   Future<void> _dispose() async {
     _closed = true;
+    _exportable.value = false;
     _samples?.cancel();
     try {
       await _command('release');
@@ -387,6 +420,7 @@ final class AndroidDolbyBackend
     } finally {
       await _events.close();
       _frame.dispose();
+      _exportable.dispose();
     }
   }
 }

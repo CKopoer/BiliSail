@@ -6,14 +6,17 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
 import android.view.Display
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -27,6 +30,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.alexmercerind.media_kit_video.VideoFrameCapture
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.pow
@@ -46,6 +50,24 @@ internal fun dolbyFailureKind(errorCode: Int, httpStatus: Int?): String = when (
     PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED -> "audioOutput"
     else -> "nativePlayback"
 }
+
+// Android 14 added PQ/HLG tone mapping to HWUI's Surface readback. Dolby
+// Vision can still need vendor display processing after the decoder surface.
+@UnstableApi
+internal fun supportsFrameExport(
+    sdk: Int, mime: String?, transfer: Int?, hdrHint: Boolean, hasDrm: Boolean,
+): Boolean {
+    if (hasDrm || mime == null || mime == MimeTypes.VIDEO_DOLBY_VISION) return false
+    return when (transfer) {
+        C.COLOR_TRANSFER_ST2084, C.COLOR_TRANSFER_HLG -> sdk >= 34
+        C.COLOR_TRANSFER_SDR, C.COLOR_TRANSFER_SRGB, C.COLOR_TRANSFER_GAMMA_2_2 -> true
+        null, Format.NO_VALUE -> !hdrHint
+        else -> false
+    }
+}
+
+private val VideoSize.displayWidth: Int
+    get() = if (pixelWidthHeightRatio.isFinite()) (width * pixelWidthHeightRatio).roundToInt() else 0
 
 /** A single platform player owns both tracks. No independently running audio player. */
 @UnstableApi
@@ -82,7 +104,7 @@ internal class AndroidDolbyPlayers(
                         val renderers = DolbyRenderers(context)
                         val player = Session(
                             ExoPlayer.Builder(context, renderers).setLoadControl(loadControl).build(),
-                            renderers, allowDolbyVideo,
+                            renderers, allowDolbyVideo, call.argument<Boolean>("hdr") == true,
                         )
                         sessions[id] = player
                         val source = requireNotNull(call.argument<String>("media"))
@@ -106,6 +128,7 @@ internal class AndroidDolbyPlayers(
                     }
                     "release" -> { sessions.remove(id)?.close(); result.success(null) }
                     "state" -> result.success(session?.state())
+                    "capture" -> if (session == null) result.success(null) else session.capture(result)
                     else -> {
                         if (session == null) { result.error("closed", "Player closed", null); return@setMethodCallHandler }
                         when (call.method) {
@@ -155,7 +178,7 @@ internal class AndroidDolbyPlayers(
     }
 
     private inner class Session(val exo: ExoPlayer, val renderers: DolbyRenderers,
-        val allowDolbyVideo: Boolean) : Player.Listener, AnalyticsListener {
+        val allowDolbyVideo: Boolean, val hdrHint: Boolean) : Player.Listener, AnalyticsListener {
         private var output: HdrVideoSurfaces.Output? = null
         private var audioDecoder: String? = null
         private var videoDecoder: String? = null
@@ -226,6 +249,22 @@ internal class AndroidDolbyPlayers(
             sampleRate = audioTrackConfig.sampleRate
         }
 
+        private fun canExportFrame(): Boolean {
+            val video = exo.videoFormat ?: return false
+            val size = exo.videoSize
+            return rendered && !rejected && exo.playerError == null && output?.surface?.isValid == true &&
+                VideoFrameCapture.supportsSize(size.displayWidth, size.height) &&
+                supportsFrameExport(Build.VERSION.SDK_INT, video.sampleMimeType, video.colorInfo?.colorTransfer,
+                    hdrHint || video.colorInfo?.hdrStaticInfo != null,
+                    video.drmInitData != null || video.cryptoType != C.CRYPTO_TYPE_NONE)
+        }
+
+        fun capture(result: MethodChannel.Result) {
+            if (!canExportFrame()) { result.success(null); return }
+            val size = exo.videoSize
+            VideoFrameCapture.capture(output?.surface, size.displayWidth, size.height, result)
+        }
+
         fun state(): Map<String, Any?> {
             val video = exo.videoFormat
             val dolby = video?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
@@ -251,6 +290,7 @@ internal class AndroidDolbyPlayers(
                 "position" to exo.currentPosition, "duration" to exo.duration.coerceAtLeast(0),
                 "buffered" to exo.bufferedPosition, "surface" to output?.reference,
                 "frame" to rendered, "width" to exo.videoSize.width, "height" to exo.videoSize.height,
+                "canExportFrame" to canExportFrame(),
                 "video" to video?.sampleMimeType, "videoDecoder" to videoDecoder,
                 // A JOC candidate can also have a verified Dolby video decoder
                 // even when video alone could not initiate a platform probe.

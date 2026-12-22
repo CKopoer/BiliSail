@@ -118,7 +118,16 @@
 
 [设备状态](../../lib/features/playback/application/player_device_status.dart)在需要显示时读取。电量短时复用，最多保留 30 秒。时间对齐到本地下一分钟，隐藏或退到后台时停止刷新。平台未返回有效值就省略电池。
 
-[截图服务](../../lib/features/playback/application/player_screenshot.dart)只处理主动点击。支持已出帧、分辨率已知且像素总数不超过 4096 × 2304 的普通 media_kit SDR 输出。Android 直出纹理、Media3、HDR 和预览输出不开放。取帧前后检查绑定和媒体代次，进入系统写入流程后由平台完成，切页不再弹旧提示。Android 10 及以上写入系统图片集合中的 Pictures/BiliSail，低版本按需申请权限并通知媒体扫描。iOS 写入系统照片图库，不开启其他图片页面的复制能力。无需迁移用户设置。
+[截图服务](../../lib/features/playback/application/player_screenshot.dart)只处理主动点击。当前视频已出帧、尺寸已知且像素总数不超过 4096 × 2304 时，按实际输出开放入口。截图保存为 SDR JPEG。预览、纯音频和已知受保护的输出不提供截图。
+
+| 当前输出 | 取帧方式 |
+| --- | --- |
+| media_kit 普通视频 | 沿用 mpv 的纯视频截图 |
+| Android 解码直出纹理 | 确认实际驱动为 `mediacodec_embed`，按播放器和源代次找到已经消费首帧的 Surface |
+| media_kit HDR 或杜比视界 | 已确认的原生视频面、Android GPU 渲染或已完成杜比转换的 Apple 纹理可用。请求 mpv 输出 sRGB 截图，保持播放目标色彩空间 |
+| Android Media3 | 支持 SDR。Android 14 起也开放明确标记 PQ 或 HLG 的视频，使用系统色调映射。杜比视界和传递函数未知的 HDR 视频继续隐藏入口 |
+
+Android 直出和 Media3 共用 [PixelCopy 取帧](../../android/patches/media_kit/VideoFrameCapture.java)，只在点击时读取视频 Surface 最近提交的缓冲区并在后台编码。设备拒绝读回时提示当前画面不可用，不抓取窗口、不切换解码器。跳转、换源或输出切换时丢弃在途旧帧。进入系统写入流程后由平台完成，切页不再弹旧提示。Android 10 及以上写入系统图片集合中的 Pictures/BiliSail，低版本按需申请权限并通知媒体扫描。iOS 写入系统照片图库，不开启其他图片页面的复制能力。无需迁移用户设置。
 
 | 顺序 | 改动入口 | 验收重点 |
 | --- | --- | --- |
@@ -127,7 +136,7 @@
 | 3. 截图 | [播放器公开入口](../../packages/bili_player/lib/bili_player.dart) 导出截帧契约。播放应用层负责编排与代次检查。Android、iOS 分别接入保存后按能力开放 | 切源不得保存旧帧。只做一次原生取帧、一次保存。无可用输出时没有死按钮 |
 | 4. 验证 | [共享面板测试](../../test/features/playback/playback_panel_test.dart)、[布局和通道测试](../../test/features/playback/mobile_player_controls_test.dart)、[换源测试](../../packages/bili_player/test/switching_video_output_test.dart)、[输出测试](../../packages/bili_player/test/media_kit_video_output_test.dart)和 [iOS 授权与保存测试](../../tool/test_ios_player_image_export.py) | 先做离线组件和 fake 输出测试，再用实际输出验证画面、权限和手感 |
 
-**自动化验证**　[原生截图回归](../../packages/bili_player/test/native_player_screenshot_test.dart)使用仓库内生成的 320 × 180 测试素材。设置 `BILI_TEST_NATIVE_MPV` 为本机 libmpv 路径、`BILI_TEST_MEDIA_DIR` 为 [素材目录](../../test/fixtures/media)绝对路径，在 `packages/bili_player` 执行 `flutter test --no-pub test/native_player_screenshot_test.dart`。用无窗口输出检查暂停帧、JPEG 文件头、解码尺寸、像素变化及播放状态。Linux 上的结果只覆盖解码和编码。组件测试用模拟的平台通道，Swift 测试用模拟的 PhotoKit。手机实际权限弹窗、相册可见性和硬件解码画面仍需真机复核。
+**自动化验证**　[原生截图回归](../../packages/bili_player/test/native_player_screenshot_test.dart)使用仓库内生成的 SDR、HDR10、HLG 和 Dolby Vision Profile 8.4 素材。设置 `BILI_TEST_NATIVE_MPV` 为本机 libmpv 路径、`BILI_TEST_MEDIA_DIR` 为 [素材目录](../../test/fixtures/media)绝对路径，在 `packages/bili_player` 执行 `flutter test --no-pub test/native_player_screenshot_test.dart`。无窗口输出检查暂停帧、JPEG 文件头、解码尺寸、像素变化、播放状态和显示目标参数。组件测试用模拟的平台通道，Swift 测试用模拟的 PhotoKit。手机实际权限弹窗、相册可见性、硬解 Surface 读回及 HDR 转 SDR 色彩仍需真机复核。
 
 **交互稿验证**　交互稿在 Chromium 中按 14 种尺寸、4 种入口、3 档字号、全屏开关、安全区开关、加高底栏开关组合检查，共 1,344 组。检查顶底行溢出、标题最小宽度、设备状态与工具避让、两侧与顶底栏／直播操作／侧栏把手的间隔，以及截图后备入口。另有 48 条断言覆盖阈值前后 1 个逻辑像素、两种视频流的叠层显隐和截图能力切换，均通过。交互检查覆盖锁定后唤出、解锁、旋转、首次返回、截图预览、关闭截图能力、清屏、减少动效与自动隐藏。样例底栏和文字测量用于比较布局，真实 Flutter 字体与内容仍需下列验收。
 

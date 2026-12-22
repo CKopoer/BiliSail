@@ -4,6 +4,8 @@ BiliSail 自有源码采用 [GNU General Public License v3.0](LICENSE)（`GPL-3.
 
 Android 的杜比音轨使用 Google AndroidX Media3 ExoPlayer 1.9.2（Apache License 2.0）调用系统媒体组件。播放所需的杜比解码器由设备提供。[AndroidX Media3 源码和许可](https://github.com/androidx/media/tree/1.9.2)
 
+Android 在 [media_kit_video 的构建副本](https://github.com/CKopoer/media-kit/tree/679e6c07ae560a1cafde48f1a671de99b29d3891/media_kit_video)（MIT）应用[首帧与取帧补丁](tool/media-kit-patches/android.patch)。解码直出和 Media3 共用项目自有的 [Surface 截图实现](android/patches/media_kit/VideoFrameCapture.java)，调用系统 PixelCopy，无新增第三方库。
+
 ## 2026-11-23 播放组件
 
 当前使用 MIT 许可的 Predidit/media-kit 基线，CKopoer 分支更新 Windows 两个目标的 Native Assets 归档，应用在构建副本中应用设备生命周期修复。Windows 分发目录随附对应版本的构建配置、源码标识和子依赖声明。下文的旧 SDK 构建选项和许可描述对应各自日期的历史二进制。[固定资产清单](https://github.com/CKopoer/media-kit/blob/3493e859fe70dff908ba2fb4070162962f449ef2/media_kit/hook/native_bundles.json) · [Windows 归档与构建来源](windows/native/PREDIDIT_SOURCE.md)

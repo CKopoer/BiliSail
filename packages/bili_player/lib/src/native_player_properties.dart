@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -16,6 +17,12 @@ extension NativePlayerProperties on mk.Player {
       native.setProperty(name, value);
 
   Future<String> getPropertyAsync(String name) => native.getProperty(name);
+
+  Future<Uint8List?> captureSdrFrame({required bool hdrSource}) {
+    // Give gpu-next an sRGB screenshot target without changing the display.
+    if (hdrSource) setProperty('screenshot-tag-colorspace', 'no');
+    return screenshot(includeLibassSubtitles: false);
+  }
 
   void setProperty(String name, String value) {
     final player = native;

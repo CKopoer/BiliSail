@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:bili_player/bili_player.dart'
     show VideoDecodingMode, VideoDimensions;
@@ -8,6 +7,7 @@ import 'package:bili_player/src/playback_backend.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
@@ -18,6 +18,9 @@ final class _Player extends mk.PlatformPlayer {
   bool get hasWidthListener => widthController.hasListener;
   bool get hasHeightListener => heightController.hasListener;
   int pauses = 0, plays = 0;
+
+  @override
+  Future<int> get handle async => 123;
 
   @override
   Future<void> pause() async {
@@ -143,6 +146,72 @@ final class _Harness {
 }
 
 void main() {
+  testWidgets(
+    'direct output reads only the current Android surface and discards pre-seek pixels',
+    (tester) async {
+      const channel = MethodChannel('com.alexmercerind/media_kit_video');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final player = _Player()..publishDimensions(1080, 1920);
+      final controller = _Controller(player, 44);
+      final sdk = controller.player as _SdkPlayer;
+      final harness = _Harness()..controllers.value = controller;
+      final output = harness.output;
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await tester.pumpWidget(const SizedBox());
+        output.dispose();
+        controller.dispose();
+        await player.dispose();
+      });
+      final pending = Completer<Uint8List?>();
+      var requests = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expectSync(call.method, 'BiliSail.CaptureFrame');
+        expectSync(call.arguments, {
+          'handle': '123',
+          'generation': '7',
+          'width': 1080,
+          'height': 1920,
+        });
+        requests++;
+        if (requests == 2) return pending.future;
+        if (requests == 3) return null;
+        return Uint8List.fromList([1, 2, 3]);
+      });
+      await output.bindPlayer(
+        sdk,
+        generation: 7,
+        decoding: VideoDecodingMode.automatic,
+      );
+      output.confirmSourceFrame(androidDriver: 'mediacodec_embed');
+      output.updateVideoDimensions(const VideoDimensions(1080, 1920));
+      await tester.pumpWidget(harness.build());
+      await tester.pump();
+      expect(await output.exportFrame(), [1, 2, 3]);
+      final stale = output.exportFrame();
+      await tester.pump();
+      output.invalidateFrameExport();
+      pending.complete(Uint8List(3));
+      expect(await stale, isNull);
+      expect(await output.exportFrame(), isNull);
+      expect(sdk.captures, 0);
+      output.confirmSourceFrame(androidDriver: 'gpu-next');
+      expect(await output.exportFrame(), [255, 216, 255]);
+      expect(requests, 3);
+      expect(sdk.captures, 1);
+      output.resetSource(preview: true);
+      output.updateVideoDimensions(const VideoDimensions(1080, 1920));
+      output.confirmSourceFrame(androidDriver: 'mediacodec_embed');
+      await tester.pump();
+      await tester.pump();
+      expect(output.frameReady.value, isTrue);
+      expect(output.canExportFrame.value, isFalse);
+      expect(await output.exportFrame(), isNull);
+      expect(requests, 3);
+      expect([player.pauses, player.plays], [0, 0]);
+    },
+  );
+
   testWidgets(
     'frame export waits for a presented SDR source and rejects stale or oversized frames',
     (tester) async {

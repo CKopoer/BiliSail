@@ -1,4 +1,4 @@
-// Compile the pinned plugin with a source-scoped first-frame notification.
+// Compile the pinned plugin with source-scoped frame notifications and capture.
 def patch = rootProject.file('../tool/media-kit-patches/android.patch')
 project(':media_kit_video') {
     plugins.withId('com.android.library') {
@@ -8,6 +8,9 @@ project(':media_kit_video') {
         def prepare = tasks.register('prepareBilisailVideoFrames', Sync) {
             inputs.file(patch)
             from(upstream) { into 'android/src/main/java' }
+            from(rootProject.file('patches/media_kit/VideoFrameCapture.java')) {
+                into 'android/src/main/java/com/alexmercerind/media_kit_video'
+            }
             into(output)
             doLast {
                 def directory = destinationDir

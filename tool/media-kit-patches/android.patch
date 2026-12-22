@@ -12,7 +12,7 @@
      private boolean surfaceTextureNotified = false;
  
      private final Object lock = new Object();
-@@ -57,8 +62,45 @@
+@@ -57,8 +62,51 @@
          }
      }
  
@@ -42,6 +42,12 @@
 +        }
 +    }
 +
++    Surface captureSurface(long source) {
++        synchronized (lock) {
++            return source == generation && consumed ? surfaceTextureSurface : null;
++        }
++    }
++
 +    private void finishWaiters(boolean ready) {
 +        for (io.flutter.plugin.common.MethodChannel.Result reply : waiters) {
 +            if (ready) reply.success(null);
@@ -60,7 +66,7 @@
                      surfaceProducer.getSurface().release();
 --- a/android/src/main/java/com/alexmercerind/media_kit_video/VideoOutputManager.java
 +++ b/android/src/main/java/com/alexmercerind/media_kit_video/VideoOutputManager.java
-@@ -46,6 +46,17 @@
+@@ -46,6 +46,24 @@
          }
      }
  
@@ -75,12 +81,19 @@
 +        }
 +    }
 +
++    public android.view.Surface captureSurface(long handle, long generation) {
++        synchronized (lock) {
++            VideoOutput output = videoOutputs.get(handle);
++            return output == null ? null : output.captureSurface(generation);
++        }
++    }
++
      public void setSurfaceSize(long handle, int width, int height) {
          synchronized (lock) {
              Log.i(TAG, String.format(Locale.ENGLISH, "com.alexmercerind.media_kit_video.VideoOutputManager.setSurfaceSize: %d %d %d", handle, width, height));
 --- a/android/src/main/java/com/alexmercerind/media_kit_video/MediaKitVideoPlugin.java
 +++ b/android/src/main/java/com/alexmercerind/media_kit_video/MediaKitVideoPlugin.java
-@@ -65,6 +65,13 @@
+@@ -65,6 +65,20 @@
                  result.success(null);
                  break;
              }
@@ -89,6 +102,13 @@
 +                final long handle = Long.parseLong(call.argument("handle"));
 +                final long generation = Long.parseLong(call.argument("generation"));
 +                videoOutputManager.frame(handle, generation, call.method.equals("BiliSail.BeginFrames"), result);
++                break;
++            }
++            case "BiliSail.CaptureFrame": {
++                long handle = Long.parseLong(call.argument("handle"));
++                long generation = Long.parseLong(call.argument("generation"));
++                VideoFrameCapture.capture(videoOutputManager.captureSurface(handle, generation),
++                        call.argument("width"), call.argument("height"), result);
 +                break;
 +            }
              case "VideoOutputManager.Dispose": {
