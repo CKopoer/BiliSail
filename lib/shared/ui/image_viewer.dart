@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -94,6 +95,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   Timer? _prefetchTimer;
   int _direction = 1;
   Size _viewport = Size.zero;
+  late Offset _pointerDownPosition;
   final _pointers = <int>{};
   ({int pointer, int index, Offset position})? _swipeStart;
   ({int index, ImageViewerPreview? preview})? _neighbor;
@@ -193,17 +195,18 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     super.dispose();
   }
 
-  void _scale(double scale) {
+  void _scale(double scale, {Offset? focalPoint}) {
     final image = _shown;
     if (image == null || _viewport.isEmpty) return;
     final clamped = scale.clamp(.0001, 8.0);
+    final offset = focalPoint == null
+        ? Offset(
+            (_viewport.width - image.width * clamped) / 2,
+            (_viewport.height - image.height * clamped) / 2,
+          )
+        : focalPoint - _transform.toScene(focalPoint) * clamped;
     _transform.value = Matrix4.identity()
-      ..translateByDouble(
-        (_viewport.width - image.width * clamped) / 2,
-        (_viewport.height - image.height * clamped) / 2,
-        0,
-        1,
-      )
+      ..translateByDouble(offset.dx, offset.dy, 0, 1)
       // InteractiveViewer reads the maximum scale across all three axes.
       ..scaleByDouble(clamped, clamped, clamped, 1);
   }
@@ -218,12 +221,26 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
 
   void _fit() => _scale(_fitScale);
 
+  void _toggleZoom() {
+    if (_slideOffset.isAnimating) return;
+    final fit = _fitScale;
+    final scale = _transform.value.getMaxScaleOnAxis();
+    if ((scale - fit).abs() <= precisionErrorTolerance) {
+      _scale(fit * 2, focalPoint: _pointerDownPosition);
+    } else {
+      _fit();
+    }
+  }
+
   bool get _canSwipe =>
       widget.request.images.length > 1 &&
       (_shown == null ||
           _transform.value.getMaxScaleOnAxis() <= _fitScale * 1.001);
 
-  void _startSwipe(PointerDownEvent event) {
+  void _onPointerDown(PointerDownEvent event) {
+    // Keep the double-tap anchor in viewport coordinates. The original may
+    // replace a lower-resolution preview between the second down and up.
+    _pointerDownPosition = event.localPosition;
     _pointers.add(event.pointer);
     // Observe the same pointers as InteractiveViewer without competing with
     // its scale recognizer. A second finger cancels paging until all lift.
@@ -236,7 +253,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       _swipeStart = (
         pointer: event.pointer,
         index: ref.read(imageViewerControllerProvider(widget.request)).index,
-        position: event.localPosition,
+        position: _pointerDownPosition,
       );
     }
   }
@@ -438,7 +455,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
 
   Widget _buildViewport(ImageViewerState state) => Listener(
     behavior: HitTestBehavior.opaque,
-    onPointerDown: _startSwipe,
+    onPointerDown: _onPointerDown,
     onPointerMove: _updateSwipe,
     onPointerUp: _endSwipe,
     onPointerCancel: _cancelSwipe,
@@ -570,8 +587,10 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
         // The hit area follows the image, leaving the surrounding viewport
         // available for dismissal.
         child: GestureDetector(
+          key: ValueKey(state.index),
           excludeFromSemantics: true,
           onTap: () {},
+          onDoubleTap: _toggleZoom,
           child: _buildPicture(
             image,
             index: state.index,
