@@ -392,11 +392,12 @@ final class BiliApiClient {
         path == '/x/passport-login/confirm/refresh';
     final session = sessionRead || sessionWrite;
     final coin = path == '/x/v2/view/coin/add';
+    final videoAction = coin || path == '/x/v2/view/like/triple';
     final heartbeat = path == '/x/report/heartbeat/mobile';
     final history = path == '/x/v2/history/report';
     if (!passport &&
         !session &&
-        !coin &&
+        !videoAction &&
         !heartbeat &&
         !history &&
         !feedPaths.contains(path)) {
@@ -406,7 +407,7 @@ final class BiliApiClient {
       throw ArgumentError('Invalid App device identity');
     }
     final feedback = path.startsWith('/x/feed/dislike');
-    if ((feedback || coin || heartbeat || history) &&
+    if ((feedback || videoAction || heartbeat || history) &&
         (accessToken == null || accessToken.isEmpty)) {
       throw ApiFailure(ApiFailureCategory.authentication, endpoint);
     }
@@ -440,7 +441,7 @@ final class BiliApiClient {
       'buvid': buvid,
       'app-key': AndroidPhoneProfile.appKeyHeader,
       'env': 'prod',
-      if (coin || history) ...{
+      if (videoAction || history) ...{
         'referer': 'https://www.bilibili.com/',
         'x-bili-aurora-zone': 'sh001',
         if (appAccountMid != null) ...appAccountHeaders(appAccountMid),
@@ -464,7 +465,7 @@ final class BiliApiClient {
     );
     _riskControl.check(uri, endpoint, epoch, _clock());
     ApiHttpResponse response;
-    if (passport || sessionWrite || coin || heartbeat || history) {
+    if (passport || sessionWrite || videoAction || heartbeat || history) {
       final transport = _transport;
       if (transport is! ApiFormTransport) {
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
@@ -528,6 +529,7 @@ final class BiliApiClient {
       }
     }
     final value = _decodeJson(response, endpoint);
+    // A triple needs the individual outcomes and actual coin increment.
     return coin || heartbeat || history || value == null
         ? const {}
         : _map(value, endpoint);

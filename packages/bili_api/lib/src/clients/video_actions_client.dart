@@ -42,7 +42,7 @@ final class ApiFavoriteFolder {
   final bool isDefault;
 }
 
-/// Video interactions with Web credentials and an explicit App coin entry.
+/// Video interactions with separate App and Web coin and triple submissions.
 final class VideoActionsClient {
   const VideoActionsClient(this.api, {DateTime Function() clock = DateTime.now})
     : _clock = clock;
@@ -168,6 +168,31 @@ final class VideoActionsClient {
       verifiedToken: verification?._value,
       context: context,
     );
+    return _tripleResult(data, 'video_triple');
+  }
+
+  Future<ApiVideoTripleResult> tripleWithApp(
+    String aid, {
+    required String buvid,
+    required String accessToken,
+    required String accountMid,
+    ApiRequestContext? context,
+  }) async {
+    _id(aid);
+    const endpoint = 'video_triple_app';
+    final data = await api.requestAppJson(
+      '/x/v2/view/like/triple',
+      {'aid': aid},
+      endpoint: endpoint,
+      buvid: buvid,
+      accessToken: accessToken,
+      appAccountMid: accountMid,
+      context: context,
+    );
+    return _tripleResult(data, endpoint);
+  }
+
+  static ApiVideoTripleResult _tripleResult(Object? data, String endpoint) {
     if (data case {
       'like': final bool liked,
       'coin': final bool coined,
@@ -178,7 +203,7 @@ final class VideoActionsClient {
         return (liked: liked, coinsAdded: count, favorited: favorited);
       }
     }
-    throw const ApiFailure(ApiFailureCategory.protocol, 'video_triple');
+    throw ApiFailure(ApiFailureCategory.protocol, endpoint);
   }
 
   Future<void> coin(

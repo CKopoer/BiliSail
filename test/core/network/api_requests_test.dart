@@ -56,6 +56,14 @@ void main() {
     );
     expect(playback.kind, AppFailureKind.playback);
   });
+  test('a rejected verification is distinct from a viewing restriction', () {
+    AppFailure denied(String endpoint) => mapApiFailure(
+      ApiFailure(ApiFailureCategory.permission, endpoint, businessCode: -403),
+    );
+    expect(denied('video_coin_verification').message, contains('安全验证'));
+    expect(denied('playurl').message, contains('观看权限'));
+    expect(denied('playurl').kind, AppFailureKind.permission);
+  });
   test(
     'session advance cancels an old response even if transport errors',
     () async {

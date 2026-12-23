@@ -16,6 +16,7 @@ const _proof = (challenge: 'solved', validate: 'result', seccode: 'proof');
 const _coin = '/x/web-interface/coin/add';
 const _triple = '/x/web-interface/archive/like/triple';
 const _appCoin = '/x/v2/view/coin/add';
+const _appTriple = '/x/v2/view/like/triple';
 const _register = '/x/gaia-vgate/v1/register';
 const _validate = '/x/gaia-vgate/v1/validate';
 const _challenge = {
@@ -25,30 +26,39 @@ const _challenge = {
 };
 
 void main() {
-  test(
-    'triple stays on Web even with matching App credentials and verification',
-    () async {
-      final transport = _Transport();
-      final result =
-          await _repository(
-            transport,
-            ApiRequests(),
-            app: _appCredential(),
-          ).triple(
-            _target,
-            RequestCancellation(),
-            solveCaptcha: (_, _, _) async => _proof,
-          );
-      expect(transport.paths, [_triple, _register, _validate, _triple]);
-      expect(transport.posts.last.fields, {
-        ...transport.posts.first.fields,
-        'tk': 'fixture-token',
-      });
-      expect(transport.posts.last.fields['aid'], '42');
-      expect(transport.posts.last.fields, isNot(contains('access_key')));
-      expect(result, (liked: true, coinsAdded: 1, favorited: true));
-    },
-  );
+  test('App triple at the coin limit acknowledges all actions without adding coins', () async {
+    final transport = _Transport();
+    final result =
+        await _repository(
+          transport,
+          ApiRequests(),
+          app: _appCredential(),
+        ).triple(
+          _target,
+          RequestCancellation(),
+          solveCaptcha: (_, _, _) async => fail('Unexpected Web verification'),
+        );
+    expect(transport.paths, [_appTriple]);
+    expect(transport.posts.single.fields['aid'], '42');
+    expect(result, (liked: true, coinsAdded: 0, favorited: true));
+  });
+
+  test('Web-only triple preserves the target through verification', () async {
+    final transport = _Transport();
+    final result = await _repository(transport, ApiRequests()).triple(
+      _target,
+      RequestCancellation(),
+      solveCaptcha: (_, _, _) async => _proof,
+    );
+    expect(transport.paths, [_triple, _register, _validate, _triple]);
+    expect(transport.posts.last.fields, {
+      ...transport.posts.first.fields,
+      'tk': 'fixture-token',
+    });
+    expect(transport.posts.last.fields['aid'], '42');
+    expect(transport.posts.last.fields, isNot(contains('access_key')));
+    expect(result, (liked: true, coinsAdded: 1, favorited: true));
+  });
 
   test('triple cannot submit proof from an old session', () async {
     final transport = _Transport();
@@ -73,20 +83,45 @@ void main() {
     expect(transport.paths, [_triple, _register]);
   });
 
-  test('triple with an unknown outcome never sends separate actions', () async {
-    final transport = _Transport()
-      ..webChallenge = false
-      ..finalStatus = 503;
-    await expectLater(
-      _repository(
-        transport,
-        ApiRequests(),
-        app: _appCredential(),
-      ).triple(_target, RequestCancellation()),
-      throwsA(isA<UnknownWriteOutcome>()),
-    );
-    expect(transport.paths, [_triple]);
-  });
+  for (final (path, app) in [(_appTriple, _appCredential()), (_triple, null)]) {
+    test('$path never changes routes or splits an uncertain write', () async {
+      final transport = _Transport()
+        ..webChallenge = false
+        ..finalStatus = 503;
+      await expectLater(
+        _repository(
+          transport,
+          ApiRequests(),
+          app: app,
+        ).triple(_target, RequestCancellation()),
+        throwsA(isA<UnknownWriteOutcome>()),
+      );
+      expect(transport.paths, [path]);
+    });
+
+    for (final code in [-403, -404]) {
+      test('$path reports triple rejection $code without replay', () async {
+        final transport = _Transport()
+          ..webChallenge = false
+          ..tripleCode = code;
+        await expectLater(
+          _repository(
+            transport,
+            ApiRequests(),
+            app: app,
+          ).triple(_target, RequestCancellation()),
+          throwsA(
+            isA<AppFailure>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('三连'), contains('$code'), isNot(contains('观看'))),
+            ),
+          ),
+        );
+        expect(transport.paths, [path]);
+      });
+    }
+  }
 
   test(
     'matching App authorization chooses the App coin route up front',
@@ -116,6 +151,15 @@ void main() {
         app: app,
       ).coin(_target, 1, RequestCancellation());
       expect(transport.paths, [_coin]);
+    });
+    test('$name keeps the Web triple route', () async {
+      final transport = _Transport()..webChallenge = false;
+      await _repository(
+        transport,
+        ApiRequests(),
+        app: app,
+      ).triple(_target, RequestCancellation());
+      expect(transport.paths, [_triple]);
     });
   }
 
@@ -312,6 +356,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
   bool accepted = true;
   bool webChallenge = true;
   int appCode = 0;
+  int tripleCode = 0;
   int finalStatus = 200;
 
   @override
@@ -331,13 +376,19 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     posts.add((uri: uri, fields: Map.of(fields)));
-    if (uri.path == _appCoin) {
+    if (uri.path == _appCoin || uri.path == _appTriple) {
       expect(uri.host, 'app.bilibili.com');
       expect(headers, isNot(contains('Cookie')));
       expect(fields, containsPair('access_key', 'fixture-app-access'));
+      final body = uri.path == _appTriple
+          ? {
+              'code': tripleCode,
+              'data': {'like': true, 'coin': true, 'fav': true, 'multiply': 0},
+            }
+          : {'code': appCode};
       return ApiHttpResponse(
         finalStatus,
-        Uint8List.fromList(utf8.encode(jsonEncode({'code': appCode}))),
+        Uint8List.fromList(utf8.encode(jsonEncode(body))),
         {},
       );
     }
@@ -358,13 +409,14 @@ final class _Transport implements ApiTransport, ApiFormTransport {
       _validate => {'is_valid': accepted ? 1 : 0},
       _ => throw StateError('Unexpected write'),
     };
+    final code = switch (uri.path) {
+      _coin || _triple when challengeCoin => -401,
+      _triple => tripleCode,
+      _ => 0,
+    };
     return ApiHttpResponse(
       isCoinWrite && !challengeCoin ? finalStatus : 200,
-      Uint8List.fromList(
-        utf8.encode(
-          jsonEncode({'code': challengeCoin ? -401 : 0, 'data': data}),
-        ),
-      ),
+      Uint8List.fromList(utf8.encode(jsonEncode({'code': code, 'data': data}))),
       {},
     );
   }

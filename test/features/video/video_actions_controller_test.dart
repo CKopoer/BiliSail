@@ -51,6 +51,17 @@ void main() {
     },
   );
 
+  test('triple can complete like and favorite at the coin limit', () async {
+    repo.value = const VideoInteraction(coins: 2);
+    await controller.refresh();
+    repo.tripleResult = (liked: true, coinsAdded: 0, favorited: true);
+    expect(await controller.triple(limit: 2), isTrue);
+    expect(state().interaction.coins, 2);
+    expect(state().message, '三连成功');
+    expect(await controller.triple(limit: 2), isFalse);
+    expect(repo.writes, 1);
+  });
+
   test(
     'a partial triple keeps confirmed actions and identifies the missing one',
     () async {

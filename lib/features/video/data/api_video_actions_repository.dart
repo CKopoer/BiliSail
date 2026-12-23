@@ -92,51 +92,42 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     int count,
     RequestCancellation c, {
     VideoCoinCaptchaSolver? solveCaptcha,
-  }) async {
-    final scope = accountScope;
-    final app = _appCredentials?.call();
-    // Choose the transport before sending the write. A rejected App write must
-    // not turn into another submission using Web credentials.
-    if (app != null &&
-        scope == 'user:${app.mid}' &&
-        app.accessToken.isNotEmpty &&
-        !app.invalid &&
-        app.expiresAt.isAfter(_clock())) {
-      await _write(
-        (ctx) => client.coinWithApp(
-          t.aid,
-          count,
-          buvid: app.buvid,
-          accessToken: app.accessToken,
-          accountMid: app.mid,
-          context: ctx,
-        ),
-        c,
-      );
-      return;
-    }
-    return _webCoinWrite(
-      c,
-      solveCaptcha,
-      (ctx, token) => client.coin(
-        t.aid,
-        count,
-        captureChallenge: solveCaptcha != null,
-        verification: token,
-        context: ctx,
-      ),
-    );
-  }
+  }) => _coinWrite(
+    c,
+    solveCaptcha,
+    submitApp: (ctx, app) => client.coinWithApp(
+      t.aid,
+      count,
+      buvid: app.buvid,
+      accessToken: app.accessToken,
+      accountMid: app.mid,
+      context: ctx,
+    ),
+    submitWeb: (ctx, token) => client.coin(
+      t.aid,
+      count,
+      captureChallenge: solveCaptcha != null,
+      verification: token,
+      context: ctx,
+    ),
+  );
 
   @override
   Future<VideoTripleResult> triple(
     VideoActionTarget t,
     RequestCancellation c, {
     VideoCoinCaptchaSolver? solveCaptcha,
-  }) => _webCoinWrite(
+  }) => _coinWrite(
     c,
     solveCaptcha,
-    (ctx, token) => client.triple(
+    submitApp: (ctx, app) => client.tripleWithApp(
+      t.aid,
+      buvid: app.buvid,
+      accessToken: app.accessToken,
+      accountMid: app.mid,
+      context: ctx,
+    ),
+    submitWeb: (ctx, token) => client.triple(
       t.id.value,
       t.aid,
       captureChallenge: solveCaptcha != null,
@@ -145,13 +136,27 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     ),
   );
 
-  Future<T> _webCoinWrite<T>(
+  Future<T> _coinWrite<T>(
     RequestCancellation c,
-    VideoCoinCaptchaSolver? solveCaptcha,
-    Future<T> Function(ApiRequestContext, ApiVideoCoinToken?) submit,
-  ) async {
+    VideoCoinCaptchaSolver? solveCaptcha, {
+    required Future<T> Function(ApiRequestContext, AppSessionCredentials)
+    submitApp,
+    required Future<T> Function(ApiRequestContext, ApiVideoCoinToken?)
+    submitWeb,
+  }) async {
     final epoch = requests.sessionEpoch;
     final scope = accountScope;
+    final app = _appCredentials?.call();
+    // Choose once before spending coins. An App rejection or timeout must
+    // never turn into a second submission through Web.
+    if (app != null &&
+        scope == 'user:${app.mid}' &&
+        app.accessToken.isNotEmpty &&
+        !app.invalid &&
+        app.expiresAt.isAfter(_clock())) {
+      return _write((ctx) => submitApp(ctx, app), c);
+    }
+
     void checkCurrent() {
       if (c.isCancelled ||
           requests.sessionEpoch != epoch ||
@@ -162,7 +167,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
 
     final untrack = requests.trackLifetime(c);
     try {
-      return await _write((ctx) => submit(ctx, null), c);
+      return await _write((ctx) => submitWeb(ctx, null), c);
     } on ApiVideoCoinChallenge catch (challenge) {
       if (solveCaptcha == null) rethrow;
       checkCurrent();
@@ -187,7 +192,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
         cancellation: c,
       );
       checkCurrent();
-      return await _write((ctx) => submit(ctx, verified), c);
+      return await _write((ctx) => submitWeb(ctx, verified), c);
     } finally {
       untrack();
     }

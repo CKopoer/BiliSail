@@ -318,7 +318,7 @@ Cookie 由 domain/path/secure/expiry 规则的 CookieStore 维护，持久化整
 
 普通视频投币优先使用同账号未过期且未作废的 App 授权，单次表单 POST `app.bilibili.com/x/v2/view/coin/add`，沿用 Android 手机端 App profile 签名，发送 `aid/multiply/select_like/access_key`，JSON `code=0` 确认成功。沿用账号 epoch、取消及 25 秒总期限，不携带 Web Cookie 或 CSRF。仅有 Web 授权时在发送前选择现有 Web 端点与应用内验证。App 写入失败不会触发第二条投币请求。已投状态读取及协议对照见[视频互动](validation/ui-controls.md#新增-web-互动端点)。
 
-普通视频一键三连使用 Web Cookie 和 CSRF，向 `api.bilibili.com/x/web-interface/archive/like/triple` 发送一次表单 POST，无 WBI 签名或分页。以 JSON 返回的分项结果及本次实际投币数更新互动状态。仅在服务端明确要求安全验证且用户验证通过后才携带凭证继续原操作。未知结果与单独投币共用核对入口，禁止自动重放、拆成三次写入或切换到 App 补投。参数和交互见[一键三连](validation/ui-controls.md#一键三连)。
+普通视频一键三连与投币共用发送前的授权选择。同账号有效 App 授权使用 Android 手机端签名，向 `app.bilibili.com/x/v2/view/like/triple` 发送一次表单 POST，携带 `aid` 和 `access_key`，不带 Web Cookie 或 CSRF。其余登录会话使用 Web Cookie 和 CSRF 向 `api.bilibili.com/x/web-interface/archive/like/triple` 提交表单，无 WBI 签名。仅 Web 收到明确的验证挑战且用户验证通过后才携带凭证继续原操作。两者均无分页，按 JSON 分项结果及实际投币增量更新互动状态。结果未知与单独投币共用核对入口，禁止自动重放、拆成三次写入或换协议补发。参数和交互见[一键三连](validation/ui-controls.md#一键三连)。
 
 端点降级在 Repository/能力策略层可见，不能 `catch (Exception)` 后依次遍历全部 API。网络请求去重只合并相同账号、端点和参数的在途只读请求，不跨账号缓存响应。
 

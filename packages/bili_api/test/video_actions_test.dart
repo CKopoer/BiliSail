@@ -304,6 +304,92 @@ void main() {
     },
   );
 
+  test(
+    'App triple signs only the target and grant and reads each outcome',
+    () async {
+      final now = DateTime.utc(2026, 12, 23);
+      final transport = _Transport()
+        ..result = response({
+          'like': false,
+          'coin': true,
+          'fav': true,
+          'multiply': 1,
+        });
+      final client = VideoActionsClient(
+        BiliApiClient(
+          transport: transport,
+          cookieJar: cookies(),
+          prepareWebRequests: true,
+          clock: () => now,
+        ),
+      );
+      final result = await client.tripleWithApp(
+        '9007199254740993',
+        buvid: 'fixture-device-1234',
+        accessToken: 'fixture-app-access',
+        accountMid: '123',
+      );
+      expect(result, (liked: false, coinsAdded: 1, favorited: true));
+      expect(
+        transport.uri,
+        Uri.https('app.bilibili.com', '/x/v2/view/like/triple'),
+      );
+      expect(
+        transport.fields,
+        AndroidPhoneProfile.sign({
+          'aid': '9007199254740993',
+          'access_key': 'fixture-app-access',
+        }, now),
+      );
+      expect(
+        transport.headers,
+        allOf(
+          isNot(contains('Cookie')),
+          containsPair('buvid', 'fixture-device-1234'),
+          containsPair('x-bili-mid', '123'),
+        ),
+      );
+      expect(transport.gets, isEmpty);
+      expect(transport.posts, 1);
+    },
+  );
+
+  test(
+    'App triple requires a grant and rejects missing outcomes without replay',
+    () async {
+      final transport = _Transport();
+      final client = VideoActionsClient(BiliApiClient(transport: transport));
+      Future<ApiVideoTripleResult> submit(String token) => client.tripleWithApp(
+        '42',
+        buvid: 'fixture-device-1234',
+        accessToken: token,
+        accountMid: '123',
+      );
+      await expectLater(
+        submit(''),
+        throwsA(
+          isA<ApiFailure>().having(
+            (e) => e.category,
+            'category',
+            ApiFailureCategory.authentication,
+          ),
+        ),
+      );
+      expect(transport.posts, 0);
+      await expectLater(
+        submit('fixture-app-access'),
+        throwsA(
+          isA<ApiFailure>().having(
+            (e) => e.category,
+            'category',
+            ApiFailureCategory.protocol,
+          ),
+        ),
+      );
+      expect(transport.posts, 1);
+    },
+  );
+
   test('coin writes use the exact aid and Web form parameters', () async {
     final transport = _Transport();
     final client = VideoActionsClient(

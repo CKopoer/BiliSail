@@ -102,6 +102,8 @@ class ApiRequests implements ApiSessionProvider {
   }
 }
 
+const _tripleEndpoints = {'video_triple', 'video_triple_app'};
+
 AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
   ApiFailureCategory.cancelled => const AppFailure(
     AppFailureKind.cancelled,
@@ -125,6 +127,15 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
     AppFailureKind.authentication,
     '需要登录，或当前登录已失效',
   ),
+  ApiFailureCategory.permission
+      when _tripleEndpoints.contains(error.endpointId) =>
+    AppFailure(AppFailureKind.permission, switch (error.businessCode) {
+      final int code => '哔哩哔哩拒绝了三连请求（错误码 $code）',
+      null => '哔哩哔哩拒绝了三连请求',
+    }),
+  ApiFailureCategory.permission
+      when error.endpointId == 'video_coin_verification' =>
+    const AppFailure(AppFailureKind.permission, '暂时无法完成投币安全验证，请稍后重试'),
   ApiFailureCategory.permission => AppFailure(
     AppFailureKind.permission,
     switch (error.videoAccessKind) {
@@ -140,7 +151,7 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
           const {
             'video_coin',
             'video_coin_app',
-            'video_triple',
+            ..._tripleEndpoints,
             'video_coin_verification',
           }.contains(error.endpointId) =>
     const AppFailure(AppFailureKind.rateLimited, '暂时无法完成投币安全验证，请稍后重试'),
@@ -164,7 +175,7 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
       when const {
         'video_coin',
         'video_coin_app',
-        'video_triple',
+        ..._tripleEndpoints,
       }.contains(error.endpointId) =>
     AppFailure(AppFailureKind.unknown, switch (error.businessCode) {
       -102 => '账号已被封停，无法投币',
@@ -174,9 +185,9 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
       34003 => '所选硬币数量不符合稿件的投币限制',
       34004 => '投币间隔太短，请稍后再试',
       34005 => '已达到该稿件的投币上限',
-      final int code when error.endpointId == 'video_triple' =>
+      final int code when _tripleEndpoints.contains(error.endpointId) =>
         '三连失败（哔哩哔哩错误码 $code）',
-      null when error.endpointId == 'video_triple' => '三连暂不可用，请稍后重试',
+      null when _tripleEndpoints.contains(error.endpointId) => '三连暂不可用，请稍后重试',
       final int code => '投币失败（哔哩哔哩错误码 $code）',
       null => '投币暂不可用，请稍后重试',
     }),
