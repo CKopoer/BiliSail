@@ -96,15 +96,25 @@ Windows 发布版已实机查看原有会话恢复后的用户头像、三列视
 | --- | --- | --- |
 | 点赞、已投币数和视频收藏状态 | GET /x/web-interface/archive/relation | `aid`、`bvid`，一次读取 `data.like`、`data.coin` 和 `data.favorite`，无分页 |
 | 收藏夹选择 | GET /x/v3/fav/folder/created/list-all | up_mid、rid=aid、type=2；data.list[].id/title/fav_state；无分页，最多1000个 |
-| 点赞/取消点赞 | POST /x/web-interface/archive/like | bvid、like=1/2、csrf；JSON code=0 确认成功 |
+| App 点赞／取消点赞 | POST app.bilibili.com/x/v2/view/like | Android 手机端签名，表单 aid、like=0/1、access_key、appkey、ts、sign。JSON code=0 确认成功 |
+| Web 点赞／取消点赞 | POST /x/web-interface/archive/like | bvid、like=1/2、csrf。JSON code=0 确认成功 |
 | App 一键三连 | POST app.bilibili.com/x/v2/view/like/triple | 同账号有效 App 授权，Android 手机端签名，表单 aid、access_key、appkey、ts、sign。JSON code=0 后分别读取 data.like、coin、fav、multiply，无分页 |
 | Web 一键三连 | POST /x/web-interface/archive/like/triple | 没有同账号有效 App 授权时选择。Web Cookie、csrf、aid、source=web_normal、ga=1、spmid、statistics，Referer 指向当前 BV 视频页。响应同 App 三连 |
 | App 投币 | POST app.bilibili.com/x/v2/view/coin/add | 同账号有效 App 授权，Android 手机端签名，表单 aid、multiply=1/2、select_like=0、access_key、appkey、ts、sign；JSON code=0 确认成功 |
 | Web 投币 | POST api.bilibili.com/x/web-interface/coin/add | 仅在没有同账号有效 App 授权时选择。Web Cookie 和 CSRF；aid、multiply=1/2、select_like=0、cross_domain=true、source=web_normal、ga=1 |
 | 投币验证 | POST /x/gaia-vgate/v1/register、/x/gaia-vgate/v1/validate | Web Cookie 和 CSRF；注册传 `-401` 的 `ga_data` 作为 `json_payload`，校验传极验的 challenge／validate／seccode 与注册 token；仅在 `is_valid=1` 后提交确认过的投币 |
-| 收藏夹变更 | POST /x/v3/fav/resource/deal | rid=aid、type=2、add_media_ids/del_media_ids、csrf；只发差集 |
+| App 视频收藏变更 | POST api.bilibili.com/x/v3/fav/resource/batch-deal | Android 手机端签名，表单 resources=aid:2、非空的 add_media_ids/del_media_ids、access_key、appkey、ts、sign。JSON code=0 确认成功 |
+| Web 视频收藏变更 | POST /x/v3/fav/resource/deal | rid=aid、type=2、add_media_ids/del_media_ids、csrf。JSON code=0 确认成功 |
 | 稍后再看 | POST /x/v2/history/toview/add | bvid、csrf；成功后按钮标记已加入 |
 | 发送弹幕 | POST /x/v2/dm/post | bvid、oid=cid、type=1、msg、progress毫秒、mode=1/4/5、color、fontsize=25、pool=0、plat=1、rnd秒、csrf；最多100字符 |
+
+### 视频点赞和收藏
+
+2026-12-23 普通视频和精选的单独点赞、取消点赞与视频收藏变更改为和投币、三连共用授权选择。App 授权须属于当前账号、令牌非空、未过期且未作废，否则沿用 Web。收藏对比原始勾选和最终勾选，用逗号分隔每组收藏夹 ID，一次提交增删差集，没有变化时跳过。收藏夹选择、互动状态读取、收藏页的移除和文件夹管理沿用原有接口。
+
+对照 [PiliPlus 点赞](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/http/video.dart#L519-L533)、[bili-kernel 请求参数](https://github.com/Richasy/bili-kernel/blob/e26f6dbd071e20d4220806fcff7bd675f3c29fc5/src/Services/Services.Media/Core/PlayerClient.cs#L261-L313)和[端点](https://github.com/Richasy/bili-kernel/blob/e26f6dbd071e20d4220806fcff7bd675f3c29fc5/src/BiliKernel.Abstractions/Bili/BiliApis.cs#L642-L652)。App 收藏使用 `api.bilibili.com`，与 Web 共用主机，凭据分开。发送后不切换协议或自动重试。点赞、收藏、读取收藏夹和读取互动状态遇到 `-403`、`-404` 时提示对应操作被拒绝及业务码。播放权限提示保持原样。
+
+离线测试覆盖点赞与取消的不同取值、多收藏夹增删、签名与凭据隔离、切换账号取消、业务拒绝、超时及 Web 兼容。未用真实账号单独点赞或收藏，未构建或实机验收。
 
 ### 一键三连
 

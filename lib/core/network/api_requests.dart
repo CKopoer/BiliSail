@@ -103,6 +103,34 @@ class ApiRequests implements ApiSessionProvider {
 }
 
 const _tripleEndpoints = {'video_triple', 'video_triple_app'};
+const _videoInteractionLabels = {
+  'video_like': '点赞',
+  'video_like_app': '点赞',
+  'video_favorite': '收藏',
+  'video_favorite_app': '收藏',
+  'favorite_folders': '读取收藏夹',
+  'video_action_state': '读取互动状态',
+};
+
+AppFailure _videoInteractionFailure(ApiFailure error) {
+  final action = _videoInteractionLabels[error.endpointId];
+  final denied = error.category == ApiFailureCategory.permission;
+  final message = switch ((error.endpointId, error.businessCode)) {
+    ('video_like' || 'video_like_app', 65004) => '取消点赞失败',
+    ('video_like' || 'video_like_app', 65006) => '已点赞，请刷新互动状态',
+    ('video_favorite' || 'video_favorite_app', 11201) => '已收藏，请刷新收藏夹',
+    ('video_favorite' || 'video_favorite_app', 11202) => '已取消收藏，请刷新收藏夹',
+    ('video_favorite' || 'video_favorite_app', 11203) => '已达到收藏上限',
+    (_, -400) => '$action请求参数有误',
+    (_, 10003) => '$action失败，稿件不存在',
+    _ => denied ? '哔哩哔哩拒绝了$action请求' : '$action失败',
+  };
+  final code = error.businessCode;
+  return AppFailure(
+    denied ? AppFailureKind.permission : AppFailureKind.unknown,
+    code == null ? message : '$message（错误码 $code）',
+  );
+}
 
 AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
   ApiFailureCategory.cancelled => const AppFailure(
@@ -123,6 +151,13 @@ AppFailure mapApiFailure(ApiFailure error) => switch (error.category) {
         : (error.httpStatus ?? 0) >= 500
         ? const AppFailure(AppFailureKind.network, '服务暂时不可用，请稍后重试')
         : const AppFailure(AppFailureKind.protocol, '服务返回了暂不支持的状态，请稍后重试'),
+  ApiFailureCategory.authentication
+      when error.businessCode == -400 &&
+          _videoInteractionLabels.containsKey(error.endpointId) =>
+    _videoInteractionFailure(error),
+  ApiFailureCategory.permission || ApiFailureCategory.unavailable
+      when _videoInteractionLabels.containsKey(error.endpointId) =>
+    _videoInteractionFailure(error),
   ApiFailureCategory.authentication => const AppFailure(
     AppFailureKind.authentication,
     '需要登录，或当前登录已失效',

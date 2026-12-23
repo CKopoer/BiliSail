@@ -316,7 +316,11 @@ Cookie 由 domain/path/secure/expiry 规则的 CookieStore 维护，持久化整
 
 2026-11-30 起，设置目标状态或按固定 ID 移除的操作在请求结束后支持用户重新提交。推荐反馈与撤销、视频点赞和收藏、专栏收藏、收藏列表移除与取消订阅、评论点赞／置顶／删除、动态删除、单条历史删除保留最后一次确认的状态。投币结果未知时，投币入口先回读币数。清空历史未知时，只限制再次清空，刷新后恢复。普通视频和番剧弹幕草稿在用户核对后恢复发送入口，分享至私信按收件人核对后才可再次发送。每次写入由明确操作触发。
 
-普通视频投币优先使用同账号未过期且未作废的 App 授权，单次表单 POST `app.bilibili.com/x/v2/view/coin/add`，沿用 Android 手机端 App profile 签名，发送 `aid/multiply/select_like/access_key`，JSON `code=0` 确认成功。沿用账号 epoch、取消及 25 秒总期限，不携带 Web Cookie 或 CSRF。仅有 Web 授权时在发送前选择现有 Web 端点与应用内验证。App 写入失败不会触发第二条投币请求。已投状态读取及协议对照见[视频互动](validation/ui-controls.md#新增-web-互动端点)。
+普通视频与精选的点赞、收藏、投币和一键三连在发送前选择一次授权。同账号、未过期、未作废且令牌非空时使用 App，其他登录会话沿用 Web。App 使用 Android 手机端签名和对应设备身份，表单包含 `access_key`，不携带 Web Cookie 或 CSRF。写入沿用账号 epoch、取消及 25 秒总期限，失败不换协议补发。互动状态与收藏夹列表仍使用 Web 读取。
+
+点赞与取消点赞在 App 端 POST `app.bilibili.com/x/v2/view/like`，传 `aid` 和 `like=0/1`。Web 端 POST `api.bilibili.com/x/web-interface/archive/like`，传 `bvid` 和 `like=1/2`。收藏变更在 App 端 POST `api.bilibili.com/x/v3/fav/resource/batch-deal`，传 `resources=<aid>:2`。Web 端 POST `api.bilibili.com/x/v3/fav/resource/deal`，传 `rid=<aid>` 和 `type=2`。两端均只提交所选收藏夹的增删差集，空差集不发请求。以上均使用表单，无分页，以 JSON `code=0` 确认成功。Web 写入携带 Cookie 和 CSRF。
+
+普通视频投币使用 App 时单次表单 POST `app.bilibili.com/x/v2/view/coin/add`，发送 `aid/multiply/select_like/access_key`，JSON `code=0` 确认成功。仅有 Web 授权时在发送前选择现有 Web 端点与应用内验证。已投状态读取及协议对照见[视频互动](validation/ui-controls.md#新增-web-互动端点)。
 
 普通视频一键三连与投币共用发送前的授权选择。同账号有效 App 授权使用 Android 手机端签名，向 `app.bilibili.com/x/v2/view/like/triple` 发送一次表单 POST，携带 `aid` 和 `access_key`，不带 Web Cookie 或 CSRF。其余登录会话使用 Web Cookie 和 CSRF 向 `api.bilibili.com/x/web-interface/archive/like/triple` 提交表单，无 WBI 签名。仅 Web 收到明确的验证挑战且用户验证通过后才携带凭证继续原操作。两者均无分页，按 JSON 分项结果及实际投币增量更新互动状态。结果未知与单独投币共用核对入口，禁止自动重放、拆成三次写入或换协议补发。参数和交互见[一键三连](validation/ui-controls.md#一键三连)。
 

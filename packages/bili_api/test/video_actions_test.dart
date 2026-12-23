@@ -118,6 +118,132 @@ void main() {
   });
 
   test(
+    'App likes and folder changes sign the exact IDs without Web credentials',
+    () async {
+      final now = DateTime.utc(2026, 12, 23);
+      const aid = '9007199254740993';
+      const buvid = 'fixture-device-1234';
+      const token = 'fixture-app-access';
+      final transport = _Transport();
+      final client = VideoActionsClient(
+        BiliApiClient(
+          transport: transport,
+          cookieJar: cookies(),
+          prepareWebRequests: true,
+          clock: () => now,
+        ),
+      );
+      void checkForm(Uri target, Map<String, String> fields) {
+        expect(transport.uri, target);
+        expect(
+          transport.fields,
+          AndroidPhoneProfile.sign({...fields, 'access_key': token}, now),
+        );
+        expect(
+          transport.headers,
+          allOf(
+            isNot(contains('Cookie')),
+            containsPair('buvid', buvid),
+            containsPair('x-bili-mid', '123'),
+          ),
+        );
+      }
+
+      for (final liked in [true, false]) {
+        await client.likeWithApp(
+          aid,
+          liked,
+          buvid: buvid,
+          accessToken: token,
+          accountMid: '123',
+        );
+        checkForm(Uri.https('app.bilibili.com', '/x/v2/view/like'), {
+          'aid': aid,
+          'like': liked ? '0' : '1',
+        });
+      }
+      Future<void> edit(List<String> add, List<String> remove) =>
+          client.favoriteWithApp(
+            aid,
+            add,
+            remove,
+            buvid: buvid,
+            accessToken: token,
+            accountMid: '123',
+          );
+      final target = Uri.https(
+        'api.bilibili.com',
+        '/x/v3/fav/resource/batch-deal',
+      );
+      await edit(['11', '12'], ['13']);
+      checkForm(target, {
+        'resources': '$aid:2',
+        'add_media_ids': '11,12',
+        'del_media_ids': '13',
+      });
+      await edit([], ['11']);
+      checkForm(target, {'resources': '$aid:2', 'del_media_ids': '11'});
+      await edit(['13'], []);
+      checkForm(target, {'resources': '$aid:2', 'add_media_ids': '13'});
+      await edit([], []);
+      await expectLater(edit(['11'], ['11']), throwsArgumentError);
+      await expectLater(edit([], ['invalid']), throwsArgumentError);
+      expect(transport.posts, 5);
+      expect(transport.gets, isEmpty);
+    },
+  );
+
+  test(
+    'App likes and favorites cannot be sent after an account switch',
+    () async {
+      final session = _Session();
+      final transport = _Transport();
+      final device = Completer<AppDeviceInfo>();
+      final client = VideoActionsClient(
+        BiliApiClient(
+          transport: transport,
+          sessionProvider: session,
+          loadAppDevice: () => device.future,
+        ),
+      );
+      final pending = [
+        client.likeWithApp(
+          '42',
+          true,
+          buvid: 'fixture-device-1234',
+          accessToken: 'fixture-app-access',
+          accountMid: '123',
+        ),
+        client.favoriteWithApp(
+          '42',
+          ['11'],
+          [],
+          buvid: 'fixture-device-1234',
+          accessToken: 'fixture-app-access',
+          accountMid: '123',
+        ),
+      ];
+      session.epoch++;
+      device.complete(const AppDeviceInfo());
+      await Future.wait(
+        pending.map(
+          (write) => expectLater(
+            write,
+            throwsA(
+              isA<ApiFailure>().having(
+                (e) => e.category,
+                'category',
+                ApiFailureCategory.cancelled,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(transport.posts, 0);
+    },
+  );
+
+  test(
     'comment submission preserves server visibility and toast without replay',
     () async {
       final transport = _Transport()

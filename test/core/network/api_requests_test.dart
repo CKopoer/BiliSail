@@ -56,6 +56,42 @@ void main() {
     );
     expect(playback.kind, AppFailureKind.playback);
   });
+  test('interaction failures keep the business code and the operation', () {
+    for (final (endpoint, code, reason) in [
+      ('video_like', 65004, '取消点赞失败'),
+      ('video_like_app', 65006, '已点赞'),
+      ('video_favorite_app', 11203, '收藏上限'),
+      ('video_favorite', 11202, '已取消收藏'),
+      ('video_favorite', 11201, '已收藏'),
+      ('video_like', -400, '点赞请求参数有误'),
+      ('favorite_folders', -403, '读取收藏夹'),
+      ('video_action_state', -404, '读取互动状态'),
+    ]) {
+      final failure = mapApiFailure(
+        ApiFailure(
+          switch (code) {
+            -400 => ApiFailureCategory.authentication,
+            -403 || -404 => ApiFailureCategory.permission,
+            _ => ApiFailureCategory.unavailable,
+          },
+          endpoint,
+          businessCode: code,
+        ),
+      );
+      expect(failure.message, allOf(contains(reason), contains('$code')));
+    }
+    expect(
+      mapApiFailure(
+        const ApiFailure(
+          ApiFailureCategory.authentication,
+          'video_like_app',
+          businessCode: -101,
+        ),
+      ).kind,
+      AppFailureKind.authentication,
+    );
+  });
+
   test('a rejected verification is distinct from a viewing restriction', () {
     AppFailure denied(String endpoint) => mapApiFailure(
       ApiFailure(ApiFailureCategory.permission, endpoint, businessCode: -403),

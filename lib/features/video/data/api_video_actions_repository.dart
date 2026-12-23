@@ -85,16 +85,48 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
   }, cancellation: cancellation);
   @override
   Future<void> like(VideoActionTarget t, bool liked, RequestCancellation c) =>
-      _write((ctx) => client.like(t.id.value, liked, context: ctx), c);
+      _videoAction(
+        c,
+        submitApp: (ctx, app) => client.likeWithApp(
+          t.aid,
+          liked,
+          buvid: app.buvid,
+          accessToken: app.accessToken,
+          accountMid: app.mid,
+          context: ctx,
+        ),
+        submitWeb: (ctx, _) => client.like(t.id.value, liked, context: ctx),
+      );
+
+  @override
+  Future<void> favorite(
+    VideoActionTarget t,
+    List<String> add,
+    List<String> remove,
+    RequestCancellation c,
+  ) => _videoAction(
+    c,
+    submitApp: (ctx, app) => client.favoriteWithApp(
+      t.aid,
+      add,
+      remove,
+      buvid: app.buvid,
+      accessToken: app.accessToken,
+      accountMid: app.mid,
+      context: ctx,
+    ),
+    submitWeb: (ctx, _) => client.favorite(t.aid, add, remove, context: ctx),
+  );
+
   @override
   Future<void> coin(
     VideoActionTarget t,
     int count,
     RequestCancellation c, {
     VideoCoinCaptchaSolver? solveCaptcha,
-  }) => _coinWrite(
+  }) => _videoAction(
     c,
-    solveCaptcha,
+    solveCaptcha: solveCaptcha,
     submitApp: (ctx, app) => client.coinWithApp(
       t.aid,
       count,
@@ -117,9 +149,9 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     VideoActionTarget t,
     RequestCancellation c, {
     VideoCoinCaptchaSolver? solveCaptcha,
-  }) => _coinWrite(
+  }) => _videoAction(
     c,
-    solveCaptcha,
+    solveCaptcha: solveCaptcha,
     submitApp: (ctx, app) => client.tripleWithApp(
       t.aid,
       buvid: app.buvid,
@@ -136,9 +168,9 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     ),
   );
 
-  Future<T> _coinWrite<T>(
-    RequestCancellation c,
-    VideoCoinCaptchaSolver? solveCaptcha, {
+  Future<T> _videoAction<T>(
+    RequestCancellation c, {
+    VideoCoinCaptchaSolver? solveCaptcha,
     required Future<T> Function(ApiRequestContext, AppSessionCredentials)
     submitApp,
     required Future<T> Function(ApiRequestContext, ApiVideoCoinToken?)
@@ -147,7 +179,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     final epoch = requests.sessionEpoch;
     final scope = accountScope;
     final app = _appCredentials?.call();
-    // Choose once before spending coins. An App rejection or timeout must
+    // Choose once before submitting. An App rejection or timeout must
     // never turn into a second submission through Web.
     if (app != null &&
         scope == 'user:${app.mid}' &&
@@ -156,6 +188,7 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
         app.expiresAt.isAfter(_clock())) {
       return _write((ctx) => submitApp(ctx, app), c);
     }
+    if (solveCaptcha == null) return _write((ctx) => submitWeb(ctx, null), c);
 
     void checkCurrent() {
       if (c.isCancelled ||
@@ -169,7 +202,6 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     try {
       return await _write((ctx) => submitWeb(ctx, null), c);
     } on ApiVideoCoinChallenge catch (challenge) {
-      if (solveCaptcha == null) rethrow;
       checkCurrent();
       final captcha = await requests.run(
         (ctx) => client.registerCoinCaptcha(challenge, context: ctx),
@@ -198,13 +230,6 @@ final class ApiVideoActionsRepository implements VideoActionsRepository {
     }
   }
 
-  @override
-  Future<void> favorite(
-    VideoActionTarget t,
-    List<String> add,
-    List<String> remove,
-    RequestCancellation c,
-  ) => _write((ctx) => client.favorite(t.aid, add, remove, context: ctx), c);
   @override
   Future<void> watchLater(VideoActionTarget t, RequestCancellation c) =>
       _write((ctx) => client.watchLater(t.id.value, context: ctx), c);

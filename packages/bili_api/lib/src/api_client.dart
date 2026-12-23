@@ -391,8 +391,13 @@ final class BiliApiClient {
         path == '/x/passport-login/oauth2/refresh_token' ||
         path == '/x/passport-login/confirm/refresh';
     final session = sessionRead || sessionWrite;
-    final coin = path == '/x/v2/view/coin/add';
-    final videoAction = coin || path == '/x/v2/view/like/triple';
+    final favorite = path == '/x/v3/fav/resource/batch-deal';
+    final triple = path == '/x/v2/view/like/triple';
+    final videoAction =
+        favorite ||
+        triple ||
+        path == '/x/v2/view/like' ||
+        path == '/x/v2/view/coin/add';
     final heartbeat = path == '/x/report/heartbeat/mobile';
     final history = path == '/x/v2/history/report';
     if (!passport &&
@@ -458,7 +463,7 @@ final class BiliApiClient {
     final uri = Uri.https(
       passport || session
           ? 'passport.bilibili.com'
-          : heartbeat || history
+          : heartbeat || history || favorite
           ? 'api.bilibili.com'
           : 'app.bilibili.com',
       path,
@@ -530,7 +535,7 @@ final class BiliApiClient {
     }
     final value = _decodeJson(response, endpoint);
     // A triple needs the individual outcomes and actual coin increment.
-    return coin || heartbeat || history || value == null
+    return (videoAction && !triple) || heartbeat || history || value == null
         ? const {}
         : _map(value, endpoint);
   }

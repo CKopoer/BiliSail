@@ -13,6 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _target = (id: VideoId('BV1234567890'), aid: '42');
 const _proof = (challenge: 'solved', validate: 'result', seccode: 'proof');
+const _like = '/x/web-interface/archive/like';
+const _favorite = '/x/v3/fav/resource/deal';
+const _appLike = '/x/v2/view/like';
+const _appFavorite = '/x/v3/fav/resource/batch-deal';
 const _coin = '/x/web-interface/coin/add';
 const _triple = '/x/web-interface/archive/like/triple';
 const _appCoin = '/x/v2/view/coin/add';
@@ -26,6 +30,88 @@ const _challenge = {
 };
 
 void main() {
+  test('likes and folder changes prefer matching App credentials', () async {
+    final transport = _Transport();
+    final repo = _repository(transport, ApiRequests(), app: _appCredential());
+    await repo.like(_target, true, RequestCancellation());
+    await repo.like(_target, false, RequestCancellation());
+    await repo.favorite(_target, ['11', '12'], ['13'], RequestCancellation());
+    expect(transport.paths, [_appLike, _appLike, _appFavorite]);
+    expect(transport.posts.first.fields, containsPair('aid', '42'));
+    expect(transport.posts.first.fields['like'], '0');
+    expect(transport.posts[1].fields['like'], '1');
+    final favorite = transport.posts.last.fields;
+    expect(favorite['resources'], '42:2');
+    expect(favorite['add_media_ids'], '11,12');
+    expect(favorite['del_media_ids'], '13');
+  });
+
+  for (final (name, grant) in [
+    ('Web-only', null),
+    ('other account', _appCredential(mid: '2')),
+    ('empty token', _appCredential(accessToken: '')),
+    ('expired', _appCredential(expiresAt: _now)),
+    ('invalidated', _appCredential(invalid: true)),
+  ]) {
+    test('$name keeps Web likes and folder changes', () async {
+      final transport = _Transport();
+      final repo = _repository(transport, ApiRequests(), app: grant);
+      await repo.like(_target, true, RequestCancellation());
+      await repo.like(_target, false, RequestCancellation());
+      await repo.favorite(_target, [], ['13'], RequestCancellation());
+      expect(transport.paths, [_like, _like, _favorite]);
+      expect(transport.posts.first.fields['bvid'], _target.id.value);
+      expect(transport.posts.first.fields['like'], '1');
+      expect(transport.posts[1].fields['like'], '2');
+      expect(transport.posts.last.fields, {
+        'rid': '42',
+        'type': '2',
+        'add_media_ids': '',
+        'del_media_ids': '13',
+        'csrf': 'fixture-csrf',
+      });
+    });
+  }
+
+  for (final (path, label, grant) in [
+    (_appLike, '点赞', _appCredential()),
+    (_like, '点赞', null),
+    (_appFavorite, '收藏', _appCredential()),
+    (_favorite, '收藏', null),
+  ]) {
+    test(
+      '$path reports rejections and never replays uncertain writes',
+      () async {
+        for (final code in [-400, -403, -404, 90001, null]) {
+          final transport = _Transport()
+            ..actionCode = code ?? 0
+            ..failWithTimeout = code == null;
+          final repo = _repository(transport, ApiRequests(), app: grant);
+          final write = path == _like || path == _appLike
+              ? repo.like(_target, true, RequestCancellation())
+              : repo.favorite(_target, ['11'], [], RequestCancellation());
+          await expectLater(
+            write,
+            throwsA(
+              code == null
+                  ? isA<UnknownWriteOutcome>()
+                  : isA<AppFailure>().having(
+                      (error) => error.message,
+                      'message',
+                      allOf(
+                        contains(label),
+                        contains('$code'),
+                        isNot(contains('观看')),
+                      ),
+                    ),
+            ),
+          );
+          expect(transport.paths, [path]);
+        }
+      },
+    );
+  }
+
   test('App triple at the coin limit acknowledges all actions without adding coins', () async {
     final transport = _Transport();
     final result =
@@ -318,11 +404,12 @@ final _now = DateTime.utc(2026, 11, 30, 12);
 
 AppSessionCredentials _appCredential({
   String mid = '1',
+  String accessToken = 'fixture-app-access',
   DateTime? expiresAt,
   bool invalid = false,
 }) => AppSessionCredentials(
   mid: mid,
-  accessToken: 'fixture-app-access',
+  accessToken: accessToken,
   expiresAt: expiresAt ?? _now.add(const Duration(hours: 1)),
   buvid: 'fixture-device-1234',
   invalid: invalid,
@@ -356,8 +443,10 @@ final class _Transport implements ApiTransport, ApiFormTransport {
   bool accepted = true;
   bool webChallenge = true;
   int appCode = 0;
+  int actionCode = 0;
   int tripleCode = 0;
   int finalStatus = 200;
+  bool failWithTimeout = false;
 
   @override
   Future<ApiHttpResponse> get(
@@ -376,16 +465,28 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     posts.add((uri: uri, fields: Map.of(fields)));
-    if (uri.path == _appCoin || uri.path == _appTriple) {
-      expect(uri.host, 'app.bilibili.com');
+    if (failWithTimeout) {
+      throw const ApiFailure(ApiFailureCategory.timeout, 'transport');
+    }
+    if (const {
+      _appCoin,
+      _appTriple,
+      _appLike,
+      _appFavorite,
+    }.contains(uri.path)) {
+      expect(
+        uri.host,
+        uri.path == _appFavorite ? 'api.bilibili.com' : 'app.bilibili.com',
+      );
       expect(headers, isNot(contains('Cookie')));
+      expect(fields, isNot(contains('csrf')));
       expect(fields, containsPair('access_key', 'fixture-app-access'));
       final body = uri.path == _appTriple
           ? {
               'code': tripleCode,
               'data': {'like': true, 'coin': true, 'fav': true, 'multiply': 0},
             }
-          : {'code': appCode};
+          : {'code': uri.path == _appCoin ? appCode : actionCode};
       return ApiHttpResponse(
         finalStatus,
         Uint8List.fromList(utf8.encode(jsonEncode(body))),
@@ -395,11 +496,12 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     expect(uri.host, 'api.bilibili.com');
     expect(headers['Cookie'], contains('SESSDATA=fixture-session'));
     expect(fields['csrf'], 'fixture-csrf');
+    expect(fields, isNot(contains('access_key')));
     final isCoinWrite = uri.path == _coin || uri.path == _triple;
     final challengeCoin = webChallenge && isCoinWrite && uri.query.isEmpty;
     final data = switch (uri.path) {
       _coin || _triple when challengeCoin => {'ga_data': _challenge},
-      _coin => null,
+      _coin || _like || _favorite => null,
       _triple => {'like': true, 'coin': true, 'fav': true, 'multiply': 1},
       _register => {
         'token': 'fixture-token',
@@ -412,6 +514,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     final code = switch (uri.path) {
       _coin || _triple when challengeCoin => -401,
       _triple => tripleCode,
+      _like || _favorite => actionCode,
       _ => 0,
     };
     return ApiHttpResponse(

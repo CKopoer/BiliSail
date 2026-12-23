@@ -42,7 +42,7 @@ final class ApiFavoriteFolder {
   final bool isDefault;
 }
 
-/// Video interactions with separate App and Web coin and triple submissions.
+/// Video interaction reads and explicit App and Web write endpoints.
 final class VideoActionsClient {
   const VideoActionsClient(this.api, {DateTime Function() clock = DateTime.now})
     : _clock = clock;
@@ -145,6 +145,27 @@ final class VideoActionsClient {
       'bvid': bvid,
       'like': liked ? '1' : '2',
     }, context: context);
+  }
+
+  Future<void> likeWithApp(
+    String aid,
+    bool liked, {
+    required String buvid,
+    required String accessToken,
+    required String accountMid,
+    ApiRequestContext? context,
+  }) async {
+    _id(aid);
+    // App uses 0/1 for like/unlike, Web uses 1/2.
+    await api.requestAppJson(
+      '/x/v2/view/like',
+      {'aid': aid, 'like': liked ? '0' : '1'},
+      endpoint: 'video_like_app',
+      buvid: buvid,
+      accessToken: accessToken,
+      appAccountMid: accountMid,
+      context: context,
+    );
   }
 
   Future<ApiVideoTripleResult> triple(
@@ -295,12 +316,11 @@ final class VideoActionsClient {
       value.length <= 4096 &&
       !RegExp(r'[\r\n\x00]').hasMatch(value);
 
-  Future<void> favorite(
+  static void _validateFavorite(
     String aid,
     List<String> add,
-    List<String> remove, {
-    ApiRequestContext? context,
-  }) async {
+    List<String> remove,
+  ) {
     _id(aid);
     for (final id in [...add, ...remove]) {
       _id(id);
@@ -309,6 +329,15 @@ final class VideoActionsClient {
         add.length + remove.length > 1000) {
       throw ArgumentError('Invalid folders');
     }
+  }
+
+  Future<void> favorite(
+    String aid,
+    List<String> add,
+    List<String> remove, {
+    ApiRequestContext? context,
+  }) async {
+    _validateFavorite(aid, add, remove);
     if (add.isEmpty && remove.isEmpty) return;
     await api.submitForm('/x/v3/fav/resource/deal', 'video_favorite', {
       'rid': aid,
@@ -316,6 +345,32 @@ final class VideoActionsClient {
       'add_media_ids': add.join(','),
       'del_media_ids': remove.join(','),
     }, context: context);
+  }
+
+  Future<void> favoriteWithApp(
+    String aid,
+    List<String> add,
+    List<String> remove, {
+    required String buvid,
+    required String accessToken,
+    required String accountMid,
+    ApiRequestContext? context,
+  }) async {
+    _validateFavorite(aid, add, remove);
+    if (add.isEmpty && remove.isEmpty) return;
+    await api.requestAppJson(
+      '/x/v3/fav/resource/batch-deal',
+      {
+        'resources': '$aid:2',
+        if (add.isNotEmpty) 'add_media_ids': add.join(','),
+        if (remove.isNotEmpty) 'del_media_ids': remove.join(','),
+      },
+      endpoint: 'video_favorite_app',
+      buvid: buvid,
+      accessToken: accessToken,
+      appAccountMid: accountMid,
+      context: context,
+    );
   }
 
   Future<void> watchLater(String bvid, {ApiRequestContext? context}) async {
