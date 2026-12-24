@@ -433,6 +433,32 @@ final class WorkspaceTabs {
       ..add(_activeId);
   }
 
+  /// Leave the media slot mounted. Selecting it again re-adds the browser
+  /// visit, restoring the exact depth used to order media and page history.
+  bool minimizePlayback(String id) {
+    if (id != activeId || !active.isPlayback) return false;
+    final previous = _dualMode
+        ? _tabs.where((tab) => tab.id == _browseId).firstOrNull
+        : _previousVisit(includePlayback: false, leaving: id);
+    // The root may currently be the autoplay feed. Do not let that feed
+    // immediately take playback away from the newly minimized video.
+    if ((previous == null || previous.isFeatured) && _tabs.first.isFeatured) {
+      _tabs[0] = WorkspaceTab(
+        id: 'home',
+        location: Uri(path: '/'),
+        pinned: true,
+      );
+    }
+    final destination = previous == null || previous.isFeatured
+        ? _tabs.first
+        : previous;
+    _consumeBackThrough(destination.id);
+    _restoreVisit(destination);
+    _browseId = destination.id;
+    _trimHistory();
+    return true;
+  }
+
   /// Back traverses visits, rather than the visual order of the tab strip.
   bool goBack({bool includePlayback = false}) {
     if (!canGoBack) return false;

@@ -28,6 +28,7 @@ import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
 import '../../../shared/ui/featured_navigation_scope.dart';
 import '../../../shared/ui/playback_navigation.dart';
+import '../../../shared/ui/mobile_mini_player_settings.dart';
 import '../../../shared/ui/collapsed_playback_header.dart';
 import '../../../shared/ui/content_link_scope.dart';
 import '../../../domain/content_link.dart';
@@ -38,6 +39,7 @@ import '../../../shared/ui/danmaku_composer_draft.dart';
 import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../../../domain/video.dart';
+import '../../settings/application/settings_controller.dart';
 import '../../settings/domain/app_settings.dart';
 import '../../../core/input/shortcut_dispatcher.dart';
 import '../../../core/input/input_stroke.dart';
@@ -138,10 +140,25 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   late int _pictureGeneration;
   bool _fullScreen = false;
   bool _miniPlayer = false;
+  MobilePlaybackLocation? _mobileLocation;
+  bool _miniAfterFullScreen = false;
+  bool get _workspaceMini {
+    final request = _miniRequest;
+    return request != null &&
+        _mobileLocation?.coordinator.owns(request) == true;
+  }
+
+  MobileMiniPlayerMode get _miniMode =>
+      PictureInPictureService.instance.supported == false
+      ? MobileMiniPlayerMode.inApp
+      : widget.settings.mobileMiniPlayerMode;
+
+  String get _miniLabel =>
+      _mobileLocation == null ? '迷你小窗' : '打开${_miniMode.label}';
+
   bool _systemPip = false;
   OverlayEntry? _miniOverlay;
   Object? _miniRequest;
-  Timer? _pipExitTimer;
   bool _fullScreenPresented = false;
   bool _active = false;
   ContentLink? _contentLink;
@@ -204,7 +221,6 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       },
     );
     WidgetsBinding.instance.addObserver(this);
-    PictureInPictureService.instance.active.addListener(_pipChanged);
   }
 
   @override
@@ -235,6 +251,21 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       }
     });
     final active = WorkspaceActivity.isActive(context);
+    final previous = _mobileLocation?.coordinator;
+    if (previous?.onBack == _autoMiniPlayer) previous?.onBack = null;
+    final location = _isFeatured ? null : navigation?.mobile;
+    if (location != _mobileLocation && _miniRequest != null) {
+      // Release through the original workspace even if the UI mode changes.
+      _dismissMiniPlayer();
+    }
+    _mobileLocation = location;
+    if (active && _mobileLocation != null) {
+      _mobileLocation!.coordinator.onBack = _autoMiniPlayer;
+      if (widget.settings.mobileMiniPlayerMode == MobileMiniPlayerMode.system &&
+          PictureInPictureService.instance.supported == null) {
+        unawaited(PictureInPictureService.instance.isSupported());
+      }
+    }
     final link = ContentLinkScope.of(context);
     final linkChanged = link != _contentLink;
     if (linkChanged) {
@@ -272,7 +303,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final activityRequest = Object();
     _activityRequest = activityRequest;
     if (!active) {
-      _dismissMiniPlayer();
+      if (!_workspaceMini) _dismissMiniPlayer();
       _landscapeRotationPending = false;
       _shortcuts.cancel();
       _dismissFullScreen();
@@ -327,6 +358,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   }
 
   bool _mustPauseInBackground(AppLifecycleState? state) =>
+      !(_systemPip && PictureInPictureService.instance.active.value) &&
       ((_television && !_session.audioOnly) ||
           !widget.settings.backgroundPlayback ||
           !widget.window.supportsBackgroundAudio) &&
@@ -464,7 +496,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   @override
   void dispose() {
-    PictureInPictureService.instance.active.removeListener(_pipChanged);
+    final coordinator = _mobileLocation?.coordinator;
+    if (coordinator?.onBack == _autoMiniPlayer) coordinator?.onBack = null;
     _dismissMiniPlayer();
     if (widget.window.onMiniPlayerRequested == _requestMiniPlayer) {
       widget.window.onMiniPlayerRequested = null;
@@ -532,6 +565,14 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     Object request,
     Widget player,
   ) {
+    if (_mobileLocation != null) {
+      player = MiniPlayerActions(
+        window: widget.window,
+        label: _miniLabel,
+        onEnter: _requestMiniPlayer,
+        child: player,
+      );
+    }
     final info = PlaybackInfoScope.read(context);
     if (info != null) {
       player = PlaybackInfoScope(
@@ -1088,6 +1129,11 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   void _syncPicture() {
     if (_session.audioOnly || _session.error != null) _unlock();
+    if (_systemPip &&
+        PictureInPictureService.instance.apple &&
+        _pictureGeneration != _session.sourceGeneration) {
+      unawaited(_exitMiniPlayer());
+    }
     if (_pictureGeneration != _session.sourceGeneration || _session.audioOnly) {
       _pictureGeneration = _session.sourceGeneration;
       _picture.reset();
@@ -1271,11 +1317,129 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         setState(() => _fullScreen = false);
         _syncFeaturedSurface();
         _syncDeviceOrientation();
+        if (_miniAfterFullScreen) {
+          _miniAfterFullScreen = false;
+          await WidgetsBinding.instance.endOfFrame;
+          if (mounted && _active) _requestMiniPlayer();
+        }
       }
     }
   }
 
-  void _requestMiniPlayer() => unawaited(_enterMiniPlayer());
+  void _requestMiniPlayer() {
+    if (_fullScreen && _mobileLocation != null && !_locked.value) {
+      _miniAfterFullScreen = true;
+      unawaited(_exitFullScreen());
+    } else {
+      unawaited(_enterMiniPlayer());
+    }
+  }
+
+  bool _autoMiniPlayer() {
+    final state = _session.snapshots.value;
+    if (!widget.settings.autoMiniPlayerOnBack ||
+        _miniMode != MobileMiniPlayerMode.inApp ||
+        !state.desiredPlaying ||
+        state.phase != PlaybackPhase.playing ||
+        !_active ||
+        !_surfaceReady ||
+        _miniPlayer ||
+        _miniRequest != null ||
+        _fullScreen ||
+        _locked.value ||
+        _devicePickerOpen ||
+        _remote.value != null ||
+        _session.audioOnly ||
+        _session.media == null ||
+        _session.error != null ||
+        _session.isResolving ||
+        !_session.ownsPlayback(this) ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
+    unawaited(_enterMiniPlayer(inApp: true));
+    return true;
+  }
+
+  Future<void> _restoreMobile(Object request) async {
+    final location = _mobileLocation;
+    if (!mounted || request != _miniRequest || location == null) return;
+    final exit = _exitMiniPlayer();
+    location.coordinator.restore(location.tab);
+    await exit;
+  }
+
+  void _closeMobile(Object request) {
+    if (!mounted || request != _miniRequest) return;
+    if (_session.ownsPlayback(this)) unawaited(_session.pause());
+    unawaited(_exitMiniPlayer());
+  }
+
+  PictureInPicturePlayback _systemPlayback(Object request, Rect? rect) {
+    final generation = _session.sourceGeneration;
+    final epoch = _session.sessionEpoch();
+    final engine = _session.engine;
+    final output = engine is VideoOutputSource
+        ? (engine as VideoOutputSource).videoOutput
+        : null;
+    final handle = output is PictureInPictureOutput
+        ? (output as PictureInPictureOutput).pictureInPictureHandle
+        : null;
+    bool current() =>
+        mounted &&
+        request == _miniRequest &&
+        _session.ownsPlayback(this) &&
+        (!PictureInPictureService.instance.apple ||
+            _session.sourceGeneration == generation) &&
+        _session.sessionEpoch() == epoch;
+    return PictureInPicturePlayback(
+      snapshots: _session.snapshots,
+      handle: handle,
+      live: _session.isLive,
+      sourceRect: rect,
+      isCurrent: current,
+      setPlaying: (playing) => playing ? _session.play() : _session.pause(),
+      seek: _session.seek,
+      restore: () async {
+        if (!current()) return false;
+        if (PictureInPictureService.instance.apple) {
+          await _restoreMobile(request);
+        } else {
+          await _exitMiniPlayer();
+        }
+        await WidgetsBinding.instance.endOfFrame;
+        return mounted && _active;
+      },
+      close: () => _closeMobile(request),
+    );
+  }
+
+  Future<void> _offerInApp() async {
+    final generation = _session.sourceGeneration;
+    final accepted = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('暂时无法打开系统画中画'),
+        content: const Text('请检查系统画中画权限或当前视频格式。本次选择不会更改小窗设置。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('本次改用应用内小窗'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true &&
+        mounted &&
+        _active &&
+        generation == _session.sourceGeneration) {
+      await _enterMiniPlayer(inApp: true);
+    }
+  }
 
   Future<CommandOutcome> _toggleMiniPlayer(InputStroke stroke) async {
     if (stroke.phase != InputPhase.down || _fullScreen) {
@@ -1289,22 +1453,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     return CommandOutcome.completed;
   }
 
-  void _pipChanged() {
-    if (!_systemPip || PictureInPictureService.instance.active.value) return;
-    _pipExitTimer?.cancel();
-    // The mode callback can precede onResume when the user expands PiP.
-    _pipExitTimer = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted || !_systemPip) return;
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      if (lifecycle == AppLifecycleState.paused ||
-          lifecycle == AppLifecycleState.hidden) {
-        unawaited(_session.pause());
-      }
-      unawaited(_exitMiniPlayer());
-    });
-  }
-
-  Future<void> _enterMiniPlayer() async {
+  Future<void> _enterMiniPlayer({bool inApp = false}) async {
     if (!_active || _miniPlayer || _fullScreen || _session.media == null) {
       return;
     }
@@ -1313,6 +1462,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       showAppNotice(context, '请先退出听视频，再打开小窗');
       return;
     }
+    final location = _mobileLocation;
+    final service = PictureInPictureService.instance;
     final request = Object();
     _miniRequest = request;
     final tvScope = context
@@ -1320,16 +1471,63 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _shortcuts.cancel();
     _stopDeviceOrientation();
     try {
-      final systemPip =
-          !_television &&
-          !widget.window.hasDesktopWindow &&
-          await PictureInPictureService.instance.isSupported();
+      final systemPip = location != null
+          ? !inApp &&
+                _miniMode == MobileMiniPlayerMode.system &&
+                await service.isSupported()
+          : !_television &&
+                !widget.window.hasDesktopWindow &&
+                !service.apple &&
+                await service.isSupported();
       if (!mounted || !_active || !identical(_miniRequest, request)) return;
+      final box = context.findRenderObject();
+      final rect = box is RenderBox && box.hasSize
+          ? Rect.fromPoints(
+              box.localToGlobal(Offset.zero),
+              box.localToGlobal(box.size.bottomRight(Offset.zero)),
+            )
+          : null;
       _systemPip = systemPip;
       setState(() => _miniPlayer = true);
       _syncFeaturedSurface();
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_active || !identical(_miniRequest, request)) return;
+      if (location != null && (!systemPip || service.apple)) {
+        final claimed = location.coordinator.claim(
+          request: request,
+          tab: location.tab,
+          dismiss: () {
+            if (mounted && _miniRequest == request) {
+              unawaited(_exitMiniPlayer());
+            }
+          },
+          builder: systemPip
+              ? null
+              : (_) => DisplayFeatureSubScreen(
+                  anchorPoint: rect?.center,
+                  child: MobileMiniPlayer(
+                    session: _session,
+                    onRestore: () => unawaited(_restoreMobile(request)),
+                    onClose: () => _closeMobile(request),
+                  ),
+                ),
+        );
+        if (!claimed) {
+          await _exitMiniPlayer();
+          return;
+        }
+        if (!systemPip) {
+          if (!location.coordinator.minimize(location.tab)) {
+            await _exitMiniPlayer();
+          }
+        } else if (!await service.enter(
+          _miniAspectRatio,
+          playback: _systemPlayback(request, rect),
+        )) {
+          throw StateError('系统未允许进入画中画');
+        }
+        return;
+      }
       // A non-opaque overlay keeps the playback page subscribed to the next
       // item's details while the mini player covers the window.
       final overlay = OverlayEntry(
@@ -1387,14 +1585,24 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       if (widget.window.hasDesktopWindow) {
         await widget.window.setMiniPlayer(true);
       } else if (_systemPip) {
-        if (!await PictureInPictureService.instance.enter(_miniAspectRatio)) {
+        if (!await service.enter(
+          _miniAspectRatio,
+          playback: _systemPlayback(request, rect),
+        )) {
           throw StateError('系统未允许进入画中画，请检查应用的小窗权限');
         }
       }
     } catch (error) {
       if (!identical(_miniRequest, request)) return;
+      final fallback = location != null && _systemPip;
+      if (fallback) _pauseInBackground(WidgetsBinding.instance.lifecycleState);
       await _exitMiniPlayer();
-      if (mounted) showAppNotice(context, '无法打开小窗：$error');
+      if (!mounted || !_active) return;
+      if (fallback) {
+        await _offerInApp();
+      } else {
+        showAppNotice(context, '无法打开小窗：$error');
+      }
     }
   }
 
@@ -1408,7 +1616,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final request = _miniRequest;
     if (request == null) return;
     _miniRequest = null;
-    _pipExitTimer?.cancel();
+    _mobileLocation?.coordinator.release(request);
+    if (_systemPip) PictureInPictureService.instance.stop();
     final overlay = _miniOverlay;
     _miniOverlay = null;
     try {
@@ -1432,7 +1641,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   void _dismissMiniPlayer() {
     final restore = _miniPlayer || _miniRequest != null;
-    _pipExitTimer?.cancel();
+    final request = _miniRequest;
+    if (request != null) _mobileLocation?.coordinator.release(request);
+    if (_systemPip) PictureInPictureService.instance.stop();
     _miniRequest = null;
     _miniOverlay?.remove();
     _miniOverlay?.dispose();
@@ -1478,13 +1689,15 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   Widget build(BuildContext context) => MiniPlayerActions(
     window: widget.window,
     onEnter: _requestMiniPlayer,
+    label: _miniLabel,
+    enabled: !_isFeatured || _television || widget.window.hasDesktopWindow,
     child: CommandTargetScope<Object>(
       scope: CommandScope.playback,
       active: _active,
       onCancel: _shortcuts.cancel,
       revision: () => _session.sourceGeneration,
       onNavigate: () {
-        _dismissMiniPlayer();
+        if (!_workspaceMini) _dismissMiniPlayer();
         _dismissFullScreen();
       },
       commands: {
@@ -1519,7 +1732,22 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             return CommandOutcome.completed;
           },
       },
-      child: _fullScreen || _miniPlayer
+      child: _miniPlayer && _systemPip && PictureInPictureService.instance.apple
+          ? ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: TextButton.icon(
+                  icon: const Icon(Icons.open_in_full),
+                  label: const Text('正在画中画播放 · 还原'),
+                  onPressed: () {
+                    if (_miniRequest case final request?) {
+                      unawaited(_restoreMobile(request));
+                    }
+                  },
+                ),
+              ),
+            )
+          : _fullScreen || _miniPlayer
           ? const ColoredBox(color: Colors.black)
           : _castOrLocal(
               fullScreen: false,
@@ -2162,6 +2390,26 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     final showInfo = PlaybackInfoScope.read(context)?.showInfo ?? true;
     return _openToolsDialog(
       (_, bounds) => PlayerMoreDialog(
+        miniPlayerSettings: widget.navigation.value?.mobile == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: ValueListenableBuilder<AppSettings>(
+                  valueListenable: widget.settings,
+                  builder: (_, settings, _) => MobileMiniPlayerSettings(
+                    settings: settings,
+                    onUpdate: (change) async {
+                      try {
+                        await ref
+                            .read(settingsControllerProvider.notifier)
+                            .update(change);
+                      } catch (_) {
+                        if (mounted) showAppNotice(context, '设置保存失败，请重试');
+                      }
+                    },
+                  ),
+                ),
+              ),
         onCapture: capture,
         session: widget.session,
         showInfo: showInfo,
@@ -4804,8 +5052,13 @@ class _PlayerTopBar extends StatelessWidget {
           ),
       ];
       final buttons = <Widget>[
-        if (MiniPlayerActions.maybeOf(context) case final mini?)
-          _action('迷你小窗', Icons.picture_in_picture_alt_rounded, mini.onEnter),
+        if (MiniPlayerActions.maybeOf(context) case final mini?
+            when mini.enabled)
+          _action(
+            mini.label,
+            Icons.picture_in_picture_alt_rounded,
+            mini.onEnter,
+          ),
         if (MiniPlayerActions.maybeOf(context) case final mini?
             when mini.window.hasDesktopWindow)
           ValueListenableBuilder<bool>(

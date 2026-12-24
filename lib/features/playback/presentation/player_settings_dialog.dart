@@ -10,6 +10,7 @@ import '../../../shared/ui/television_step_slider.dart';
 import '../../../shared/ui/playback_rate_options_setting.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
+import '../../../shared/ui/mobile_mini_player_settings.dart';
 import '../../../shared/ui/player_controls_mode_setting.dart';
 import '../../../shared/ui/sponsor_block_server_setting.dart';
 import '../../../shared/ui/system_font_picker.dart';
@@ -392,6 +393,13 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                                 );
                               }
                             },
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: MobileMiniPlayerSettings(
+                            settings: s,
+                            onUpdate: _update,
                           ),
                         ),
                         if (defaultTargetPlatform == TargetPlatform.android)

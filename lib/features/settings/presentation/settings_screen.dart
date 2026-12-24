@@ -11,6 +11,7 @@ import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
+import '../../../shared/ui/mobile_mini_player_settings.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
@@ -1153,6 +1154,10 @@ final class _SettingsCategoryPageState
         s.backgroundPlayback,
         controller.setBackgroundPlayback,
         '允许移动端在后台继续播放；关闭后切到后台自动暂停，回到前台后需手动继续',
+      ),
+      MobileMiniPlayerSettings(
+        settings: s,
+        onUpdate: (change) => _save(() => controller.update(change)),
       ),
       if (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS)

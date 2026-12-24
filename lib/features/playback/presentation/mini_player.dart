@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
@@ -176,16 +177,23 @@ class MiniPlayerActions extends InheritedWidget {
   const MiniPlayerActions({
     super.key,
     required this.onEnter,
+    this.label = '迷你小窗',
+    this.enabled = true,
     required this.window,
     required super.child,
   });
   final VoidCallback onEnter;
+  final String label;
+  final bool enabled;
   final WindowService window;
   static MiniPlayerActions? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MiniPlayerActions>();
   @override
   bool updateShouldNotify(MiniPlayerActions oldWidget) =>
-      onEnter != oldWidget.onEnter || window != oldWidget.window;
+      enabled != oldWidget.enabled ||
+      label != oldWidget.label ||
+      onEnter != oldWidget.onEnter ||
+      window != oldWidget.window;
 }
 
 /// Compact controls deliberately omit comments, menus and content navigation.
@@ -574,8 +582,8 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
   }
 }
 
-/// Safe-area bounded mobile fallback. Pointer events outside the card continue
-/// to the playback page, so details and comments remain usable.
+/// Store the anchor relative to the available area. Temporary keyboard, inset
+/// and rotation changes must not overwrite the user's preferred position.
 class FloatingMiniPlayer extends StatefulWidget {
   const FloatingMiniPlayer({
     super.key,
@@ -589,104 +597,361 @@ class FloatingMiniPlayer extends StatefulWidget {
 }
 
 class _FloatingMiniPlayerState extends State<FloatingMiniPlayer> {
-  Offset? _offset;
-  double _width = 280;
+  double _x = 1, _y = 1, _scale = 1, _startScale = 1;
+  bool _dragging = false;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: SafeArea(
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final p = media.viewPadding;
+    final inset = media.viewInsets;
+    final edge = defaultTargetPlatform == TargetPlatform.iOS ? 22.0 : 12.0;
+    final short = math.min(
+      media.size.width - p.horizontal,
+      media.size.height - p.vertical,
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        math.max(p.left, inset.left) + edge,
+        math.max(p.top, inset.top) + 12,
+        math.max(p.right, inset.right) + edge,
+        math.max(p.bottom, inset.bottom) + 12,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
-            return const SizedBox.shrink();
-          }
+          final area = constraints.biggest;
+          if (area.isEmpty || short <= 0) return const SizedBox.shrink();
           final ratio = widget.aspectRatio.isFinite && widget.aspectRatio > 0
-              ? widget.aspectRatio.clamp(.6, 2.39)
+              ? widget.aspectRatio.clamp(0.48, 2.39)
               : 16 / 9;
-          final maxWidth = constraints.maxWidth
-              .clamp(0.0, constraints.maxHeight * ratio)
-              .clamp(0.0, double.infinity);
-          final width = _width
-              .clamp(maxWidth.clamp(1.0, 200.0), maxWidth)
-              .toDouble();
-          final height = width / ratio;
-          final offset =
-              _offset ?? Offset(constraints.maxWidth - width - 12, 12);
-          final position = Offset(
-            offset.dx.clamp(
-              0,
-              (constraints.maxWidth - width).clamp(0, double.infinity),
-            ),
-            offset.dy.clamp(
-              0,
-              (constraints.maxHeight - height).clamp(0, double.infinity),
-            ),
+          final portrait = ratio < 1;
+          final base = portrait
+              ? (.68 * short).clamp(240.0, 384.0)
+              : (.56 * short).clamp(200.0, 320.0);
+          final limit = math.min(440.0, .82 * short);
+          final maxWidth = math.min(
+            math.min(area.width, area.height * ratio),
+            portrait ? limit * ratio : limit,
           );
-          return Stack(
-            children: [
-              Positioned(
-                left: position.dx,
-                top: position.dy,
-                width: width,
-                height: height,
-                child: GestureDetector(
-                  onPanUpdate: (event) =>
-                      setState(() => _offset = position + event.delta),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black38,
-                          blurRadius: 16,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          widget.child,
-                          Positioned(
-                            right: 0,
-                            bottom: 0,
-                            child: Semantics(
-                              label: '调整小窗大小',
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onPanUpdate: (event) => setState(
-                                  () => _width = (width + event.delta.dx).clamp(
-                                    200,
-                                    maxWidth.clamp(200, double.infinity),
-                                  ),
-                                ),
-                                child: const SizedBox(
-                                  width: 28,
-                                  height: 28,
-                                  child: Align(
-                                    alignment: Alignment.bottomRight,
-                                    child: Icon(
-                                      Icons.south_east_rounded,
-                                      size: 16,
-                                      color: Colors.white70,
-                                    ),
-                                  ),
-                                ),
+          final minWidth = math.min(maxWidth, portrait ? 126.0 : 176.0);
+          final natural = portrait ? base * ratio : base;
+          final width = (natural * _scale).clamp(minWidth, maxWidth);
+          final height = width / ratio;
+          final dx = area.width - width;
+          final dy = area.height - height;
+          void resize(double value) {
+            setState(() => _scale = value.clamp(minWidth, maxWidth) / natural);
+          }
+
+          return AnimatedAlign(
+            duration: _dragging || media.disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment(_x * 2 - 1, _y * 2 - 1),
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onScaleStart: (_) => setState(() {
+                  _startScale = width;
+                  _dragging = true;
+                }),
+                onScaleUpdate: (details) {
+                  if (details.pointerCount > 1) {
+                    resize(_startScale * details.scale);
+                  } else {
+                    setState(() {
+                      if (dx > 0) {
+                        _x = (_x + details.focalPointDelta.dx / dx).clamp(0, 1);
+                      }
+                      if (dy > 0) {
+                        _y = (_y + details.focalPointDelta.dy / dy).clamp(0, 1);
+                      }
+                    });
+                  }
+                },
+                onScaleEnd: (_) => setState(() {
+                  _x = _x < .5 ? 0 : 1;
+                  _dragging = false;
+                }),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black38,
+                        blurRadius: 16,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        widget.child,
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: Semantics(
+                            label: '调整小窗大小',
+                            onIncrease: () => resize(width + 24),
+                            onDecrease: () => resize(width - 24),
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onPanUpdate: (event) => resize(
+                                width + (_x == 1 ? -1 : 1) * event.delta.dx,
                               ),
+                              child: const SizedBox(width: 22, height: 22),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ],
+            ),
           );
         },
       ),
-    ),
-  );
+    );
+  }
+}
+
+class MobileMiniPlayer extends StatefulWidget {
+  const MobileMiniPlayer({
+    super.key,
+    required this.session,
+    required this.onRestore,
+    required this.onClose,
+  });
+  final PlaybackSession session;
+  final VoidCallback onRestore, onClose;
+
+  @override
+  State<MobileMiniPlayer> createState() => _MobileMiniPlayerState();
+}
+
+class _MobileMiniPlayerState extends State<MobileMiniPlayer> {
+  Timer? _timer;
+  bool _visible = true;
+  double? _seek;
+  int? _generation;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleHide();
+  }
+
+  void _scheduleHide() {
+    _timer?.cancel();
+    _timer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _seek == null) setState(() => _visible = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Widget _button(String label, IconData icon, VoidCallback action) =>
+      IconButton(
+        tooltip: label,
+        color: Colors.white,
+        iconSize: 23,
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        onPressed: action,
+        icon: Icon(icon, shadows: const [Shadow(blurRadius: 5)]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => PlaybackSnapshotBuilder(
+        snapshots: session.snapshots,
+        select: (s) => (s.videoDimensions, s.generation),
+        builder: (context, snapshot) {
+          final size = snapshot.videoDimensions;
+          return FloatingMiniPlayer(
+            aspectRatio: size == null ? 16 / 9 : size.width / size.height,
+            child: Material(
+              key: const ValueKey('mobile-mini-player'),
+              color: Colors.black,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  setState(() => _visible = !_visible);
+                  _scheduleHide();
+                },
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    VideoSurface(engine: session.engine, keepScreenOn: true),
+                    ValueListenableBuilder<PlaybackSnapshot>(
+                      valueListenable: session.snapshots,
+                      builder: (context, state, _) => _controls(context, state),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _controls(BuildContext context, PlaybackSnapshot s) {
+    final session = widget.session;
+    final failed = s.phase == PlaybackPhase.failed || session.error != null;
+    final ended = s.phase == PlaybackPhase.ended;
+    final visible =
+        _visible ||
+        !s.desiredPlaying ||
+        failed ||
+        ended ||
+        MediaQuery.accessibleNavigationOf(context);
+    final current = session.sourceGeneration;
+    final max = math.max(1.0, s.duration.inMilliseconds.toDouble());
+    final value =
+        (_generation == current ? _seek : null) ??
+        s.position.inMilliseconds.toDouble();
+    final restore = _button(
+      '还原播放页',
+      Icons.open_in_full_rounded,
+      widget.onRestore,
+    );
+    final close = _button('关闭小窗', Icons.close_rounded, widget.onClose);
+    final toggle = failed
+        ? _button('返回查看', Icons.error_outline, widget.onRestore)
+        : _button(
+            ended
+                ? '重播'
+                : s.desiredPlaying
+                ? '暂停'
+                : '播放',
+            ended
+                ? Icons.replay
+                : s.desiredPlaying
+                ? Icons.pause_rounded
+                : Icons.play_arrow_rounded,
+            () {
+              _scheduleHide();
+              unawaited(
+                s.desiredPlaying && !ended ? session.pause() : session.play(),
+              );
+            },
+          );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final strip = bounds.maxHeight < 100 || bounds.maxWidth < 120;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (s.isBuffering || s.isSeeking)
+              const Center(
+                child: SizedBox.square(
+                  dimension: 27,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            if (visible) ...[
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black54,
+                      Colors.transparent,
+                      Colors.black54,
+                    ],
+                  ),
+                ),
+              ),
+              if (strip)
+                Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [restore, toggle, close],
+                    ),
+                  ),
+                )
+              else ...[
+                Align(alignment: Alignment.topLeft, child: restore),
+                Align(alignment: Alignment.topRight, child: close),
+                Center(
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      color: Colors.black38,
+                      shape: BoxShape.circle,
+                    ),
+                    child: toggle,
+                  ),
+                ),
+                if (session.isLive)
+                  const Positioned(
+                    left: 12,
+                    bottom: 8,
+                    child: Text(
+                      '● 直播中',
+                      style: TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  )
+                else if (s.duration > Duration.zero)
+                  Positioned(
+                    left: 0,
+                    right: 8,
+                    bottom: 0,
+                    height: 28,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 2,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 5,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 12,
+                        ),
+                      ),
+                      child: Slider(
+                        max: max,
+                        value: value.clamp(0, max),
+                        semanticFormatterCallback: (v) =>
+                            '${(v / 1000).round()} 秒',
+                        onChangeStart: (_) => _generation = current,
+                        onChanged: (v) => setState(() => _seek = v),
+                        onChangeEnd: (v) {
+                          if (_generation == session.sourceGeneration) {
+                            unawaited(
+                              session.seek(Duration(milliseconds: v.round())),
+                            );
+                          }
+                          setState(() => _seek = null);
+                          _scheduleHide();
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ],
+        );
+      },
+    );
+  }
 }

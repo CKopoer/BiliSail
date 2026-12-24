@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
@@ -42,16 +43,26 @@ final class PictureInPicturePlayback {
 }
 
 final class PictureInPictureService {
+  PictureInPictureService({TargetPlatform? platform})
+    : _platform =
+          platform ??
+          (Platform.isIOS
+              ? TargetPlatform.iOS
+              : Platform.isAndroid
+              ? TargetPlatform.android
+              : null);
+
   static final instance = PictureInPictureService();
+  final TargetPlatform? _platform;
   static const _channel = MethodChannel('bilisail/picture_in_picture');
   final active = ValueNotifier(false);
   bool? supported;
   int _request = 0;
   PictureInPicturePlayback? _playback;
-  bool get apple => defaultTargetPlatform == TargetPlatform.iOS;
+  bool get apple => _platform == TargetPlatform.iOS;
 
   Future<bool> isSupported() async {
-    if (!apple && defaultTargetPlatform != TargetPlatform.android) return false;
+    if (!apple && _platform != TargetPlatform.android) return false;
     _channel.setMethodCallHandler(_handle);
     try {
       return supported =
@@ -68,10 +79,6 @@ final class PictureInPictureService {
   }
 
   Future<Object?> _handle(MethodCall call) async {
-    if (!apple && call.method == 'changed' && call.arguments is bool) {
-      active.value = call.arguments as bool;
-      return null;
-    }
     final p = _playback;
     final args = call.arguments;
     if (p == null ||
@@ -92,6 +99,7 @@ final class PictureInPictureService {
           Duration(milliseconds: target.clamp(0, s.duration.inMilliseconds)),
         );
       case 'restore':
+        _clear();
         return p.restore();
       case 'closed':
         _clear();
@@ -114,20 +122,21 @@ final class PictureInPictureService {
 
   Future<bool> enter(
     double aspectRatio, {
-    PictureInPicturePlayback? playback,
+    required PictureInPicturePlayback playback,
   }) async {
-    if (active.value) return false;
-    final request = ++_request;
-    if (apple) {
-      if (playback?.handle == null || !playback!.isCurrent()) return false;
-      _playback = playback;
-      playback.snapshots.addListener(_sync);
+    if (active.value ||
+        !playback.isCurrent() ||
+        (apple && playback.handle == null)) {
+      return false;
     }
+    final request = ++_request;
+    _playback = playback;
+    if (apple) playback.snapshots.addListener(_sync);
     // Android can deliver onPause before the enter result.
     active.value = true;
     var entered = false;
     try {
-      final rect = playback?.sourceRect;
+      final rect = playback.sourceRect;
       entered =
           await _channel
               .invokeMethod<bool>('enter', {
@@ -135,7 +144,7 @@ final class PictureInPictureService {
                 'aspectRatio': aspectRatio.isFinite
                     ? aspectRatio.clamp(1 / 2.39, 2.39)
                     : 16 / 9,
-                if (playback != null) ...{
+                if (apple) ...{
                   'handle': playback.handle,
                   ...playback.state,
                   if (rect != null)
@@ -151,7 +160,7 @@ final class PictureInPictureService {
   }
 
   void _clear() {
-    _playback?.snapshots.removeListener(_sync);
+    if (apple) _playback?.snapshots.removeListener(_sync);
     _playback = null;
     _request++;
     active.value = false;
@@ -161,12 +170,10 @@ final class PictureInPictureService {
     if (!active.value) return;
     final request = _request;
     _clear();
-    if (apple) {
-      unawaited(
-        _channel
-            .invokeMethod<void>('stop', {'request': request})
-            .catchError((Object _) {}),
-      );
-    }
+    unawaited(
+      _channel
+          .invokeMethod<void>('stop', {'request': request})
+          .catchError((Object _) {}),
+    );
   }
 }

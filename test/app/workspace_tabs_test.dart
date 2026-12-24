@@ -2,6 +2,41 @@ import 'package:bilisail/app/workspace_tabs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final mode in ['single', 'dual', 'multiple']) {
+    test('minimize and restore retain the exact media tab in $mode mode', () {
+      final w = WorkspaceTabs()
+        ..setDualMode(mode == 'dual')
+        ..setSingleMode(mode == 'single')
+        ..acceptRoute(Uri.parse('/user/42'));
+      final browser = w.activeId;
+      w.acceptRoute(Uri.parse('/video/A'));
+      final id = w.activeId;
+      expect(w.minimizePlayback('stale'), isFalse);
+      expect(w.minimizePlayback(id), isTrue);
+      expect(w.activeId, browser);
+      expect(w.tabs.any((tab) => tab.id == id), isTrue);
+      w.select(id);
+      expect(w.active.location.path, '/video/A');
+      expect(w.goBack(), isTrue);
+      expect(w.activeId, browser);
+    });
+  }
+
+  test('a hidden B survives its profile origin without consuming A', () {
+    final w = WorkspaceTabs()..setSingleMode(true);
+    for (final path in ['/video/A', '/user/42', '/video/B']) {
+      w.acceptRoute(Uri.parse(path));
+    }
+    final id = w.activeId;
+    expect(w.minimizePlayback(id), isTrue);
+    expect(w.active.location.path, '/user/42');
+    expect(w.latestPlayback!.location.path, '/video/B');
+    w.select(id);
+    expect(w.goBack(), isTrue);
+    expect(w.active.location.path, '/user/42');
+    expect(w.goBack(), isTrue);
+    expect(w.active.location.path, '/video/A');
+  });
   test('background openings create independent tabs without visiting them', () {
     final workspace = WorkspaceTabs();
     workspace.acceptRoute(Uri.parse('/search?q=cat'));

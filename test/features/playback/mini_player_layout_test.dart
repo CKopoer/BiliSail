@@ -3,6 +3,39 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('keyboard avoidance does not overwrite the snapped anchor', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    const video = ValueKey('vertical-video');
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: FloatingMiniPlayer(
+          aspectRatio: 9 / 16,
+          child: ColoredBox(key: video, color: Colors.black),
+        ),
+      ),
+    );
+    final finder = find.byKey(video);
+    final initial = tester.getRect(finder);
+    expect(initial.height, greaterThan(initial.width));
+    expect(initial.bottom, 832);
+    await tester.drag(finder, const Offset(-205, -40));
+    await tester.pumpAndSettle();
+    final snapped = tester.getRect(finder);
+    expect(snapped.left, 12);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 380);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(finder).bottom, lessThanOrEqualTo(844 - 380 - 12));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(finder), snapped);
+  });
+
   testWidgets('floating player drag and resize stay inside the safe area', (
     tester,
   ) async {
