@@ -1,5 +1,7 @@
 # API、鉴权与数据边界
 
+2026-12-24 [动态抽奖](validation/dynamic-interactions.md#动态抽奖)在隔离网页中打开官方抽奖结果，沿用 Web Cookie 会话与既有动态转发接口。
+
 2026-12-13 番剧、国创与放映厅接入 [PGC 索引筛选、追番时间表与最近追看](validation/home-subtabs.md#pgc-home)。Web 的单类索引用 `type=1` 和对应 `season_type`，放映厅推荐用 `type=0&index_type=102`。追看列表按当前账号和追番／追剧类型查询，筛选观看状态只发起读取。
 
 2026-12-12 接入 [App 登录凭据自动续期](validation/app-session-refresh-2026-12-12.md)。统一会话按 Passport 授权检查结果轮换 App 凭据与 Web Cookie，保留同账号 epoch。仅 Cookie 的旧会话继续沿用原有路径。

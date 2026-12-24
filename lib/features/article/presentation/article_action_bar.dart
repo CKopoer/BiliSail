@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/article_address.dart';
 import '../../../shared/ui/app_notice.dart';
-import '../../../shared/ui/dynamic_post_interactions.dart';
+import '../../../shared/ui/dynamic_share_dialog.dart';
 import '../../../shared/ui/video_card.dart' show compactCount;
 import '../../auth/application/auth_controller.dart';
 import '../../dynamic/application/dynamic_actions_controller.dart';

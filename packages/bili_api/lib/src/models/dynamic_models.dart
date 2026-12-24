@@ -1,6 +1,14 @@
 import '../models.dart';
 
-enum ApiDynamicTextKind { plain, emoji, mention, topic, link, pictures }
+enum ApiDynamicTextKind {
+  plain,
+  emoji,
+  mention,
+  topic,
+  link,
+  pictures,
+  lottery,
+}
 
 enum ApiDynamicCardKind {
   article,
@@ -63,11 +71,13 @@ final class ApiDynamicContentCard {
     this.url,
     this.actionLabel = '',
     this.actionUrl,
+    this.lotteryPrize,
     this.reservation,
   });
   final ApiDynamicCardKind kind;
   final String title, description, detail, badge, actionLabel;
   final Uri? coverUrl, url, actionUrl;
+  final ({String text, Uri? url})? lotteryPrize;
   final ApiDynamicReservation? reservation;
 }
 

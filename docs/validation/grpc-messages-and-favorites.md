@@ -61,7 +61,7 @@
 
 ## 助手网页
 
-创作助手等消息支持通知按钮、图片卡片、子卡片和单层 `bilibili://browser/?url=…`。能识别的视频、动态、评论等优先进入原生工作区。其余受支持的 B 站 HTTPS 地址使用[应用内 WebView](../../lib/core/platform/message_webview.dart)，按页面白名单限制首跳及后续导航，不把短链或任意外站放进登录会话。官方网页自行处理站内业务请求，应用不拦截正文或代发操作。
+创作助手等消息支持通知按钮、图片卡片、子卡片和单层 `bilibili://browser/?url=…`。能识别的视频、动态、评论等优先进入原生工作区。其余受支持的 B 站 HTTPS 地址使用[应用内 WebView](../../lib/core/platform/bilibili_webview.dart)，按页面白名单限制首跳及后续导航，不把短链或任意外站放进登录会话。官方网页自行处理站内业务请求，应用不拦截正文或代发操作。
 
 WebView 使用独立临时会话，Android 与极验共用互斥锁，打开前和关闭后清理共享站点存储。只向原生 Cookie 管理器传递未过期、域为 `.bilibili.com`、路径为根的 Web 登录 Cookie 白名单，强制 Secure，`SESSDATA` 强制 HttpOnly。无 App token、脚本桥或 Cookie 回写。切换账号或重登时关闭网页。返回时保留当前会话，网页关闭不触发额外的未读查询或已读操作。
 

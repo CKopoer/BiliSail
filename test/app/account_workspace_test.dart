@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/external_links.dart';
-import 'package:bilisail/core/platform/message_webview.dart';
+import 'package:bilisail/core/platform/bilibili_webview.dart';
 import 'package:bilisail/core/presentation/app_image_provider.dart';
 import 'package:bilisail/core/storage/image_byte_cache.dart';
 import 'package:bilisail/domain/article_address.dart';

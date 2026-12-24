@@ -19,12 +19,11 @@ String? dynamicPollId(Uri target) {
       !target.hasPort &&
       target.host == 'following' &&
       path == '/vote';
+  if (!web && !app) return null;
   final ids = target.queryParametersAll['vote_id'];
   if (ids == null || ids.length != 1) return null;
   final id = ids.single;
-  return (web || app) &&
-          RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(id) &&
-          int.tryParse(id) != null
+  return RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(id) && int.tryParse(id) != null
       ? id
       : null;
 }

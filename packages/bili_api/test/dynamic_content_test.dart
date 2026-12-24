@@ -37,6 +37,144 @@ Future<ApiDynamicPost> load(
 }
 
 void main() {
+  for (final home in [true, false]) {
+    test(
+      'lottery belongs to the forwarded post in ${home ? "feed" : "space"}',
+      () async {
+        final original = richPost(
+          nodes: [
+            {
+              'type': 'RICH_TEXT_NODE_TYPE_LOTTERY',
+              'text': '占位',
+              'orig_text': '互动抽奖',
+              'rid': '33',
+              'jump_url': '//t.bilibili.com/111',
+            },
+            {'type': 'RICH_TEXT_NODE_TYPE_LOTTERY'},
+          ],
+        );
+        final item = await load(
+          post(id: '111', original: original),
+          home: home,
+        );
+        final spans = item.original!.spans;
+        expect(spans.map((span) => span.text), ['互动抽奖', '互动抽奖']);
+        for (final span in spans) {
+          expect(span.kind, ApiDynamicTextKind.lottery);
+          expect(
+            span.linkUrl,
+            Uri.parse(
+              'https://www.bilibili.com/h5/lottery/result?business_id=${original["id_str"]}',
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  test(
+    'reservation prize retains its target separately from the action',
+    () async {
+      final item = await load(
+        richPost(
+          additional: {
+            'type': 'ADDITIONAL_TYPE_RESERVE',
+            'reserve': {
+              'rid': '123',
+              'reserve_total': 42,
+              'desc2': {'text': '42人预约'},
+              'desc3': {
+                'text': '预约抽周边',
+                'jump_url':
+                    '//www.bilibili.com/h5/lottery/result?business_id=123&business_type=10',
+              },
+              'button': {'type': 2, 'status': 1},
+            },
+          },
+        ),
+      );
+      final card = item.contentCards.single;
+      expect(card.reservation?.id, '123');
+      expect(card.reservation?.hasJump, isFalse);
+      expect(card.detail, isEmpty);
+      expect(card.lotteryPrize?.text, '预约抽周边');
+      expect(
+        card.lotteryPrize?.url,
+        Uri.https('www.bilibili.com', '/h5/lottery/result', {
+          'business_id': '123',
+          'business_type': '10',
+        }),
+      );
+    },
+  );
+
+  test(
+    'upower distinguishes the card, prize, and button even without a status',
+    () async {
+      final item = await load(
+        richPost(
+          additional: {
+            'type': 'ADDITIONAL_TYPE_UPOWER_LOTTERY',
+            'upower_lottery': {
+              'title': '充电抽奖',
+              'hint': {'text': '周六开奖'},
+              'desc': {
+                'text': '限定徽章',
+                'jump_url':
+                    'bilibili://browser/?url=https%3A%2F%2Fwww.bilibili.com%2Fh5%2Flottery%2Fresult%3Flottery_id%3D7',
+              },
+              'jump_url': '//www.bilibili.com/opus/1',
+              'button': {
+                'check': {'text': '已参与'},
+                'jump_url': '//space.bilibili.com/2',
+              },
+            },
+          },
+        ),
+      );
+      final card = item.contentCards.single;
+      expect(card.kind, ApiDynamicCardKind.lottery);
+      expect(card.description, '周六开奖');
+      expect(card.detail, isEmpty);
+      expect(card.lotteryPrize?.text, '限定徽章');
+      expect(card.lotteryPrize?.url?.queryParameters['lottery_id'], '7');
+      expect(card.url?.path, '/opus/1');
+      expect(card.actionLabel, '已参与');
+      expect(card.actionUrl?.path, '/2');
+    },
+  );
+
+  test(
+    'invalid lottery targets never become the parent post or another action',
+    () async {
+      final item = await load(
+        richPost(
+          additional: {
+            'type': 'ADDITIONAL_TYPE_UPOWER_LOTTERY',
+            'upower_lottery': {
+              'jump_url': 'https://www.bilibili.com.example.org/',
+              'desc': {
+                'text': '奖品说明',
+                'jump_url':
+                    'https://name@www.bilibili.com/h5/lottery/result?business_id=1',
+              },
+              'button': {
+                'jump_style': {'text': '去充电'},
+                'check': {'text': '已充电'},
+                'jump_url': 'javascript:void(0)',
+              },
+            },
+          },
+        ),
+      );
+      final card = item.contentCards.single;
+      expect(card.lotteryPrize, (text: '奖品说明', url: null));
+      expect(card.url, isNull);
+      expect(card.actionLabel, '去充电');
+      expect(card.actionUrl, isNull);
+    },
+  );
+
   test(
     'only full works get an article destination from dynamic data',
     () async {

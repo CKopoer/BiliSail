@@ -1,15 +1,18 @@
 import 'dart:async';
 
 import 'package:bili_api/bili_api.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all/webview_all.dart';
 
 import '../../domain/request_cancellation.dart';
 import '../../shared/ui/app_dialog.dart';
+import '../../shared/ui/app_notice.dart';
 import '../network/api_requests.dart';
 import '../presentation/app_input_host.dart';
 import '../presentation/television_scope.dart';
+import 'external_links.dart';
 import 'passport_web_focus.dart';
 import 'passport_webview_environment.dart';
 
@@ -18,6 +21,59 @@ final messagePageOpenerProvider =
       (ref) =>
           (context, uri) async => false,
     );
+
+typedef LotteryPageOpener = Future<void> Function(
+  BuildContext context,
+  Uri uri, {
+  VoidCallback? onRepost,
+});
+
+final lotteryPageOpenerProvider = Provider<LotteryPageOpener>(
+  (ref) => (context, uri, {onRepost}) async {},
+);
+
+bool _lotterySite(Uri uri) =>
+    uri.scheme == 'https' &&
+    uri.userInfo.isEmpty &&
+    uri.port == 443 &&
+    uri.host == 'www.bilibili.com' &&
+    uri.path.startsWith('/h5/lottery/');
+
+/// Only results can start a session. The official site may then navigate to
+/// its own prize, rules or address pages.
+bool isLotteryPage(Uri uri) {
+  if (!_lotterySite(uri) ||
+      !const {
+        '/h5/lottery/result',
+        '/h5/lottery/result/',
+        '/h5/lottery/result/reserve',
+      }.contains(uri.path)) {
+    return false;
+  }
+  final Map<String, List<String>> params;
+  try {
+    params = uri.queryParametersAll;
+  } on FormatException {
+    return false;
+  }
+  var hasId = false;
+  for (final key in const [
+    'business_id',
+    'dynamic_id',
+    'lottery_id',
+    'reserve_id',
+    'business_type',
+  ]) {
+    final values = params[key];
+    if (values == null) continue;
+    if (values.length != 1 ||
+        !RegExp(r'^[1-9][0-9]{0,127}$').hasMatch(values.single)) {
+      return false;
+    }
+    if (key != 'business_type') hasId = true;
+  }
+  return hasId;
+}
 
 /// Applies both to the initial address and to every subsequent navigation.
 /// Short links, custom schemes and unrelated subdomains get no WebView session.
@@ -47,15 +103,50 @@ Future<bool> showMessagePage(
   Uri uri, {
   required ApiRequests requests,
   required ApiCookieJar jar,
+}) => _showPage(context, uri, requests, jar, lottery: false);
+
+Future<void> showLotteryPage(
+  BuildContext context,
+  Uri uri, {
+  required ApiRequests requests,
+  required ApiCookieJar jar,
+  VoidCallback? onRepost,
 }) async {
-  if (!isMessagePage(uri)) return false;
+  await _showPage(
+    context,
+    uri,
+    requests,
+    jar,
+    lottery: true,
+    onRepost: onRepost,
+  );
+}
+
+Future<bool> _showPage(
+  BuildContext context,
+  Uri uri,
+  ApiRequests requests,
+  ApiCookieJar jar, {
+  required bool lottery,
+  VoidCallback? onRepost,
+}) async {
+  if (!(lottery ? isLotteryPage(uri) : isMessagePage(uri))) return false;
   final lifetime = RequestCancellation();
   final release = requests.trackLifetime(lifetime);
   try {
-    await showAppDialog<void>(
+    final repost = await showAppDialog<bool>(
       context: context,
-      builder: (_) => _MessagePage(uri, lifetime, jar),
+      builder: (_) => _BilibiliPage(
+        uri,
+        lifetime,
+        jar,
+        lottery: lottery,
+        canRepost: onRepost != null,
+      ),
     );
+    if (repost == true && !lifetime.isCancelled && context.mounted) {
+      onRepost?.call();
+    }
     return !lifetime.isCancelled;
   } finally {
     release();
@@ -63,17 +154,24 @@ Future<bool> showMessagePage(
   }
 }
 
-class _MessagePage extends StatefulWidget {
-  const _MessagePage(this.uri, this.lifetime, this.jar);
+class _BilibiliPage extends StatefulWidget {
+  const _BilibiliPage(
+    this.uri,
+    this.lifetime,
+    this.jar, {
+    required this.lottery,
+    required this.canRepost,
+  });
+  final bool lottery, canRepost;
   final Uri uri;
   final RequestCancellation lifetime;
   final ApiCookieJar jar;
 
   @override
-  State<_MessagePage> createState() => _MessagePageState();
+  State<_BilibiliPage> createState() => _BilibiliPageState();
 }
 
-class _MessagePageState extends State<_MessagePage> {
+class _BilibiliPageState extends State<_BilibiliPage> {
   PrivateWebViewEnvironment? _environment;
   WebViewWidget? _view;
   Timer? _timeout;
@@ -127,7 +225,9 @@ class _MessagePageState extends State<_MessagePage> {
         NavigationDelegate(
           onNavigationRequest: (request) {
             final url = Uri.tryParse(request.url);
-            return _active && url != null && isMessagePage(url)
+            return _active &&
+                    url != null &&
+                    (widget.lottery ? _lotterySite(url) : isMessagePage(url))
                 ? NavigationDecision.navigate
                 : NavigationDecision.prevent;
           },
@@ -179,20 +279,41 @@ class _MessagePageState extends State<_MessagePage> {
   @override
   Widget build(BuildContext context) {
     final controller = _environment?.session.controller;
-    return PopScope<void>(
+    final title = widget.lottery ? '抽奖详情' : '消息详情';
+    final theme = Theme.of(context);
+    return PopScope<bool>(
       onPopInvokedWithResult: (popped, _) {
         if (popped) _closing = true;
       },
       child: Dialog(
         insetPadding: const EdgeInsets.all(12),
+        clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 880),
+          constraints: BoxConstraints(
+            maxWidth: widget.lottery ? 520 : 1100,
+            maxHeight: 880,
+          ),
           child: Column(
             children: [
               Row(
                 children: [
                   const SizedBox(width: 16),
-                  const Expanded(child: Text('消息详情')),
+                  if (widget.lottery) ...[
+                    Icon(
+                      Icons.redeem_outlined,
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
                   if (_loading)
                     const SizedBox.square(
                       dimension: 16,
@@ -200,7 +321,7 @@ class _MessagePageState extends State<_MessagePage> {
                     ),
                   IconButton(
                     autofocus: TelevisionScope.active(context),
-                    tooltip: '关闭消息详情',
+                    tooltip: '关闭$title',
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.pop(context),
                   ),
@@ -218,15 +339,59 @@ class _MessagePageState extends State<_MessagePage> {
                 ),
               Expanded(
                 child: _failed
-                    ? const Center(child: Text('无法加载消息网页，请关闭后重试'))
+                    ? widget.lottery
+                          ? _LotteryFailure(widget.uri)
+                          : const Center(child: Text('无法加载消息网页，请关闭后重试'))
                     : _view == null
                     ? const Center(child: CircularProgressIndicator())
                     : NativeInputRegion(child: _view!),
               ),
+              if (widget.canRepost && !_failed && !_loading)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => Navigator.pop(context, true),
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('转发原动态'),
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _LotteryFailure extends ConsumerWidget {
+  const _LotteryFailure(this.uri);
+  final Uri uri;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          const Text('无法加载抽奖详情'),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('在浏览器打开'),
+            onPressed: () async {
+              var opened = false;
+              try {
+                opened = await ref.read(externalLinkOpenerProvider)(uri);
+              } on PlatformException {
+                opened = false;
+              }
+              if (!opened && context.mounted) {
+                showAppNotice(context, '无法打开链接，请稍后重试');
+              }
+            },
+          ),
+        ],
+      ),
+    ),
+  );
 }

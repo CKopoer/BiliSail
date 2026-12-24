@@ -43,6 +43,7 @@ DynamicPost mapDynamicPost(ApiDynamicPost p) {
             url: card.url,
             actionLabel: card.actionLabel,
             actionUrl: card.actionUrl,
+            lotteryPrize: card.lotteryPrize,
             reservation: switch (card.reservation) {
               final r? => DynamicReservation(
                 id: r.id,

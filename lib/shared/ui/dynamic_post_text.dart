@@ -96,6 +96,39 @@ class _DynamicPostTextState extends State<DynamicPostText> {
       final link = part.kind == DynamicTextKind.topic
           ? dynamicTopicDestination(name: part.text, url: part.linkUrl)
           : part.linkUrl;
+      if (part.kind == DynamicTextKind.lottery) {
+        // RichText scales WidgetSpan children using the enclosing font size.
+        const size = 16.0;
+        final fontSize = style?.fontSize ?? 15;
+        final scale =
+            MediaQuery.textScalerOf(context).scale(fontSize) / fontSize;
+        final open = widget.onOpenLink;
+        placeholders.add(
+          PlaceholderDimensions(
+            size: const Size(size + 3, size) * scale,
+            alignment: PlaceholderAlignment.middle,
+          ),
+        );
+        children.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: GestureDetector(
+              excludeFromSemantics: true,
+              onTap: widget.layoutOnly || link == null || open == null
+                  ? null
+                  : () => open(link),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 3),
+                child: Icon(
+                  Icons.redeem_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: size,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       if (part.kind == DynamicTextKind.emoji &&
           image != null &&
           ['http', 'https'].contains(image.scheme)) {

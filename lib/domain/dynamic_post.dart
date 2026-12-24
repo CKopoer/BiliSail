@@ -3,7 +3,7 @@ import 'comment_target.dart';
 import 'user.dart';
 import 'video.dart';
 
-enum DynamicTextKind { plain, emoji, mention, topic, link, pictures }
+enum DynamicTextKind { plain, emoji, mention, topic, link, pictures, lottery }
 
 enum DynamicCardKind {
   article,
@@ -41,11 +41,13 @@ final class DynamicContentCard {
     this.url,
     this.actionLabel = '',
     this.actionUrl,
+    this.lotteryPrize,
     this.reservation,
   });
   final DynamicCardKind kind;
   final String title, description, detail, badge, actionLabel;
   final Uri? coverUrl, url, actionUrl;
+  final ({String text, Uri? url})? lotteryPrize;
   final DynamicReservation? reservation;
 }
 

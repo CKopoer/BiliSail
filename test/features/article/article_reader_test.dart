@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/core/platform/bilibili_webview.dart';
 import 'package:bilisail/core/presentation/app_image_provider.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/core/storage/image_byte_cache.dart';
@@ -57,6 +58,51 @@ const _settings = AppSettings.defaults(
 );
 
 void main() {
+  testWidgets(
+    'opus lottery opens from the reader without leaving the article',
+    (tester) async {
+      final target = Uri.https('www.bilibili.com', '/h5/lottery/result', {
+        'business_id': _opus.id,
+      });
+      final opened = <Uri>[];
+      await _mountReader(
+        tester,
+        address: _opus,
+        document: ArticleDocument(
+          url: _opus.webUri,
+          title: '正文',
+          dynamicId: _opus.id,
+          blocks: [
+            ArticleBlock(
+              ArticleBlockKind.paragraph,
+              text: [
+                (
+                  text: '互动抽奖',
+                  link: target,
+                  bold: false,
+                  italic: false,
+                  strike: false,
+                ),
+              ],
+            ),
+          ],
+        ),
+        comments: DynamicCommentsFake(),
+        lottery: (context, uri, {onRepost}) async {
+          opened.add(uri);
+          expect(onRepost, isNotNull);
+        },
+      );
+      expect(opened, isEmpty);
+      await tester.tapAt(
+        tester.getTopLeft(find.text('互动抽奖')) + const Offset(12, 12),
+      );
+      await tester.pumpAndSettle();
+      expect(opened, [target]);
+      expect(find.byType(ArticleScreen), findsOneWidget);
+    },
+  );
+
   testWidgets('TV articles page through plain text and return to the top', (
     tester,
   ) async {
@@ -1265,6 +1311,7 @@ Future<void> _mountReader(
   AppImageCache? imageCache,
   OriginalImageRepository? originals,
   bool television = false,
+  LotteryPageOpener? lottery,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1280,6 +1327,8 @@ Future<void> _mountReader(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (lottery != null)
+          lotteryPageOpenerProvider.overrideWithValue(lottery),
         articleRepositoryProvider.overrideWithValue(
           _Repository((_, _) async => document),
         ),

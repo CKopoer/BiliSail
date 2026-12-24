@@ -20,7 +20,7 @@ import '../features/downloads/presentation/downloads_screen.dart';
 import '../features/downloads/presentation/offline_screen.dart';
 import '../domain/user.dart';
 import '../core/platform/external_links.dart';
-import '../core/platform/message_webview.dart';
+import '../core/platform/bilibili_webview.dart';
 import '../core/platform/window_size_policy.dart';
 import '../features/profile/domain/profile_repository.dart';
 import '../features/messages/application/messages_controller.dart';

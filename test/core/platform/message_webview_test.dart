@@ -1,6 +1,6 @@
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
-import 'package:bilisail/core/platform/message_webview.dart';
+import 'package:bilisail/core/platform/bilibili_webview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all/webview_all.dart';

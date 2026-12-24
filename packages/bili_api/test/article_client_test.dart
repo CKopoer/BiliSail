@@ -11,6 +11,69 @@ const _id = '12345678901234567890';
 
 void main() {
   test(
+    'lotteries in opus and legacy article quotes use the dynamic ID',
+    () async {
+      final paragraphs = [
+        {
+          'para_type': 4,
+          'blockquote': {
+            'children': [
+              {
+                'para_type': 1,
+                'text': {
+                  'nodes': [
+                    {
+                      'rich': {
+                        'type': 'RICH_TEXT_NODE_TYPE_LOTTERY',
+                        'orig_text': '互动抽奖',
+                        'jump_url': '//t.bilibili.com/111',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ];
+      final client = ArticleClient(
+        BiliApiClient(
+          transport: _Transport({
+            _legacy: {
+              'id': '123',
+              'dyn_id_str': _id,
+              'opus': {
+                'content': {'paragraphs': paragraphs},
+              },
+            },
+            _opus: {
+              'item': {
+                'id_str': _id,
+                'modules': [
+                  {
+                    'module_content': {'paragraphs': paragraphs},
+                  },
+                ],
+              },
+            },
+          }),
+        ),
+      );
+      for (final opus in [true, false]) {
+        final article = await client.read(opus ? _id : '123', opus: opus);
+        final span = article.blocks.single.text.single;
+        expect(span.text, '互动抽奖');
+        expect(
+          span.link,
+          Uri.parse(
+            'https://www.bilibili.com/h5/lottery/result?business_id=$_id',
+          ),
+        );
+      }
+    },
+  );
+
+  test(
     'collection preserves server order, decimal IDs and empty collections',
     () async {
       const path = '/x/article/list/web/articles';

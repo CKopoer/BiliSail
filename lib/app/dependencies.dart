@@ -8,7 +8,7 @@ import 'dart:async';
 import '../core/platform/app_request_device.dart';
 import '../core/platform/casting_support.dart';
 import '../core/platform/live_network.dart';
-import '../core/platform/message_webview.dart';
+import '../core/platform/bilibili_webview.dart';
 import '../core/platform/playback_network.dart';
 import '../features/playback/application/vod_route_health.dart';
 import '../core/platform/playback_audio_focus.dart';
@@ -678,6 +678,15 @@ class AppDependencies {
         }),
         accountOverviewRepositoryProvider.overrideWithValue(
           ApiAccountOverviewRepository(AccountClient(api), requests),
+        ),
+        lotteryPageOpenerProvider.overrideWithValue(
+          (context, uri, {onRepost}) => showLotteryPage(
+            context,
+            uri,
+            requests: requests,
+            jar: api.cookieJar,
+            onRepost: onRepost,
+          ),
         ),
         messagePageOpenerProvider.overrideWithValue(
           (context, uri) => showMessagePage(

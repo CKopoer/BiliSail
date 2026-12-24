@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import '../models.dart';
+import 'dynamic_lottery.dart';
+import 'official_web_target.dart';
 import 'video_access_parser.dart';
 import 'web_comment_target.dart';
 import 'web_count.dart';
@@ -33,13 +35,15 @@ ApiDynamicPost parseDynamicPost(
   for (final raw in _list(summary['rich_text_nodes']).take(256)) {
     final node = _map(raw);
     final emoji = _map(node['emoji']);
-    var text = _text(
-      node['text'],
-      fallback: _text(node['orig_text'], fallback: _text(emoji['text'])),
-    );
+    final type = _text(node['type']);
+    var text = type == 'RICH_TEXT_NODE_TYPE_LOTTERY'
+        ? lotteryLabel(node)
+        : _text(
+            node['text'],
+            fallback: _text(node['orig_text'], fallback: _text(emoji['text'])),
+          );
     if (text.length > remaining) text = text.substring(0, remaining);
     remaining -= text.length;
-    final type = _text(node['type']);
     final image =
         _uri(emoji['webp_url']) ??
         _uri(emoji['gif_url']) ??
@@ -51,13 +55,13 @@ ApiDynamicPost parseDynamicPost(
       'RICH_TEXT_NODE_TYPE_AT' => ApiDynamicTextKind.mention,
       'RICH_TEXT_NODE_TYPE_TOPIC' => ApiDynamicTextKind.topic,
       'RICH_TEXT_NODE_TYPE_VIEW_PICTURE' => ApiDynamicTextKind.pictures,
+      'RICH_TEXT_NODE_TYPE_LOTTERY' => ApiDynamicTextKind.lottery,
       'RICH_TEXT_NODE_TYPE_WEB' ||
       'RICH_TEXT_NODE_TYPE_BV' ||
       'RICH_TEXT_NODE_TYPE_AV' ||
       'RICH_TEXT_NODE_TYPE_CV' ||
       'RICH_TEXT_NODE_TYPE_GOODS' ||
       'RICH_TEXT_NODE_TYPE_VOTE' ||
-      'RICH_TEXT_NODE_TYPE_LOTTERY' ||
       'RICH_TEXT_NODE_TYPE_OGV_SEASON' => ApiDynamicTextKind.link,
       _ => ApiDynamicTextKind.plain,
     };
@@ -353,7 +357,8 @@ bool _hasReadableBody(Map<String, Object?> body) {
   return _list(body['rich_text_nodes']).take(256).any((raw) {
     final node = _map(raw);
     final emoji = _map(node['emoji']);
-    return _text(
+    return node['type'] == 'RICH_TEXT_NODE_TYPE_LOTTERY' ||
+        _text(
           node['text'],
           fallback: _text(node['orig_text'], fallback: _text(emoji['text'])),
         ).isNotEmpty ||
