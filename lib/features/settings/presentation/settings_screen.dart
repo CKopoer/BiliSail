@@ -1475,6 +1475,14 @@ final class _SettingsCategoryPageState
           SwipeVolumeTarget.player: '应用内播放音量',
         }, controller.setSwipeVolumeTarget),
     ]),
+    SettingsGroup('视频互动', [
+      _toggle(
+        '快速收藏',
+        s.quickFavorite,
+        controller.setQuickFavorite,
+        '开启后，点按「收藏」会保存到默认收藏夹，长按「收藏」或点按「已收藏」可选择收藏夹。关闭后，每次点按都打开选择框。',
+      ),
+    ]),
     SettingsGroup('播放页信息', [
       _toggle(
         '进入播放页默认显示评论区',

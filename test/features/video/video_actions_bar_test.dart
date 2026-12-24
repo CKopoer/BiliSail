@@ -12,6 +12,8 @@ import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/video/application/video_actions_controller.dart';
 import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
@@ -25,6 +27,7 @@ import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 
 import '../../support/desktop_windowing.dart';
 import '../../support/input_test_app.dart';
+import '../../support/memory_settings_repository.dart';
 
 const testPart = VideoPart(
   cid: '22',
@@ -620,6 +623,129 @@ void main() {
   CheckboxListTile tile(WidgetTester tester, FavoriteFolder folder) =>
       tester.widget(find.widgetWithText(CheckboxListTile, folder.title));
 
+  testWidgets('quick favorite saves once and modify can move the video', (
+    tester,
+  ) async {
+    final repo = FakeActions()
+      ..favoriteFolders = const [customFolder, defaultFolder]
+      ..pending = Completer<void>();
+    await pumpActions(tester, repo, signedIn: true, quickFavorite: true);
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pump();
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pump();
+    expect(repo.calls, ['load', 'folders', 'favorite:42:']);
+    expect(find.text('收藏到'), findsNothing);
+    expect(find.text('修改'), findsNothing);
+    repo.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(findMaterialTooltip('已收藏'), findsOneWidget);
+    expect(find.text('已收藏到默认收藏夹'), findsOneWidget);
+    await tester.tap(find.text('修改'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改'), findsNothing);
+    expect(tile(tester, defaultFolder).value, isTrue);
+    expect(tile(tester, customFolder).value, isFalse);
+    await tester.tap(find.text(defaultFolder.title));
+    await tester.tap(find.text(customFolder.title));
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'folders', 'favorite:42:', 'favorite:33:42']);
+    expect(findMaterialTooltip('已收藏'), findsOneWidget);
+  });
+
+  testWidgets('long press picks a folder without quick saving', (tester) async {
+    final repo = FakeActions()
+      ..favoriteFolders = const [customFolder, defaultFolder];
+    await pumpActions(tester, repo, signedIn: true, quickFavorite: true);
+    await tester.longPress(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    expect(tile(tester, defaultFolder).value, isTrue);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, ['load', 'folders']);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(VideoActionsBar)),
+      listen: false,
+    );
+    await container
+        .read(settingsControllerProvider.notifier)
+        .setQuickFavorite(false);
+    await tester.pumpAndSettle();
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('收藏到'), findsOneWidget);
+    expect(repo.calls, ['load', 'folders', 'folders']);
+  });
+
+  testWidgets('quick favorite never guesses a missing default by name', (
+    tester,
+  ) async {
+    final repo = FakeActions()..favoriteFolders = const [customFolder];
+    await pumpActions(tester, repo, signedIn: true, quickFavorite: true);
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    expect(tile(tester, customFolder).value, isFalse);
+    expect(repo.calls, ['load', 'folders']);
+  });
+
+  testWidgets(
+    'quick favorite preserves existing folders and opens the picker',
+    (tester) async {
+      const saved = FavoriteFolder(
+        id: '33',
+        title: '已选收藏夹',
+        containsVideo: true,
+      );
+      final repo = FakeActions()
+        ..favoriteFolders = const [defaultFolder, saved];
+      await pumpActions(tester, repo, signedIn: true, quickFavorite: true);
+      await tester.tap(findMaterialTooltip('已收藏'));
+      await tester.pumpAndSettle();
+      expect(tile(tester, defaultFolder).value, isFalse);
+      expect(tile(tester, saved).value, isTrue);
+      expect(repo.calls, ['load', 'folders']);
+    },
+  );
+
+  testWidgets('failed quick favorite keeps state and offers no modification', (
+    tester,
+  ) async {
+    final repo = FakeActions()
+      ..favoriteFolders = const [defaultFolder]
+      ..fail = true;
+    await pumpActions(tester, repo, signedIn: true, quickFavorite: true);
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('操作失败，请稍后重试'), findsOneWidget);
+    expect(find.text('修改'), findsNothing);
+    expect(findMaterialTooltip('收藏 0'), findsOneWidget);
+    expect(repo.calls, ['load', 'folders', 'favorite:42:']);
+  });
+
+  testWidgets('a new login invalidates the quick favorite notice', (
+    tester,
+  ) async {
+    var epoch = 0;
+    final repo = FakeActions()..favoriteFolders = const [defaultFolder];
+    await pumpActions(
+      tester,
+      repo,
+      signedIn: true,
+      quickFavorite: true,
+      epoch: () => epoch,
+    );
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    epoch++;
+    await tester.tap(find.text('修改'));
+    await tester.pumpAndSettle();
+    expect(find.text('收藏到'), findsNothing);
+    expect(repo.calls, ['load', 'folders', 'favorite:42:']);
+  });
+
   testWidgets('first favorite preselects the default and waits for save', (
     tester,
   ) async {
@@ -688,6 +814,7 @@ Future<void> pumpActions(
   WidgetTester tester,
   FakeActions repo, {
   bool signedIn = false,
+  bool quickFavorite = false,
   VoidCallback? onLogin,
   double textScale = 1,
   VideoDetail detail = testDetail,
@@ -703,6 +830,10 @@ Future<void> pumpActions(
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuth(signedIn)),
+        settingsRepositoryProvider.overrideWithValue(
+          MemorySettingsRepository()
+            ..value = AppSettings.defaults(quickFavorite: quickFavorite),
+        ),
         videoActionsRepositoryProvider.overrideWithValue(repo),
         if (feedback != null)
           videoFeedbackRepositoryProvider.overrideWithValue(feedback),

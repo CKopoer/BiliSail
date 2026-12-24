@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 83;
+  static const _snapshotVersion = 84;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -20,6 +20,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     this.defaultNavigationMode = AppSettings.defaultNavigationMode,
     this.defaultOrientation = AppOrientationPreference.automatic,
     this.defaultRecommendationSource = RecommendationSource.web,
+    this.defaultQuickFavorite = false,
     this.defaultHighEnergyProgressEnabled = false,
     this.defaultDanmakuArea = 0.75,
     this.defaultDanmakuFontScale = 1.0,
@@ -37,6 +38,7 @@ class SqliteSettingsRepository implements SettingsRepository {
   final WorkspaceNavigationMode defaultNavigationMode;
   final AppOrientationPreference defaultOrientation;
   final RecommendationSource defaultRecommendationSource;
+  final bool defaultQuickFavorite;
   final bool defaultHighEnergyProgressEnabled;
   final double defaultDanmakuArea;
   final double defaultDanmakuFontScale;
@@ -56,6 +58,7 @@ class SqliteSettingsRepository implements SettingsRepository {
     navigationMode: defaultNavigationMode,
     orientation: defaultOrientation,
     responsiveLayout: _defaultResponsiveLayout,
+    quickFavorite: defaultQuickFavorite,
     highEnergyProgressEnabled: defaultHighEnergyProgressEnabled,
     danmakuArea: defaultDanmakuArea,
     danmakuFontScale: defaultDanmakuFontScale,
@@ -266,6 +269,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .firstOrNull ??
           PlaybackProgressReporting.automatic,
       showCollapsedProgress: boolean('showCollapsedProgress', true),
+      quickFavorite: boolean('quickFavorite', defaultQuickFavorite),
       highEnergyProgressEnabled: boolean(
         'highEnergyProgressEnabled',
         defaultHighEnergyProgressEnabled,
@@ -524,6 +528,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'resumePlayback': value.resumePlayback,
         'playbackProgressReporting': value.playbackProgressReporting.name,
         'showCollapsedProgress': value.showCollapsedProgress,
+        'quickFavorite': value.quickFavorite,
         'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
         'playerControlsMode': value.playerControlsMode.name,
         'playerDoubleTapAction': value.playerDoubleTapAction.name,

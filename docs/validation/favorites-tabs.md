@@ -16,6 +16,16 @@
 
 [ResponsiveCardGrid](../../lib/shared/ui/responsive_card_grid.dart) 与新增 Sliver 版本共用列数、宽度和间距计算；个人主页按行懒加载，卡片自然高度适配大字体。工作区子标签分别保留列表与路径，普通收藏夹与合集的查询/滚动键分开。每个收藏查询最多保留 500 条内容，超限显示刷新提示；每个子标签沿用父列表与最近 19 个子查询的容量限制。账号 scope、请求取消、generation 和 session epoch 沿用现有管线。
 
+## 视频快速收藏（[#265](https://github.com/CKopoer/BiliSail/issues/265)）
+
+普通视频和精选共用「设置 → 播放界面与手势 → 快速收藏」。Android 手机、平板和 iOS 默认开启，桌面端和 Android 电视设备默认关闭。偏好保存在 `preferences.v1` 快照版本 84 中。字段缺失、值非法或恢复默认时使用平台默认值。
+
+- 开启后，点按「收藏」将视频加入服务端标记的默认收藏夹。成功后可在 4 秒内点提示中的「修改」，将视频移到其他夹或同时保存在多个夹。手动选择只影响当前视频，下次快速收藏仍使用默认夹。
+- 长按「收藏」、点按「已收藏」或使用收藏快捷键都会打开「收藏到」弹窗。关闭快速收藏或无法识别默认夹时，点按「收藏」也打开弹窗。
+- 弹窗勾选视频实际所在的收藏夹。首次收藏时预选服务端标记的默认夹，缺少标记时留给用户手动选择。点击「保存」只提交有变化的收藏夹，点击「取消」保留之前已保存的结果。
+
+[普通视频](../../test/features/video/video_actions_bar_test.dart)和[精选](../../test/features/video/featured_video_overlay_test.dart)的离线测试覆盖点按、长按、修改、重复提交保护和旧提示隔离。未使用真实账号写入，移动端实机手感待验证。
+
 ## 端点登记
 
 以下读端点为 `api.bilibili.com`、Web profile、HTTPS GET、JSON，使用已有 Web Cookie 和收藏夹权限，无 App token、签名或 CSRF。共享总 deadline 与读请求最多额外两次网络/5xx 重试；权限/风控/协议错误不切换备用接口。
@@ -31,8 +41,6 @@
 | 收藏夹视频 | `/x/v3/fav/resource/list` | `media_id`、`pn`、`ps=20`、`platform=web`；`medias`、`has_more`/`info.media_count` |
 | 订阅合集视频 | `/x/space/fav/season/list` | `season_id`、`pn`、`ps=20`。按 `medias`、`info.media_count` 判断是否已取得整个合集，达到总数时停止分页 |
 | 追番/追剧 | `/x/space/bangumi/follow/list` | `vmid`、`type=1/2`、`pn`、`ps=20`；`list`、`total`；保留 season ID 和更新集数，进入现有影视页 |
-
-点击视频的「收藏」会打开「收藏到」弹窗。视频尚未加入任何收藏夹时，弹窗预选服务端标记的默认夹。缺少默认标记时留给用户手动选择，不按名称或顺序猜测。已收藏的视频只勾选实际所属的收藏夹。点击「保存」后按原有收藏状态计算增删，取消或关闭弹窗不提交。
 
 个人主页收藏夹沿用原 `ProfileClient` 每页 30 条读取，补齐统计/发布时间映射及失效判断。缺失关键字段为协议错误；明确零总数下的 null 列表为空状态。
 

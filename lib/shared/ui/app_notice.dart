@@ -2,13 +2,19 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Shows one transient notice above the app's routes without blocking input.
-void showAppNotice(BuildContext context, String message) {
+typedef AppNoticeAction = ({String label, VoidCallback onPressed});
+
+/// Shows one transient notice above the app's routes.
+void showAppNotice(
+  BuildContext context,
+  String message, {
+  AppNoticeAction? action,
+}) {
   final host = context.findAncestorStateOfType<_AppNoticeHostState>();
   if (host == null) {
     throw FlutterError('showAppNotice requires an AppNoticeHost ancestor.');
   }
-  host.show(message);
+  host.show(message, action);
 }
 
 /// Install through MaterialApp.builder so dialogs and fullscreen share a host.
@@ -26,14 +32,22 @@ class AppNoticeHost extends StatefulWidget {
 
 class _AppNoticeHostState extends State<AppNoticeHost> {
   Timer? _dismissTimer;
-  String? _message;
+  ({String message, AppNoticeAction? action})? _notice;
 
-  void show(String message) {
+  void show(String message, AppNoticeAction? action) {
     _dismissTimer?.cancel();
-    setState(() => _message = message);
-    _dismissTimer = Timer(const Duration(milliseconds: 1500), () {
-      setState(() => _message = null);
-    });
+    setState(() => _notice = (message: message, action: action));
+    _dismissTimer = Timer(
+      action == null
+          ? const Duration(milliseconds: 1500)
+          : const Duration(seconds: 4),
+      _dismiss,
+    );
+  }
+
+  void _dismiss() {
+    _dismissTimer?.cancel();
+    setState(() => _notice = null);
   }
 
   @override
@@ -44,15 +58,16 @@ class _AppNoticeHostState extends State<AppNoticeHost> {
 
   @override
   Widget build(BuildContext context) {
-    final message = _message;
+    final notice = _notice;
     final theme = Theme.of(context);
     return Stack(
       fit: StackFit.expand,
       children: [
         widget.child,
-        if (message != null)
+        if (notice != null)
           Positioned.fill(
             child: IgnorePointer(
+              ignoring: notice.action == null,
               child: Padding(
                 padding: EdgeInsets.only(
                   bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -76,15 +91,7 @@ class _AppNoticeHostState extends State<AppNoticeHost> {
                             horizontal: 16,
                             vertical: 10,
                           ),
-                          child: Text(
-                            message,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onInverseSurface,
-                              fontSize: 13,
-                              height: 1.4,
-                            ),
-                          ),
+                          child: _content(theme, notice.message, notice.action),
                         ),
                       ),
                     ),
@@ -93,6 +100,38 @@ class _AppNoticeHostState extends State<AppNoticeHost> {
               ),
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _content(ThemeData theme, String message, AppNoticeAction? action) {
+    final text = Text(
+      message,
+      textAlign: TextAlign.center,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onInverseSurface,
+        fontSize: 13,
+        height: 1.4,
+      ),
+    );
+    if (action == null) return text;
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        text,
+        TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.inversePrimary,
+          ),
+          onPressed: () {
+            if (_notice?.action != action) return;
+            _dismiss();
+            action.onPressed();
+          },
+          child: Text(action.label),
+        ),
       ],
     );
   }

@@ -7,6 +7,7 @@ import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/video/application/video_actions_controller.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
+import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/features/video/domain/video_author_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_overlay.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
@@ -60,6 +61,54 @@ const _other = VideoDetail(
 );
 
 void main() {
+  testWidgets(
+    'featured favorites respect quick mode and ignore stale edits after paging',
+    (tester) async {
+      final detail = ValueNotifier(_detail);
+      addTearDown(detail.dispose);
+      final actions = FakeActions()
+        ..favoriteFolders = const [
+          FavoriteFolder(
+            id: '42',
+            title: '我的收藏',
+            containsVideo: false,
+            isDefault: true,
+          ),
+        ];
+      await _pump(
+        tester,
+        detail: detail,
+        authors: _Authors(),
+        actions: actions,
+        signedIn: true,
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FeaturedVideoOverlay)),
+        listen: false,
+      );
+      await container
+          .read(settingsControllerProvider.notifier)
+          .setQuickFavorite(true);
+      await tester.pumpAndSettle();
+      await tester.longPress(findMaterialTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(find.text('收藏到'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      await tester.tap(findMaterialTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(findMaterialTooltip('已收藏'), findsOneWidget);
+      expect(actions.calls, ['load', 'folders', 'folders', 'favorite:42:']);
+      detail.value = _other;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('修改'));
+      await tester.pumpAndSettle();
+      expect(find.text('收藏到'), findsNothing);
+      expect(findMaterialTooltip('收藏'), findsOneWidget);
+      expect(actions.calls.last, 'load');
+    },
+  );
+
   testWidgets(
     'updates both backgrounds and keeps transparent actions tappable',
     (tester) async {

@@ -23,6 +23,7 @@ import '../../../shared/ui/recommendation_playback_scope.dart';
 import '../../../shared/ui/interaction_icon.dart';
 import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/video_card.dart';
+import '../../settings/application/settings_controller.dart';
 import '../application/video_actions_controller.dart';
 import '../domain/video_actions_repository.dart';
 import 'video_feedback_dialog.dart';
@@ -274,8 +275,9 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
   }
 
   Future<void> _run(
-    Future<bool> Function(VideoActionsController) action,
-  ) async {
+    Future<bool> Function(VideoActionsController) action, {
+    VoidCallback? onSuccess,
+  }) async {
     if (!_active) return;
     final target = _target;
     if (target == null) return;
@@ -286,8 +288,12 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     }
     final controller = ref.read(provider.notifier);
     final current = _currentOperation();
-    await action(controller);
+    final success = await action(controller);
     if (current()) {
+      if (success && onSuccess != null) {
+        onSuccess();
+        return;
+      }
       final message = ref.read(provider).message;
       if (message != null) _notice(message);
     }
@@ -420,7 +426,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     );
   }
 
-  Future<void> _favorite() async {
+  Future<void> _favorite({required bool quick}) async {
     final target = _target;
     if (target == null) return;
     final provider = videoActionsControllerProvider(target);
@@ -429,25 +435,60 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
       return;
     }
     final current = _currentOperation();
+    final List<FavoriteFolder> folders;
     try {
-      final folders = await ref.read(provider.notifier).folders();
-      if (!mounted ||
-          !current() ||
-          InputScope.of<Object>(context)?.routes.modal == true) {
-        return;
-      }
-      final selected = await showAppDialog<Set<String>>(
-        context: context,
-        builder: (_) => _FavoriteDialog(folders: folders),
-      );
-      if (selected != null && current()) {
-        await _run((c) => c.favorite(folders, selected));
-      }
+      folders = await ref.read(provider.notifier).folders();
     } catch (e) {
       if (current() &&
           (e is! AppFailure || e.kind != AppFailureKind.cancelled)) {
         _notice(e is AppFailure ? e.message : '收藏夹加载失败，请重试');
       }
+      return;
+    }
+    if (!mounted ||
+        !current() ||
+        InputScope.of<Object>(context)?.routes.modal == true) {
+      return;
+    }
+    final folder = folders.where((f) => f.isDefault).firstOrNull;
+    if (!quick ||
+        folder == null ||
+        ref.read(provider).interaction.favorited ||
+        folders.any((f) => f.containsVideo)) {
+      return _chooseFavoriteFolders(folders);
+    }
+
+    void modify() {
+      if (!current() ||
+          !_enabled(ref.read(provider)) ||
+          InputScope.of<Object>(context)?.routes.modal == true) {
+        return;
+      }
+      // A fresh read may not yet reflect the acknowledged write.
+      final saved = [
+        for (final f in folders) f.id == folder.id ? f.withVideo() : f,
+      ];
+      _withInteraction(() => _chooseFavoriteFolders(saved));
+    }
+
+    await _run(
+      (c) => c.favorite(folders, {folder.id}),
+      onSuccess: () => showAppNotice(
+        context,
+        '已收藏到默认收藏夹',
+        action: (label: '修改', onPressed: modify),
+      ),
+    );
+  }
+
+  Future<void> _chooseFavoriteFolders(List<FavoriteFolder> folders) async {
+    final current = _currentOperation();
+    final selected = await showAppDialog<Set<String>>(
+      context: context,
+      builder: (_) => _FavoriteDialog(folders: folders),
+    );
+    if (selected != null && current()) {
+      await _run((c) => c.favorite(folders, selected));
     }
   }
 
@@ -468,7 +509,10 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     return CommandOutcome.completed;
   }
 
-  Future<CommandOutcome> _invoke(ShortcutAction action) async {
+  Future<CommandOutcome> _invoke(
+    ShortcutAction action, {
+    bool quickFavorite = false,
+  }) async {
     if (!_active) return CommandOutcome.stale;
     if (action == ShortcutAction.shareVideo) return _share();
     final target = _target;
@@ -486,7 +530,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
       () => switch (action) {
         ShortcutAction.likeVideo => _run((c) => c.toggleLike()),
         ShortcutAction.coinVideo => _coin(),
-        _ => _favorite(),
+        _ => _favorite(quick: quickFavorite),
       },
     );
   }
@@ -638,6 +682,11 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
         owner: this,
         detail: widget.detail,
         state: state,
+        quickFavorite: ref.watch(
+          settingsControllerProvider.select(
+            (settings) => settings.value?.quickFavorite ?? false,
+          ),
+        ),
         pending: _interaction != null,
         child: widget.child,
       ),
@@ -650,12 +699,14 @@ class _VideoActionsView extends InheritedWidget {
     required this.owner,
     required this.detail,
     required this.state,
+    required this.quickFavorite,
     required this.pending,
     required super.child,
   });
   final _VideoActionsScopeState owner;
   final VideoDetail detail;
   final VideoActionsState state;
+  final bool quickFavorite;
   final bool pending;
 
   int? _adjust(int? total, int Function(VideoInteraction) count) {
@@ -672,6 +723,18 @@ class _VideoActionsView extends InheritedWidget {
   int? get coins => _adjust(detail.coinCount, (s) => s.coins);
   int? get favorites =>
       _adjust(detail.favoriteCount, (s) => s.favorited ? 1 : 0);
+
+  VoidCallback? get onFavoriteTap => owner._enabled(state)
+      ? () => owner._invoke(
+          ShortcutAction.favoriteVideo,
+          quickFavorite: quickFavorite,
+        )
+      : null;
+
+  VoidCallback? get onFavoriteLongPress =>
+      quickFavorite && owner._enabled(state)
+      ? () => owner._invoke(ShortcutAction.favoriteVideo)
+      : null;
 
   String likeLabel(String caption) {
     final label = state.interaction.liked ? '已点赞' : caption;
@@ -718,6 +781,7 @@ class _VideoActionsView extends InheritedWidget {
       owner != oldWidget.owner ||
       detail != oldWidget.detail ||
       state != oldWidget.state ||
+      quickFavorite != oldWidget.quickFavorite ||
       pending != oldWidget.pending;
 }
 
@@ -841,15 +905,19 @@ class VideoActionsBar extends StatelessWidget {
       String label,
       String caption,
       VoidCallback? onTap, {
+      VoidCallback? onLongPress,
       bool selected = false,
       bool isLike = false,
     }) {
       final colors = Theme.of(context).colorScheme;
       return Tooltip(
         message: label,
-        triggerMode: isLike ? TooltipTriggerMode.manual : null,
+        triggerMode: isLike || onLongPress != null
+            ? TooltipTriggerMode.manual
+            : null,
         child: TextButton(
           onPressed: onTap,
+          onLongPress: onLongPress,
           style: TextButton.styleFrom(
             foregroundColor: selected
                 ? colors.primary
@@ -912,9 +980,8 @@ class VideoActionsBar extends StatelessWidget {
               view.icon(InteractionGlyph.favorite, state.interaction.favorited),
               state.interaction.favorited ? '已收藏' : '收藏 $favorites',
               favorites,
-              enabled()
-                  ? () => owner._invoke(ShortcutAction.favoriteVideo)
-                  : null,
+              view.onFavoriteTap,
+              onLongPress: view.onFavoriteLongPress,
               selected: state.interaction.favorited,
             ),
             action(
@@ -1002,6 +1069,7 @@ class FeaturedVideoActions extends StatelessWidget {
       required String label,
       required int? count,
       required VoidCallback? onPressed,
+      VoidCallback? onLongPress,
       String? caption,
       bool selected = false,
       bool isLike = false,
@@ -1013,10 +1081,13 @@ class FeaturedVideoActions extends StatelessWidget {
         selected: selected ? true : null,
         child: Tooltip(
           message: label,
-          triggerMode: isLike ? TooltipTriggerMode.manual : null,
+          triggerMode: isLike || onLongPress != null
+              ? TooltipTriggerMode.manual
+              : null,
           excludeFromSemantics: true,
           child: TextButton(
             onPressed: onPressed,
+            onLongPress: onLongPress,
             style: TextButton.styleFrom(
               foregroundColor: selected
                   ? const Color(0xffff81a9)
@@ -1092,7 +1163,8 @@ class FeaturedVideoActions extends StatelessWidget {
           ),
           label: interaction.favorited ? '已收藏' : '收藏',
           count: view.favorites,
-          onPressed: onAction(ShortcutAction.favoriteVideo),
+          onPressed: view.onFavoriteTap,
+          onLongPress: view.onFavoriteLongPress,
           selected: interaction.favorited,
         ),
         action(

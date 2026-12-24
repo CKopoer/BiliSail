@@ -343,6 +343,10 @@ class AppDependencies {
       ),
       defaultRecommendationSource: defaultRecommendationSource,
       defaultShortcuts: defaultShortcuts,
+      defaultQuickFavorite: quickFavoriteForPlatform(
+        defaultTargetPlatform,
+        television: television,
+      ),
       defaultHighEnergyProgressEnabled: defaultHighEnergyProgressEnabled,
       defaultDanmakuArea: defaultDanmakuArea,
       defaultDanmakuFontScale: defaultDanmakuFontScale,

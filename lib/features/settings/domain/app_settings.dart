@@ -208,6 +208,7 @@ final class AppSettings {
     this.playbackProgressReporting = PlaybackProgressReporting.automatic,
     this.autoSkipPgcIntroOutro = false,
     this.showCollapsedProgress = true,
+    this.quickFavorite = false,
     this.highEnergyProgressEnabled = false,
     this.playerControlsMode = PlayerControlsMode.click,
     this.playerDoubleTapAction = PlayerDoubleTapAction.toggleFullscreen,
@@ -299,6 +300,7 @@ final class AppSettings {
     this.allowConcurrentPlayback = false,
     this.playbackTabLimit = defaultPlaybackTabLimit,
     this.videoCardHoverPlayback = true,
+    this.quickFavorite = false,
     this.highEnergyProgressEnabled = false,
     this.danmakuArea = 0.75,
     this._danmakuFontScale = 1.0,
@@ -461,6 +463,7 @@ final class AppSettings {
   final bool resumePlayback;
   final PlaybackProgressReporting playbackProgressReporting;
   final bool showCollapsedProgress;
+  final bool quickFavorite;
   final bool highEnergyProgressEnabled;
   final PlayerControlsMode playerControlsMode;
   final PlayerDoubleTapAction playerDoubleTapAction;
@@ -598,6 +601,7 @@ final class AppSettings {
     bool? resumePlayback,
     PlaybackProgressReporting? playbackProgressReporting,
     bool? showCollapsedProgress,
+    bool? quickFavorite,
     bool? highEnergyProgressEnabled,
     PlayerControlsMode? playerControlsMode,
     PlayerDoubleTapAction? playerDoubleTapAction,
@@ -732,6 +736,7 @@ final class AppSettings {
     playbackProgressReporting:
         playbackProgressReporting ?? this.playbackProgressReporting,
     showCollapsedProgress: showCollapsedProgress ?? this.showCollapsedProgress,
+    quickFavorite: quickFavorite ?? this.quickFavorite,
     highEnergyProgressEnabled:
         highEnergyProgressEnabled ?? this.highEnergyProgressEnabled,
     playerControlsMode: playerControlsMode ?? this.playerControlsMode,

@@ -18,6 +18,37 @@ import '../../support/material_tooltip_finder.dart';
 import '../../support/settings_choice.dart';
 
 void main() {
+  testWidgets('quick favorites save and roll back a failed change', (
+    tester,
+  ) async {
+    final repository = _SettingsRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(
+          builder: AppNoticeHost.builder,
+          home: const Scaffold(
+            body: SettingsScreen(category: SettingsCategory.controls),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.widgetWithText(SwitchListTile, '快速收藏');
+    await Scrollable.ensureVisible(tester.element(toggle), alignment: .5);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(repository.settings.quickFavorite, isTrue);
+    repository.failSave = true;
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('设置保存失败，请重试'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(repository.settings.quickFavorite, isTrue);
+  });
+
   testWidgets(
     'playback settings save the chosen progress reporting interface',
     (tester) async {

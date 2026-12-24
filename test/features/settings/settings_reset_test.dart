@@ -94,6 +94,7 @@ void main() {
         database,
         defaultRecommendationSource: recommendationSourceForPlatform(platform),
         defaultShortcuts: shortcutSettingsForPlatform(platform),
+        defaultQuickFavorite: quickFavoriteForPlatform(platform),
         defaultHighEnergyProgressEnabled: highEnergyProgressEnabledForPlatform(
           platform,
         ),
@@ -173,6 +174,7 @@ void main() {
           autoCollapsePlaybackSidebar: true,
           videoCardHoverPlayback: !defaults.videoCardHoverPlayback,
           fullTextTooltips: !defaults.fullTextTooltips,
+          quickFavorite: !defaults.quickFavorite,
           continuousPlayback: true,
           continuousRelatedPlayback: true,
           preferredQuality: 120,
@@ -272,6 +274,7 @@ void main() {
         expect(settings.danmakuFontFamily, 'HarmonyOS Sans');
         expect(settings.androidAudioOutput, defaultAndroidAudioOutput);
         expect(settings.playerControlsMode, defaults.playerControlsMode);
+        expect(settings.quickFavorite, quickFavoriteForPlatform(platform));
         expect(
           settings.playerDoubleTapAction,
           playerDoubleTapActionForPlatform(platform),

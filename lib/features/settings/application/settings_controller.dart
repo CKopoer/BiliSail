@@ -244,6 +244,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(danmakuEnabled: value));
   Future<void> setShowCollapsedProgress(bool value) =>
       update((current) => current.copyWith(showCollapsedProgress: value));
+  Future<void> setQuickFavorite(bool value) =>
+      update((current) => current.copyWith(quickFavorite: value));
   Future<void> setHighEnergyProgressEnabled(bool value) =>
       update((current) => current.copyWith(highEnergyProgressEnabled: value));
   Future<void> setPlayerControlsMode(PlayerControlsMode value) =>

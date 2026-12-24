@@ -3,6 +3,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('notice actions fit large text and expire or run once', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var edits = 0;
+    await _pumpHost(tester, textScale: 2, keyboardHeight: 240);
+    void show() => showAppNotice(
+      tester.element(find.text('显示提示')),
+      '已收藏到默认收藏夹',
+      action: (label: '修改', onPressed: () => edits++),
+    );
+    show();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('修改').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('修改'), findsNothing);
+    expect(edits, 0);
+    show();
+    await tester.pump();
+    await tester.tap(find.text('修改'));
+    await tester.pump();
+    expect(edits, 1);
+    expect(find.text('修改'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('notice is compact, below center and dismissed after 1.5s', (
     tester,
   ) async {

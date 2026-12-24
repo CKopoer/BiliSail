@@ -44,6 +44,13 @@ final class FavoriteFolder {
   final String title;
   final bool containsVideo;
   final bool isDefault;
+
+  FavoriteFolder withVideo() => FavoriteFolder(
+    id: id,
+    title: title,
+    containsVideo: true,
+    isDefault: isDefault,
+  );
 }
 
 final class UnknownWriteOutcome implements Exception {

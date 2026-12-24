@@ -6,6 +6,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('quick favorites default to mobile touch devices', () {
+    for (final platform in TargetPlatform.values) {
+      expect(
+        quickFavoriteForPlatform(platform),
+        platform == TargetPlatform.android || platform == TargetPlatform.iOS,
+      );
+    }
+    expect(
+      quickFavoriteForPlatform(TargetPlatform.android, television: true),
+      isFalse,
+    );
+  });
+
   test('only Android and iOS disable full text tooltips by default', () {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     for (final platform in TargetPlatform.values) {
