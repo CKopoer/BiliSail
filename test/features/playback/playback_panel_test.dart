@@ -93,6 +93,114 @@ part 'television_playback_cases.dart';
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
+  for (final mode in WorkspaceNavigationMode.values) {
+    testWidgets(
+      'mobile mini player browses, restores and closes in ${mode.name}',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        final window = _FakeWindowService(desktop: false);
+        final settings = AppSettings.defaults(navigationMode: mode)
+            .copyWith(autoMiniPlayerOnBack: true);
+        addTearDown(session.close);
+        final path = '/video/${_detail.summary.id.value}';
+        final router = createBiliRouter(
+          initialLocation: path,
+          playerBuilder: (_, detail, part) => PlaybackPanel(
+            detail: detail,
+            part: part,
+            settings: settings,
+            onToggleComments: () {},
+            window: window,
+          ),
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackSessionProvider.overrideWithValue(session),
+              settingsRepositoryProvider.overrideWithValue(
+                _Settings()..value = settings,
+              ),
+              videoDetailProvider(_detail.summary.id)
+                  .overrideWith((_) => _detail),
+              relatedVideosProvider(_detail.summary.id)
+                  .overrideWith((_) => const []),
+              videoTagsProvider(_detail.summary.id)
+                  .overrideWith((_) => const []),
+            ],
+            child: InputTestApp.router(
+              builder: AppNoticeHost.builder,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        await session.seek(const Duration(seconds: 27));
+        await session.play();
+        await _pumpFrames(tester);
+        final opens = engine.opens;
+        final mini = find.byKey(const ValueKey('mobile-mini-player'));
+        await tester.binding.handlePopRoute();
+        await _pumpFrames(tester);
+        expect(mini, findsOneWidget);
+        expect(router.routeInformationProvider.value.uri.path, '/');
+        expect(engine.maxSurfaces, 1);
+        expect(engine.activeSurfaces, 1);
+        expect(engine.currentSnapshot.desiredPlaying, isTrue);
+        expect(tester.getBottomRight(mini).dy, lessThanOrEqualTo(844 - 52));
+        await tester.tap(findMaterialTooltip('暂停'));
+        await _pumpFrames(tester);
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        await tester.tap(findMaterialTooltip('还原播放页'));
+        await _pumpFrames(tester);
+        expect(mini, findsNothing);
+        expect(router.routeInformationProvider.value.uri.path, path);
+        expect(engine.currentSnapshot.position, const Duration(seconds: 27));
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        expect(engine.opens, opens);
+        final navigation = PlaybackNavigation.maybeOf(
+          tester.element(find.byType(PlaybackPanel)),
+        );
+        expect(navigation!.mobile!.coordinator.onBack!(), isFalse);
+        if (mode == WorkspaceNavigationMode.singlePage) {
+          await _showControls(tester);
+          await tester.tap(findMaterialTooltip('全屏（F）'));
+          await _pumpFrames(tester);
+          expect(window.fullScreen, isTrue);
+          await _showControls(tester);
+          await tester.tap(findMaterialTooltip('打开应用内小窗'));
+          // First the fullscreen route releases its surface and orientation.
+          await _pumpFrames(tester);
+        } else {
+          window.onMiniPlayerRequested!();
+        }
+        await _pumpFrames(tester);
+        expect(window.fullScreen, isFalse);
+        expect(mini, findsOneWidget);
+        await tester.tap(findMaterialTooltip('播放'));
+        await _pumpFrames(tester);
+        await tester.tap(findMaterialTooltip('关闭小窗'));
+        await _pumpFrames(tester);
+        expect(mini, findsNothing);
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        expect(router.routeInformationProvider.value.uri.path, '/');
+        expect(engine.maxSurfaces, 1);
+        expect(engine.opens, opens);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
   testWidgets(
     'mobile controls save from compact menu or side and lock fullscreen gestures',
     (tester) async {

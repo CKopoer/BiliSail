@@ -105,11 +105,18 @@ class MainActivity : AudioServiceActivity() {
         updateDisplayMetrics(flutterEngine)
         super.onResume()
         mobileWindow?.setResumed(true)
+        pictureInPicture?.visibility(resumed = true)
     }
 
     override fun onPause() {
+        pictureInPicture?.visibility(resumed = false)
         mobileWindow?.setResumed(false)
         super.onPause()
+    }
+
+    override fun onStop() {
+        pictureInPicture?.visibility(resumed = false, stopped = true)
+        super.onStop()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

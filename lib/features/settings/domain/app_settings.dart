@@ -31,6 +31,14 @@ export '../../../domain/media_cdn.dart' show MediaCdnPreference;
 export '../../../domain/playback_mode.dart';
 export '../../../domain/playback_progress_reporting.dart';
 
+enum MobileMiniPlayerMode {
+  inApp('应用内小窗'),
+  system('应用外小窗');
+
+  const MobileMiniPlayerMode(this.label);
+  final String label;
+}
+
 enum AppThemePreference { system, light, dark }
 
 enum AndroidInterfaceMode { automatic, standard, television }
@@ -197,6 +205,8 @@ final class AppSettings {
     this.autoPlay = true,
     this.featuredAutoPlay = true,
     this.backgroundPlayback = true,
+    this.mobileMiniPlayerMode = MobileMiniPlayerMode.inApp,
+    this.autoMiniPlayerOnBack = false,
     this.allowAudioMixing = false,
     this.defaultShowComments = false,
     this.autoCollapsePlaybackSidebar = false,
@@ -301,6 +311,7 @@ final class AppSettings {
     this.playbackTabLimit = defaultPlaybackTabLimit,
     this.videoCardHoverPlayback = true,
     this.quickFavorite = false,
+    this.mobileMiniPlayerMode = MobileMiniPlayerMode.inApp,
     this.highEnergyProgressEnabled = false,
     this.danmakuArea = 0.75,
     this._danmakuFontScale = 1.0,
@@ -334,6 +345,7 @@ final class AppSettings {
        autoPlay = true,
        featuredAutoPlay = true,
        backgroundPlayback = true,
+       autoMiniPlayerOnBack = false,
        allowAudioMixing = false,
        defaultShowComments = false,
        autoCollapsePlaybackSidebar = false,
@@ -453,6 +465,8 @@ final class AppSettings {
   final bool autoPlay;
   final bool featuredAutoPlay;
   final bool backgroundPlayback;
+  final MobileMiniPlayerMode mobileMiniPlayerMode;
+  final bool autoMiniPlayerOnBack;
   final bool allowAudioMixing;
   final bool defaultShowComments;
   final bool autoCollapsePlaybackSidebar;
@@ -591,6 +605,8 @@ final class AppSettings {
     bool? autoPlay,
     bool? featuredAutoPlay,
     bool? backgroundPlayback,
+    MobileMiniPlayerMode? mobileMiniPlayerMode,
+    bool? autoMiniPlayerOnBack,
     bool? allowAudioMixing,
     bool? defaultShowComments,
     bool? autoCollapsePlaybackSidebar,
@@ -709,6 +725,8 @@ final class AppSettings {
     autoPlay: autoPlay ?? this.autoPlay,
     featuredAutoPlay: featuredAutoPlay ?? this.featuredAutoPlay,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    mobileMiniPlayerMode: mobileMiniPlayerMode ?? this.mobileMiniPlayerMode,
+    autoMiniPlayerOnBack: autoMiniPlayerOnBack ?? this.autoMiniPlayerOnBack,
     allowAudioMixing: allowAudioMixing ?? this.allowAudioMixing,
     defaultShowComments: defaultShowComments ?? this.defaultShowComments,
     autoCollapsePlaybackSidebar:

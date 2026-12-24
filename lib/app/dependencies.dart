@@ -343,6 +343,9 @@ class AppDependencies {
       ),
       defaultRecommendationSource: defaultRecommendationSource,
       defaultShortcuts: defaultShortcuts,
+      defaultMobileMiniPlayerMode: mobileMiniPlayerModeForPlatform(
+        defaultTargetPlatform,
+      ),
       defaultQuickFavorite: quickFavoriteForPlatform(
         defaultTargetPlatform,
         television: television,

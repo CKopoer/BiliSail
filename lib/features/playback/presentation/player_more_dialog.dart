@@ -20,8 +20,10 @@ class PlayerMoreDialog extends StatelessWidget {
     required this.playerBounds,
     required this.onSettings,
     this.onCapture,
+    this.miniPlayerSettings,
   });
 
+  final Widget? miniPlayerSettings;
   final PlaybackSession session;
   final VoidCallback? onCapture;
   final bool showInfo;
@@ -289,6 +291,7 @@ class PlayerMoreDialog extends StatelessWidget {
         ),
       ),
       const Divider(),
+      ?miniPlayerSettings,
       action('播放配置', Icons.settings_outlined, () => unawaited(onSettings(0))),
       action('弹幕配置', Icons.tune, () => unawaited(onSettings(1))),
       if (!session.isLive)

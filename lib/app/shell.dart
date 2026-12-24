@@ -276,6 +276,20 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool _detachedPlaybackSelected = false;
   bool _exitConfirmationOpen = false;
   final _miniPlayer = TelevisionMiniPlayerController();
+  late final _mobileMiniPlayer = MobileMiniPlayerCoordinator(
+    minimize: (id) {
+      if (!mounted || !_workspace.minimizePlayback(id)) return false;
+      setState(() {});
+      _commitWorkspace();
+      return true;
+    },
+    restore: (id) {
+      if (mounted &&
+          _workspace.tabs.any((tab) => tab.id == id && tab.isPlayback)) {
+        _selectTab(id);
+      }
+    },
+  );
   bool _localSidebarCollapsed = false;
   bool get _television => TelevisionScope.active(context);
   bool get _sidebarCollapsed =>
@@ -508,6 +522,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         });
         return;
       }
+      _syncMiniPlayer();
       _prunePages();
       _rememberSection(_displayTab.location, compact: _compactChannels);
       _restoreSearch();
@@ -606,6 +621,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     WidgetsBinding.instance.removeObserver(this);
     _featuredSelection.dispose();
     _miniPlayer.dispose();
+    _mobileMiniPlayer.dispose();
     for (final scope in _categoryScopes.values) {
       scope.dispose();
     }
@@ -637,7 +653,15 @@ final class _BiliAppShellState extends State<BiliAppShell>
     });
   }
 
+  void _syncMiniPlayer() {
+    final tab = _workspace.active;
+    if (tab.isPlayback || tab.isFeatured) {
+      _mobileMiniPlayer.selectedPlayback(tab.id);
+    }
+  }
+
   void _commitWorkspace({String? route}) {
+    _syncMiniPlayer();
     _restoreSearch();
     context.go(route ?? _workspace.active.route.toString());
     _revealActiveTab();
@@ -820,6 +844,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
     if (_canReturnHome) {
       _selectSection(WorkspaceSection.home, compact: true);
       return true;
+    }
+    if (_mobile && !_television && _displayTab.isPlayback) {
+      final next = _backClosesSeparateTab
+          ? _workspace.destinationAfterClosingActive
+          : _workspace.backDestination(includePlayback: _ios);
+      if (next != null &&
+          !next.isPlayback &&
+          !next.isFeatured &&
+          _mobileMiniPlayer.onBack?.call() == true) {
+        return true;
+      }
     }
     if ((_mobile || closeSeparateTab) && _backClosesSeparateTab) {
       return _closeTab(_displayTab.id);
@@ -1150,7 +1185,18 @@ final class _BiliAppShellState extends State<BiliAppShell>
           ),
       child: _withBackPreview(context, main, canPreview ? destination : null),
     );
-    if (windowBuilder == null) return presented;
+    final frame = _mobile && !_television
+        ? MobileMiniPlayerHost(
+            controller: _mobileMiniPlayer,
+            bottomBar:
+                _usesBottomNavigation(_navigationWidth) &&
+                    _hasBottomBar(_displayTab)
+                ? _bottomNavigationHeight
+                : 0,
+            child: presented,
+          )
+        : presented;
+    if (windowBuilder == null) return frame;
     final playback = _desktopDual
         ? _workspace.tabs
               .where((tab) => tab.id == _workspace.playbackId)
@@ -1158,7 +1204,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         : null;
     return windowBuilder(
       context,
-      child: presented,
+      child: frame,
       keepPlaybackMounted:
           playback != null && _pageKeys[playback.id]?.currentContext != null,
       playback: playback == null
@@ -1179,6 +1225,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
       onError: _playbackWindowError,
     );
   }
+
+  bool _hasBottomBar(WorkspaceTab tab) =>
+      !tab.isPlayback &&
+      !tab.isProfile &&
+      !tab.hasOwnNavigation &&
+      !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
 
   Widget _workspaceFrame(
     BuildContext context,
@@ -1206,10 +1258,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   !(_gestureDestination?.id == tab.id &&
                       (_gestureSource?.isPlayback ?? false) &&
                       !_workspace.hasPlaybackHistory)
-              ? FloatingActionButton.small(
-                  tooltip: '返回播放',
-                  onPressed: () => _selectTab(_workspace.playbackId!),
-                  child: const Icon(Icons.play_arrow_rounded),
+              ? ListenableBuilder(
+                  listenable: _mobileMiniPlayer,
+                  builder: (context, child) => _mobileMiniPlayer.floating
+                      ? const SizedBox.shrink()
+                      : child!,
+                  child: FloatingActionButton.small(
+                    tooltip: '返回播放',
+                    onPressed: () => _selectTab(_workspace.playbackId!),
+                    child: const Icon(Icons.play_arrow_rounded),
+                  ),
                 )
               : null,
           body: LayoutBuilder(
@@ -1229,12 +1287,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final tvBrowse =
                   _television &&
                   (tab.isBrowse || tab.location.path == '/search');
-              final bottomNavigation =
-                  compact &&
-                  !tab.isPlayback &&
-                  !tab.isProfile &&
-                  !tab.hasOwnNavigation &&
-                  !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
+              final bottomNavigation = compact && _hasBottomBar(tab);
               final extended = _television
                   ? availableWidth >= 900
                   : switch (widget.sidebarStyle) {
@@ -1981,6 +2034,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                     widget.pageBuilder?.call(context, view) ??
                                     widget.child;
                                 return PlaybackNavigation(
+                                  mobile:
+                                      _mobile &&
+                                          !_television &&
+                                          tab.isPlayback &&
+                                          !tab.isStory
+                                      ? (
+                                          tab: tab.id,
+                                          coordinator: _mobileMiniPlayer,
+                                        )
+                                      : null,
                                   onBack:
                                       _desktopDual &&
                                           tab.id == _workspace.playbackId

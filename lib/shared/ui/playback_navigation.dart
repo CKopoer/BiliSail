@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'mobile_mini_player.dart';
+export 'mobile_mini_player.dart';
+
 class PlaybackBackButton extends StatelessWidget {
   const PlaybackBackButton({
     super.key,
@@ -29,10 +32,12 @@ class PlaybackNavigation extends InheritedWidget {
     required this.onBack,
     required this.onHome,
     this.onHistory,
+    this.mobile,
     this.showInPlayer = false,
     required super.child,
   });
 
+  final MobilePlaybackLocation? mobile;
   final VoidCallback onBack, onHome;
   final bool Function({required bool backwards})? onHistory;
   final bool showInPlayer;
@@ -42,6 +47,7 @@ class PlaybackNavigation extends InheritedWidget {
 
   @override
   bool updateShouldNotify(PlaybackNavigation oldWidget) =>
+      mobile != oldWidget.mobile ||
       onBack != oldWidget.onBack ||
       onHome != oldWidget.onHome ||
       onHistory != oldWidget.onHistory ||
