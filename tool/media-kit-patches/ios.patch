@@ -502,7 +502,7 @@
  import Foundation
  
  #if canImport(Flutter)
-@@ -66,7 +67,34 @@
+@@ -66,7 +67,36 @@
    private let worker: Worker = .init()
    private var width: Int64?
    private var height: Int64?
@@ -519,11 +519,13 @@
 +    worker.enqueue { [weak self] in
 +      guard let self = self, !self.isClosing, self.pictureMode != enabled,
 +            let texture = self.texture else { return }
-+      if self.enableHardwareAcceleration && !VideoOutput.isSimulator {
++      if self.enableHardwareAcceleration {
 +        guard media_kit_mpv_set_property_string(self.handle, "vo", "null") >= 0 else { return }
 +        texture.dispose()
 +        let update: () -> Void = { [weak self] in self?.updateCallback() }
-+        if !enabled, let gpu = TextureHW(handle: self.handle, updateCallback: update) {
++        let gpu: ResizableTextureProtocol? = enabled || VideoOutput.isSimulator ? nil :
++          TextureHW(handle: self.handle, updateCallback: update)
++        if let gpu = gpu {
 +          texture.replace(with: gpu)
 +        } else {
 +          texture.replace(with: TextureSW(handle: self.handle, updateCallback: update))
@@ -538,7 +540,7 @@
    private var textureId: Int64 = -1
    private var currentSize: CGSize = CGSize.zero
    private let stateLock = NSLock()
-@@ -215,7 +243,11 @@
+@@ -215,7 +245,11 @@
  
    private func _updateCallback() {
      guard !isClosing else { return }
@@ -551,7 +553,7 @@
  
      if size.width == 0 || size.height == 0 {
        return
-@@ -228,9 +260,11 @@
+@@ -228,9 +262,11 @@
      }
  
      texture.render(size)
@@ -563,7 +565,7 @@
        guard !notificationPending else { return false }
        notificationPending = true
        return true
-@@ -238,11 +272,15 @@
+@@ -238,11 +274,15 @@
      guard notify else { return }
      DispatchQueue.main.async { [weak self] in
        guard let that = self else { return }

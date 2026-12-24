@@ -29,6 +29,13 @@ public final class FlutterMethodChannel {
   init(name: String, binaryMessenger: Int) {}
   func invokeMethod(_ method: String, arguments: Any?) { onInvoke?(method, arguments) }
 }
+final class PictureInPictureBridge {
+  init(messenger: Int, manager: VideoOutputManager) {}
+}
+func media_kit_mpv_set_property_string(_ handle: OpaquePointer, _ name: String, _ value: String) -> Int32 {
+  precondition(name == "vo" && ["libmpv", "null"].contains(value))
+  return 0
+}
 struct MPVVideoOutParams { var dw: Int64 = 1920; var dh: Int64 = 1080; var rotate: Int64 = 0 }
 final class Evidence {
   let lock = NSLock()

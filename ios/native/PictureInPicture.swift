@@ -44,7 +44,7 @@ final class PictureInPictureBridge: NSObject, AVPictureInPictureControllerDelega
       result(AVPictureInPictureController.isPictureInPictureSupported())
     case "enter":
       begin(args, result, probe: false)
-    #if targetEnvironment(simulator) && DEBUG
+    #if targetEnvironment(simulator)
     case "probe":
       begin(args, result, probe: true)
     #endif
@@ -231,7 +231,7 @@ final class PictureInPictureBridge: NSObject, AVPictureInPictureControllerDelega
     didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
 
   func pictureInPictureController(_ pip: AVPictureInPictureController, skipByInterval interval: CMTime,
-    completionHandler completion: @escaping () -> Void) {
+    completion: @escaping () -> Void) {
     guard pip === controller, !live, interval.seconds.isFinite else { completion(); return }
     channel.invokeMethod("skip", arguments: [
       "request": request, "delta": Int(interval.seconds * 1000)
