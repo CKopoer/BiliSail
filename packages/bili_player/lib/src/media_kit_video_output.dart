@@ -65,10 +65,17 @@ final class HdrDisplaySelection {
 final class MediaKitVideoOutput
     implements
         FlutterVideoOutput,
+        PictureInPictureOutput,
         SystemHdrOutput,
         VideoFrameReadiness,
         VideoFrameExporter,
         NativeVideoFrameCapture {
+  @override
+  int? get pictureInPictureHandle =>
+      _disposed || _hdr.value != null || _hdrSource
+      ? null
+      : _player?.nativeHandle;
+
   MediaKitVideoOutput({bool? limitAndroidOutputToViewport})
     : limitAndroidOutputToViewport =
           limitAndroidOutputToViewport ??

@@ -426,3 +426,156 @@
      OpenGLESHelpers.deleteFrameBuffer(context, frameBuffer)
    }
  }
+--- a/common/darwin/Classes/plugin/MediaKitVideoPlugin.swift
++++ b/common/darwin/Classes/plugin/MediaKitVideoPlugin.swift
+@@ -30,9 +30,14 @@
+       channel: channel,
+       utils: utils
+     )
++    if #available(iOS 15.0, *) {
++      instance.pictureInPicture = PictureInPictureBridge(
++        messenger: binaryMessenger, manager: instance.videoOutputManager)
++    }
+     registrar.addMethodCallDelegate(instance, channel: channel)
+   }
+ 
++  private var pictureInPicture: AnyObject?
+   private let channel: FlutterMethodChannel
+   private let videoOutputManager: VideoOutputManager
+   private let utils: UtilsProtocol?
+--- a/common/darwin/Classes/plugin/VideoOutputManager.swift
++++ b/common/darwin/Classes/plugin/VideoOutputManager.swift
+@@ -13,6 +13,8 @@
+     self.registry = registry
+   }
+ 
++  func output(for handle: Int64) -> VideoOutput? { videoOutputs[handle] }
++
+   public func create(
+     handle: Int64,
+     configuration: VideoOutputConfiguration,
+@@ -57,6 +59,7 @@
+       completion()
+       return
+     }
++    output.pictureClosed?()
+     closingOutputs[handle] = output
+     output.dispose { [weak self] in
+       self?.closingOutputs.removeValue(forKey: handle)
+--- a/common/darwin/Classes/plugin/SafeResizableTexture.swift
++++ b/common/darwin/Classes/plugin/SafeResizableTexture.swift
+@@ -15,7 +15,16 @@
+   ResizableTextureProtocol
+ {
+   private let lock = NSRecursiveLock()
+-  private let child: ResizableTextureProtocol
++  private var child: ResizableTextureProtocol
++  private let ownership = NSLock()
++
++  // Renderer changes happen only on the rendering worker. Never block
++  // the raster thread on rendering or on render-context destruction.
++  func replace(with next: ResizableTextureProtocol) {
++    ownership.lock()
++    child = next
++    ownership.unlock()
++  }
+ 
+   init(_ child: ResizableTextureProtocol) {
+     self.child = child
+@@ -34,7 +43,10 @@
+   }
+ 
+   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
+-    return child.copyPixelBuffer()
++    ownership.lock()
++    let current = child
++    ownership.unlock()
++    return current.copyPixelBuffer()
+   }
+ 
+   public func dispose() {
+--- a/common/darwin/Classes/plugin/VideoOutput.swift
++++ b/common/darwin/Classes/plugin/VideoOutput.swift
+@@ -1,4 +1,5 @@
+ import CoreGraphics
++import CoreVideo
+ import Foundation
+ 
+ #if canImport(Flutter)
+@@ -66,7 +67,34 @@
+   private let worker: Worker = .init()
+   private var width: Int64?
+   private var height: Int64?
+-  private var texture: ResizableTextureProtocol!
++  private var texture: SafeResizableTexture!
++  private var pictureMode = false
++  private var pendingPicture: CVPixelBuffer?
++  var pictureFrame: ((CVPixelBuffer) -> Void)?
++  var pictureClosed: (() -> Void)?
++
++  // iOS forbids GL calls after backgrounding. Keep the registered texture,
++  // weak mpv client and playback clock. Only swap the libmpv render context.
++  func setPictureMode(_ enabled: Bool) {
++    worker.enqueue { [weak self] in
++      guard let self = self, !self.isClosing, self.pictureMode != enabled,
++            let texture = self.texture else { return }
++      if self.enableHardwareAcceleration && !VideoOutput.isSimulator {
++        guard media_kit_mpv_set_property_string(self.handle, "vo", "null") >= 0 else { return }
++        texture.dispose()
++        let update: () -> Void = { [weak self] in self?.updateCallback() }
++        if !enabled, let gpu = TextureHW(handle: self.handle, updateCallback: update) {
++          texture.replace(with: gpu)
++        } else {
++          texture.replace(with: TextureSW(handle: self.handle, updateCallback: update))
++        }
++        media_kit_mpv_set_property_string(self.handle, "vo", "libmpv")
++      }
++      self.currentSize = .zero
++      self.pictureMode = enabled
++      self.updateCallback()
++    }
++  }
+   private var textureId: Int64 = -1
+   private var currentSize: CGSize = CGSize.zero
+   private let stateLock = NSLock()
+@@ -215,7 +243,11 @@
+ 
+   private func _updateCallback() {
+     guard !isClosing else { return }
+-    let size = videoSize
++    var size = videoSize
++    if pictureMode {
++      let scale = min(1, 960 / max(1, max(size.width, size.height)))
++      size = CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
++    }
+ 
+     if size.width == 0 || size.height == 0 {
+       return
+@@ -228,9 +260,11 @@
+     }
+ 
+     texture.render(size)
++    let frame = pictureMode ? texture.copyPixelBuffer()?.takeRetainedValue() : nil
+     let notify = locked { () -> Bool in
+       guard !closing else { return false }
+       latestSize = size
++      pendingPicture = frame
+       guard !notificationPending else { return false }
+       notificationPending = true
+       return true
+@@ -238,11 +272,15 @@
+     guard notify else { return }
+     DispatchQueue.main.async { [weak self] in
+       guard let that = self else { return }
++      var picture: CVPixelBuffer?
+       let size = that.locked { () -> CGSize? in
++        picture = that.pendingPicture
++        that.pendingPicture = nil
+         that.notificationPending = false
+         return that.closing ? nil : that.latestSize
+       }
+       guard let size = size, that.textureId >= 0 else { return }
++      if let picture = picture { that.pictureFrame?(picture) }
+       if that.platformSize != size {
+         that.platformSize = size
+         that.textureUpdateCallback(that.textureId, size)

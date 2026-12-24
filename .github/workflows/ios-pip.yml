@@ -1,0 +1,41 @@
+name: iOS picture in picture
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/mobile-mini-player]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ios-pip-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/restore-flutter
+      - name: Boot an iPhone
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(i["udid"] for runtime, group in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in runtime for i in group if "iPhone" in i["name"]))')
+          echo "SIMULATOR=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+      - name: Build the native PiP probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          brew install meson ninja pkg-config
+          bash packages/bili_mux/tool/build.sh ios-simulator-arm64
+          flutter pub get --enforce-lockfile
+          flutter build ios --simulator --debug --target tool/validation/apple_pip_probe.dart
+      - name: Exercise the shared renderer, AVKit and return to inline playback
+        run: |
+          python3 tool/validation/apple_fixture_server.py test/fixtures/media >/tmp/pip-server.log 2>&1 &
+          app=build/ios/iphonesimulator/Runner.app
+          bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl install "$SIMULATOR" "$app"
+          set -o pipefail
+          xcrun simctl launch --console "$SIMULATOR" "$bundle" 2>&1 | tee build/pip.log
+          grep -q APPLE_PIP_PASSED build/pip.log

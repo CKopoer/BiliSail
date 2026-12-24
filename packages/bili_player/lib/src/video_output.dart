@@ -24,6 +24,12 @@ abstract interface class VideoOutputSource {
   VideoOutput get videoOutput;
 }
 
+/// Optional identity of a native output that can supply completed video frames.
+/// Consumers must recheck it after a source change. No ownership is transferred.
+abstract interface class PictureInPictureOutput {
+  int? get pictureInPictureHandle;
+}
+
 /// Disabling automatic mode changes still permits HDR on an enabled display.
 abstract interface class SystemHdrOutput {
   void setAutoSwitchSystemHdr(Object owner, bool enabled);
