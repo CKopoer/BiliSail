@@ -13,10 +13,17 @@ import 'video_output.dart';
 final class SwitchingVideoOutput
     implements
         FlutterVideoOutput,
+        PictureInPictureOutput,
         SystemHdrOutput,
         VideoFrameReadiness,
         VideoFrameExporter,
         NativeVideoFrameCapture {
+  @override
+  int? get pictureInPictureHandle => switch (_output.value) {
+    PictureInPictureOutput output => output.pictureInPictureHandle,
+    _ => null,
+  };
+
   final _output = ValueNotifier<VideoOutput?>(null);
   final _ready = ValueNotifier(false);
   final _retainedFrame = ValueNotifier<ui.Image?>(null);

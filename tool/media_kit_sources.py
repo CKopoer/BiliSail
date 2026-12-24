@@ -33,6 +33,11 @@ def apply_patches(destination, patch_names, patch_dir=PATCHES):
                        cwd=destination, env=env, check=True, timeout=30)
 
 
+    if "ios" in patch_names:
+        plugin = destination / "ios/media_kit_video/Sources/media_kit_video/plugin"
+        shutil.copyfile(ROOT / "ios/native/PictureInPicture.swift", plugin / "PictureInPicture.swift")
+
+
 def stage(source, destination, platforms):
     destination.mkdir(parents=True, exist_ok=True)
     for directory in ("common", *platforms):
