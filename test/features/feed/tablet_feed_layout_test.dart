@@ -2,11 +2,13 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/theme.dart';
 import 'package:bilisail/domain/page_result.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
+import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
 import 'package:bilisail/features/feed/presentation/feed_screen.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -93,6 +95,45 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
+
+  testWidgets(
+    'phone recommendations fit two cards at 115% text with the compact gap',
+    (tester) async {
+      _configure(tester, 3.5);
+      tester.view.physicalSize = const Size(1216, 2640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.15;
+      final repository = _OfflineFeed();
+      await tester.pumpWidget(
+        ResponsiveLayoutScope(
+          settings: ResponsiveLayoutSettings(
+            cardCoverRatios: const {
+              CardCoverGroup.home: CardCoverRatio.standard,
+            },
+          ),
+          child: _app(repository),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cards = find.byType(VideoCard);
+      final first = tester.getRect(cards.first);
+      final second = tester.getRect(cards.at(1));
+      expect(second.top, first.top);
+      expect(second.left - first.right, closeTo(6, .01));
+      expect(first.width, closeTo((1216 / 3.5 - 8 - 6) / 2, .01));
+      expect(tester.getTopLeft(cards.at(2)).dy, greaterThan(first.bottom));
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1.2;
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(cards.at(1)).dy,
+        greaterThan(tester.getBottomLeft(cards.first).dy),
+      );
+      expect(repository.calls, 1);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets('wide tablet grid fits six columns with the default sidebar', (
     tester,

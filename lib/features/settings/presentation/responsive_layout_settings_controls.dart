@@ -26,6 +26,13 @@ class ResponsiveLayoutSettingsControls extends StatelessWidget {
   final Future<void> Function(int, int) onNavigationChanged;
   final Future<void> Function(int) onPlaybackChanged;
 
+  String get _gridSubtitle {
+    final custom = settings.videoGridMinWidths;
+    final widths = custom ?? ResponsiveLayoutSettings.defaultVideoGridMinWidths;
+    final label = custom == null ? '默认规则' : '自定义';
+    return '$label：2 列 ${widths[0]}、3 列 ${widths[1]}、4 列 ${widths[2]} 起';
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -33,13 +40,7 @@ class ResponsiveLayoutSettingsControls extends StatelessWidget {
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('视频卡片列数阈值'),
-          subtitle: Text(
-            settings.videoGridMinWidths == null
-                ? '默认规则：2 列 300、3 列 492、4 列 1100 起'
-                : '自定义：2 列 ${settings.videoGridMinWidths?[0]}、'
-                      '3 列 ${settings.videoGridMinWidths?[1]}、'
-                      '4 列 ${settings.videoGridMinWidths?[2]} 起',
-          ),
+          subtitle: Text(_gridSubtitle),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => showAppDialog<void>(
             context: context,

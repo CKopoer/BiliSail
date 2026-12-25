@@ -75,7 +75,7 @@ final class ResponsiveLayoutSettings {
   static const maxArticleWidthFraction = .7;
 
   static const defaultVideoGridMinWidths = [
-    300,
+    286,
     492,
     1100,
     1380,

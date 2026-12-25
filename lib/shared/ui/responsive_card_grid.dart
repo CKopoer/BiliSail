@@ -8,14 +8,12 @@ import 'sliver_cached_extent_list.dart';
 import 'text_measurement_cache.dart';
 import 'responsive_layout_scope.dart';
 
-const _desktopSpacing = 20.0;
-
 ({int columns, double width, double spacing, double runSpacing}) _layout(
   BuildContext context,
   double extent,
 ) {
   final compact = extent < 600;
-  final spacing = compact ? 6.0 : _desktopSpacing;
+  final spacing = compact ? 6.0 : 20.0;
   final textScaler = MediaQuery.textScalerOf(context);
   // Sample the 15px card title. Android's nonlinear font scaling leaves large
   // reference sizes unchanged, so scaling a card width misses enlarged text.
@@ -47,12 +45,13 @@ const _desktopSpacing = 20.0;
   final threeCardMinimum = (160 * titleScale).clamp(160, 240);
   final minimumColumns = extent >= threeCardMinimum * 3 + spacing * 2
       ? 3
-      : extent >= compactMinimum * 2 + _desktopSpacing
+      : extent >= compactMinimum * 2 + spacing
       ? 2
       : 1;
-  var columns = ((extent + _desktopSpacing) / (minimum + _desktopSpacing))
-      .floor()
-      .clamp(minimumColumns, 12);
+  var columns = ((extent + spacing) / (minimum + spacing)).floor().clamp(
+    minimumColumns,
+    12,
+  );
   if (ResponsiveLayoutScope.of(context).videoGridMinWidths case final widths?) {
     // Custom thresholds refer to default title size; enlarged text still
     // receives more horizontal space. Smaller text never adds extra columns.

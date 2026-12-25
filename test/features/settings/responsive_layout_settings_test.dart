@@ -32,7 +32,7 @@ void main() {
       final source = [...ResponsiveLayoutSettings.defaultVideoGridMinWidths];
       final custom = ResponsiveLayoutSettings(videoGridMinWidths: source);
       source[0] = 9999;
-      expect(custom.videoGridMinWidths?.first, 300);
+      expect(custom.videoGridMinWidths?.first, 286);
       expect(splitStyles(custom), everyElement(PlaybackSplitStyle.right));
       final styles = {PlaybackSplitPage.video: PlaybackSplitStyle.below};
       final styled = custom.copyWith(playbackSplitStyles: styles);
@@ -139,6 +139,7 @@ void main() {
 
     test('old sidebar thresholds are retained separately from the new navigation threshold', () async {
       final widths = [...ResponsiveLayoutSettings.defaultVideoGridMinWidths]
+        ..[0] = 300
         ..[2] = 1000;
       await database.writeSetting(
         'preferences.v1',
