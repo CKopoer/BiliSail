@@ -23,7 +23,7 @@
 
 - Android 手机、平板和 iOS 将视频和直播分别按 Wi-Fi 与移动数据保存。新安装和恢复默认时，两种网络均为视频 1080P、直播原画。偏好快照 v87 保留原有字段并新增 `preferredMobileQuality` 和 `preferredMobileLiveQuality`。升级后移动数据起始值沿用原来的 Wi-Fi 选择，旧直播「随网络」在两边都对应原画，自动 `qn=0` 仍由服务端选档。四项此后独立保存。桌面与电视设备保留原有规则。
 - [网络监听](../../lib/core/platform/mobile_playback_network.dart)只使用系统默认路径。Wi-Fi 和有线使用 Wi-Fi 档，蜂窝、无法区分底层网络的 VPN 和未知路径采用移动档。计费 Wi-Fi 仍按 Wi-Fi 处理。手动切画质、同源重试及直播重连不重选默认值。新内容和未手选画质的换 P、选集、精选预载按当前网络选档。切网废弃未接管的旧预载，不强制重开当前媒体。前台从 Wi-Fi 或有线切到移动数据时提示，当前内容提供更低的目标档位时可一键切换。
-- 播放信息按已选音视频地址分别显示 TF 标记、手动镜像和定向流量回退，换线后更新。默认不调整 CDN 顺序。偏好快照 v88 新增可选的[移动数据定向流量回退](video-cdn.md)，只影响点播和下载的取流。应用不查询 SIM 卡、套餐或余额，线路标记不能证明实际抵扣，需以运营商流量明细为准。
+- 播放信息按音视频分别显示选中的起播线路，换线后更新。偏好快照 v88 引入的[定向流量开关](video-cdn.md)默认关闭。开启后按静态规则为移动数据下的非 DRM 点播和下载选线，直播维持原有策略。应用不查询 SIM 卡、套餐或余额，实际抵扣需以运营商流量明细为准。
 
 自动化覆盖[网络事件](../../test/core/platform/app_request_device_test.dart)、[升级与重载](../../test/features/settings/sqlite_settings_repository_test.dart)、[两处设置](../../test/features/settings/settings_screen_test.dart)、[会话与预载](../../test/features/playback/playback_session_test.dart)和[切网操作](../../test/features/playback/playback_panel_test.dart)。未做 Android、iOS 应用构建、实机换网和运营商账单验收。
 

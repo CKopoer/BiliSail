@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/media_cdn.dart';
 import '../../../domain/request_cancellation.dart';
 import '../domain/download_models.dart';
 
@@ -22,6 +23,7 @@ final class HttpDownloadTransfer {
     // latest byte count. Resets and retry checkpoints still use onProgress.
     void Function(DownloadTrackProgress metadata, int bytes)? onChunk,
     DateTime? deadline,
+    void Function(bool)? onOrdinaryFallback,
   }) async {
     if (source.urls.isEmpty) {
       throw const AppFailure(AppFailureKind.protocol, '没有可用的媒体下载地址');
@@ -38,7 +40,8 @@ final class HttpDownloadTransfer {
     Object? lastError;
     final system = background;
     var handOff = system?.inBackground ?? false;
-    for (var attempt = 0; attempt < 6; attempt++) {
+    const maxAttempts = 6;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
       if (cancellation.isCancelled) throw _cancelled();
       if (deadline != null && DateTime.now().isAfter(deadline)) {
         throw const AppFailure(AppFailureKind.timeout, '下载超过时间限制');
@@ -48,7 +51,16 @@ final class HttpDownloadTransfer {
         progress = _fresh(source, previous.fileName);
         onProgress(progress);
       }
-      final url = source.urls[attempt % source.urls.length];
+      // Reserve one of the existing attempts for the original signed URL.
+      final directed = source.directedUrlCount;
+      final index =
+          attempt == maxAttempts - 1 &&
+              directed >= maxAttempts &&
+              directed < source.urls.length
+          ? directed
+          : attempt % source.urls.length;
+      final url = source.urls[index];
+      onOrdinaryFallback?.call(directed > 0 && index >= directed);
       final requestHeaders = {
         for (final entry in headers.entries)
           if (const {'referer', 'user-agent'}.contains(entry.key.toLowerCase()))
@@ -95,6 +107,17 @@ final class HttpDownloadTransfer {
         }
         final status = response.status;
         if (status == HttpStatus.forbidden || status == HttpStatus.gone) {
+          // A proxy can reject a still-valid object. Refreshing playurl
+          // immediately would just regenerate the same rejected candidate.
+          if (index < directed &&
+              index + 1 < source.urls.length &&
+              attempt + 1 < maxAttempts) {
+            final expiry = mediaCdnDeadline(url);
+            if (expiry == null ||
+                expiry > DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60) {
+              continue;
+            }
+          }
           throw AppFailure(AppFailureKind.permission, '媒体地址已失效（HTTP $status）');
         }
         if (status == HttpStatus.requestedRangeNotSatisfiable) {

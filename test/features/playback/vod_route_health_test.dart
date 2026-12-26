@@ -1,3 +1,4 @@
+import 'package:bilisail/domain/media_cdn.dart';
 import 'package:bilisail/features/playback/application/vod_route_health.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,60 @@ void main() {
     qualities: const [80],
     duration: const Duration(minutes: 2),
     headers: const {},
+  );
+
+  test(
+    'unequal directed backups keep the other track compatible during recovery',
+    () {
+      final primary = Uri.https(
+        'upos-sz-mirrorali.bilivideo.com',
+        '/upgcxcode/v.m4s',
+      );
+      final secondary = primary.replace(host: 'upos-sz-mirrorhw.bilivideo.com');
+      final sound = primary.replace(path: '/upgcxcode/a.m4s');
+      PlaybackTrack track(List<Uri> urls) => PlaybackTrack.online(
+        urls: urls,
+        preference: const DirectedTrafficCdn(),
+        codec: 'avc1',
+        bandwidth: 100,
+      );
+      final source = PlaybackMedia(
+        video: track([primary, secondary]),
+        audio: track([sound]),
+        quality: 80,
+        qualities: const [80],
+        duration: const Duration(minutes: 2),
+        headers: const {},
+      );
+      final routes = vodRoutes(source, audioOnly: false);
+      expect(routes.first.video?.queryParameters['url'], primary.toString());
+      expect(routes[1].video?.queryParameters['url'], secondary.toString());
+      expect(routes[1].audio, routes.first.audio);
+      expect(usesOrdinaryFallback(source, routes[1]), isFalse);
+      expect(routes[2], (video: primary, audio: sound));
+      expect(usesOrdinaryFallback(source, routes[2]), isTrue);
+      final retry = vodRoutes(
+        source,
+        audioOnly: false,
+        failedRoute: routes.first,
+      );
+      expect(
+        selectVodRoute(
+          retry,
+          media: source,
+          health: null,
+          scope: 'guest',
+          epoch: 0,
+          network: null,
+          exclude: routes.first,
+        ),
+        routes[1],
+      );
+      expect(vodRoutes(source, audioOnly: true), [
+        (video: null, audio: routes.first.audio),
+        (video: null, audio: sound),
+      ]);
+    },
   );
 
   test('checks the wall-clock deadline on either active track only', () {

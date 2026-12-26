@@ -2,18 +2,23 @@
 
 2026-11-14：按用户要求，自动模式改为与 PiliPlus 默认选线方向一致的常规镜像优先；历史续播的现场原因、签名／回退边界及本轮验证见[历史续播与默认 CDN](resume-startup-cdn-2026-11-14.md)。以下保留各次实施时的历史记录。
 
-## 移动数据下的定向流量回退
+## 移动数据下的定向流量支持
 
-Android 手机、平板和 iOS 可在「清晰度」或播放器设置中开启「B站定向流量支持」。偏好快照 v88 新增 `directedTrafficEnabled`，新装、升级缺失、非法值和恢复默认时均关闭。开关只在系统确认使用移动数据且 CDN 设为「自动」或「优先常规 CDN」时参与下一次取流。手选运营商或具体镜像、Wi-Fi、有线、VPN 和未知网络沿用原规则。修改开关不重开正在播放的媒体，精选预载根据生效策略重新准备。
+Android 手机、平板和 iOS 可在「清晰度」或播放器设置中开启「B站定向流量支持」。沿用 `directedTrafficEnabled`，默认关闭。已开启时下次取流直接使用新规则，包括接口返回了常规 UPOS 镜像的情况。开关和网络变化不会中断当前播放，精选会按生效策略重新准备待接管的预载。
 
-对照 PiliPlus 本地 `217fb54f5` 和上游 [VideoUtils.getCdnUrl](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/8800b6e05ae68101b538487fe441999dc9878062/lib/utils/video_utils.dart#L20-L124) 的默认选线。其[设置项](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/8800b6e05ae68101b538487fe441999dc9878062/lib/pages/setting/models/video_settings.dart#L38-L56)固定显示开启。哔帆允许用户选择是否启用以下[回退逻辑](../../lib/domain/media_cdn.dart)，视频、影视、课程和下载按轨道独立处理。
+仅在确认移动数据且 CDN 为「自动」或「优先常规 CDN」时，处理普通视频、影视、课程的在线点播和下载。接口声明 DRM 的内容、手选 CDN、Wi-Fi、有线、未知网络和可识别的 VPN 保持原有选线。Android 在已知 VPN 底层为蜂窝网络时仍使用移动画质。iOS 的默认网络路径无法可靠排除所有 VPN。直播、投屏、离线播放、悬停预览和测速不参与。
 
-1. 有服务端返回的常规镜像时继续直接使用，TF 标记不改变优先级。原有 Akamai 签名地址保持原样。
-2. 缺少常规镜像时，已知的 UPOS 302、`os=mcdn`、bcache 和 MCDN 节点若有共享的 `/upgcxcode/` 对象，取最后一个构造阿里云镜像，保留原路径和查询串。兼容旧 `szbdyd.com` 地址时只接受指向 B 站 UPOS 的 `xy_usource`。
-3. 没有可用的共享对象时，将最后一个匹配的 MCDN 域名或公网 IPv4 的 `/v数字/resource/` 地址完整编码到 `https://proxy-tf-all-ws.bilivideo.com` 的 `url` 参数中。过期判断继续读取原始签名的 `deadline`。
-4. 新候选放在原地址前，原始主备地址保留，仍按既有恢复预算换线。播放信息只标记当前选用的线路。直播、投屏、离线播放、悬停预览和测速不使用该回退。
+### 静态规则与候选顺序
 
-[选址](../../test/domain/media_cdn_test.dart)、[音视频分轨](../../test/features/playback/dash_media_selection_test.dart)、[换线与预载](../../test/features/playback/playback_session_test.dart)、[下载](../../test/features/downloads/api_download_source_repository_test.dart)和[开关保存与回滚](../../test/features/settings/settings_screen_test.dart)使用离线测试。没有新增 SIM 权限、套餐查询或探测请求。第三方客户端能否抵扣流量取决于运营商、套餐和实际请求，需用运营商流量明细确认。
+参考 Android 官方客户端 9.25.0 的媒体处理入口、内置规则及 2026-12-26 核对的规则版本 `d7003d1dfcfacc831dce4a2acb18d9c2`。[静态实现](../../lib/domain/directed_traffic.dart)仅选取联通、电信、移动三组动作和目标相同的部分媒体规则。应用不联网更新规则，不读取 SIM 或查询、激活套餐。
+
+1. 清晰度、编码和音轨选定后，逐轨检查接口返回的每个主备地址。先用符合直连规则的原址，如已有的 TF 地址和适用的 `cn-*` 节点。保留已有标记，不追加计费字段。
+2. 再尝试匹配的镜像或代理。常规 UPOS 的 `/upgcxcode/` 对象通常将完整原址编码一次交给 `proxy-tf-all-ws.bilivideo.com`，`upos-sz-estg*` 对象使用 TF 腾讯镜像。MCDN 同时命中端口和路径时先看端口，例如 `:4483/v1/resource/upgcxcode/…` 使用代理，换成 `:8080` 时使用 TF 腾讯二号镜像。海外 Akamai 和未匹配地址不改写。
+3. 去重后保留全部原始主备地址。音视频兼容备线数量不同时，优先配对兼容线路。点播仍共用每次故障一次的恢复机会。临期判断读取两轨原始签名的 `deadline`。兼容线路被拒且签名未临期时优先尝试备线，避免立即重新生成同一地址。下载沿用原文件身份、Range 和 ETag 校验，签名地址与代理信息不写入续传记录。
+
+播放信息分别显示实际选中的音视频起播线路。播放或下载切回普通线路时提示可能消耗通用流量。本地播放诊断按轨记录规则版本和动作，不记录签名地址。线路选择无法确认重定向后的实际请求或套餐抵扣，需以运营商流量明细为准。
+
+离线测试覆盖[地址与网络](../../test/domain/media_cdn_test.dart)、[分轨和 DRM](../../test/features/playback/dash_media_selection_test.dart)、[备线配对](../../test/features/playback/vod_route_health_test.dart)、[换线与预载](../../test/features/playback/playback_session_test.dart)、[下载身份](../../test/features/downloads/api_download_source_repository_test.dart)、[断点续传](../../test/features/downloads/http_download_transfer_test.dart)和[设置回滚](../../test/features/settings/settings_screen_test.dart)。本轮未构建应用、实机取流或核对运营商账单。
 
 ## 具体节点与展开测速（2026-10-28）
 

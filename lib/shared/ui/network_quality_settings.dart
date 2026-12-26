@@ -90,7 +90,7 @@ class NetworkQualitySettings extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('B站定向流量支持'),
           subtitle: const Text(
-            '移动数据下，视频和下载缺少常规线路时尝试兼容线路。仅适用于自动或优先常规 CDN，实际抵扣以运营商为准。',
+            '已开通套餐时，可在移动数据下为点播和下载尝试 B站代理或 TF 镜像。失败后会回退普通线路，可能消耗通用流量。',
           ),
           value: settings.directedTrafficEnabled,
           onChanged: (value) => unawaited(
@@ -104,7 +104,7 @@ class NetworkQualitySettings extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(bottom: 12),
               child: Text(
-                '播放信息可查看当前网络与音视频线路。TF 是地址标记，无法确认套餐资格或实际抵扣。第三方客户端、热点、VPN 或部分内容可能消耗通用流量，请以运营商明细为准。',
+                '仅在 CDN 设为「自动」或「优先常规 CDN」时生效，不影响直播。播放信息可查看音视频起播线路。第三方客户端、热点、VPN 或部分内容可能消耗通用流量，实际抵扣以运营商明细为准。',
               ),
             ),
           ],

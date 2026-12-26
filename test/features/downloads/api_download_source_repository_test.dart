@@ -63,6 +63,7 @@ void main() {
         (original.audio, resolved.audio),
       ]) {
         expect(after.identity, before.identity);
+        expect(after.directedUrlCount, 1);
         expect(after.urls.first.host, 'proxy-tf-all-ws.bilivideo.com');
         expect(
           after.urls.first.queryParameters['url'],

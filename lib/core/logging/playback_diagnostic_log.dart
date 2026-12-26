@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../domain/media_cdn.dart';
 import 'diagnostic_log_writer.dart';
 
 enum LiveRecoveryOutcome {
@@ -19,6 +20,8 @@ typedef OpenedPlaybackRoute = ({
   int? audioIndex,
   int? videoHost,
   int? audioHost,
+  DirectedAction? videoAction,
+  DirectedAction? audioAction,
   bool recovery,
 });
 
@@ -80,6 +83,10 @@ final class PlaybackDiagnosticLog {
         'audioIndex': ?route.audioIndex,
         'videoHostId': ?route.videoHost,
         'audioHostId': ?route.audioHost,
+        if (route.videoAction != null || route.audioAction != null)
+          'trafficRules': DirectedTrafficCdn.rulesVersion,
+        'videoAction': ?route.videoAction?.name,
+        'audioAction': ?route.audioAction?.name,
         'recovery': route.recovery,
       });
   Future<void> flush() => _writer.flush();

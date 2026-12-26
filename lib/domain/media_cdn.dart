@@ -1,6 +1,13 @@
+part 'directed_traffic.dart';
+
 /// A single resolution uses the same policy for video and all audio tracks.
 abstract interface class MediaCdnPolicy {
   List<Uri> order(Iterable<Uri> urls);
+}
+
+extension MediaCdnProtection on MediaCdnPolicy {
+  MediaCdnPolicy forMedia({required bool isDrm}) =>
+      isDrm && this is DirectedTrafficCdn ? MediaCdnPreference.automatic : this;
 }
 
 enum MediaCdnPreference implements MediaCdnPolicy {
@@ -52,92 +59,12 @@ List<Uri> orderMediaCdnUrls(Iterable<Uri> urls, MediaCdnPreference preference) {
 
 const _tfProxy = 'proxy-tf-all-ws.bilivideo.com';
 
-/// Only an opt-in fallback for API-provided VOD tracks on mobile data.
-/// A returned regular mirror always wins, even when another URL has a TF tag.
-final class DirectedTrafficCdn implements MediaCdnPolicy {
-  const DirectedTrafficCdn();
-
-  static final _mcdn = RegExp(r'^[a-z0-9.-]+\.mcdn\.bilivideo\.(com|cn|net)$');
-  static final _resource = RegExp(r'^/v\d/resource/.+');
-  static final _upos = RegExp(r'^upos-[a-z0-9-]+\.bilivideo\.com$');
-
-  @override
-  List<Uri> order(Iterable<Uri> urls) {
-    final provided = MediaCdnPreference.automatic.order(urls);
-    if (provided.isEmpty || _isRegularMirror(provided.first)) return provided;
-
-    Uri? upos;
-    Uri? resource;
-    for (final uri in provided) {
-      if ((uri.scheme != 'https' && uri.scheme != 'http') ||
-          uri.userInfo.isNotEmpty ||
-          uri.hasFragment) {
-        continue;
-      }
-      final host = uri.host;
-      final mcdn = _mcdn.hasMatch(host) || _publicIpv4(host);
-      if (mcdn && _resource.hasMatch(uri.path)) {
-        resource = uri;
-      } else if (uri.path.startsWith('/upgcxcode/') &&
-          (mcdn ||
-              (host.endsWith('.bilivideo.com') &&
-                  (host.startsWith('upos-') || host.contains('-bcache-'))))) {
-        upos = uri;
-      } else if (host.endsWith('.szbdyd.com')) {
-        final source = uri.queryParameters['xy_usource'];
-        if (source != null && _upos.hasMatch(source)) {
-          return List.unmodifiable({
-            uri.replace(scheme: 'https', host: source, port: 443),
-            ...provided,
-          });
-        }
-      }
-    }
-
-    // Shared UPOS objects can use a regular mirror. Resource paths instead
-    // need the entire signed URL as a single, once-encoded proxy parameter.
-    final Uri candidate;
-    if (upos != null) {
-      candidate = upos.replace(
-        scheme: 'https',
-        host: MediaCdnPreference.ali.host,
-        port: 443,
-      );
-    } else if (resource != null) {
-      candidate = Uri.https(_tfProxy, '', {'url': resource.toString()});
-    } else {
-      return provided;
-    }
-    return List.unmodifiable({candidate, ...provided});
-  }
-
-  static bool _publicIpv4(String host) {
-    final parts = host.split('.');
-    if (parts.length != 4) return false;
-    final bytes = <int>[];
-    for (final part in parts) {
-      final byte = int.tryParse(part);
-      if (byte == null || byte < 0 || byte > 255 || '$byte' != part) {
-        return false;
-      }
-      bytes.add(byte);
-    }
-    return switch (bytes) {
-      [0 || 10 || 127 || >= 224, ...] ||
-      [100, >= 64 && <= 127, ...] ||
-      [169, 254, ...] ||
-      [172, >= 16 && <= 31, ...] ||
-      [192, 0 || 168, ...] ||
-      [198, 18 || 19, ...] => false,
-      _ => true,
-    };
-  }
-}
-
 /// The proxy keeps the original signature deadline inside its URL parameter.
 int? mediaCdnDeadline(Uri uri) {
   final deadline = int.tryParse(uri.queryParameters['deadline'] ?? '');
-  if (deadline != null || uri.scheme != 'https' || uri.host != _tfProxy) {
+  if (deadline != null ||
+      uri.scheme != 'https' ||
+      (uri.host != _tfProxy && uri.host != _tfProxyBackup)) {
     return deadline;
   }
   final original = uri.queryParameters['url'];

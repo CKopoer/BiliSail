@@ -76,7 +76,7 @@ PlaybackMedia selectDashMedia(
   });
   PlaybackTrack map(ApiMediaTrack track) => PlaybackTrack.online(
     urls: [track.url, ...track.backupUrls],
-    preference: cdnPreference,
+    preference: cdnPreference.forMedia(isDrm: info.isDrm),
     codec: track.codecs,
     bandwidth: track.bandwidth,
   );

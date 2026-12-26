@@ -25,7 +25,9 @@ void main() {
     server.listen((request) async {
       final range = request.headers.value(HttpHeaders.rangeHeader);
       ranges.add(range);
-      if (mode == 'handoff') {
+      if (request.uri.path == '/rejected') {
+        request.response.statusCode = HttpStatus.forbidden;
+      } else if (mode == 'handoff') {
         final socket = await request.response.detachSocket(writeHeaders: false);
         socket.add(
           ascii.encode(
@@ -142,6 +144,40 @@ void main() {
         totalBytes: bytes == 0 ? null : body.length,
         etag: bytes == 0 ? null : '"v1"',
       );
+
+  test(
+    'a rejected directed candidate resumes the original with the same Range',
+    () async {
+      final original = source('one').urls.first;
+      final track = DownloadTrackSource(
+        identity: 'one',
+        kind: DownloadTrackKind.video,
+        codec: 'avc1',
+        bandwidth: 1000,
+        urls: [
+          original.replace(path: '/rejected'),
+          original,
+        ],
+        directedUrlCount: 1,
+      );
+      final part = File('${directory.path}/video.m4s.part');
+      await part.writeAsBytes(body.take(40).toList());
+      final notices = <bool>[];
+      final result = await const HttpDownloadTransfer().transfer(
+        source: track,
+        previous: previous('one', 40),
+        partFile: part,
+        headers: const {},
+        cancellation: RequestCancellation(),
+        onProgress: (_) {},
+        onOrdinaryFallback: notices.add,
+      );
+      expect(notices, [false, true]);
+      expect(ranges, ['bytes=40-', 'bytes=40-']);
+      expect(result.bytes, body.length);
+      expect(await part.readAsBytes(), body);
+    },
+  );
 
   test(
     'moving a live transfer to the background resumes at validated disk bytes',

@@ -342,7 +342,7 @@ class ApiPlaybackRepository
         kind: PlaybackMediaKind.progressive,
         video: PlaybackTrack.online(
           urls: [progressive.url, ...progressive.backupUrls],
-          preference: cdn,
+          preference: cdn.forMedia(isDrm: info.isDrm),
           codec: progressive.codecs,
           bandwidth: progressive.bandwidth,
         ),
@@ -395,6 +395,7 @@ class ApiPlaybackRepository
           ]),
           dashAudio: info.dashAudio,
           isIntentionallySilent: info.isIntentionallySilent,
+          isDrm: info.isDrm || supplement.isDrm,
           acceptQuality: info.acceptQuality,
           loudness: info.loudness,
           voices: info.voices,

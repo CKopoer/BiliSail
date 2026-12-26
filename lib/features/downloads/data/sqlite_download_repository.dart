@@ -85,6 +85,13 @@ final class SqliteDownloadRepository implements DownloadRepository {
     initialized: _initialized,
     failure: _failure,
     canMerge: _muxer.available,
+    hasOrdinaryFallback: _runs.values.any(
+      (run) =>
+          run.ordinaryFallback &&
+          run.scope == _scope &&
+          run.epoch == _epoch &&
+          !run.cancel.isCancelled,
+    ),
     works: _works,
   );
 
@@ -594,10 +601,22 @@ final class SqliteDownloadRepository implements DownloadRepository {
                 headers: resolved.headers,
                 cancellation: run.cancel,
                 onProgress: (value) => _progress(id, run, value, value.bytes),
+                onOrdinaryFallback: (value) {
+                  if (_valid(id, run) && value != run.ordinaryFallback) {
+                    run.ordinaryFallback = value;
+                    _emit();
+                  }
+                },
                 onChunk: (track, bytes) => _progress(id, run, track, bytes),
                 deadline: deadline,
               )
-              .whenComplete(() => _flushProgress(id, run));
+              .whenComplete(() {
+                _flushProgress(id, run);
+                if (run.ordinaryFallback && _valid(id, run)) {
+                  run.ordinaryFallback = false;
+                  _emit();
+                }
+              });
         } on AppFailure catch (error) {
           if (error.kind != AppFailureKind.permission ||
               refreshed ||
@@ -1343,6 +1362,7 @@ final class _Run {
   DateTime lastUi = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime lastStore = DateTime.fromMillisecondsSinceEpoch(0);
   DownloadTrackProgress? pendingTrack;
+  bool ordinaryFallback = false;
   late int pendingBytes, pendingSpeed;
   late DateTime pendingTime;
   DateTime? _speedAt;

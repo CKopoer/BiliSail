@@ -24,6 +24,22 @@ bool vodRouteNeedsRefresh(VodRoute route, DateTime now) {
   return false;
 }
 
+/// A TF host can reject a valid object. Re-fetching the same playurl would
+/// regenerate that route and spend the only retry without trying its backup.
+bool hasDirectedBackup(PlaybackMedia media, VodRoute? route) {
+  bool canSwitch(PlaybackTrack? track, Uri? uri) =>
+      track != null &&
+      uri != null &&
+      track.urls.length > 1 &&
+      track.isCompatible(uri);
+  return canSwitch(media.video, route?.video) ||
+      canSwitch(media.audio, route?.audio);
+}
+
+bool usesOrdinaryFallback(PlaybackMedia media, VodRoute route) =>
+    media.video.fellBackToOrdinary(route.video) ||
+    media.audio?.fellBackToOrdinary(route.audio) == true;
+
 /// Keep signed track pairs intact. On recovery, try a different host pair
 /// before another signature on the same hosts, preserving order within each.
 List<VodRoute> vodRoutes(
@@ -37,10 +53,28 @@ List<VodRoute> vodRoutes(
       : const <Uri>[];
   Uri? at(List<Uri> urls, int index) =>
       urls.elementAtOrNull(index) ?? urls.firstOrNull;
-  final routes = {
-    for (var i = 0; i < math.max(video.length, audio.length); i++)
-      (video: at(video, i), audio: at(audio, i)),
-  };
+  final routes = <VodRoute>{};
+  void pair(List<Uri> videos, List<Uri> audios) {
+    for (var i = 0; i < math.max(videos.length, audios.length); i++) {
+      routes.add((
+        video: at(videos, i) ?? video.firstOrNull,
+        audio: at(audios, i) ?? audio.firstOrNull,
+      ));
+    }
+  }
+
+  // One track can have more compatible backups than the other. Pair those
+  // first without accidentally advancing its partner to an ordinary URL.
+  final v = video.takeWhile(media.video.isCompatible).length;
+  final a = audio
+      .takeWhile((uri) => media.audio?.isCompatible(uri) == true)
+      .length;
+  if (v == 0 && a == 0) {
+    pair(video, audio);
+  } else {
+    pair(video.sublist(0, v), audio.sublist(0, a));
+    pair(video.sublist(v), audio.sublist(a));
+  }
   if (failedRoute == null) return routes.toList();
   final hosts = failedRoute.hosts;
   return [
@@ -55,16 +89,24 @@ VodRoute? selectVodRoute(
   required String scope,
   required int epoch,
   required int? network,
+  required PlaybackMedia media,
   VodRoute? exclude,
-}) =>
-    health?.select(
-      candidates,
-      scope: scope,
-      epoch: epoch,
-      network: network,
-      exclude: exclude,
-    ) ??
-    candidates.where((route) => route != exclude).firstOrNull;
+}) {
+  // Host health can break ties within a tier, but must not silently bypass
+  // working directed routes after an unrelated failure on the same host.
+  final preferred = candidates
+      .where((route) => route != exclude && !usesOrdinaryFallback(media, route))
+      .toList();
+  final pool = preferred.isEmpty ? candidates : preferred;
+  return health?.select(
+        pool,
+        scope: scope,
+        epoch: epoch,
+        network: network,
+        exclude: exclude,
+      ) ??
+      pool.where((route) => route != exclude).firstOrNull;
+}
 
 /// mpv observes the combined EDL reader. Penalize only the exact host pair
 /// after a different pair delivers sustained playback on a network recovery.

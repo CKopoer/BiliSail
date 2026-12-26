@@ -249,10 +249,10 @@ void main() {
     },
   );
   test(
-    'directed traffic keeps a returned video mirror and wraps only MCDN audio',
+    'directed traffic keeps a returned TF video and wraps only MCDN audio',
     () {
       final video = Uri.https(
-        'upos-sz-mirrorhw.bilivideo.com',
+        'upos-tf-all-hw.bilivideo.com',
         '/upgcxcode/v.m4s',
       );
       final audio = Uri.https(
@@ -272,11 +272,36 @@ void main() {
         headers: const {},
       );
       expect(media.video.urls.first, same(video));
+      expect(media.video.routeLabel(video), '接口返回的 TF 线路');
+      expect(media.audio?.routeLabel(media.audio?.urls.first), 'B站 TF 代理');
       expect(media.audio?.urls.first.host, 'proxy-tf-all-ws.bilivideo.com');
       expect(media.audio?.urls.first.queryParameters['url'], audio.toString());
       expect(media.audio?.urls[1], audio);
     },
   );
+
+  test('DRM protected DASH does not get generated mobile routes', () {
+    final original = Uri.https(
+      'upos-sz-mirrorhw.bilivideo.com',
+      '/upgcxcode/file.m4s',
+    );
+    final media = selectDashMedia(
+      ApiPlayInfo(
+        isDrm: true,
+        duration: const Duration(minutes: 1),
+        dashVideo: [_track(80, 'avc1', url: original)],
+        dashAudio: [_track(30280, 'mp4a.40.2', url: original)],
+        acceptQuality: const [80],
+      ),
+      quality: 80,
+      preferredCodec: VideoCodecPreference.h264,
+      cdnPreference: const DirectedTrafficCdn(),
+      headers: const {},
+    );
+    expect(media.video.urls.first, same(original));
+    expect(media.video.directedRoutes, isEmpty);
+    expect(media.audio?.directedRoutes, isEmpty);
+  });
 
   test('explicit CDN mirrors preserve DASH audio, video and original backups', () {
     ApiMediaTrack track(bool audio) => ApiMediaTrack(

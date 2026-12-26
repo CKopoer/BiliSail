@@ -840,7 +840,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         path == PlaybackNetwork.unknown) {
       return;
     }
-    final switched = _wasOnWifi && path == PlaybackNetwork.mobile;
+    final switched = _wasOnWifi && path.isMobileData;
     _wasOnWifi = !path.useMobileQuality;
     final current = _session.media;
     if (!switched ||

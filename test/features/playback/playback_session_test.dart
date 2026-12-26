@@ -6,6 +6,7 @@ import 'package:bili_danmaku/bili_danmaku.dart';
 
 import 'package:bilisail/domain/playback_rates.dart';
 import 'package:bilisail/domain/playback_network.dart';
+import 'package:bilisail/domain/media_cdn.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:bilisail/domain/audio_normalization.dart';
 import 'package:bilisail/core/input/input_stroke.dart';
@@ -236,22 +237,24 @@ void main() {
           ),
           isFalse,
         );
-        final base = _media('11', 80, const Duration(minutes: 1));
+        final base = _media('11', 64, const Duration(minutes: 1));
         repository.resolvedMedia = PlaybackMedia(
           video: track,
           audio: base.audio,
-          quality: 80,
-          qualities: [80],
+          quality: 64,
+          qualities: [64],
           duration: base.duration,
           headers: base.headers,
         );
         network.value = PlaybackNetwork.mobile;
         await session.open(_detail('11'), _part('11'));
-        expect(session.networkInfo?.video, 'TF 地址（定向流量回退）');
-        engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+        expect(session.networkInfo?.video, 'B站 TF 代理');
+        expect(session.auxiliaryMessage, isNull);
+        engine.nextOpenFailure = PlayerFailureKind.networkRejected;
         await session.open(_detail('22'), _part('22'));
         expect(engine.openedUris.last, original);
-        expect(session.networkInfo?.video, '未识别到 TF 标记');
+        expect(session.networkInfo?.video, '普通线路（已回退）');
+        expect(session.auxiliaryMessage, '已切回普通线路，可能消耗通用流量');
       },
     );
 
@@ -2801,6 +2804,45 @@ void main() {
         PlayerFailure(kind, 'read failed', engine.currentSnapshot.generation),
       );
     }
+
+    testWidgets(
+      'a rejected proxy retries the original once at the confirmed position',
+      (tester) async {
+        setupSession();
+        final original = Uri.https(
+          'upos-sz-mirrorali.bilivideo.com',
+          '/upgcxcode/track.m4s',
+        );
+        final base = _backupMedia();
+        repository.resolvedMedia = PlaybackMedia(
+          video: PlaybackTrack.online(
+            urls: [original],
+            preference: const DirectedTrafficCdn(),
+            codec: base.video.codec,
+            bandwidth: base.video.bandwidth,
+          ),
+          audio: base.audio,
+          quality: base.quality,
+          qualities: base.qualities,
+          duration: base.duration,
+          headers: base.headers,
+        );
+        await open();
+        expect(engine.openedUris.single.host, 'proxy-tf-all-ws.bilivideo.com');
+        advance(17);
+        fail(PlayerFailureKind.networkRejected);
+        await tester.pump(Duration.zero);
+        expect(engine.openedUris.last, original);
+        expect(
+          engine.openOptions.last.startPosition,
+          const Duration(seconds: 17),
+        );
+        fail(PlayerFailureKind.networkRejected);
+        await tester.pump(Duration.zero);
+        expect(engine.sources, hasLength(2));
+        expect(repository.qualities, hasLength(1));
+      },
+    );
 
     for (final otherHost in [true, false]) {
       testWidgets(

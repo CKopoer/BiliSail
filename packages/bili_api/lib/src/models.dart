@@ -416,6 +416,7 @@ final class ApiPlayInfo {
     this.progressive,
     this.isIntentionallySilent = false,
     this.isPreview = false,
+    this.isDrm = false,
     this.voices = const [],
     this.currentLanguage = '',
     this.productionType = 0,
@@ -433,6 +434,9 @@ final class ApiPlayInfo {
 
   /// Whether all DASH audio variants were explicitly absent in the response.
   final bool isIntentionallySilent;
+
+  /// The playback response explicitly identifies protected media.
+  final bool isDrm;
 
   /// The server supplied only a preview clip, not a complete episode.
   final bool isPreview;

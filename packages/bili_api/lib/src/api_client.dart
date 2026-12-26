@@ -3252,6 +3252,7 @@ final class BiliApiClient {
     return ApiPlayInfo(
       duration: Duration(milliseconds: durationMs),
       dashVideo: List.unmodifiable(videos),
+      isDrm: data['is_drm'] == true || _int(data['is_drm']) == 1,
       loudness: ApiAudioLoudness.parse(data['volume']),
       dashAudio: List.unmodifiable(audios),
       isIntentionallySilent: silent,
@@ -3292,6 +3293,7 @@ final class BiliApiClient {
       dashVideo: const [],
       dashAudio: const [],
       acceptQuality: List.unmodifiable([quality]),
+      isDrm: data['is_drm'] == true || _int(data['is_drm']) == 1,
       progressive: ApiMediaTrack(
         id: quality,
         url: url,

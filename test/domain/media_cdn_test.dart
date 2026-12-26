@@ -22,12 +22,12 @@ void main() {
   final mirrorSource = Uri.parse(
     'https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/00/01/v%2F1.m4s?token=fixture%2Bkey&x=1&x=2',
   );
-  group('directed traffic fallback', () {
+  group('static mobile media rules', () {
     const policy = DirectedTrafficCdn();
     final resource = Uri.parse(
       'https://xy1.mcdn.bilivideo.cn:4483/v1/resource/v%2F1.m4s?deadline=100&key=a%2Bb&x=1&x=2',
     );
-    final ip = Uri.parse('http://123.45.67.89:4483/v2/resource/v.m4s?k=2');
+    final ip = Uri.parse('http://123.45.67.89:4483/v1/resource/v.m4s?k=2');
 
     test('requires opt-in, confirmed mobile data and an automatic policy', () {
       const defaults = AppSettings.defaults();
@@ -47,69 +47,110 @@ void main() {
       }
     });
 
-    test('a regular mirror wins without forcing TF or touching signatures', () {
-      final tf = mirrorSource.replace(host: MediaCdnPreference.tfTx.host);
-      expect(policy.order([resource, mirrorSource, tf]), [
-        mirrorSource,
-        tf,
-        resource,
-      ]);
-      final overseas = mirrorSource.replace(
-        host: MediaCdnPreference.akamai.host,
+    test('a known VPN keeps the mobile quality hint but skips routing', () {
+      expect(PlaybackNetwork.mobileVpn.useMobileQuality, isTrue);
+      expect(PlaybackNetwork.mobileVpn.isMobileData, isTrue);
+      expect(
+        AppSettings(directedTrafficEnabled: true)
+            .mediaCdnFor(PlaybackNetwork.mobileVpn),
+        MediaCdnPreference.automatic,
       );
-      expect(policy.order([ip, overseas]), [overseas, ip]);
     });
 
-    test('last shared object precedes resource proxy and preserves original backups', () {
-      final redirect = mirrorSource.replace(host: 'upos-sz-302.bilivideo.com');
-      final disguised = mirrorSource.replace(query: 'os=mcdn&key=a%2Bb');
-      for (final source in [
-        redirect,
-        disguised,
-        mirrorSource.replace(host: MediaCdnPreference.hkBcache.host),
-        mirrorSource.replace(host: resource.host, port: 4483),
-      ]) {
-        final originals = {redirect, resource, source, ip}.toList();
-        final result = policy.order(originals);
-        expect(result.first.host, MediaCdnPreference.ali.host);
-        expect(result.first.hasPort, isFalse);
-        expect(result.first.path, source.path);
-        expect(result.first.query, source.query);
-        expect(result.skip(1), originals);
-        expect(policy.order(result), result);
-      }
-    });
-
-    test('wraps only the last MCDN resource once and keeps its deadline', () {
-      for (final originals in [
-        [ip, resource],
-        [resource, ip],
-      ]) {
-        final result = policy.order(originals);
-        final proxy = result.first;
-        expect(proxy.scheme, 'https');
-        expect(proxy.host, 'proxy-tf-all-ws.bilivideo.com');
-        expect(proxy.queryParameters, {'url': originals.last.toString()});
-        expect(
-          mediaCdnDeadline(proxy),
-          originals.last == resource ? 100 : null,
+    test('regular UPOS candidates use a single proxy and preserve the signed original', () {
+      for (final name in ['ali', 'cos', 'hw']) {
+        final original = mirrorSource.replace(
+          host: 'upos-sz-mirror$name.bilivideo.com',
         );
-        expect(result.skip(1), originals);
-        expect(policy.order(result), result);
+        final ordered = policy.order([original, original]);
+        expect(ordered, hasLength(2));
+        final proxy = ordered.first;
+        expect(proxy.host, 'proxy-tf-all-ws.bilivideo.com');
+        expect(proxy.scheme, 'https');
+        expect(proxy.path, '/');
+        expect(proxy.queryParameters, {'url': original.toString()});
+        expect(ordered.last, same(original));
+        expect(policy.order(ordered), ordered);
+        expect(() => ordered.clear(), throwsUnsupportedError);
       }
     });
 
-    test('legacy source hints are limited to Bilibili UPOS hosts', () {
-      final legacy = Uri.https('edge.szbdyd.com:4433', '/media.m4s', {
-        'xy_usource': mirrorSource.host,
-      });
-      expect(policy.order([legacy]), [
-        legacy.replace(host: mirrorSource.host, port: 443),
-        legacy,
-      ]);
-      final forged = legacy.replace(query: 'xy_usource=example.org');
-      expect(policy.order([forged]), [forged]);
-    });
+    test(
+      'direct addresses precede transformations and every original survives',
+      () {
+        final tf = mirrorSource.replace(host: MediaCdnPreference.tfTx.host);
+        final direct = mirrorSource.replace(
+          host: MediaCdnPreference.hkBcache.host,
+        );
+        final marked = mirrorSource.replace(query: 'trafree=1&sig=abc');
+        final routes = policy.routes([
+          resource,
+          mirrorSource,
+          tf,
+          direct,
+          marked,
+          ip,
+        ]);
+        final ordered = routes.keys.toList();
+        expect(ordered.take(3), [tf, marked, direct]);
+        expect(
+          ordered.skip(3).take(3).map((url) => url.queryParameters['url']),
+          [mirrorSource.toString(), resource.toString(), ip.toString()],
+        );
+        expect(ordered.skip(6), [mirrorSource, resource, ip]);
+        expect(routes[tf]?.action, DirectedAction.direct);
+        expect(routes[ordered[4]]?.original, same(resource));
+        expect(mediaCdnDeadline(ordered[4]), 100);
+        expect(routes[resource]?.action, DirectedAction.original);
+      },
+    );
+
+    test(
+      'first matching MCDN port or path and estg rule choose the right host',
+      () {
+        final path = '/v1/resource/upgcxcode/file.m4s';
+        for (final (original, host) in [
+          (resource.replace(path: path), 'proxy-tf-all-ws.bilivideo.com'),
+          (
+            resource.replace(port: 8080, path: path),
+            'upos-tf-all-tx2.bilivideo.com',
+          ),
+          (resource.replace(port: 8080), 'proxy-tf-all-ws.bilivideo.com'),
+          (
+            resource.replace(port: 9801, path: '/upgcxcode/file.m4s'),
+            'upos-tf-all-tx.bilivideo.com',
+          ),
+          (
+            mirrorSource.replace(host: 'upos-sz-estgcos.bilivideo.com'),
+            'upos-tf-all-tx.bilivideo.com',
+          ),
+        ]) {
+          final ordered = policy.order([original]);
+          expect(ordered.first.host, host);
+          expect(ordered.first.hasPort, isFalse);
+          if (host.startsWith('upos-')) {
+            expect(ordered.first.path, original.path);
+            expect(ordered.first.query, original.query);
+          }
+          expect(ordered.last, original);
+          expect(policy.order(ordered), ordered);
+        }
+      },
+    );
+
+    test(
+      'existing TF mirror wins a collision, with no duplicated candidate',
+      () {
+        final original = mirrorSource.replace(
+          host: 'upos-sz-estgcos.bilivideo.com',
+        );
+        final tf = original.replace(host: MediaCdnPreference.tfTx.host);
+        final routes = policy.routes([original, tf, original]);
+        expect(routes.keys, [tf, original]);
+        expect(routes[tf]?.action, DirectedAction.direct);
+        expect(routes[tf]?.original, same(tf));
+      },
+    );
 
     test('ignores unrelated, local, malformed and credentialed sources', () {
       for (final uri in [
@@ -123,6 +164,17 @@ void main() {
         resource.replace(fragment: 'ignored'),
         resource.replace(path: '/v1/resourceful/video.m4s'),
         mirrorSource.replace(host: 'third-party.example'),
+        mirrorSource.replace(host: MediaCdnPreference.akamai.host),
+        mirrorSource.replace(host: 'upos-sz-mirrorali.bilivideo.com.example'),
+        mirrorSource.replace(host: 'api.bilibili.com'),
+        mirrorSource.replace(userInfo: 'name'),
+        mirrorSource.replace(path: '/not-media'),
+        resource.replace(host: '169.254.169.254'),
+        resource.replace(host: '100.88.0.1'),
+        resource.replace(host: '172.16.1.2'),
+        resource.replace(host: '203.0.113.2'),
+        resource.replace(host: '198.51.100.1'),
+        resource.replace(host: '[::1]'),
       ]) {
         expect(policy.order([uri]), [uri]);
       }

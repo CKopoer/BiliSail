@@ -533,6 +533,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
       final candidates = vodRoutes(resolved, audioOnly: false);
       VodRoute? choose([VodRoute? exclude]) => selectVodRoute(
         candidates,
+        media: resolved,
         health: health,
         scope: scope,
         epoch: epoch,

@@ -423,6 +423,7 @@ final class DownloadTrackSource {
     required this.identity,
     required this.kind,
     required List<Uri> urls,
+    this.directedUrlCount = 0,
     required this.codec,
     required this.bandwidth,
     this.audioQuality,
@@ -430,6 +431,8 @@ final class DownloadTrackSource {
   final String identity, codec;
   final DownloadTrackKind kind;
   final List<Uri> urls;
+  // Only in-memory routing information. Never part of a resume checkpoint.
+  final int directedUrlCount;
   final int bandwidth;
   final AudioQualityPreference? audioQuality;
 }
@@ -644,6 +647,7 @@ final class DownloadQueueState {
     this.initialized = false,
     this.failure,
     this.canMerge = false,
+    this.hasOrdinaryFallback = false,
     this.works = const {},
   }) : tasks = List.unmodifiable(tasks);
   final List<DownloadTask> tasks;
@@ -651,5 +655,6 @@ final class DownloadQueueState {
   final bool initialized;
   final AppFailure? failure;
   final bool canMerge;
+  final bool hasOrdinaryFallback;
   final Map<String, DownloadWork> works;
 }

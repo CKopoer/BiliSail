@@ -142,6 +142,7 @@ final class PgcClient {
         : (seconds * 1000).round();
     return ApiPlayInfo(
       pgcSkipSegments: _skipSegments(data, durationMs),
+      isDrm: data['is_drm'] == true || _int(data['is_drm']) == 1,
       duration: Duration(milliseconds: durationMs.clamp(0, 86400000)),
       dashVideo: List.unmodifiable(videos),
       loudness: ApiAudioLoudness.parse(data['volume']),

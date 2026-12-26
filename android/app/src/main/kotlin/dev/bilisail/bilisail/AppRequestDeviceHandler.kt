@@ -29,6 +29,7 @@ class AppRequestDeviceHandler(context: Context, messenger: BinaryMessenger) {
             // A VPN can still identify a single underlying transport.
             caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && wifi == mobile -> "vpn"
             wifi && mobile -> "unknown"
+            mobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "mobileVpn"
             mobile -> "mobile"
             wifi && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> "meteredWifi"
             wifi -> "wifi"

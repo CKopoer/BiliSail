@@ -382,7 +382,7 @@ class PlaybackSession extends ChangeNotifier {
           await _retry(
             source,
             refreshUrls:
-                rejected ||
+                (rejected && !hasDirectedBackup(source, failedRoute)) ||
                 expiredInterruption ||
                 (failedRoute != null &&
                     vodRouteNeedsRefresh(failedRoute, DateTime.now())),
@@ -519,7 +519,7 @@ class PlaybackSession extends ChangeNotifier {
     if (current == null ||
         audioOnly ||
         contentTarget is OfflinePlaybackTarget ||
-        playbackNetwork?.value != PlaybackNetwork.mobile) {
+        playbackNetwork?.value.isMobileData != true) {
       return null;
     }
     final target = _defaultQuality(contentTarget, _settings);
@@ -1739,6 +1739,7 @@ class PlaybackSession extends ChangeNotifier {
             );
       VodRoute? choose(VodRoute? exclude) => selectVodRoute(
         candidates,
+        media: resolved,
         health: health,
         scope: sourceScope,
         epoch: sourceEpoch,
@@ -1913,7 +1914,9 @@ class PlaybackSession extends ChangeNotifier {
         } on PlayerFailure catch (failure) {
           if (isCurrent() &&
               !_vodRecoveryUsed &&
-              failure.kind == PlayerFailureKind.networkOpen) {
+              (failure.kind == PlayerFailureKind.networkOpen ||
+                  (failure.kind == PlayerFailureKind.networkRejected &&
+                      hasDirectedBackup(resolved, route)))) {
             final attempted = route;
             if (attempted != null &&
                 vodRouteNeedsRefresh(attempted, DateTime.now())) {
@@ -1988,6 +1991,8 @@ class PlaybackSession extends ChangeNotifier {
           audioHost: audioUri == null
               ? null
               : Object.hash('cdn', audioUri.host),
+          videoAction: resolved.video.directedRoutes[videoUri]?.action,
+          audioAction: resolved.audio?.directedRoutes[audioUri]?.action,
           recovery: retryMedia != null || replaced != null,
         ));
       }
@@ -2010,13 +2015,19 @@ class PlaybackSession extends ChangeNotifier {
           auxiliaryMessage = '所选直播线路不可用，已切换到${liveLineLabel(liveLineIndex)}';
         }
       }
-      if (playbackNetwork?.value == PlaybackNetwork.mobile &&
+      if (playbackNetwork?.value.isMobileData == true &&
           manualQuality == false &&
           !requestedAudioOnly &&
           quality > 0 &&
           target is! OfflinePlaybackTarget &&
           resolved.quality > quality) {
         auxiliaryMessage = '片源未提供所选清晰度，当前画质高于移动数据设置';
+      }
+      final openedRoute = route;
+      if (playbackNetwork?.value == PlaybackNetwork.mobile &&
+          openedRoute != null &&
+          usesOrdinaryFallback(resolved, openedRoute)) {
+        auxiliaryMessage = '已切回普通线路，可能消耗通用流量';
       }
       if (target == null) {
         _voice = resolved.voice;

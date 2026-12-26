@@ -219,9 +219,10 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
       context,
       active: WorkspaceActivity.isActive(context),
     );
-    final (initialized, failure) = ref.watch(
+    final (initialized, failure, ordinaryFallback) = ref.watch(
       downloadControllerProvider.select(
-        (state) => (state.initialized, state.failure),
+        (state) =>
+            (state.initialized, state.failure, state.hasOrdinaryFallback),
       ),
     );
     final structure = ref.watch(
@@ -520,6 +521,8 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                     return Column(
                       key: const ValueKey(2),
                       children: [
+                        if (!_completed && ordinaryFallback)
+                          const Text('部分下载已切回普通线路，可能消耗通用流量'),
                         if (!initialized)
                           const SizedBox(
                             height: 260,

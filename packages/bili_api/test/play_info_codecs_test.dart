@@ -65,6 +65,15 @@ void main() {
   );
 
   for (final pgc in [false, true]) {
+    test('${pgc ? 'PGC' : 'UGC'} preserves the DRM declaration', () async {
+      final transport = _Transport(['avc1.640028'], drm: pgc ? true : 1);
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final info = pgc
+          ? await PgcClient(api).getPlayInfo('123')
+          : await api.getPlayInfo('BV1xx411c7mD', '123');
+      expect(info.isDrm, isTrue);
+    });
     for (final ordinary in [false, true]) {
       test(
         '${pgc ? 'PGC' : 'UGC'} combines FLAC, Dolby and nullable ordinary audio=$ordinary',
@@ -79,6 +88,7 @@ void main() {
           final info = pgc
               ? await PgcClient(api).getPlayInfo('123')
               : await api.getPlayInfo('BV1xx411c7mD', '123');
+          expect(info.isDrm, isFalse);
           expect(info.dashVideo.single.codecs, 'dvh1.05.06');
           expect(info.dashAudio.map((track) => track.id), [
             if (ordinary) 30280,
@@ -155,9 +165,11 @@ final class _Transport implements ApiTransport {
     this.includeAudio = true,
     this.isPreview = false,
     this.specialAudio = false,
+    this.drm,
     this.quality = 80,
   });
   final bool specialAudio;
+  final Object? drm;
   final List<String> codecs;
   final bool includeAudio;
   final bool isPreview;
@@ -189,6 +201,7 @@ final class _Transport implements ApiTransport {
         uri.path.startsWith('/pgc/') ? 'result' : 'data': {
           'code': 0,
           'is_preview': isPreview ? 1 : 0,
+          'is_drm': ?drm,
           'accept_quality': [quality],
           'dash': {
             if (specialAudio) ...{
