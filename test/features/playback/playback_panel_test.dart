@@ -178,6 +178,18 @@ void main() {
         await _pumpFrames(tester);
         final opens = engine.opens;
         final mini = find.byKey(const ValueKey('mobile-mini-player'));
+        await _showControls(tester);
+        await tester.tap(findMaterialTooltip('收起视频信息'));
+        await _pumpFrames(tester);
+        expect(find.byType(PlaybackInfoTabs), findsNothing);
+        await tester.binding.handlePopRoute();
+        await _pumpFrames(tester);
+        expect(find.byType(PlaybackInfoTabs), findsOneWidget);
+        expect(mini, findsNothing);
+        expect(router.routeInformationProvider.value.uri.path, path);
+        expect(engine.currentSnapshot.desiredPlaying, isTrue);
+        expect(engine.opens, opens);
+
         await tester.binding.handlePopRoute();
         await _pumpFrames(tester);
         expect(mini, findsOneWidget);

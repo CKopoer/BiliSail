@@ -160,6 +160,12 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
               ) *
               (1 - collapse);
     final pageHeight = bounds.maxHeight + extraPageHeight;
+    // Offstage still lays out the tabs. Keep their minimum height even when
+    // a landscape player fills the viewport, without adding scroll extent.
+    final infoHeight = math.max(1.0, pageHeight - infoTop);
+    final retainedInfoHeight = widget.showInfo || widget.wide
+        ? infoHeight
+        : math.max(infoHeight, widget.minimumInfoHeight);
     return PlaybackSplitLayout(
       page: widget.splitPage,
       enabled: widget.wide && !widget.listening,
@@ -193,7 +199,7 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
                     right: 0,
                     top: infoTop,
                     width: infoWidth,
-                    height: math.max(1.0, pageHeight - infoTop),
+                    height: retainedInfoHeight,
                     child: ExcludeFocus(
                       excluding: !widget.showInfo,
                       child: Offstage(

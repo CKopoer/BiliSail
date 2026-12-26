@@ -1306,10 +1306,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(info, findsNothing);
       final hiddenHeight = tester.getSize(player).height;
-      togglePlaybackInfo(tester, expand);
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(collapse, findsOneWidget);
       expect(info, findsOneWidget);
+      expect(settings.settings.autoCollapsePlaybackSidebar, isTrue);
       expect(tester.getSize(player).height, lessThan(hiddenHeight));
       togglePlaybackInfo(tester, collapse);
       await tester.pumpAndSettle();

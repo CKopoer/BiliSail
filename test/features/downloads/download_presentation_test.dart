@@ -1718,6 +1718,12 @@ void main() {
         } else {
           expect(playerConstraints!.maxHeight, closeTo(width * 9 / 16, 0.1));
         }
+        togglePlaybackInfo(tester, findPlaybackInfo('收起离线信息'));
+        await tester.pump();
+        expect(findPlaybackInfo('展开离线信息'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(findPlaybackInfo('收起离线信息'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await repository.close();

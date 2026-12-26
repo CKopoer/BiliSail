@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/presentation/page_back_scope.dart';
+
 /// The playback page owns the panel state, including manual overrides.
 class PlaybackInfoScope extends InheritedWidget {
   const PlaybackInfoScope({
@@ -20,19 +22,26 @@ class PlaybackInfoScope extends InheritedWidget {
     required Widget player,
   }) : hasEdgeToggle = wide,
        super(
-         child: Stack(
-           fit: StackFit.expand,
-           children: [
-             player,
-             if (wide)
-               Align(
-                 alignment: Alignment.centerRight,
-                 child: _SidebarEdgeToggle(
-                   showInfo: showInfo,
-                   onToggle: onToggle,
+         child: PageBackHandler(
+           enabled: !showInfo,
+           onBack: () {
+             onToggle();
+             return true;
+           },
+           child: Stack(
+             fit: StackFit.expand,
+             children: [
+               player,
+               if (wide)
+                 Align(
+                   alignment: Alignment.centerRight,
+                   child: _SidebarEdgeToggle(
+                     showInfo: showInfo,
+                     onToggle: onToggle,
+                   ),
                  ),
-               ),
-           ],
+             ],
+           ),
          ),
        );
 
