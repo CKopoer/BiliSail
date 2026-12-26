@@ -137,6 +137,6 @@ media_kit 的 Dart 包许可不能替代 mpv、FFmpeg、ANGLE 和其子依赖的
 
 ## Apple HDR 视频与 JOC 验证依赖
 
-iOS 在 [Darwin 构建配方 2c868b30](https://github.com/CKopoer/libmpv-darwin-build/tree/2c868b307e361711f705843dd27e842a275a4f11/bilisail) 的基础上重建 [mpv 41f6a645](https://github.com/mpv-player/mpv/tree/41f6a645068483470267271e1d09966ca3b9f413)，增加 [AudioUnit 与 JOC 共享会话补丁](ios/native/mpv/)（LGPL-2.1-or-later），两条输出路径均沿用应用配置的混音选项。[构建脚本](tool/prepare_ios_mpv.py)固定源码提交和 SHA-256，静态依赖沿用配方中的清单。分发时保留对应版本的脚本、补丁、上游源码和许可。
+iOS 在 [Darwin 构建配方 2c868b30](https://github.com/CKopoer/libmpv-darwin-build/tree/2c868b307e361711f705843dd27e842a275a4f11/bilisail) 的基础上重建 [mpv 41f6a645](https://github.com/mpv-player/mpv/tree/41f6a645068483470267271e1d09966ca3b9f413)。[共享会话补丁](ios/native/mpv/shared-session.patch)使 AudioUnit 与 JOC 均沿用应用配置的混音选项。[硬件帧截图补丁](ios/native/mpv/screenshot-hardware-frame.patch)来自 [mpv 上游提交 c66204b6](https://github.com/mpv-player/mpv/commit/c66204b69ba201cf6611daae7e515442eed4b9cd)。两份补丁均按 LGPL-2.1-or-later 分发。[构建脚本](tool/prepare_ios_mpv.py)固定源码提交和 SHA-256，静态依赖沿用配方中的清单。分发时保留对应版本的脚本、补丁、上游源码和许可。
 
 macOS、iOS 应用嵌入固定的 Mpv 动态框架，包含 FFmpeg、libplacebo 和 MoltenVK。发布归档附组件来源、固定摘要和重建配方。许可文本以 `MediaLicenses.txt` 随应用资源分发。[Apple 原生依赖](https://github.com/CKopoer/libmpv-darwin-build/releases/tag/apple-videotoolbox-dovi-2026-12-03) · [组件许可](apple/MediaLicenses.txt)

@@ -1,4 +1,4 @@
-"""Build the iOS Mpv slice with BiliSail's shared audio session before Flutter embeds it."""
+"""Build the patched iOS Mpv slice before Flutter embeds it."""
 
 import hashlib
 import json
@@ -28,9 +28,10 @@ TARGETS = {
 }
 
 
-def patch_session(mpv):
-    subprocess.run(["git", "apply", PATCHES / "shared-session.patch"], cwd=mpv,
-                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(mpv.parent)), check=True)
+def apply_ios_patches(mpv):
+    subprocess.run([
+        "git", "apply", PATCHES / "shared-session.patch", PATCHES / "screenshot-hardware-frame.patch",
+    ], cwd=mpv, env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(mpv.parent)), check=True)
     for file in ("ios_audio_session.c", "ios_audio_session.h"):
         shutil.copyfile(PATCHES / file, mpv / "audio/out" / file)
 
@@ -60,7 +61,7 @@ def prepare_sources(work, cache):
         subprocess.run(["git", "apply", patch], cwd=mpv, env=env, check=True)
     for file in ("ao_apple_joc.m", "joc_dependent.h"):
         shutil.copyfile(recipe / file, mpv / "audio/out" / file)
-    patch_session(mpv)
+    apply_ios_patches(mpv)
 
 
 def build_slice(cache, target, sdk):
@@ -124,7 +125,7 @@ def stage(framework, platform, cache):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--patch-only"]:
-        patch_session(Path.cwd() / "mpv")
+        apply_ios_patches(Path.cwd() / "mpv")
     elif (os.environ["PLATFORM_NAME"] == "iphonesimulator" and
           os.environ.get("BILISAIL_MPV_CANDIDATE") == "YES"):
         # apple-playback.yml supplies a specific XCFramework to test via media_kit.

@@ -30,6 +30,14 @@ macOS Release 上，1920×1080 的 P5 从 320×180 点放大至 1024×576 点，
 
 另用一段 1280×720 的 P8.4 样片对照修复前后的系统截图。样片在黑色背景的四角各有一个白块。macOS 和 iPhone 模拟器的旧版小窗都只显示局部，修复后小窗和铺满窗口都能在四个预期位置采到白块，中心保持黑色。[macOS 截图对照](https://github.com/CKopoer/BiliSail/actions/runs/46014122536/job/140557068159) · [iOS 截图对照](https://github.com/CKopoer/BiliSail/actions/runs/46017805345)
 
+### iOS 播放器截图与 VideoToolbox
+
+1.3.4+2 的用户反馈点击截图后立即提示「当前画面暂时无法截图」。此时[截图服务](../../lib/features/playback/application/player_screenshot.dart)还没有请求写入照片。对应视频为 H.264 1080p，使用 VideoToolbox 解码。播放和暂停时均有相同的播放器错误分类，日志未保留原生错误原文。
+
+mpv 0.41.0 在取当前帧时检查了底层像素格式，可能把带有 NV12 描述的硬件帧直接交给软件转换器。iOS 构建现在应用[上游 c66204b6](https://github.com/mpv-player/mpv/commit/c66204b69ba201cf6611daae7e515442eed4b9cd) 的[截图补丁](../../ios/native/mpv/screenshot-hardware-frame.patch)，按实际帧格式判断是否需要先读回硬件帧。原有解码偏好、播放输出和相册授权流程保持不变。
+
+本地使用通过 SHA-256 校验的固定源码验证[构建脚本](../../tool/prepare_ios_mpv.py)的常规准备流程和 `--patch-only` 入口，两者生成的 `player/screenshot.c` 均与上游修复版完全一致。用模拟输出调用 mpv 的 `screenshot_get`，修复前漏掉硬件帧读回，修复后读回一次，软件帧直接返回，读回失败返回空。待在 iPhone 或 iPad 上用「实时播放信息」确认实际硬解为 `videotoolbox`，在播放和暂停时分别截图，检查相册中的画面、尺寸及播放状态。
+
 ## 正式播放器的 JOC 输出
 
 在线 DASH、离线分轨和本地 MP4／MKV 都使用现有 media_kit 会话。mpv 检查选中音轨的实际 E-AC-3 profile，将确认的 JOC 原始压缩包交给 `apple-joc` 音频输出。输出驱动从码流重建带 `dec3` 的格式描述，并确认 Apple 返回 `ec+3`。随后由 `AVSampleBufferAudioRenderer` 消费压缩样本，队列延迟反馈给 mpv 音频时钟。请求头、Range、缓存和视频仍由同一次打开操作管理。[原生输出源码](https://github.com/CKopoer/libmpv-darwin-build/blob/17b615f65b44e674d4d896a2f67e02a010884e78/bilisail/ao_apple_joc.m) · [播放器回归入口](../../tool/validation/apple_joc_playback.dart)
