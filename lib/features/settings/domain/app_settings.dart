@@ -178,6 +178,7 @@ final class AppSettings {
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
     this.showFeaturedNavigation = true,
+    this.showSidebarInPlaybackTabs = false,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
     this.wideTabAlignment = defaultWideTabAlignment,
@@ -306,6 +307,7 @@ final class AppSettings {
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
     this.showFeaturedNavigation = true,
+    this.showSidebarInPlaybackTabs = false,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
     this.wideTabAlignment = defaultWideTabAlignment,
@@ -426,6 +428,7 @@ final class AppSettings {
   final bool closeTabOnDoubleClick;
   final NavigationBarMode navigationBarMode;
   final bool showFeaturedNavigation;
+  final bool showSidebarInPlaybackTabs;
   final bool fullTextTooltips;
   final SidebarStyle sidebarStyle;
   final WideTabAlignment wideTabAlignment;
@@ -607,6 +610,7 @@ final class AppSettings {
     bool? closeTabOnDoubleClick,
     NavigationBarMode? navigationBarMode,
     bool? showFeaturedNavigation,
+    bool? showSidebarInPlaybackTabs,
     bool? fullTextTooltips,
     SidebarStyle? sidebarStyle,
     WideTabAlignment? wideTabAlignment,
@@ -724,6 +728,8 @@ final class AppSettings {
     navigationBarMode: navigationBarMode ?? this.navigationBarMode,
     showFeaturedNavigation:
         showFeaturedNavigation ?? this.showFeaturedNavigation,
+    showSidebarInPlaybackTabs:
+        showSidebarInPlaybackTabs ?? this.showSidebarInPlaybackTabs,
     fullTextTooltips: fullTextTooltips ?? this.fullTextTooltips,
     sidebarStyle: sidebarStyle ?? this.sidebarStyle,
     wideTabAlignment: wideTabAlignment ?? this.wideTabAlignment,

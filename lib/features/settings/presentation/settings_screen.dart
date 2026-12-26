@@ -1067,6 +1067,14 @@ final class _SettingsCategoryPageState
         '设为 0 时不限制播放标签页数量。后台打开的播放标签也计入容量，调低上限不会关闭已有标签。',
         style: TextStyle(fontSize: 12),
       ),
+      _toggle(
+        '在播放标签页显示侧边栏',
+        s.showSidebarInPlaybackTabs,
+        s.navigationMode == WorkspaceNavigationMode.multipleTabs
+            ? controller.setShowSidebarInPlaybackTabs
+            : null,
+        '仅在多标签页模式的侧边栏布局下生效，沿用浏览页的侧栏样式和收起状态。',
+      ),
       if (defaultTargetPlatform == TargetPlatform.android)
         _toggle(
           '预测式返回动画',

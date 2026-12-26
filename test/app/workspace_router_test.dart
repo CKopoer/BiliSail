@@ -12,6 +12,7 @@ import 'package:bilisail/shared/ui/network_avatar.dart';
 import '../support/follow_repository_fake.dart';
 
 import '../support/input_test_app.dart';
+import '../support/memory_settings_repository.dart';
 import '../support/video_card_fake_engine.dart';
 import '../support/detached_window_fake.dart';
 import '../support/native_window_events.dart';
@@ -746,6 +747,89 @@ void main() {
       },
     );
   }
+
+  _workspaceTestWidgets(
+    'playback tabs can share the browsing sidebar without a second title',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.reset);
+      final settings = MemorySettingsRepository()
+        ..value = const AppSettings.defaults(
+          navigationMode: WorkspaceNavigationMode.multipleTabs,
+          sidebarStyle: SidebarStyle.expanded,
+        );
+      final router = createBiliRouter(
+        initialLocation: '/video/BV1234567890',
+        playerBuilder: (_, _, _) => const Text('测试播放器'),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(settings),
+            feedRepositoryProvider.overrideWithValue(_FeedRepository()),
+            homeRepositoryProvider.overrideWithValue(_HomeRepository()),
+            videoRepositoryProvider.overrideWithValue(_VideoRepository()),
+          ],
+          child: InputTestApp.router(
+            routerConfig: router,
+            builder: AppNoticeHost.builder,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sidebar = find.byKey(const ValueKey('workspace-sidebar-region'));
+      final toggle = find.byKey(const ValueKey('workspace-sidebar-toggle'));
+      final video = find.byType(VideoScreen);
+      final state = tester.state(video);
+      expect(tester.getSize(sidebar).width, 0);
+      expect(toggle, findsNothing);
+
+      router.go('/settings?section=layout');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 164);
+      final option = find.widgetWithText(SwitchListTile, '在播放标签页显示侧边栏');
+      await tester.ensureVisible(option);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(option).value, isFalse);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(settings.value.showSidebarInPlaybackTabs, isTrue);
+      settings.failWrites = true;
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(option).value, isTrue);
+      expect(find.text('设置保存失败，请重试'), findsOneWidget);
+      settings.failWrites = false;
+
+      await tester.tap(find.byKey(const ValueKey('workspace-tab-tab-1')));
+      await tester.pumpAndSettle();
+      expect(tester.state(video), same(state));
+      expect(tester.getSize(sidebar).width, 164);
+      expect(
+        find.byKey(const ValueKey('workspace-integrated-header')),
+        findsNothing,
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 0);
+      expect(settings.value.sidebarCollapsed, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 164);
+      expect(settings.value.sidebarCollapsed, isFalse);
+
+      tester.view.physicalSize = const Size(390, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 0);
+      expect(toggle, findsNothing);
+      expect(tester.state(video), same(state));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final (label, buttons) in [
     ('鼠标中键', kMiddleMouseButton),

@@ -188,6 +188,7 @@ final class BiliAppShell extends StatefulWidget {
     this.sidebarExpandedWidth = 1600,
     this.navigationBarMode = NavigationBarMode.automatic,
     this.showFeaturedNavigation = true,
+    this.showSidebarInPlaybackTabs = false,
     this.sidebarCollapsed,
     this.defaultDynamicTab = DynamicPageTab.dynamic,
     this.onSidebarCollapsedChanged,
@@ -210,6 +211,7 @@ final class BiliAppShell extends StatefulWidget {
   final int sidebarExpandedWidth;
   final NavigationBarMode navigationBarMode;
   final bool showFeaturedNavigation;
+  final bool showSidebarInPlaybackTabs;
   final bool? sidebarCollapsed;
   final DynamicPageTab defaultDynamicTab;
   final ValueChanged<bool>? onSidebarCollapsedChanged;
@@ -1278,10 +1280,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final compact = _usesBottomNavigation(availableWidth);
               final tv = TelevisionWorkspace.of(context);
               final immersive = tv.immersive;
-              // Playback tabs use the tab strip for navigation and titles.
-              // Keep the user's sidebar preference for the browsing tabs.
+              final playbackTab = _multipleTabs && tab.isPlayback;
               final sidebarLayout =
-                  !compact && !immersive && !(_multipleTabs && tab.isPlayback);
+                  !compact &&
+                  !immersive &&
+                  (!playbackTab || widget.showSidebarInPlaybackTabs);
               // TV already reserves the configured overscan margin around the
               // workspace. Keep the browse header level with the rail logo.
               final tvBrowse =
@@ -1341,9 +1344,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   _tabStrip(
                     context,
                     navigationTools: navigationTools,
+                    showTrailingSidebarToggle:
+                        playbackTab && sidebarLayout && integrated,
                     nativeCaption: nativeCaption,
                   ),
-                if (sidebarLayout && integrated)
+                if (sidebarLayout && integrated && !playbackTab)
                   _integratedHeader(
                     context,
                     tab,
@@ -2677,6 +2682,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   Widget _tabStrip(
     BuildContext context, {
     Widget? navigationTools,
+    required bool showTrailingSidebarToggle,
     Size? nativeCaption,
   }) {
     final colors = Theme.of(context).colorScheme;
@@ -2728,6 +2734,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     ],
                   ),
                 ),
+                // Keep the tabs in place when switching to a playback tab.
+                if (showTrailingSidebarToggle) _sidebarToggle(),
                 const SizedBox(width: 24),
                 if (widget.windowControlsBuilder case final builder?
                     when workspaceHeaderVisible)

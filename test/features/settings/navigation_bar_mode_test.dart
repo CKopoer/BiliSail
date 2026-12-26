@@ -95,6 +95,46 @@ void main() {
     },
   );
 
+  test('playback tab sidebar defaults off and persists across modes', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = SqliteSettingsRepository(database);
+    expect(AppSettings().showSidebarInPlaybackTabs, isFalse);
+    expect((await repository.load()).showSidebarInPlaybackTabs, isFalse);
+    for (final value in [null, 'true', 1]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 88,
+          'showSidebarInPlaybackTabs': ?value,
+          'sidebarCollapsed': true,
+        }),
+      );
+      expect((await repository.load()).showSidebarInPlaybackTabs, isFalse);
+    }
+
+    final container = ProviderContainer(
+      overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(settingsControllerProvider.future);
+    final controller = container.read(settingsControllerProvider.notifier);
+    await controller.setNavigationMode(WorkspaceNavigationMode.multipleTabs);
+    await controller.setShowSidebarInPlaybackTabs(true);
+    for (final mode in WorkspaceNavigationMode.values) {
+      await controller.setNavigationMode(mode);
+      final saved = await repository.load();
+      expect(saved.showSidebarInPlaybackTabs, isTrue);
+      expect(saved.sidebarCollapsed, isTrue);
+      expect(saved.autoCollapsePlaybackSidebar, isFalse);
+    }
+    await controller.setShowSidebarInPlaybackTabs(false);
+    expect((await repository.load()).showSidebarInPlaybackTabs, isFalse);
+    await controller.setShowSidebarInPlaybackTabs(true);
+    await controller.resetToDefaults();
+    expect((await repository.load()).showSidebarInPlaybackTabs, isFalse);
+  });
+
   test(
     'featured navigation defaults, persists and resets independently',
     () async {
