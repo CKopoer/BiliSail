@@ -74,8 +74,9 @@ PlaybackMedia selectDashMedia(
         );
     return codecOrder != 0 ? codecOrder : b.bandwidth.compareTo(a.bandwidth);
   });
-  PlaybackTrack map(ApiMediaTrack track) => PlaybackTrack(
-    urls: orderMediaCdnUrls([track.url, ...track.backupUrls], cdnPreference),
+  PlaybackTrack map(ApiMediaTrack track) => PlaybackTrack.online(
+    urls: [track.url, ...track.backupUrls],
+    preference: cdnPreference,
     codec: track.codecs,
     bandwidth: track.bandwidth,
   );

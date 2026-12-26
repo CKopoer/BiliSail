@@ -8,6 +8,7 @@ import 'dart:async';
 import '../core/platform/app_request_device.dart';
 import '../core/platform/casting_support.dart';
 import '../core/platform/live_network.dart';
+import '../core/platform/mobile_playback_network.dart';
 import '../core/platform/bilibili_webview.dart';
 import '../core/platform/playback_network.dart';
 import '../features/playback/application/vod_route_health.dart';
@@ -185,9 +186,11 @@ class AppDependencies {
     this._downloadDiagnosticSubscription,
     this._appRecommendationCredentials,
     this.androidDevice,
+    this._mobileNetwork,
   );
 
   final AndroidDevice? androidDevice;
+  final MobilePlaybackNetwork? _mobileNetwork;
   final AppDatabase database;
   final ApiRequests requests;
   final BiliApiClient api;
@@ -469,6 +472,9 @@ class AppDependencies {
       reportSystemMediaFailure();
     }
     final audioFocus = await PlaybackAudioFocus.mobile();
+    final mobileNetwork = (Platform.isAndroid && !television) || Platform.isIOS
+        ? MobilePlaybackNetwork()
+        : null;
     final playback = PlaybackManager(
       systemMediaControls: systemMedia,
       createSession: (sleepTimer) {
@@ -528,6 +534,7 @@ class AppDependencies {
             }
           },
           defaultLiveQuality: defaultNetworkLiveQuality,
+          playbackNetwork: mobileNetwork,
           accountScope: () => session.accountScope,
           progress: LocalProgressStore(
             readProgress: library.resumePosition,
@@ -606,6 +613,7 @@ class AppDependencies {
       appRecommendationCredentials ??
           SystemCredentialStore(keyPrefix: 'bilisail.app_recommendation.v1'),
       device,
+      mobileNetwork,
     );
     if (coreLog != null) {
       androidDownloadStorage?.startMediaScanLogging(coreLog);
@@ -957,6 +965,9 @@ class AppDependencies {
           ApiCdnSpeedTestRepository(api, requests),
         ),
         settingsDefaultsProvider.overrideWithValue(settings.defaults),
+        networkQualitySupportedProvider.overrideWithValue(
+          _mobileNetwork != null,
+        ),
         systemFontCatalogProvider.overrideWithValue(
           const NativeSystemFontCatalog(),
         ),
@@ -1007,6 +1018,7 @@ class AppDependencies {
       // Flush the final history observation while its account epoch is valid.
       await playback.close();
     } finally {
+      _mobileNetwork?.dispose();
       _androidDownloadStorage?.stopMediaScanLogging();
       try {
         // SDK-managed HWNDs must retire while the shared engine and its message

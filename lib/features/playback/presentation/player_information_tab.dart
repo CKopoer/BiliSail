@@ -137,6 +137,22 @@ class _PlayerInformationTabState extends State<PlayerInformationTab>
               ),
             ],
           ),
+          if (info.network case final network?)
+            (
+              '网络与流量',
+              [
+                ('当前网络', network.path.label),
+                if (network.video case final video?) ('视频线路', video),
+                if (network.audio case final audio?) ('音频线路', audio),
+                (
+                  '定向流量',
+                  network.path.useMobileQuality
+                      ? '抵扣未核实，可能消耗通用流量'
+                      : '请以运营商明细为准',
+                ),
+                ('线路说明', '地址标记不代表免流，也不涵盖重定向或直播分片'),
+              ],
+            ),
           if (info.skipInfo case final skip?) ('跳过片段', _skipRows(skip)),
           (
             '视频与输出',

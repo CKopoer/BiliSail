@@ -12,6 +12,7 @@ import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
+import '../../../shared/ui/network_quality_settings.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
@@ -1250,21 +1251,29 @@ final class _SettingsCategoryPageState
 
   List<Widget> _quality(AppSettings s, SettingsController controller) => [
     SettingsGroup('清晰度', [
-      _choices(
-        '视频默认清晰度',
-        s.preferredQuality,
-        videoQualityOptions,
-        controller.setPreferredQuality,
-        menu: true,
-      ),
-      const Text('按接口返回的可用清晰度选择；权限和片源限制仍适用', style: TextStyle(fontSize: 12)),
-      _choices(
-        '直播默认清晰度',
-        s.preferredLiveQuality,
-        AppSettings.liveQualityOptions,
-        controller.setPreferredLiveQuality,
-        menu: true,
-      ),
+      if (ref.watch(networkQualitySupportedProvider) &&
+          !TelevisionScope.active(context))
+        NetworkQualitySettings(
+          settings: s,
+          onUpdate: (change) => _save(() => controller.update(change)),
+        )
+      else ...[
+        _choices(
+          '视频默认清晰度',
+          s.preferredQuality,
+          videoQualityOptions,
+          controller.setPreferredQuality,
+          menu: true,
+        ),
+        const Text('按接口返回的可用清晰度选择；权限和片源限制仍适用', style: TextStyle(fontSize: 12)),
+        _choices(
+          '直播默认清晰度',
+          s.preferredLiveQuality,
+          AppSettings.liveQualityOptions,
+          controller.setPreferredLiveQuality,
+          menu: true,
+        ),
+      ],
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('直播流偏好'),

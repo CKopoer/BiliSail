@@ -232,6 +232,8 @@ final class AppSettings {
     this.playerShrinkVideo = true,
     this.preferredQuality = 80,
     this.preferredLiveQuality = networkLiveQuality,
+    this.preferredMobileQuality = 80,
+    this.preferredMobileLiveQuality = originalLiveQuality,
     this.liveStreamPreference = LiveStreamPreference.automatic,
     this.preferredAudioQuality = AudioQualityPreference.aac192,
     this.preferredVideoCodec = VideoCodecPreference.h264,
@@ -359,6 +361,8 @@ final class AppSettings {
        showCollapsedProgress = true,
        preferredQuality = 80,
        preferredLiveQuality = networkLiveQuality,
+       preferredMobileQuality = 80,
+       preferredMobileLiveQuality = originalLiveQuality,
        liveStreamPreference = LiveStreamPreference.automatic,
        preferredAudioQuality = AudioQualityPreference.aac192,
        preferredVideoCodec = VideoCodecPreference.h264,
@@ -492,6 +496,13 @@ final class AppSettings {
   final bool playerShrinkVideo;
   final int preferredQuality;
   final int preferredLiveQuality;
+  final int preferredMobileQuality;
+  final int preferredMobileLiveQuality;
+
+  int get wifiLiveQuality => preferredLiveQuality == networkLiveQuality
+      ? originalLiveQuality
+      : preferredLiveQuality;
+
   final LiveStreamPreference liveStreamPreference;
   final AudioQualityPreference preferredAudioQuality;
   final VideoCodecPreference preferredVideoCodec;
@@ -633,6 +644,8 @@ final class AppSettings {
     bool? playerShrinkVideo,
     int? preferredQuality,
     int? preferredLiveQuality,
+    int? preferredMobileQuality,
+    int? preferredMobileLiveQuality,
     LiveStreamPreference? liveStreamPreference,
     AudioQualityPreference? preferredAudioQuality,
     VideoCodecPreference? preferredVideoCodec,
@@ -777,6 +790,10 @@ final class AppSettings {
     swipeVolumeTarget: swipeVolumeTarget ?? this.swipeVolumeTarget,
     preferredQuality: preferredQuality ?? this.preferredQuality,
     preferredLiveQuality: preferredLiveQuality ?? this.preferredLiveQuality,
+    preferredMobileQuality:
+        preferredMobileQuality ?? this.preferredMobileQuality,
+    preferredMobileLiveQuality:
+        preferredMobileLiveQuality ?? this.preferredMobileLiveQuality,
     liveStreamPreference: liveStreamPreference ?? this.liveStreamPreference,
     preferredAudioQuality: preferredAudioQuality ?? this.preferredAudioQuality,
     preferredVideoCodec: preferredVideoCodec ?? this.preferredVideoCodec,
@@ -839,6 +856,7 @@ final class AppSettings {
   );
   // Live qn values are independent of VOD; zero asks the server to choose.
   static const networkLiveQuality = -1;
+  static const originalLiveQuality = 10000;
   static const liveQualityOptions = {
     networkLiveQuality: '随网络（默认）',
     0: '自动',
@@ -846,7 +864,7 @@ final class AppSettings {
     150: '高清',
     250: '超清',
     400: '蓝光',
-    10000: '原画',
+    originalLiveQuality: '原画',
     15000: '2K',
     20000: '4K',
     30000: '杜比',
@@ -920,6 +938,15 @@ final class AppSettings {
       preferredLiveQuality: liveQualityOptions.containsKey(preferredLiveQuality)
           ? preferredLiveQuality
           : networkLiveQuality,
+      preferredMobileQuality:
+          supportedQualities.contains(preferredMobileQuality)
+          ? preferredMobileQuality
+          : 80,
+      preferredMobileLiveQuality:
+          preferredMobileLiveQuality != networkLiveQuality &&
+              liveQualityOptions.containsKey(preferredMobileLiveQuality)
+          ? preferredMobileLiveQuality
+          : originalLiveQuality,
       liveStreamPreference: LiveStreamPreference.fromJson(
         liveStreamPreference.toJson(),
       ),

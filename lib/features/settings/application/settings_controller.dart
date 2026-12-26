@@ -14,6 +14,8 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
       throw UnimplementedError('SettingsRepository must be provided by app'),
 );
 
+final networkQualitySupportedProvider = Provider<bool>((ref) => false);
+
 final settingsDefaultsProvider = Provider<AppSettings>(
   (ref) => const AppSettings.defaults(),
 );

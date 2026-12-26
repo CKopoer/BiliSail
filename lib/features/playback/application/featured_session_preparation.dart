@@ -237,7 +237,8 @@ extension FeaturedSessionPreparation on PlaybackSession {
   }
 
   Object get _featuredProfile => (
-    _settings.preferredQuality,
+    playbackNetwork?.value,
+    _defaultQuality(null, _settings),
     _settings.preferredVideoCodec,
     _settings.preferredAudioQuality,
     _settings.mediaCdn,
@@ -424,6 +425,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
     final standby = featuredStandby;
     final resolve = resolveFeatured;
     if (selected == null ||
+        playbackNetwork?.value == PlaybackNetwork.offline ||
         standby == null ||
         resolve == null ||
         !_playbackAllowed ||
@@ -447,6 +449,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
     final (id, cid) = neighbor;
     final scope = accountScope();
     final settings = _settings;
+    final defaultQuality = _defaultQuality(null, settings);
     final epoch = sessionEpoch();
     final generation = _generation;
     if (!_canStartFeaturedPreparation(engine.currentSnapshot)) {
@@ -491,7 +494,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
             ? resolve(
                 id,
                 cid,
-                quality: restored?.quality ?? settings.preferredQuality,
+                quality: restored?.quality ?? defaultQuality,
                 preferredCodec: settings.preferredVideoCodec,
                 cancellation: cancel,
               )

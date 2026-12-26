@@ -14,6 +14,7 @@ import '../../support/input_test_app.dart';
 import '../../support/detached_window_fake.dart';
 
 import 'package:bilisail/app/platform_defaults.dart';
+import 'package:bilisail/domain/playback_network.dart';
 import 'package:bilisail/app/workspace_playback_window.dart';
 import 'package:bilisail/core/platform/detached_playback_window.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
@@ -93,6 +94,38 @@ part 'television_playback_cases.dart';
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
+  testWidgets(
+    'mobile handover offers a voluntary downgrade only for the current network',
+    (tester) async {
+      final network = ValueNotifier(PlaybackNetwork.wifi);
+      final engine = _FakeEngine();
+      final settings = AppSettings(preferredMobileQuality: 64);
+      final session = _session(engine, playbackNetwork: network)
+        ..configureSettings(settings);
+      addTearDown(network.dispose);
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        _app(session, _FakeWindowService(desktop: false), settings),
+      );
+      await _pumpFrames(tester);
+      final opens = engine.opens;
+      network.value = PlaybackNetwork.offline;
+      network.value = PlaybackNetwork.mobile;
+      await _pumpFrames(tester);
+      expect(engine.opens, opens);
+      expect(find.textContaining('已切换到移动数据'), findsOneWidget);
+      network.value = PlaybackNetwork.wifi;
+      await tester.tap(find.text('切到720P'));
+      await _pumpFrames(tester);
+      expect(engine.opens, opens);
+      network.value = PlaybackNetwork.mobile;
+      await _pumpFrames(tester);
+      await tester.tap(find.text('切到720P'));
+      await _pumpFrames(tester);
+      expect(session.requestedQuality, 64);
+      expect(engine.opens, opens + 1);
+    },
+  );
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets(
       'mobile mini player browses, restores and closes in ${mode.name}',
@@ -14308,12 +14341,14 @@ void _resumeApp(WidgetTester tester) {
 
 PlaybackSession _session(
   PlayerEngine engine, {
+  ValueNotifier<PlaybackNetwork>? playbackNetwork,
   PlaybackRepository? repository,
   SponsorRepository? sponsorRepository,
   ContentPlaybackRepository? contentRepository,
   Duration Function()? danmakuNow,
   ListeningSleepTimer? sleepTimer,
 }) => PlaybackSession(
+  playbackNetwork: playbackNetwork,
   sleepTimer: sleepTimer,
   engine: engine,
   repository: repository ?? _FakePlaybackRepository(),

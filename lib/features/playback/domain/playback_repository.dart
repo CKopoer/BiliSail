@@ -1,5 +1,6 @@
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
+import '../../../domain/media_cdn.dart';
 import '../../../domain/video_codec.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/audio_normalization.dart';
@@ -18,7 +19,43 @@ final class PlaybackTrack {
     required this.codec,
     required this.bandwidth,
     this.embeddedAudioCodec,
+    this.addedMirror = false,
   });
+
+  factory PlaybackTrack.online({
+    required List<Uri> urls,
+    required MediaCdnPreference preference,
+    required String codec,
+    required int bandwidth,
+  }) {
+    final ordered = orderMediaCdnUrls(urls, preference);
+    return PlaybackTrack(
+      urls: ordered,
+      codec: codec,
+      bandwidth: bandwidth,
+      addedMirror: ordered.isNotEmpty && !urls.contains(ordered.first),
+    );
+  }
+
+  // A manually configured mirror can prepend one new address.
+  final bool addedMirror;
+
+  String? routeLabel(Uri? selected) {
+    if (selected == null) return null;
+    final manual = addedMirror && selected == urls.firstOrNull;
+    final tf =
+        (selected.scheme == 'https' || selected.scheme == 'http') &&
+        selected.userInfo.isEmpty &&
+        !selected.hasPort &&
+        const {
+          'upos-tf-all-hw.bilivideo.com',
+          'upos-tf-all-tx.bilivideo.com',
+          'proxy-tf-all-ws.bilivideo.com',
+        }.contains(selected.host);
+    final label = tf ? 'TF 地址' : '未识别到 TF 标记';
+    return manual ? '$label（手动镜像）' : label;
+  }
+
   final List<Uri> urls;
   final String codec;
   final String? embeddedAudioCodec;

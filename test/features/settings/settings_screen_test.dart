@@ -18,6 +18,73 @@ import '../../support/material_tooltip_finder.dart';
 import '../../support/settings_choice.dart';
 
 void main() {
+  for (final player in [false, true]) {
+    testWidgets(
+      'mobile quality choices save independently and roll back (player: $player)',
+      (tester) async {
+        final repository = _SettingsRepository();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              settingsRepositoryProvider.overrideWithValue(repository),
+              networkQualitySupportedProvider.overrideWithValue(true),
+            ],
+            child: MaterialApp(
+              builder: AppNoticeHost.builder,
+              home: Scaffold(
+                body: player
+                    ? Builder(
+                        builder: (context) => TextButton(
+                          onPressed: () => showPlayerSettings(context),
+                          child: const Text('播放配置'),
+                        ),
+                      )
+                    : const SettingsScreen(category: SettingsCategory.quality),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (player) {
+          await tester.tap(find.text('播放配置'));
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.text('视频默认清晰度'),
+            120,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ListView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
+        expect(find.text('Wi-Fi'), findsNWidgets(2));
+        final mobile = find.text('移动数据');
+        expect(mobile, findsNWidgets(2));
+        Future<void> choose(Finder tile, String label) async {
+          await Scrollable.ensureVisible(tester.element(tile), alignment: .5);
+          await tester.pumpAndSettle();
+          await tester.tap(tile);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+        }
+
+        await choose(mobile.first, '720P');
+        await choose(mobile.last, '自动');
+        expect(repository.settings.preferredMobileQuality, 64);
+        expect(repository.settings.preferredMobileLiveQuality, 0);
+        expect(repository.settings.preferredQuality, 80);
+        expect(repository.settings.wifiLiveQuality, 10000);
+        repository.failSave = true;
+        await choose(mobile.last, '超清');
+        expect(repository.settings.preferredMobileLiveQuality, 0);
+        expect(find.text('设置保存失败，请重试'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets('quick favorites save and roll back a failed change', (
     tester,
   ) async {

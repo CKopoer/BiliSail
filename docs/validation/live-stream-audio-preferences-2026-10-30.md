@@ -17,6 +17,16 @@
 - 同一房间换清晰度／线路、返回保留页面沿用本次组合；新房间重新读取默认偏好。选择器捕获 source generation，保存前后均检查，旧房间／旧账号面板不能操作新源。保存失败保留面板并显示原因；关闭面板不提交。
 - `LiveStreamPlaybackRepository` 为可选领域端口，由网络仓储和离线分发适配器实现；`PlaybackMedia` 携带有界的实际组合，页面不解析协议 DTO、不请求接口、不调用 media_kit。继续复用同一个 `PlaybackSession` / engine，保留暂停、音量、线路重试和账号取消隔离。
 
+## 移动端按网络设置清晰度（2026-12-26）
+
+[需求 #273](https://github.com/CKopoer/BiliSail/issues/273) 的两个设置入口共用[按网络选择画质的控件](../../lib/shared/ui/network_quality_settings.dart)。以下规则更新了下节的移动端默认行为。
+
+- Android 手机、平板和 iOS 将视频和直播分别按 Wi-Fi 与移动数据保存。新安装和恢复默认时，两种网络均为视频 1080P、直播原画。偏好快照 v87 保留原有字段并新增 `preferredMobileQuality` 和 `preferredMobileLiveQuality`。升级后移动数据起始值沿用原来的 Wi-Fi 选择，旧直播「随网络」在两边都对应原画，自动 `qn=0` 仍由服务端选档。四项此后独立保存。桌面与电视设备保留原有规则。
+- [网络监听](../../lib/core/platform/mobile_playback_network.dart)只使用系统默认路径。Wi-Fi 和有线使用 Wi-Fi 档，蜂窝、无法区分底层网络的 VPN 和未知路径采用移动档。计费 Wi-Fi 仍按 Wi-Fi 处理。手动切画质、同源重试及直播重连不重选默认值。新内容和未手选画质的换 P、选集、精选预载按当前网络选档。切网废弃未接管的旧预载，不强制重开当前媒体。前台从 Wi-Fi 或有线切到移动数据时提示，当前内容提供更低的目标档位时可一键切换。
+- 播放信息按已选音视频地址分别显示 TF 标记及手动新增的镜像，换线后更新。仅识别已知主机，不调整 CDN 顺序，不查询 SIM 卡、套餐或余额。标记不能证明后续重定向、直播分片和其他请求的计费归属。运营商是否实际抵扣需以对应号码的流量明细核对。
+
+自动化覆盖[网络事件](../../test/core/platform/app_request_device_test.dart)、[升级与重载](../../test/features/settings/sqlite_settings_repository_test.dart)、[两处设置](../../test/features/settings/settings_screen_test.dart)、[会话与预载](../../test/features/playback/playback_session_test.dart)和[切网操作](../../test/features/playback/playback_panel_test.dart)。未做 Android、iOS 应用构建、实机换网和运营商账单验收。
+
 ## 直播启播与默认行为（2026-11-22）
 
 对照 PiliPlus 提交 `217fb54f51f6764176319bbdedab2a7522d75401` 的[直播间控制器](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/live_room/controller.dart)、[播放器初始化](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/plugin/pl_player/controller.dart)和[网络判断](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/utils/connectivity_utils.dart)，在现有会话与原生播放器中实现以下顺序。

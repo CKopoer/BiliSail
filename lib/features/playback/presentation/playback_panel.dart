@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../../../shared/ui/recommendation_playback_scope.dart';
 import '../../../domain/recommendation_playback_context.dart';
+import '../../../domain/playback_network.dart';
 
 import 'package:bili_danmaku/bili_danmaku.dart';
 import 'package:bili_player/bili_player.dart';
@@ -164,6 +165,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   Object? _miniRequest;
   bool _fullScreenPresented = false;
   bool _active = false;
+  bool _wasOnWifi = false;
   ContentLink? _contentLink;
   Duration? _linkPosition;
   Duration? _takeLinkPosition() {
@@ -202,6 +204,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _session = ref.read(playbackSessionProvider)..attach(this);
     _pictureGeneration = _session.sourceGeneration;
     _session.addListener(_syncPicture);
+    _networkChanged();
+    _session.playbackNetwork?.addListener(_networkChanged);
     _session.snapshots.addListener(_updateFullScreenOrientation);
     _session.snapshots.addListener(_onPlaybackCompleted);
     _shortcuts = PlaybackShortcutController(
@@ -546,6 +550,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _session.snapshots.removeListener(_updateFullScreenOrientation);
     _session.snapshots.removeListener(_onPlaybackCompleted);
     _dismissFullScreen();
+    _session.playbackNetwork?.removeListener(_networkChanged);
     _session.removeListener(_syncPicture);
     if (_paging?.presentationActive == _presentationActive) {
       _paging?.presentationActive = null;
@@ -817,6 +822,53 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     // A narrow tablet split can remain portrait-shaped after the device turns.
     // Its unrestricted display rotation, rather than a window resize, is input.
     return size.width > size.height;
+  }
+
+  void _networkChanged() {
+    final path = _session.playbackNetwork?.value;
+    if (path == null ||
+        path == PlaybackNetwork.offline ||
+        path == PlaybackNetwork.unknown) {
+      return;
+    }
+    final switched = _wasOnWifi && path == PlaybackNetwork.mobile;
+    _wasOnWifi = !path.useMobileQuality;
+    final current = _session.media;
+    if (!switched ||
+        current == null ||
+        _session.networkInfo == null ||
+        !_active ||
+        !_appResumed ||
+        !_session.ownsPlayback(this)) {
+      return;
+    }
+    final generation = _session.sourceGeneration;
+    String label(int quality) =>
+        current.qualityLabels[quality] ??
+        (_session.isLive ? AppSettings.liveQualityOptions[quality] : null) ??
+        playbackQualityLabel(quality);
+    final target = _session.mobileDowngrade;
+    final quality = _session.audioOnly ? '' : '，当前为${label(current.quality)}';
+    showAppNotice(
+      context,
+      '已切换到移动数据$quality，可能消耗通用流量',
+      action: target == null
+          ? null
+          : (
+              label: '切到${label(target)}',
+              onPressed: () {
+                if (mounted &&
+                    _active &&
+                    _appResumed &&
+                    _session.ownsPlayback(this) &&
+                    generation == _session.sourceGeneration &&
+                    _session.networkInfo != null &&
+                    target == _session.mobileDowngrade) {
+                  unawaited(_session.changeQuality(target));
+                }
+              },
+            ),
+    );
   }
 
   bool get _appResumed =>

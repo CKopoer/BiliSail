@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../domain/playback_network.dart';
 import '../../settings/domain/app_settings.dart';
 import '../domain/content_playback.dart';
 import '../domain/playback_repository.dart';
@@ -33,6 +34,7 @@ final class PlaybackInformation {
     required this.audioOnly,
     required this.sourceType,
     required this.quality,
+    required this.network,
     this.videoCodec,
     this.audioCodec,
     this.videoBandwidth,
@@ -45,6 +47,7 @@ final class PlaybackInformation {
   final PlaybackSnapshot snapshot;
   final bool hasSource, isLive, audioOnly;
   final String sourceType, quality;
+  final ({PlaybackNetwork path, String? video, String? audio})? network;
   final String? videoCodec, audioCodec;
   final int? videoBandwidth, audioBandwidth;
   final PlaybackSkipInformation? skipInfo;
@@ -96,6 +99,7 @@ final class PlaybackInformationController
           null => '—',
         },
       },
+      network: session.networkInfo,
       quality: media == null
           ? '—'
           : media.qualityLabels[media.quality] ??
@@ -123,7 +127,8 @@ final class PlaybackInformationController
     final current = _capture(null);
     if (previous?.sourceGeneration != current.sourceGeneration ||
         previous?.snapshot.generation != current.snapshot.generation ||
-        previous?.hasSource != current.hasSource) {
+        previous?.hasSource != current.hasSource ||
+        previous?.network != current.network) {
       ++_revision;
       value = current;
     }

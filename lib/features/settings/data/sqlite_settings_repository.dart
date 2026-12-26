@@ -12,7 +12,8 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 86;
+  static const _snapshotVersion = 87;
+  static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -96,9 +97,22 @@ class SqliteSettingsRepository implements SettingsRepository {
       return value is List ? value.whereType<String>().toList() : fallback;
     }
 
+    // Seed both mobile preferences before any migration advances the version.
+    final version = integer('schemaVersion', 0);
+    if (version < _firstMobileQualityVersion) {
+      if (decoded['preferredQuality'] case final int quality) {
+        decoded['preferredMobileQuality'] ??= quality;
+      }
+      if (decoded['preferredLiveQuality'] case final int live) {
+        decoded['preferredMobileLiveQuality'] ??=
+            live == AppSettings.networkLiveQuality
+            ? AppSettings.originalLiveQuality
+            : live;
+      }
+    }
     // Version 62 was the first snapshot version exclusive to builds with
     // Douyin Sans. Keep HarmonyOS Sans choices saved by those builds.
-    if (integer('schemaVersion', 0) < _firstDouyinSnapshotVersion &&
+    if (version < _firstDouyinSnapshotVersion &&
         decoded['font'] == AppFontPreference.harmonyOsSans.name) {
       decoded['font'] = AppFontPreference.douyinSans.name;
       decoded['schemaVersion'] = _snapshotVersion;
@@ -306,6 +320,11 @@ class SqliteSettingsRepository implements SettingsRepository {
         final int quality => quality,
         _ => AppSettings.networkLiveQuality,
       },
+      preferredMobileQuality: integer('preferredMobileQuality', 80),
+      preferredMobileLiveQuality: integer(
+        'preferredMobileLiveQuality',
+        AppSettings.originalLiveQuality,
+      ),
       preferredVideoCodec:
           VideoCodecPreference.values
               .where((item) => item.name == decoded['preferredVideoCodec'])
@@ -549,6 +568,8 @@ class SqliteSettingsRepository implements SettingsRepository {
             value.featuredOverlayBackgroundOpacity,
         'preferredQuality': value.preferredQuality,
         'preferredLiveQuality': value.preferredLiveQuality,
+        'preferredMobileQuality': value.preferredMobileQuality,
+        'preferredMobileLiveQuality': value.preferredMobileLiveQuality,
         'liveStreamPreference': value.liveStreamPreference.toJson(),
         'preferredAudioQuality': value.preferredAudioQuality.name,
         'preferredVideoCodec': value.preferredVideoCodec.name,

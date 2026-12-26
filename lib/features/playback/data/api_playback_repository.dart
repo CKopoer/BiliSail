@@ -340,11 +340,9 @@ class ApiPlaybackRepository
     if (progressive != null) {
       return PlaybackMedia(
         kind: PlaybackMediaKind.progressive,
-        video: PlaybackTrack(
-          urls: orderMediaCdnUrls([
-            progressive.url,
-            ...progressive.backupUrls,
-          ], cdn),
+        video: PlaybackTrack.online(
+          urls: [progressive.url, ...progressive.backupUrls],
+          preference: cdn,
           codec: progressive.codecs,
           bandwidth: progressive.bandwidth,
         ),

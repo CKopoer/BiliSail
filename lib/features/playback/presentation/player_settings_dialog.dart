@@ -11,6 +11,7 @@ import '../../../shared/ui/playback_rate_options_setting.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
+import '../../../shared/ui/network_quality_settings.dart';
 import '../../../shared/ui/player_controls_mode_setting.dart';
 import '../../../shared/ui/sponsor_block_server_setting.dart';
 import '../../../shared/ui/system_font_picker.dart';
@@ -272,62 +273,73 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           s.highEnergyProgressEnabled,
                           (c, v) => c.copyWith(highEnergyProgressEnabled: v),
                         ),
-                        ListTile(
-                          title: const Text('视频默认清晰度'),
-                          subtitle: DropdownButton<int>(
-                            isExpanded: true,
-                            value: s.preferredQuality,
-                            items: [
-                              for (final q in AppSettings.supportedQualities)
-                                DropdownMenuItem(
-                                  value: q,
-                                  child: Text(videoQualityLabel(q)),
-                                ),
-                            ],
-                            onChanged: (q) {
-                              if (q != null) {
-                                unawaited(
-                                  _update(
-                                    (c) => c.copyWith(preferredQuality: q),
+                        if (ref.watch(networkQualitySupportedProvider) &&
+                            !TelevisionScope.active(context))
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: NetworkQualitySettings(
+                              settings: s,
+                              onUpdate: _update,
+                            ),
+                          )
+                        else ...[
+                          ListTile(
+                            title: const Text('视频默认清晰度'),
+                            subtitle: DropdownButton<int>(
+                              isExpanded: true,
+                              value: s.preferredQuality,
+                              items: [
+                                for (final q in AppSettings.supportedQualities)
+                                  DropdownMenuItem(
+                                    value: q,
+                                    child: Text(videoQualityLabel(q)),
                                   ),
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                        ListTile(
-                          title: const Text('直播默认清晰度'),
-                          subtitle: DropdownButton<int>(
-                            key: const ValueKey('preferred-live-quality'),
-                            isExpanded: true,
-                            value: s.preferredLiveQuality,
-                            items: [
-                              for (final option
-                                  in AppSettings.liveQualityOptions.entries)
-                                DropdownMenuItem(
-                                  value: option.key,
-                                  child: Text(option.value),
-                                ),
-                            ],
-                            onChanged: (quality) {
-                              if (quality != null) {
-                                unawaited(
-                                  _update(
-                                    (c) => c.copyWith(
-                                      preferredLiveQuality: quality,
+                              ],
+                              onChanged: (q) {
+                                if (q != null) {
+                                  unawaited(
+                                    _update(
+                                      (c) => c.copyWith(preferredQuality: q),
                                     ),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          ListTile(
+                            title: const Text('直播默认清晰度'),
+                            subtitle: DropdownButton<int>(
+                              key: const ValueKey('preferred-live-quality'),
+                              isExpanded: true,
+                              value: s.preferredLiveQuality,
+                              items: [
+                                for (final option
+                                    in AppSettings.liveQualityOptions.entries)
+                                  DropdownMenuItem(
+                                    value: option.key,
+                                    child: Text(option.value),
                                   ),
-                                );
-                              }
-                            },
+                              ],
+                              onChanged: (quality) {
+                                if (quality != null) {
+                                  unawaited(
+                                    _update(
+                                      (c) => c.copyWith(
+                                        preferredLiveQuality: quality,
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
                           ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16),
-                          child: Text(
-                            '用于新打开的直播间；自动由服务端选择清晰度，权限和直播源限制仍适用。当前直播间的手动选择保持不变。',
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(
+                              '用于新打开的直播间；自动由服务端选择清晰度，权限和直播源限制仍适用。当前直播间的手动选择保持不变。',
+                            ),
                           ),
-                        ),
+                        ],
                         ListTile(
                           title: const Text('直播流偏好'),
                           subtitle: Text(s.liveStreamPreference.label),
