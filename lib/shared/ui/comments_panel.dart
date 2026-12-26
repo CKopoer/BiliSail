@@ -521,14 +521,16 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       final theme = Theme.of(context);
       final styles = CommentTextStyles(theme);
       final root = state.openRoot;
+      Future<void> selectSort(CommentSort sort) {
+        if (root == null) return controller.load(sort: sort);
+        if (sort == CommentSort.hot) return controller.sortReplies(sort);
+        return controller.toggleReplyTimeSort();
+      }
+
       Widget sortButton(CommentSort sort, String label) => Semantics(
         selected: state.activeSort == sort,
         child: TextButton(
-          onPressed: state.busy
-              ? null
-              : () => root == null
-                    ? controller.load(sort: sort)
-                    : controller.sortReplies(sort),
+          onPressed: state.busy ? null : () => selectSort(sort),
           child: Text(
             label,
             style: styles.sort.copyWith(
@@ -544,7 +546,11 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         children: [
           Flexible(child: sortButton(CommentSort.hot, '最热')),
           Text('|', style: theme.textTheme.bodySmall),
-          Flexible(child: sortButton(CommentSort.latest, '最新')),
+          Flexible(
+            child: root == null || state.replySort == CommentSort.latest
+                ? sortButton(CommentSort.latest, '最新')
+                : sortButton(CommentSort.earliest, '最早'),
+          ),
         ],
       );
 

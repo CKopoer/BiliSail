@@ -91,7 +91,7 @@ final class CommentsState {
   final CommentEntry? openRoot, replyTarget;
   final Set<String> uncertain;
   final String? focusedCommentId;
-  // A message jump shows the addressed reply first, outside either ordering.
+  // A message jump shows the addressed reply first, outside normal sorting.
   CommentSort? get activeSort => openRoot == null ? sort : replySort;
   final UserId? viewerId, upperId;
   bool get isUpper => signedIn && viewerId != null && upperId == viewerId;
@@ -422,6 +422,12 @@ class CommentsController extends Notifier<CommentsState> {
 
   Future<void> openReplies(CommentEntry root) =>
       _startReplies(root, CommentSort.hot, clearTarget: true);
+
+  Future<void> toggleReplyTimeSort() => sortReplies(
+    state.replySort == CommentSort.earliest
+        ? CommentSort.latest
+        : CommentSort.earliest,
+  );
 
   Future<void> sortReplies(CommentSort sort) async {
     final root = state.openRoot;
@@ -806,10 +812,13 @@ class CommentsController extends Notifier<CommentsState> {
       CommentEntry update(CommentEntry c) => c.id == rootId
           ? c.withReplies(_merge(c.replies, [entry]), count: c.replyCount + 1)
           : c;
+      // In forward order, unread pages still precede the new reply.
+      final waitForPage =
+          state.replySort == CommentSort.earliest && state.replyHasMore;
       state = state.copy(
         items: state.items.map(update).toList(),
         openRoot: state.openRoot == null ? null : update(state.openRoot!),
-        replyItems: state.openRoot?.id != rootId
+        replyItems: state.openRoot?.id != rootId || waitForPage
             ? null
             : state.replySort == CommentSort.latest
             ? _merge([entry], state.replyItems)

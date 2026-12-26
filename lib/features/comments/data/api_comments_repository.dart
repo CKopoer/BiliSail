@@ -99,6 +99,11 @@ final class ApiCommentsRepository
   static ApiCommentSort _sort(CommentSort sort) => switch (sort) {
     CommentSort.hot => ApiCommentSort.hot,
     CommentSort.latest => ApiCommentSort.latest,
+    CommentSort.earliest => throw ArgumentError.value(
+      sort,
+      'sort',
+      'Oldest-first order is only available for replies',
+    ),
   };
 
   @override
@@ -137,7 +142,7 @@ final class ApiCommentsRepository
     String? cursor,
   }) => requests.run(
     (ctx) async => _page(
-      sort == null
+      sort == null || sort == CommentSort.earliest
           ? await api.getVideoReplies(
               oid,
               thread.id,

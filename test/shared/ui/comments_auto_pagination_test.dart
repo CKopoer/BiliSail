@@ -241,15 +241,22 @@ void main() {
       final container = await _mount(tester, repo, target: _dynamic);
       final provider = commentsProviderFor(_dynamic);
       final controller = container.read(provider.notifier);
+      Future<void> tapSort(String label, CommentSort expected) async {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(container.read(provider).activeSort, expected);
+      }
+
+      expect(find.text('最新'), findsOneWidget);
+      expect(find.text('最早'), findsNothing);
       await controller.openReplies(container.read(provider).items.first);
       await tester.pumpAndSettle();
       expect(container.read(provider).activeSort, CommentSort.hot);
+      expect(find.text('最新'), findsNothing);
       await _bottom(tester);
       await tester.pumpAndSettle();
       expect(repo.replyPages, [1, 2]);
-      await tester.tap(find.text('最新'));
-      await tester.pumpAndSettle();
-      expect(container.read(provider).activeSort, CommentSort.latest);
+      await tapSort('最早', CommentSort.earliest);
       expect(container.read(provider).replyItems, hasLength(20));
       expect(
         tester.widget<ListView>(find.byType(ListView)).controller!.offset,
@@ -257,14 +264,19 @@ void main() {
       );
       await _bottom(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('最热'));
-      await tester.pumpAndSettle();
-      expect(container.read(provider).activeSort, CommentSort.hot);
-      expect(repo.replyPages, [1, 2, 1, 2, 1]);
+      await tapSort('最早', CommentSort.latest);
+      expect(find.text('最早'), findsNothing);
+      await tapSort('最新', CommentSort.earliest);
+      await tapSort('最早', CommentSort.latest);
+      await tapSort('最热', CommentSort.hot);
+      expect(find.text('最早'), findsOneWidget);
+      expect(repo.replyPages, [1, 2, 1, 2, 1, 1, 1, 1]);
       expect(repo.pages, [1]);
       controller.closeReplies();
       await tester.pumpAndSettle();
       expect(container.read(provider).activeSort, CommentSort.hot);
+      expect(find.text('最早'), findsNothing);
+      await tapSort('最新', CommentSort.latest);
       expect(tester.takeException(), isNull);
     },
   );

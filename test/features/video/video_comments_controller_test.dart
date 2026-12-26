@@ -684,6 +684,39 @@ void main() {
   );
 
   test(
+    'switching time order discards an in-flight page and its cursor',
+    () async {
+      await controller.openReplies(root);
+      repo.replyNextCursor = '2';
+      await controller.toggleReplyTimeSort();
+      final pending = Completer<CommentPage>();
+      repo.replyPending = pending;
+      final oldRead = controller.loadReplies();
+      final cancellation = repo.replyCancellation;
+      repo.replyPending = null;
+      repo.replyItems = [
+        const CommentEntry(id: '70', author: '乙', message: '最新回复'),
+      ];
+      repo.replyNextCursor = '3';
+      await controller.toggleReplyTimeSort();
+      expect(cancellation?.isCancelled, isTrue);
+      pending.complete(const CommentPage(items: [child], hasMore: false));
+      await oldRead;
+      expect(state().replySort, CommentSort.latest);
+      expect(state().replyItems.single.id, '70');
+      expect(state().replyCursor, '3');
+      await controller.toggleReplyTimeSort();
+      expect(repo.replyReads, [
+        (CommentSort.hot, 1, null),
+        (CommentSort.earliest, 1, null),
+        (CommentSort.earliest, 2, '2'),
+        (CommentSort.latest, 1, null),
+        (CommentSort.earliest, 1, null),
+      ]);
+    },
+  );
+
+  test(
     'retry keeps the sorted reply cursor and switching clears failures',
     () async {
       repo.replyNextCursor = 'next';
@@ -708,6 +741,36 @@ void main() {
       expect(state().replyLoadFailed, isFalse);
     },
   );
+
+  test(
+    'earliest only appends a sent reply when the last page is loaded',
+    () async {
+      await controller.openReplies(root);
+      repo.replyNextCursor = '2';
+      await controller.toggleReplyTimeSort();
+      expect(await controller.send('新回复'), isTrue);
+      expect(state().openRoot?.replyCount, 4);
+      expect(state().replyItems, [child]);
+      repo.replyItems = [
+        const CommentEntry(id: '13', author: '甲', message: '旧回复'),
+        const CommentEntry(id: '12', author: '我', message: '新回复'),
+      ];
+      repo.replyNextCursor = null;
+      await controller.loadReplies();
+      expect(state().replyItems.map((entry) => entry.message), [
+        '回复',
+        '旧回复',
+        '新回复',
+      ]);
+    },
+  );
+
+  test('earliest appends a new reply to a complete thread', () async {
+    await controller.openReplies(root);
+    await controller.toggleReplyTimeSort();
+    expect(await controller.send('新回复'), isTrue);
+    expect(state().replyItems.map((entry) => entry.message), ['回复', '新回复']);
+  });
 
   test(
     'reply to nested comment sends original root and selected parent',
@@ -1271,7 +1334,10 @@ void main() {
     await tester.enterText(find.byType(TextField), '保留这条回复');
     await tester.pump();
     expect(state().replySort, CommentSort.hot);
-    await tester.tap(find.text('最新'));
+    await tester.tap(find.text('最早'));
+    await tester.pumpAndSettle();
+    expect(state().replySort, CommentSort.earliest);
+    await tester.tap(find.text('最早'));
     await tester.pumpAndSettle();
     expect(state().replySort, CommentSort.latest);
     expect(find.text('保留这条回复'), findsOneWidget);
@@ -1322,6 +1388,11 @@ void main() {
     await tester.tap(find.text('共 3 条回复 ›'));
     await tester.pumpAndSettle();
     expect(find.text('最热').hitTestable(), findsOneWidget);
+    expect(find.text('最早').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('最早'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最早'));
+    await tester.pumpAndSettle();
     expect(find.text('最新').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
