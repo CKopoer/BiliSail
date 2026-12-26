@@ -2,6 +2,19 @@
 
 2026-11-14：按用户要求，自动模式改为与 PiliPlus 默认选线方向一致的常规镜像优先；历史续播的现场原因、签名／回退边界及本轮验证见[历史续播与默认 CDN](resume-startup-cdn-2026-11-14.md)。以下保留各次实施时的历史记录。
 
+## 移动数据下的定向流量回退
+
+Android 手机、平板和 iOS 可在「清晰度」或播放器设置中开启「B站定向流量支持」。偏好快照 v88 新增 `directedTrafficEnabled`，新装、升级缺失、非法值和恢复默认时均关闭。开关只在系统确认使用移动数据且 CDN 设为「自动」或「优先常规 CDN」时参与下一次取流。手选运营商或具体镜像、Wi-Fi、有线、VPN 和未知网络沿用原规则。修改开关不重开正在播放的媒体，精选预载根据生效策略重新准备。
+
+对照 PiliPlus 本地 `217fb54f5` 和上游 [VideoUtils.getCdnUrl](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/8800b6e05ae68101b538487fe441999dc9878062/lib/utils/video_utils.dart#L20-L124) 的默认选线。其[设置项](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/8800b6e05ae68101b538487fe441999dc9878062/lib/pages/setting/models/video_settings.dart#L38-L56)固定显示开启。哔帆允许用户选择是否启用以下[回退逻辑](../../lib/domain/media_cdn.dart)，视频、影视、课程和下载按轨道独立处理。
+
+1. 有服务端返回的常规镜像时继续直接使用，TF 标记不改变优先级。原有 Akamai 签名地址保持原样。
+2. 缺少常规镜像时，已知的 UPOS 302、`os=mcdn`、bcache 和 MCDN 节点若有共享的 `/upgcxcode/` 对象，取最后一个构造阿里云镜像，保留原路径和查询串。兼容旧 `szbdyd.com` 地址时只接受指向 B 站 UPOS 的 `xy_usource`。
+3. 没有可用的共享对象时，将最后一个匹配的 MCDN 域名或公网 IPv4 的 `/v数字/resource/` 地址完整编码到 `https://proxy-tf-all-ws.bilivideo.com` 的 `url` 参数中。过期判断继续读取原始签名的 `deadline`。
+4. 新候选放在原地址前，原始主备地址保留，仍按既有恢复预算换线。播放信息只标记当前选用的线路。直播、投屏、离线播放、悬停预览和测速不使用该回退。
+
+[选址](../../test/domain/media_cdn_test.dart)、[音视频分轨](../../test/features/playback/dash_media_selection_test.dart)、[换线与预载](../../test/features/playback/playback_session_test.dart)、[下载](../../test/features/downloads/api_download_source_repository_test.dart)和[开关保存与回滚](../../test/features/settings/settings_screen_test.dart)使用离线测试。没有新增 SIM 权限、套餐查询或探测请求。第三方客户端能否抵扣流量取决于运营商、套餐和实际请求，需用运营商流量明细确认。
+
 ## 具体节点与展开测速（2026-10-28）
 
 按用户要求，只读参考 PiliPlus 提交 `936072449e82e3d90c28c728c0087bf5136fa441` 的 `lib/models/common/video/cdn_type.dart`、`lib/pages/setting/widgets/select_dialog.dart`、`lib/utils/video_utils.dart` 和 `lib/pages/setting/models/video_settings.dart`。参考节点目录、选择弹窗与读取视频片段测速的行为，独立实现本项目的领域模型、仓储、控制器和 Material 弹窗，没有复制 GPLv3 应用源码或增加依赖。

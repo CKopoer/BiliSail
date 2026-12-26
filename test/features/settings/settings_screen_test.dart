@@ -77,7 +77,19 @@ void main() {
         expect(repository.settings.preferredMobileLiveQuality, 0);
         expect(repository.settings.preferredQuality, 80);
         expect(repository.settings.wifiLiveQuality, 10000);
+
+        final toggle = find.widgetWithText(SwitchListTile, 'B站定向流量支持');
+        await Scrollable.ensureVisible(tester.element(toggle), alignment: .5);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(repository.settings.directedTrafficEnabled, isTrue);
         repository.failSave = true;
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+        expect(repository.settings.directedTrafficEnabled, isTrue);
         await choose(mobile.last, '超清');
         expect(repository.settings.preferredMobileLiveQuality, 0);
         expect(find.text('设置保存失败，请重试'), findsOneWidget);

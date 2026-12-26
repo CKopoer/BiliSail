@@ -241,7 +241,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
     _defaultQuality(null, _settings),
     _settings.preferredVideoCodec,
     _settings.preferredAudioQuality,
-    _settings.mediaCdn,
+    _settings.mediaCdnFor(playbackNetwork?.value),
     _settings.videoDecoding,
     _settings.androidVideoOutput,
     _settings.androidAudioOutput,
@@ -270,7 +270,7 @@ extension FeaturedSessionPreparation on PlaybackSession {
     for (final track in [visit.media.video, ?visit.media.audio]) {
       if (track.urls.isEmpty) return false;
       for (final uri in track.urls) {
-        final deadline = int.tryParse(uri.queryParameters['deadline'] ?? '');
+        final deadline = mediaCdnDeadline(uri);
         if (deadline != null && deadline <= limit) return false;
       }
     }

@@ -155,7 +155,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 87);
+          expect(saved['schemaVersion'], 88);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -450,7 +450,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 87);
+        expect(snapshot['schemaVersion'], 88);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1348,6 +1348,7 @@ void main() {
     'mobile defaults start equal and migrate independently of Wi-Fi',
     () async {
       final defaults = await repository.load();
+      expect(defaults.directedTrafficEnabled, isFalse);
       expect(defaults.preferredMobileQuality, defaults.preferredQuality);
       expect(defaults.preferredMobileLiveQuality, defaults.wifiLiveQuality);
       for (final live in [-1, 0, 250, 10000]) {
@@ -1360,10 +1361,12 @@ void main() {
           }),
         );
         final old = await repository.load();
+        expect(old.directedTrafficEnabled, isFalse);
         expect(old.preferredMobileQuality, 120);
         expect(old.preferredMobileLiveQuality, live == -1 ? 10000 : live);
         await repository.save(
           old.copyWith(
+            directedTrafficEnabled: true,
             preferredMobileQuality: 32,
             preferredMobileLiveQuality: 0,
             preferredLiveQuality: 400,
@@ -1371,6 +1374,7 @@ void main() {
         );
         final saved = await repository.load();
         expect(saved.preferredQuality, 120);
+        expect(saved.directedTrafficEnabled, isTrue);
         expect(saved.preferredMobileQuality, 32);
         expect(saved.wifiLiveQuality, 400);
         expect(saved.preferredMobileLiveQuality, 0);
@@ -1381,11 +1385,13 @@ void main() {
           'schemaVersion': 87,
           'preferredQuality': 64,
           'preferredLiveQuality': 150,
+          'directedTrafficEnabled': 'true',
           'preferredMobileQuality': 999,
           'preferredMobileLiveQuality': -1,
         }),
       );
       final invalid = await repository.load();
+      expect(invalid.directedTrafficEnabled, isFalse);
       expect(invalid.preferredMobileQuality, 80);
       expect(invalid.preferredMobileLiveQuality, 10000);
       expect(invalid.preferredQuality, 64);
@@ -1527,7 +1533,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 87);
+          expect(snapshot['schemaVersion'], 88);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1773,7 +1779,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 87);
+      expect(snapshot['schemaVersion'], 88);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1831,7 +1837,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 87,
+        'schemaVersion': 88,
         'font': 'douyinSans',
       });
 

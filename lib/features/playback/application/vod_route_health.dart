@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../../domain/media_cdn.dart';
 import '../domain/playback_repository.dart';
 
 typedef VodRoute = ({Uri? video, Uri? audio});
@@ -17,7 +18,7 @@ bool vodRouteNeedsRefresh(VodRoute route, DateTime now) {
     if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
       continue;
     }
-    final deadline = int.tryParse(uri.queryParameters['deadline'] ?? '');
+    final deadline = mediaCdnDeadline(uri);
     if (deadline != null && deadline > 0 && deadline <= threshold) return true;
   }
   return false;

@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 87;
+  static const _snapshotVersion = 88;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 
@@ -338,6 +338,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['preferredAudioQuality'])
               .firstOrNull ??
           AudioQualityPreference.aac192,
+      directedTrafficEnabled: boolean('directedTrafficEnabled', false),
       mediaCdn:
           MediaCdnPreference.values
               .where((item) => item.name == decoded['mediaCdn'])
@@ -574,6 +575,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'preferredAudioQuality': value.preferredAudioQuality.name,
         'preferredVideoCodec': value.preferredVideoCodec.name,
         'mediaCdn': value.mediaCdn.name,
+        'directedTrafficEnabled': value.directedTrafficEnabled,
         'videoDecoding': value.videoDecoding.name,
         'windowsHdrSwitch': value.windowsHdrSwitch.name,
         'androidAudioDriver': value.androidAudioOutput.driver.name,

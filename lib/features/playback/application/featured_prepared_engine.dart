@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../domain/media_cdn.dart';
 import '../../../domain/request_cancellation.dart';
 import '../domain/featured_playback_limits.dart';
 
@@ -451,9 +452,7 @@ bool _freshSource(ResolvedMediaSource? source) {
       1000;
   return tracks.isNotEmpty &&
       tracks.every((track) {
-        final deadline = int.tryParse(
-          track.uri.queryParameters['deadline'] ?? '',
-        );
+        final deadline = mediaCdnDeadline(track.uri);
         return deadline == null || deadline > threshold;
       });
 }

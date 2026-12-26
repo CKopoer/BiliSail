@@ -1,6 +1,7 @@
 import 'package:bili_api/bili_api.dart';
 
 import '../../../core/network/api_requests.dart';
+import '../../../domain/media_cdn.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/video.dart';
@@ -144,7 +145,7 @@ final class FeaturedPlayInfoCache {
         ?info.progressive,
       ]) {
         for (final url in [track.url, ...track.backupUrls]) {
-          final deadline = int.tryParse(url.queryParameters['deadline'] ?? '');
+          final deadline = mediaCdnDeadline(url);
           if (deadline != null && deadline <= minimumDeadline) return null;
         }
       }

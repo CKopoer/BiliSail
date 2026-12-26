@@ -13,6 +13,7 @@ import '../../../domain/app_failure.dart';
 import '../../../core/logging/playback_diagnostic_log.dart'
     show LiveRecoveryOutcome, OpenedPlaybackRoute;
 import '../../../core/platform/playback_audio_focus.dart';
+import '../../../domain/media_cdn.dart' show mediaCdnDeadline;
 import '../../../domain/playback_network.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';

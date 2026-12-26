@@ -25,7 +25,7 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
   final BiliApiClient api;
   final ApiRequests requests;
   final String Function() _accountScope;
-  final Future<MediaCdnPreference> Function()? cdnPreference;
+  final Future<MediaCdnPolicy> Function()? cdnPreference;
 
   static const _headers = <String, String>{
     'Referer': 'https://www.bilibili.com/',
@@ -202,7 +202,7 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
         await cdnPreference?.call() ?? MediaCdnPreference.automatic;
     _check(cancellation, scope, epoch);
     DownloadTrackSource track(ApiMediaTrack media, DownloadTrackKind kind) {
-      final urls = orderMediaCdnUrls(_downloadUrls(media), preference);
+      final urls = preference.order(_downloadUrls(media));
       // The final media filename survives CDN host and signature renewal.
       final file = media.url.pathSegments.last;
       return DownloadTrackSource(

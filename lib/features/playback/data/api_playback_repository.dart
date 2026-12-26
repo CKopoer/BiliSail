@@ -34,7 +34,7 @@ class ApiPlaybackRepository
   });
   final BiliApiClient api;
   final ApiRequests requests;
-  final Future<MediaCdnPreference> Function()? cdnPreference;
+  final Future<MediaCdnPolicy> Function()? cdnPreference;
   final Future<AudioQualityPreference> Function()? audioQualityPreference;
   final Future<({int width, int height})> Function(Uri)? imageDimensions;
   late final featuredPlayInfo = FeaturedPlayInfoCache(

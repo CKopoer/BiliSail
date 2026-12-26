@@ -179,6 +179,83 @@ void main() {
     });
 
     test(
+      'changing mobile traffic policy only replaces the featured standby',
+      () async {
+        network.value = PlaybackNetwork.mobile;
+        final a = _detail('11'), b = _detail('22');
+        session.setFeaturedNeighbor(
+          owner,
+          (a.summary.id, '11'),
+          (b.summary.id, '22'),
+        );
+        await session.open(a, a.parts.single, desiredPlaying: true);
+        await _flush();
+        final old = repository.resolveCancellations['22'];
+        session.configureSettings(
+          AppSettings(
+            preferredMobileQuality: 64,
+            preferredMobileLiveQuality: 0,
+            directedTrafficEnabled: true,
+          ),
+        );
+        await _flush();
+        expect(old?.isCancelled, isTrue);
+        expect(repository.qualities, [64, 64, 64]);
+        expect(engine.sources, hasLength(1));
+      },
+    );
+
+    test(
+      'TF route reports the selected fallback and preserves expiry',
+      () async {
+        final expiry = DateTime.utc(2100);
+        final original = Uri.https(
+          'edge.mcdn.bilivideo.cn:4483',
+          '/v1/resource/file.m4s',
+          {'deadline': (expiry.millisecondsSinceEpoch ~/ 1000).toString()},
+        );
+        final track = PlaybackTrack.online(
+          urls: [original],
+          preference: AppSettings(directedTrafficEnabled: true)
+              .mediaCdnFor(PlaybackNetwork.mobile),
+          codec: 'avc1',
+          bandwidth: 1,
+        );
+        final route = (video: track.urls.first, audio: null);
+        expect(
+          vodRouteNeedsRefresh(
+            route,
+            expiry.subtract(const Duration(seconds: 60)),
+          ),
+          isTrue,
+        );
+        expect(
+          vodRouteNeedsRefresh(
+            route,
+            expiry.subtract(const Duration(seconds: 61)),
+          ),
+          isFalse,
+        );
+        final base = _media('11', 80, const Duration(minutes: 1));
+        repository.resolvedMedia = PlaybackMedia(
+          video: track,
+          audio: base.audio,
+          quality: 80,
+          qualities: [80],
+          duration: base.duration,
+          headers: base.headers,
+        );
+        network.value = PlaybackNetwork.mobile;
+        await session.open(_detail('11'), _part('11'));
+        expect(session.networkInfo?.video, 'TF 地址（定向流量回退）');
+        engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+        await session.open(_detail('22'), _part('22'));
+        expect(engine.openedUris.last, original);
+        expect(session.networkInfo?.video, '未识别到 TF 标记');
+      },
+    );
+
+    test(
       'displays selected track markers, never just the candidate list',
       () async {
         final tf = Uri.https('upos-tf-all-hw.bilivideo.com', '/upgcxcode/file');

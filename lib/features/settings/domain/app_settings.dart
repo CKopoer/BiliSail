@@ -16,6 +16,7 @@ import '../../../domain/audio_quality.dart';
 import '../../../domain/live_stream_preference.dart';
 import '../../../domain/media_cdn.dart';
 import '../../../domain/playback_mode.dart';
+import '../../../domain/playback_network.dart';
 import '../../../domain/playback_progress_reporting.dart';
 import 'shortcut_settings.dart';
 import '../../../domain/recommendation_settings.dart';
@@ -238,6 +239,7 @@ final class AppSettings {
     this.preferredAudioQuality = AudioQualityPreference.aac192,
     this.preferredVideoCodec = VideoCodecPreference.h264,
     this.mediaCdn = MediaCdnPreference.automatic,
+    this.directedTrafficEnabled = false,
     this.videoDecoding = VideoDecodingPreference.automatic,
     this.windowsHdrSwitch = WindowsHdrSwitch.off,
     this.playbackBackend = PlaybackBackendPreference.mediaKit,
@@ -367,6 +369,7 @@ final class AppSettings {
        preferredAudioQuality = AudioQualityPreference.aac192,
        preferredVideoCodec = VideoCodecPreference.h264,
        mediaCdn = MediaCdnPreference.automatic,
+       directedTrafficEnabled = false,
        videoDecoding = VideoDecodingPreference.automatic,
        windowsHdrSwitch = WindowsHdrSwitch.off,
        playbackBackend = PlaybackBackendPreference.mediaKit,
@@ -507,6 +510,18 @@ final class AppSettings {
   final AudioQualityPreference preferredAudioQuality;
   final VideoCodecPreference preferredVideoCodec;
   final MediaCdnPreference mediaCdn;
+  final bool directedTrafficEnabled;
+
+  MediaCdnPolicy mediaCdnFor(PlaybackNetwork? network) {
+    if (directedTrafficEnabled &&
+        network == PlaybackNetwork.mobile &&
+        (mediaCdn == MediaCdnPreference.automatic ||
+            mediaCdn == MediaCdnPreference.regular)) {
+      return const DirectedTrafficCdn();
+    }
+    return mediaCdn;
+  }
+
   final VideoDecodingPreference videoDecoding;
   final WindowsHdrSwitch windowsHdrSwitch;
   final PlaybackBackendPreference playbackBackend;
@@ -650,6 +665,7 @@ final class AppSettings {
     AudioQualityPreference? preferredAudioQuality,
     VideoCodecPreference? preferredVideoCodec,
     MediaCdnPreference? mediaCdn,
+    bool? directedTrafficEnabled,
     VideoDecodingPreference? videoDecoding,
     WindowsHdrSwitch? windowsHdrSwitch,
     PlaybackBackendPreference? playbackBackend,
@@ -798,6 +814,8 @@ final class AppSettings {
     preferredAudioQuality: preferredAudioQuality ?? this.preferredAudioQuality,
     preferredVideoCodec: preferredVideoCodec ?? this.preferredVideoCodec,
     mediaCdn: mediaCdn ?? this.mediaCdn,
+    directedTrafficEnabled:
+        directedTrafficEnabled ?? this.directedTrafficEnabled,
     videoDecoding: videoDecoding ?? this.videoDecoding,
     windowsHdrSwitch: windowsHdrSwitch ?? this.windowsHdrSwitch,
     playbackBackend: playbackBackend ?? this.playbackBackend,

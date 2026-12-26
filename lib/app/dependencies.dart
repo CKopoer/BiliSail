@@ -374,8 +374,11 @@ class AppDependencies {
       defaultFullTextTooltips: defaultFullTextTooltips,
       defaultHomeCardCoverRatio: defaultHomeCardCoverRatio,
     );
-    Future<MediaCdnPreference> cdnPreference() async =>
-        (await settings.load()).mediaCdn;
+    final mobileNetwork = (Platform.isAndroid && !television) || Platform.isIOS
+        ? MobilePlaybackNetwork()
+        : null;
+    Future<MediaCdnPolicy> cdnPreference() async =>
+        (await settings.load()).mediaCdnFor(mobileNetwork?.value);
     Future<AudioQualityPreference> audioQualityPreference() async =>
         (await settings.load()).preferredAudioQuality;
     final playbackRepository = ApiPlaybackRepository(
@@ -472,9 +475,6 @@ class AppDependencies {
       reportSystemMediaFailure();
     }
     final audioFocus = await PlaybackAudioFocus.mobile();
-    final mobileNetwork = (Platform.isAndroid && !television) || Platform.isIOS
-        ? MobilePlaybackNetwork()
-        : null;
     final playback = PlaybackManager(
       systemMediaControls: systemMedia,
       createSession: (sleepTimer) {

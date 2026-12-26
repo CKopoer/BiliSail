@@ -86,6 +86,17 @@ class NetworkQualitySettings extends StatelessWidget {
           '打开新内容时按网络选择，直播「自动」由服务端决定。实际清晰度受片源和权限限制。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('B站定向流量支持'),
+          subtitle: const Text(
+            '移动数据下，视频和下载缺少常规线路时尝试兼容线路。仅适用于自动或优先常规 CDN，实际抵扣以运营商为准。',
+          ),
+          value: settings.directedTrafficEnabled,
+          onChanged: (value) => unawaited(
+            onUpdate((s) => s.copyWith(directedTrafficEnabled: value)),
+          ),
+        ),
         const ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: Text('B站定向流量说明'),

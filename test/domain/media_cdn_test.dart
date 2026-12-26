@@ -1,4 +1,6 @@
 import 'package:bilisail/domain/media_cdn.dart';
+import 'package:bilisail/domain/playback_network.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -20,6 +22,114 @@ void main() {
   final mirrorSource = Uri.parse(
     'https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/00/01/v%2F1.m4s?token=fixture%2Bkey&x=1&x=2',
   );
+  group('directed traffic fallback', () {
+    const policy = DirectedTrafficCdn();
+    final resource = Uri.parse(
+      'https://xy1.mcdn.bilivideo.cn:4483/v1/resource/v%2F1.m4s?deadline=100&key=a%2Bb&x=1&x=2',
+    );
+    final ip = Uri.parse('http://123.45.67.89:4483/v2/resource/v.m4s?k=2');
+
+    test('requires opt-in, confirmed mobile data and an automatic policy', () {
+      const defaults = AppSettings.defaults();
+      final enabled = defaults.copyWith(directedTrafficEnabled: true);
+      for (final path in [null, ...PlaybackNetwork.values]) {
+        expect(defaults.mediaCdnFor(path).order([resource]), [resource]);
+        for (final cdn in MediaCdnPreference.values) {
+          final actual = enabled.copyWith(mediaCdn: cdn).mediaCdnFor(path);
+          if (path == PlaybackNetwork.mobile &&
+              (cdn == MediaCdnPreference.automatic ||
+                  cdn == MediaCdnPreference.regular)) {
+            expect(actual, policy);
+          } else {
+            expect(actual, cdn);
+          }
+        }
+      }
+    });
+
+    test('a regular mirror wins without forcing TF or touching signatures', () {
+      final tf = mirrorSource.replace(host: MediaCdnPreference.tfTx.host);
+      expect(policy.order([resource, mirrorSource, tf]), [
+        mirrorSource,
+        tf,
+        resource,
+      ]);
+      final overseas = mirrorSource.replace(
+        host: MediaCdnPreference.akamai.host,
+      );
+      expect(policy.order([ip, overseas]), [overseas, ip]);
+    });
+
+    test('last shared object precedes resource proxy and preserves original backups', () {
+      final redirect = mirrorSource.replace(host: 'upos-sz-302.bilivideo.com');
+      final disguised = mirrorSource.replace(query: 'os=mcdn&key=a%2Bb');
+      for (final source in [
+        redirect,
+        disguised,
+        mirrorSource.replace(host: MediaCdnPreference.hkBcache.host),
+        mirrorSource.replace(host: resource.host, port: 4483),
+      ]) {
+        final originals = {redirect, resource, source, ip}.toList();
+        final result = policy.order(originals);
+        expect(result.first.host, MediaCdnPreference.ali.host);
+        expect(result.first.hasPort, isFalse);
+        expect(result.first.path, source.path);
+        expect(result.first.query, source.query);
+        expect(result.skip(1), originals);
+        expect(policy.order(result), result);
+      }
+    });
+
+    test('wraps only the last MCDN resource once and keeps its deadline', () {
+      for (final originals in [
+        [ip, resource],
+        [resource, ip],
+      ]) {
+        final result = policy.order(originals);
+        final proxy = result.first;
+        expect(proxy.scheme, 'https');
+        expect(proxy.host, 'proxy-tf-all-ws.bilivideo.com');
+        expect(proxy.queryParameters, {'url': originals.last.toString()});
+        expect(
+          mediaCdnDeadline(proxy),
+          originals.last == resource ? 100 : null,
+        );
+        expect(result.skip(1), originals);
+        expect(policy.order(result), result);
+      }
+    });
+
+    test('legacy source hints are limited to Bilibili UPOS hosts', () {
+      final legacy = Uri.https('edge.szbdyd.com:4433', '/media.m4s', {
+        'xy_usource': mirrorSource.host,
+      });
+      expect(policy.order([legacy]), [
+        legacy.replace(host: mirrorSource.host, port: 443),
+        legacy,
+      ]);
+      final forged = legacy.replace(query: 'xy_usource=example.org');
+      expect(policy.order([forged]), [forged]);
+    });
+
+    test('ignores unrelated, local, malformed and credentialed sources', () {
+      for (final uri in [
+        pcdn,
+        resource.replace(host: 'xy1.mcdn.bilivideo.cn.example.org'),
+        resource.replace(host: '127.0.0.1'),
+        resource.replace(host: '192.168.1.1'),
+        resource.replace(host: '999.1.2.3'),
+        resource.replace(userInfo: 'user:pass'),
+        resource.replace(scheme: 'ftp'),
+        resource.replace(fragment: 'ignored'),
+        resource.replace(path: '/v1/resourceful/video.m4s'),
+        mirrorSource.replace(host: 'third-party.example'),
+      ]) {
+        expect(policy.order([uri]), [uri]);
+      }
+      expect(policy.order([]), isEmpty);
+    });
+  });
+
   for (final option in MediaCdnPreference.values.where(
     (item) => item.host != null,
   )) {

@@ -19,30 +19,34 @@ final class PlaybackTrack {
     required this.codec,
     required this.bandwidth,
     this.embeddedAudioCodec,
-    this.addedMirror = false,
+    this.addedRouteLabel,
   });
 
   factory PlaybackTrack.online({
     required List<Uri> urls,
-    required MediaCdnPreference preference,
+    required MediaCdnPolicy preference,
     required String codec,
     required int bandwidth,
   }) {
-    final ordered = orderMediaCdnUrls(urls, preference);
+    final ordered = preference.order(urls);
     return PlaybackTrack(
       urls: ordered,
       codec: codec,
       bandwidth: bandwidth,
-      addedMirror: ordered.isNotEmpty && !urls.contains(ordered.first),
+      addedRouteLabel: ordered.isEmpty || urls.contains(ordered.first)
+          ? null
+          : preference is DirectedTrafficCdn
+          ? '定向流量回退'
+          : '手动镜像',
     );
   }
 
-  // A manually configured mirror can prepend one new address.
-  final bool addedMirror;
+  // Only the first address can be generated locally.
+  final String? addedRouteLabel;
 
   String? routeLabel(Uri? selected) {
     if (selected == null) return null;
-    final manual = addedMirror && selected == urls.firstOrNull;
+    final origin = selected == urls.firstOrNull ? addedRouteLabel : null;
     final tf =
         (selected.scheme == 'https' || selected.scheme == 'http') &&
         selected.userInfo.isEmpty &&
@@ -53,7 +57,7 @@ final class PlaybackTrack {
           'proxy-tf-all-ws.bilivideo.com',
         }.contains(selected.host);
     final label = tf ? 'TF 地址' : '未识别到 TF 标记';
-    return manual ? '$label（手动镜像）' : label;
+    return origin == null ? label : '$label（$origin）';
   }
 
   final List<Uri> urls;

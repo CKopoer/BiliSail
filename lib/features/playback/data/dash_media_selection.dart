@@ -13,7 +13,7 @@ PlaybackMedia selectDashMedia(
   required int quality,
   required VideoCodecPreference preferredCodec,
   required Map<String, String> headers,
-  MediaCdnPreference cdnPreference = MediaCdnPreference.automatic,
+  MediaCdnPolicy cdnPreference = MediaCdnPreference.automatic,
   bool videoOnly = false,
   AudioQualityPreference audioQuality = AudioQualityPreference.aac192,
 }) {

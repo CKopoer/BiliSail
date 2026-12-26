@@ -248,6 +248,36 @@ void main() {
       }
     },
   );
+  test(
+    'directed traffic keeps a returned video mirror and wraps only MCDN audio',
+    () {
+      final video = Uri.https(
+        'upos-sz-mirrorhw.bilivideo.com',
+        '/upgcxcode/v.m4s',
+      );
+      final audio = Uri.https(
+        'edge.mcdn.bilivideo.cn:4483',
+        '/v1/resource/a.m4s',
+      );
+      final media = selectDashMedia(
+        ApiPlayInfo(
+          duration: const Duration(minutes: 1),
+          dashVideo: [_track(80, 'avc1', url: video)],
+          dashAudio: [_track(30280, 'mp4a.40.2', url: audio)],
+          acceptQuality: const [80],
+        ),
+        quality: 80,
+        preferredCodec: VideoCodecPreference.h264,
+        cdnPreference: const DirectedTrafficCdn(),
+        headers: const {},
+      );
+      expect(media.video.urls.first, same(video));
+      expect(media.audio?.urls.first.host, 'proxy-tf-all-ws.bilivideo.com');
+      expect(media.audio?.urls.first.queryParameters['url'], audio.toString());
+      expect(media.audio?.urls[1], audio);
+    },
+  );
+
   test('explicit CDN mirrors preserve DASH audio, video and original backups', () {
     ApiMediaTrack track(bool audio) => ApiMediaTrack(
       id: audio ? 30280 : 80,
@@ -469,9 +499,9 @@ void main() {
   );
 }
 
-ApiMediaTrack _track(int quality, String codec) => ApiMediaTrack(
+ApiMediaTrack _track(int quality, String codec, {Uri? url}) => ApiMediaTrack(
   id: quality,
-  url: Uri.parse('https://cdn.example/$quality/$codec.m4s'),
+  url: url ?? Uri.parse('https://cdn.example/$quality/$codec.m4s'),
   backupUrls: [Uri.parse('https://backup.example/$quality/$codec.m4s')],
   bandwidth: 100000,
   mimeType: 'video/mp4',

@@ -6,6 +6,7 @@ import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/audio_quality.dart';
+import 'package:bilisail/domain/media_cdn.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/domain/video_codec.dart';
@@ -32,6 +33,45 @@ void main() {
     );
   });
   tearDown(() async => api.close());
+
+  test(
+    'directed traffic preserves both original tracks and download identity',
+    () async {
+      transport.cdnHost = 'xy1.mcdn.bilivideo.cn:4483/v1/resource';
+      const selection = DownloadSelection(
+        quality: 80,
+        codec: VideoCodecPreference.h264,
+      );
+      final original = await repository.resolve(
+        _item(),
+        selection,
+        cancellation: RequestCancellation(),
+      );
+      final mobile = ApiDownloadSourceRepository(
+        api,
+        requests,
+        accountScope: () => scope,
+        cdnPreference: () async => const DirectedTrafficCdn(),
+      );
+      final resolved = await mobile.resolve(
+        _item(),
+        selection,
+        cancellation: RequestCancellation(),
+      );
+      for (final (before, after) in [
+        (original.video, resolved.video),
+        (original.audio, resolved.audio),
+      ]) {
+        expect(after.identity, before.identity);
+        expect(after.urls.first.host, 'proxy-tf-all-ws.bilivideo.com');
+        expect(
+          after.urls.first.queryParameters['url'],
+          before.urls.first.toString(),
+        );
+        expect(after.urls.skip(1), before.urls);
+      }
+    },
+  );
 
   test(
     'queries deliverable qualities and resolves exact codec with highest AAC',
