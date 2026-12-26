@@ -1,7 +1,28 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show PointerSignalEvent;
 import 'package:flutter/widgets.dart';
 
+import '../../domain/video.dart';
 import 'player_picture.dart';
+
+typedef PrepareFeaturedAdvance = bool Function(VideoId id, String cid);
+
+/// Fullscreen routes and mini overlays live outside the inline page tree.
+/// Keep their input and completion tied to this viewer's selection.
+final class FeaturedPaging {
+  FeaturedPaging({
+    required this.onWheel,
+    required this.onStep,
+    required this.onCompleted,
+  });
+
+  final void Function(PointerSignalEvent) onWheel;
+  final ValueChanged<int> onStep;
+  final Future<void> Function(PrepareFeaturedAdvance prepareNext) onCompleted;
+
+  /// Non-null while a player presentation owns the viewport.
+  bool Function()? presentationActive;
+}
 
 // The PageView slot owns its inline surface in both preview and selected modes.
 final class FeaturedInlinePicture {
@@ -73,6 +94,7 @@ class FeaturedPagingScope extends InheritedWidget {
   const FeaturedPagingScope({
     super.key,
     required super.child,
+    this.paging,
     this.inlinePicture,
     this.videoOverlay,
     this.showVideoOverlays = true,
@@ -82,6 +104,7 @@ class FeaturedPagingScope extends InheritedWidget {
   });
 
   final FeaturedOverlayBuilder? videoOverlay;
+  final FeaturedPaging? paging;
   final FeaturedInlinePicture? inlinePicture;
   final bool showVideoOverlays;
   final VoidCallback? onToggleVideoOverlays;
@@ -92,6 +115,7 @@ class FeaturedPagingScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<FeaturedPagingScope>();
   @override
   bool updateShouldNotify(FeaturedPagingScope oldWidget) =>
+      paging != oldWidget.paging ||
       !identical(inlinePicture, oldWidget.inlinePicture) ||
       videoOverlay != oldWidget.videoOverlay ||
       showVideoOverlays != oldWidget.showVideoOverlays ||

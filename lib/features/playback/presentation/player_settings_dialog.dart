@@ -207,7 +207,7 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('精选页始终单集循环。'),
+                              const Text('精选和上下滑单独设置。'),
                               DropdownButton<PlaybackMode>(
                                 isExpanded: true,
                                 value: s.playbackMode,
@@ -230,6 +230,11 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                               ),
                             ],
                           ),
+                        ),
+                        _switch(
+                          '精选／上下滑自动连播',
+                          s.featuredAutoAdvance,
+                          (c, v) => c.copyWith(featuredAutoAdvance: v),
                         ),
                         _switch(
                           '双指缩小视频（0.75–2 倍）',

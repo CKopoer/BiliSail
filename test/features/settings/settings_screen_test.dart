@@ -692,7 +692,7 @@ void main() {
               .first,
         );
         await tester.pumpAndSettle();
-        expect(find.text('精选页始终单集循环。'), findsOneWidget);
+        expect(find.text('精选和上下滑单独设置。'), findsOneWidget);
         await tester.tap(dropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.text('列表循环').last);
@@ -705,6 +705,15 @@ void main() {
           tester.widget<DropdownButton<PlaybackMode>>(dropdown).value,
           repository.settings.playbackMode,
         );
+        if (failSave) expect(find.text('设置保存失败，请重试'), findsOneWidget);
+        final advance = find.widgetWithText(SwitchListTile, '精选／上下滑自动连播');
+        await tester.ensureVisible(advance);
+        await tester.pumpAndSettle();
+        await tester.tap(advance);
+        await tester.pumpAndSettle();
+        expect(repository.settings.featuredAutoAdvance, !failSave);
+        expect(tester.widget<SwitchListTile>(advance).value, !failSave);
+        expect(repository.settings.featuredAutoPlay, isTrue);
         if (failSave) expect(find.text('设置保存失败，请重试'), findsOneWidget);
       },
     );
@@ -1660,7 +1669,7 @@ void main() {
     );
     await tester.ensureVisible(toggle);
     await tester.pumpAndSettle();
-    expect(find.textContaining('精选页始终单集循环'), findsOneWidget);
+    expect(find.textContaining('精选和上下滑单独设置'), findsOneWidget);
     for (final mode in PlaybackMode.values) {
       await chooseSetting(tester, '播放模式', mode.label);
 
@@ -2298,6 +2307,14 @@ void main() {
     expect(repository.settings.featuredAutoPlay, isFalse);
     expect(repository.settings.autoPlay, isTrue);
     expect(tester.widget<SwitchListTile>(featured).value, isFalse);
+    final advance = find.widgetWithText(SwitchListTile, '精选／上下滑自动连播');
+    await tester.ensureVisible(advance);
+    await tester.pumpAndSettle();
+    await tester.tap(advance);
+    await tester.pumpAndSettle();
+    expect(repository.settings.featuredAutoAdvance, isTrue);
+    expect(repository.settings.featuredAutoPlay, isFalse);
+    expect(repository.settings.playbackMode, PlaybackMode.pause);
   });
 
   testWidgets('featured overlay background slider saves 0–100 percent', (

@@ -1,6 +1,8 @@
 import 'package:bilisail/app/shortcut_coordinator.dart';
 import 'package:bilisail/core/input/input_stroke.dart';
 import 'package:bilisail/core/input/shortcut_dispatcher.dart';
+import 'package:bilisail/domain/shortcut_command.dart'
+    show FeaturedPagingShortcut;
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +25,43 @@ InputStroke stroke(
 );
 
 void main() {
+  test('presentation arrows require a target registered on the top route', () {
+    final input = ShortcutCoordinator();
+    addTearDown(input.dispose);
+    final page = Object();
+    final fullscreen = Object();
+    final calls = <Object>[];
+    for (final route in [page, fullscreen]) {
+      input.register(
+        owner: route,
+        scope: CommandScope.page,
+        route: route,
+        active: () => true,
+        commands: {
+          FeaturedPagingShortcut.next: (event) {
+            if (event.phase != InputPhase.up) calls.add(route);
+            return CommandOutcome.completed;
+          },
+        },
+      );
+    }
+    for (final context in [
+      ShortcutContext(presentation: true, topRoute: Object()),
+      ShortcutContext(presentation: true, topRoute: fullscreen, editing: true),
+      ShortcutContext(
+        presentation: true,
+        topRoute: fullscreen,
+        activeWindow: false,
+      ),
+      ShortcutContext(presentation: true, topRoute: fullscreen),
+    ]) {
+      for (final phase in [InputPhase.down, InputPhase.repeat, InputPhase.up]) {
+        input.dispatch(stroke('ArrowDown', phase), context);
+      }
+    }
+    expect(calls, [fullscreen]);
+  });
+
   test('boss key runs once from an active desktop window or dialog', () {
     var hides = 0;
     final input = ShortcutCoordinator(

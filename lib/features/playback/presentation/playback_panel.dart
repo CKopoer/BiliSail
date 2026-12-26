@@ -33,6 +33,7 @@ import '../../../shared/ui/collapsed_playback_header.dart';
 import '../../../shared/ui/content_link_scope.dart';
 import '../../../domain/content_link.dart';
 import '../../../domain/request_cancellation.dart';
+import '../../../domain/shortcut_command.dart' show FeaturedPagingShortcut;
 import '../../../shared/ui/width_layout_builder.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/danmaku_composer_draft.dart';
@@ -134,9 +135,11 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   bool _economy = false;
   final _fullScreenExitCover = ValueNotifier(false);
   final _panelPicture = PlayerPictureController();
+  FeaturedPaging? _paging;
   FeaturedInlinePicture? _featuredInline;
-  PlayerPictureController get _picture =>
-      _featuredInline?.controller ?? _panelPicture;
+  PlayerPictureController get _picture => _fullScreen
+      ? _panelPicture
+      : _featuredInline?.controller ?? _panelPicture;
   late int _pictureGeneration;
   bool _fullScreen = false;
   bool _miniPlayer = false;
@@ -234,7 +237,15 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final isFeatured = featured != null;
     final featuredChanged = isFeatured != _isFeatured;
     _isFeatured = isFeatured;
+    _paging = featured?.paging;
+    final previousInline = _featuredInline;
     _featuredInline = featured?.inlinePicture;
+    if (!identical(previousInline, _featuredInline)) {
+      if (previousInline != null) {
+        scheduleMicrotask(() => previousInline.setSuspended(false));
+      }
+      _syncFeaturedSurface();
+    }
     final recommendation = RecommendationPlaybackScope.of(context);
     final recommendationChanged = recommendation != _recommendation;
     _recommendation = recommendation;
@@ -349,7 +360,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       _isFeatured || limit != settings.danmakuMaxOnScreen
           ? settings.copyWith(
               playbackMode: _isFeatured
-                  ? PlaybackMode.singleLoop
+                  ? settings.featuredAutoAdvance
+                        ? PlaybackMode.continuous
+                        : PlaybackMode.singleLoop
                   : settings.playbackMode,
               danmakuMaxOnScreen: limit,
             )
@@ -408,6 +421,33 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         return;
       }
       final mode = _session.playbackMode;
+      if (_isFeatured && mode == PlaybackMode.continuous) {
+        final revision = _session.playbackModeRevision;
+        await _paging?.onCompleted((id, cid) {
+          if (!mounted ||
+              !_active ||
+              _remote.value != null ||
+              !widget.settings.featuredAutoAdvance ||
+              !_session.ownsPlayback(this) ||
+              _session.sourceGeneration != generation ||
+              _session.playbackModeRevision != revision) {
+            return false;
+          }
+          _session.sleepTimer.checkDeadline();
+          final video = widget.detail?.summary.id;
+          final part = widget.part;
+          return video != null &&
+              part != null &&
+              _session.prepareNextVideo(
+                video,
+                part.cid,
+                nextId: id,
+                nextCid: cid,
+                completed: true,
+              );
+        });
+        return;
+      }
       final action = switch (mode) {
         PlaybackMode.pause => null,
         PlaybackMode.continuous when commands?.hasNext == true =>
@@ -507,6 +547,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _session.snapshots.removeListener(_onPlaybackCompleted);
     _dismissFullScreen();
     _session.removeListener(_syncPicture);
+    if (_paging?.presentationActive == _presentationActive) {
+      _paging?.presentationActive = null;
+    }
     final featured = _featuredInline;
     if (featured != null) scheduleMicrotask(() => featured.setSuspended(false));
     _panelPicture.dispose();
@@ -565,6 +608,27 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     Object request,
     Widget player,
   ) {
+    if (_paging case final paging?) {
+      CommandOutcome step(InputStroke stroke, int direction) {
+        if (stroke.phase != InputPhase.down || !_presentationActive()) {
+          return CommandOutcome.noOp;
+        }
+        paging.onStep(direction);
+        return CommandOutcome.completed;
+      }
+
+      player = CommandTargetScope<Object>(
+        scope: CommandScope.page,
+        commands: {
+          FeaturedPagingShortcut.previous: (stroke) => step(stroke, -1),
+          FeaturedPagingShortcut.next: (stroke) => step(stroke, 1),
+        },
+        child: FeaturedPagingScope(
+          paging: paging,
+          child: Listener(onPointerSignal: paging.onWheel, child: player),
+        ),
+      );
+    }
     if (_mobileLocation != null) {
       player = MiniPlayerActions(
         window: widget.window,
@@ -1024,7 +1088,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
     final generation = controller.generation;
     final settings = widget.settings;
-    final mode = _session.playbackMode;
+    // Featured auto advance is local to the feed, not a cast episode order.
+    final mode = _isFeatured ? PlaybackMode.singleLoop : _session.playbackMode;
     final modeRevision = _session.playbackModeRevision;
     bool mayCommit() =>
         mounted &&
@@ -1173,6 +1238,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _physicalLandscapeSeen =
         _deviceOrientation == FullScreenOrientation.landscape ||
         (!widget.window.keepsBrowsePortrait && _isViewLandscape);
+    // A featured slot can leave the tree while this route is still visible.
+    _panelPicture.value = _picture.value;
     setState(() => _fullScreen = true);
     _syncFeaturedSurface();
     _syncDeviceOrientation();
@@ -1314,6 +1381,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       _fullScreenOrientation = null;
       if (mounted) {
         _fullScreenExitCover.value = false;
+        _featuredInline?.controller.value = _panelPicture.value;
         setState(() => _fullScreen = false);
         _syncFeaturedSurface();
         _syncDeviceOrientation();
@@ -1568,7 +1636,16 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             ),
           );
           return widget.window.hasDesktopWindow || _systemPip
-              ? Positioned.fill(child: BlockSemantics(child: player))
+              ? Positioned.fill(
+                  child: BlockSemantics(
+                    child: _paging == null
+                        ? player
+                        : Listener(
+                            onPointerSignal: _paging?.onWheel,
+                            child: player,
+                          ),
+                  ),
+                )
               : Positioned.fill(
                   child: FloatingMiniPlayer(
                     aspectRatio: _miniAspectRatio,
@@ -1671,7 +1748,21 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
   }
 
+  bool _presentationActive() =>
+      mounted &&
+      _active &&
+      !_locked.value &&
+      _remote.value == null &&
+      (_fullScreen
+          ? _fullScreenRoute?.isCurrent == true && !_exitingFullScreen
+          : _miniPlayer &&
+                _miniOverlay != null &&
+                (ModalRoute.isCurrentOf(context) ?? true));
+
   void _syncFeaturedSurface() {
+    _paging?.presentationActive = _fullScreen || _miniPlayer
+        ? _presentationActive
+        : null;
     final inline = _featuredInline;
     if (inline == null) return;
     // Visibility can change while Flutter updates the workspace tree. Apply
@@ -2300,8 +2391,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     if (input?.routes.modal == true || (input?.dispatcher.barriers ?? 0) != 0) {
       return;
     }
-    if (!widget.fullScreen &&
-        context.getInheritedWidgetOfExactType<FeaturedPagingScope>() != null) {
+    if (context.getInheritedWidgetOfExactType<FeaturedPagingScope>() != null) {
       return;
     }
     // Claim only the picture's wheel event so enclosing pages do not scroll.

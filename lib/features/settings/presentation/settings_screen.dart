@@ -1180,8 +1180,14 @@ final class _SettingsCategoryPageState
         value: s.playbackMode,
         choices: {for (final mode in PlaybackMode.values) mode: mode.label},
         menu: true,
-        subtitle: '列表循环遵循当前播放顺序，随机播放时每轮重新打乱视频，分 P 顺序不变。精选页始终单集循环。',
+        subtitle: '列表循环遵循当前播放顺序，随机播放时每轮重新打乱视频，分 P 顺序不变。精选和上下滑单独设置。',
         onChanged: (mode) => _save(() => controller.setPlaybackMode(mode)),
+      ),
+      _toggle(
+        '精选／上下滑自动连播',
+        s.featuredAutoAdvance,
+        controller.setFeaturedAutoAdvance,
+        '播完自动播放下一条，关闭时循环当前视频',
       ),
       _toggle(
         '连续播放相关视频',

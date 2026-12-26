@@ -155,7 +155,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 85);
+          expect(saved['schemaVersion'], 86);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -450,7 +450,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 85);
+        expect(snapshot['schemaVersion'], 86);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1478,7 +1478,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 85);
+          expect(snapshot['schemaVersion'], 86);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1724,7 +1724,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 85);
+      expect(snapshot['schemaVersion'], 86);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1782,7 +1782,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 85,
+        'schemaVersion': 86,
         'font': 'douyinSans',
       });
 
@@ -1980,6 +1980,27 @@ void main() {
       }
     },
   );
+  test('featured auto advance is opt-in and independent of autoplay', () async {
+    expect((await repository.load()).featuredAutoAdvance, isFalse);
+    for (final fields in <Map<String, Object?>>[
+      {'schemaVersion': 85},
+      {'schemaVersion': 86, 'featuredAutoAdvance': 'invalid'},
+    ]) {
+      await database.writeSetting('preferences.v1', jsonEncode(fields));
+      final legacy = await repository.load();
+      expect(legacy.featuredAutoAdvance, isFalse);
+      await repository.save(
+        legacy.copyWith(featuredAutoAdvance: true, featuredAutoPlay: false),
+      );
+      final saved = await SqliteSettingsRepository(database).load();
+      expect(saved.featuredAutoAdvance, isTrue);
+      expect(saved.featuredAutoPlay, isFalse);
+      expect(saved.playbackMode, legacy.playbackMode);
+      await repository.save(saved.copyWith(featuredAutoAdvance: false));
+      expect((await repository.load()).featuredAutoAdvance, isFalse);
+    }
+  });
+
   test('featured autoplay defaults on and persists independently', () async {
     expect((await repository.load()).featuredAutoPlay, isTrue);
     for (final fields in <Map<String, Object?>>[

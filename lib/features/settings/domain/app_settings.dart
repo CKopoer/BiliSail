@@ -204,6 +204,7 @@ final class AppSettings {
     this.danmakuSendStyle = (mode: 1, color: 0xffffff, colorful: false),
     this.autoPlay = true,
     this.featuredAutoPlay = true,
+    this.featuredAutoAdvance = false,
     this.backgroundPlayback = true,
     this.mobileMiniPlayerMode = MobileMiniPlayerMode.inApp,
     this.autoMiniPlayerOnBack = false,
@@ -344,6 +345,7 @@ final class AppSettings {
        danmakuSendStyle = (mode: 1, color: 0xffffff, colorful: false),
        autoPlay = true,
        featuredAutoPlay = true,
+       featuredAutoAdvance = false,
        backgroundPlayback = true,
        autoMiniPlayerOnBack = false,
        allowAudioMixing = false,
@@ -464,6 +466,7 @@ final class AppSettings {
   final ({int mode, int color, bool colorful}) danmakuSendStyle;
   final bool autoPlay;
   final bool featuredAutoPlay;
+  final bool featuredAutoAdvance;
   final bool backgroundPlayback;
   final MobileMiniPlayerMode mobileMiniPlayerMode;
   final bool autoMiniPlayerOnBack;
@@ -604,6 +607,7 @@ final class AppSettings {
     ({int mode, int color, bool colorful})? danmakuSendStyle,
     bool? autoPlay,
     bool? featuredAutoPlay,
+    bool? featuredAutoAdvance,
     bool? backgroundPlayback,
     MobileMiniPlayerMode? mobileMiniPlayerMode,
     bool? autoMiniPlayerOnBack,
@@ -724,6 +728,7 @@ final class AppSettings {
     danmakuSendStyle: danmakuSendStyle ?? this.danmakuSendStyle,
     autoPlay: autoPlay ?? this.autoPlay,
     featuredAutoPlay: featuredAutoPlay ?? this.featuredAutoPlay,
+    featuredAutoAdvance: featuredAutoAdvance ?? this.featuredAutoAdvance,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
     mobileMiniPlayerMode: mobileMiniPlayerMode ?? this.mobileMiniPlayerMode,
     autoMiniPlayerOnBack: autoMiniPlayerOnBack ?? this.autoMiniPlayerOnBack,

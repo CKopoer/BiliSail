@@ -855,13 +855,21 @@ class PlaybackSession extends ChangeNotifier {
     // A failed preparation has no confirmed source: native idle snapshots
     // must not replace the position/preferences we were trying to restore.
     final preparing = media == null;
+    // Returning to a completed card should replay from the start. A manual
+    // pause still retains its exact position and intent.
+    final finishedClip =
+        _featuredPlaying != null &&
+        !preparing &&
+        snapshot.phase == PlaybackPhase.ended;
     final checkpoint = _PlaybackCheckpoint(
       videoId: video?.summary.id,
       partKey: selected?.playbackKey,
       target: contentTarget,
       scope: _scope,
       epoch: _epoch,
-      position: preparing
+      position: finishedClip
+          ? Duration.zero
+          : preparing
           ? _openingPosition ?? previous?.position
           : snapshot.position,
       rate:
@@ -873,7 +881,9 @@ class PlaybackSession extends ChangeNotifier {
       liveLine: _liveLine,
       liveLinePinned: _liveLinePinned,
       liveStream: _liveStreamPreference,
-      desiredPlaying: _desiredPlaying,
+      desiredPlaying: finishedClip
+          ? _settings.featuredAutoPlay
+          : _desiredPlaying,
       subtitleLabel: _subtitlePreference,
       voice: _voice,
       audioQuality: _audioQuality,

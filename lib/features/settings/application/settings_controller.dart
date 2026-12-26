@@ -272,6 +272,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(autoPlay: value));
   Future<void> setFeaturedAutoPlay(bool value) =>
       update((current) => current.copyWith(featuredAutoPlay: value));
+
+  Future<void> setFeaturedAutoAdvance(bool value) =>
+      update((current) => current.copyWith(featuredAutoAdvance: value));
   Future<void> setBackgroundPlayback(bool value) =>
       update((current) => current.copyWith(backgroundPlayback: value));
 

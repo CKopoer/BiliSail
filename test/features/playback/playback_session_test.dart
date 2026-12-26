@@ -819,6 +819,49 @@ void main() {
 
   for (final enabled in [false, true]) {
     test(
+      'returning to a finished featured clip starts at zero with autoplay=$enabled',
+      () async {
+        final engine = _FakeEngine();
+        final session = PlaybackSession(
+          engine: engine,
+          repository: _FakeRepository(autoResolve: true),
+          progress: _FakeProgress(),
+          accountScope: () => 'guest',
+          featuredStandby: FeaturedPreparedEngine(
+            createEngine: _FakeEngine.new,
+          ),
+        );
+        addTearDown(session.close);
+        session.configureSettings(AppSettings(featuredAutoPlay: enabled));
+        final screen = Object(), panel = Object();
+        session.attach(panel);
+        Future<void> select(String cid) async {
+          final video = _detail(cid);
+          session.setFeaturedNeighbor(screen, (video.summary.id, cid), null);
+          await session.activate(
+            panel,
+            video,
+            video.parts.single,
+            featured: true,
+          );
+        }
+
+        await select('11');
+        if (!enabled) await session.play();
+        engine.emit(
+          engine.currentSnapshot.copyWith(
+            phase: PlaybackPhase.ended,
+            position: const Duration(seconds: 20),
+            desiredPlaying: false,
+          ),
+        );
+        await select('22');
+        await select('11');
+        expect(session.snapshots.value.position, Duration.zero);
+        expect(session.snapshots.value.desiredPlaying, enabled);
+      },
+    );
+    test(
       'featured autoplay=$enabled controls new clips and swipe previews',
       () async {
         final spare = _FakeEngine();

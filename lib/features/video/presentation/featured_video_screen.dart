@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bili_player/bili_player.dart'
     show VideoCompositionScope, VideoSurface;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +23,7 @@ import '../../../shared/ui/recommendation_playback_scope.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/content_link_scope.dart';
+import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/featured_navigation_scope.dart';
 import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/featured_selection_scope.dart';
@@ -113,7 +115,10 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   }
 
   static bool _mayPrepare(AppLifecycleState? state) =>
-      state == null || state == AppLifecycleState.resumed;
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      (state == AppLifecycleState.inactive &&
+          !WindowSizePolicy.isMobile(defaultTargetPlatform));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -183,6 +188,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   }
 
   void _cancelPaging() {
+    _stepRevision++;
     _touchDrag = null;
     _clearSwipePreview();
     if (!pages.hasClients ||
@@ -197,6 +203,16 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   }
 
   late final feed = screen.createController()..addListener(_changed);
+  late final _paging = FeaturedPaging(
+    onWheel: _wheel,
+    onStep: _step,
+    onCompleted: (prepare) => _step(1, prepareNext: prepare),
+  );
+  // A direct jump moves the player that owns the route/overlay to the new
+  // slot. Inline swipes still keep each slot's own prepared video surface.
+  var _playerKey = GlobalKey();
+  int _stepRevision = 0;
+  InputScope<Object>? _input;
   final _castingEpisodes = VideoCastingEpisodes();
   late final PageController pages = PageController(
     keepPage: false,
@@ -226,6 +242,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _input = InputScope.of<Object>(context);
     _television = TelevisionPlaybackScope.maybeOf(context) != null;
     final economy = TelevisionScope.maybeOf(context)?.economy == true;
     if (!_economy && economy) {
@@ -262,6 +279,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   void _changed() {
     if (!mounted) return;
     if (refreshRevision != feed.refreshRevision) {
+      _playerKey = GlobalKey();
       _touchDrag = null;
       _clearSwipePreview();
       _preparingSession?.clearFeaturedVisits(this);
@@ -291,20 +309,76 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     super.dispose();
   }
 
-  Future<void> _step(int direction) async {
+  Future<void> _step(
+    int direction, {
+    PrepareFeaturedAdvance? prepareNext,
+    int? skip,
+  }) async {
     if (!_canStep) return;
-    _aim(direction);
+    final request = ++_stepRevision;
     final before = feed.selected;
+    final current = feed.at(before);
     final revision = feed.refreshRevision;
-    final target = before + direction;
+    final target = (skip ?? before) + direction;
+    final presentation = _paging.presentationActive;
+    bool valid() =>
+        request == _stepRevision &&
+        _canStep &&
+        presentation == _paging.presentationActive &&
+        before == feed.selected &&
+        identical(current, feed.at(before)) &&
+        revision == feed.refreshRevision;
+    _aim(direction);
     if (target >= feed.end && feed.hasMore) await feed.load();
-    if (!mounted ||
-        !_canStep ||
-        before != feed.selected ||
-        revision != feed.refreshRevision) {
+    if (!mounted || !valid()) return;
+    final item = feed.at(target);
+    if (item == null || !pages.hasClients) return;
+    if (presentation != null || prepareNext != null) {
+      // A loading placeholder would unmount the player and close its window.
+      // Keep the detail alive until the selected page starts watching it.
+      final provider = videoDetailProvider(item.id);
+      if (ref.exists(provider) && ref.read(provider).hasError) {
+        ref.invalidate(provider);
+      }
+      final subscription = ref.listenManual(provider, (_, _) {});
+      try {
+        final result = await AsyncValue.guard(() => ref.read(provider.future));
+        if (!mounted ||
+            !valid() ||
+            !identical(item, feed.at(target)) ||
+            !pages.hasClients) {
+          return;
+        }
+        final part = _partFor(item, result.value, seed: feed.isSeed(item));
+        if (part == null) {
+          final canSkip =
+              feed.at(target + direction) != null ||
+              (direction > 0 && feed.hasMore);
+          showAppNotice(
+            context,
+            '视频详情不可用，请重试',
+            action: canSkip
+                ? (
+                    label: '跳过',
+                    onPressed: () {
+                      if (mounted && valid()) {
+                        unawaited(_step(direction, skip: target));
+                      }
+                    },
+                  )
+                : null,
+          );
+          return;
+        }
+        if (prepareNext != null && !prepareNext(item.id, part.cid)) return;
+        _settle(target, keepPlayer: true);
+        pages.jumpToPage(target);
+        await WidgetsBinding.instance.endOfFrame;
+      } finally {
+        subscription.close();
+      }
       return;
     }
-    if (feed.at(target) == null || !pages.hasClients) return;
     if (shouldReduceMotion(context)) {
       _settle(target);
       pages.jumpToPage(target);
@@ -322,15 +396,22 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     }
   }
 
+  bool get _ready => active && _appVisible && !resettingPage;
+
+  // The inline route becomes current before the player finishes restoring the
+  // native window. Its gesture recognizers must already be enabled at that point.
   bool get _canPage =>
-      active &&
-      _appVisible &&
+      _ready &&
       _routeCurrent &&
-      !resettingPage &&
       ((widget.wide && !_television) || panel == null);
 
+  bool get _canNavigate =>
+      _ready && (_paging.presentationActive?.call() ?? _canPage);
+
   bool get _canStep =>
-      _canPage &&
+      _canNavigate &&
+      _input?.routes.modal != true &&
+      (_input?.dispatcher.barriers ?? 0) == 0 &&
       _stepTarget == null &&
       (!pages.hasClients || pages.page == feed.selected);
 
@@ -351,14 +432,19 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         : null;
   }
 
-  void _settle(int index, {bool fromTouchDrag = false}) {
+  void _settle(
+    int index, {
+    bool fromTouchDrag = false,
+    bool keepPlayer = false,
+  }) {
     final selected = feed.at(index);
-    if (!_canPage || index == feed.selected || selected == null) return;
+    if (!_canNavigate || index == feed.selected || selected == null) return;
     final detail = videoDetailProvider(selected.id);
     if (ref.exists(detail) && ref.read(detail).hasError) ref.invalidate(detail);
     _direction = (index - feed.selected).sign;
     _nominate(selected, index);
     _clearSwipePreview(keepSelected: true);
+    if (!keepPlayer) _playerKey = GlobalKey();
     seedPositionPending = false;
     feed.select(index);
     if (fromTouchDrag && _direction > 0) {
@@ -376,7 +462,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent ||
         event.scrollDelta.dy.abs() <= event.scrollDelta.dx.abs() ||
-        !_canPage) {
+        !_canNavigate) {
       return;
     }
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
@@ -409,6 +495,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   bool _onPaging(ScrollNotification notification) {
     if (notification.depth != 0 || !_canPage) return false;
     if (notification is ScrollStartNotification) {
+      _stepRevision++;
       final page = pages.page;
       _touchDrag =
           notification.dragDetails?.kind == PointerDeviceKind.touch &&
@@ -495,7 +582,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     }
     return CommandTargetScope<Object>(
       scope: CommandScope.page,
-      active: _canPage,
+      active: _ready && _routeCurrent,
       commands: {
         FeaturedPagingShortcut.previous: (stroke) => _pageWithKey(stroke, -1),
         FeaturedPagingShortcut.next: (stroke) => _pageWithKey(stroke, 1),
@@ -668,6 +755,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         _touchDrag = null;
         _clearSwipePreview();
         seedPositionPending = false;
+        _playerKey = GlobalKey();
         _direction = 1;
         panel = null;
         feed.removeRejected(item);
@@ -827,12 +915,14 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
           )
         : builder;
     return RecommendationPlaybackScope(
+      key: _playerKey,
       value: seed ? screen.seedAttribution : item.recommendationPlayback,
       child: ContentLinkScope(
         link: seed && seedPositionPending
             ? screen.seedLink
             : const ContentLink(),
         child: FeaturedPagingScope(
+          paging: _paging,
           inlinePicture: _preparingSession == null ? null : inline,
           videoOverlay: overlay,
           showVideoOverlays: _showVideoOverlays,

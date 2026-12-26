@@ -526,12 +526,19 @@ class ShortcutDispatcher<C> {
       }
     }
     final configured = _bindings[chord];
-    final pageCommand = context.modal || context.editing || context.presentation
+    final pageCommand = context.modal || context.editing
         ? null
         : pageBindings[chord];
     final pageTargets = pageCommand == null
         ? const <Never>[]
-        : _activeTargets(pageCommand, CommandScope.page, context);
+        : _activeTargets(pageCommand, CommandScope.page, context)
+              .where(
+                (target) =>
+                    !context.presentation ||
+                    (context.topRoute != null &&
+                        identical(target.route, context.topRoute)),
+              )
+              .toList();
     final pageBound = pageTargets.isNotEmpty;
     final applicationCommand =
         configured != null && scopeFor(configured) == CommandScope.application;
