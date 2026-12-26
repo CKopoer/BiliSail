@@ -119,6 +119,7 @@ final class _AppSessionRefresh {
         avatarUrl: state.avatarUrl,
         isVip: state.isVip,
         appSessionAvailable: owner._hasApp,
+        appClientKind: owner._appCredentials?.clientKind,
         message: warning,
       ),
     );
@@ -134,7 +135,11 @@ final class _AppSessionRefresh {
     final context = owner.api.boundedReadContext(
       ApiRequestContext(cancellation: signal, deadline: deadline),
     );
-    final passport = AppPassportClient(owner.api, clock: owner._clock);
+    final passport = AppPassportClient(
+      owner.api,
+      profile: old.clientKind.apiProfile,
+      clock: owner._clock,
+    );
     var expected = old;
     bool active() =>
         !owner._disposed &&
@@ -228,6 +233,7 @@ final class _AppSessionRefresh {
         }
         final replacement = AppSessionCredentials(
           mid: next.mid,
+          clientKind: old.clientKind,
           accessToken: next.accessToken,
           refreshToken: next.refreshToken,
           expiresAt: next.expiresAt,

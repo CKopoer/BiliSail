@@ -1,6 +1,7 @@
 import 'package:bili_api/bili_api.dart';
 
 import '../../../core/network/api_requests.dart';
+import '../../../core/network/app_client_profile.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../domain/playback_history_repository.dart';
@@ -72,6 +73,7 @@ final class ApiPlaybackHistoryRepository implements PlaybackHistoryRepository {
           aid: aid,
           cid: target.cid,
           mid: identity.mid,
+          profile: identity.profile,
           buvid: identity.buvid,
           accessToken: identity.token,
           device: device,
@@ -115,6 +117,7 @@ final class ApiPlaybackHistoryRepository implements PlaybackHistoryRepository {
             aid: aid,
             cid: target.cid,
             mid: telemetryIdentity.mid,
+            profile: telemetryIdentity.profile,
             buvid: telemetryIdentity.buvid,
             accessToken: telemetryIdentity.token,
             session: mobile.session,
@@ -146,11 +149,8 @@ final class ApiPlaybackHistoryRepository implements PlaybackHistoryRepository {
     _check(scope);
   }, cancellation: cancellation);
 
-  Future<({String buvid, String mid, String token})> _appIdentity(
-    String scope,
-    ApiRequestContext context,
-    int? revision,
-  ) async {
+  Future<({ApiAppProfile profile, String buvid, String mid, String token})>
+  _appIdentity(String scope, ApiRequestContext context, int? revision) async {
     final identity = await loadAppIdentity();
     _check(scope);
     final mid = identity.accountMid;
@@ -164,6 +164,11 @@ final class ApiPlaybackHistoryRepository implements PlaybackHistoryRepository {
     if (mid == null || token == null || token.isEmpty) {
       throw const AppFailure(AppFailureKind.authentication, '客户端进度上报需要 App 登录');
     }
-    return (buvid: identity.buvid, mid: mid, token: token);
+    return (
+      profile: identity.clientKind.apiProfile,
+      buvid: identity.buvid,
+      mid: mid,
+      token: token,
+    );
   }
 }

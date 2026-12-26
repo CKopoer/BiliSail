@@ -366,6 +366,7 @@ final class BiliApiClient {
     String path,
     Map<String, String> parameters, {
     required String endpoint,
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     String? accessToken,
     String? appAccountMid,
@@ -434,17 +435,17 @@ final class BiliApiClient {
     final device = deviceInfo ?? await appDeviceInfo(context: active);
     check();
     final signed = passport
-        ? AndroidPhoneProfile.signQr(parameters, _clock())
-        : AndroidPhoneProfile.sign({
+        ? profile.signQr(parameters, _clock())
+        : profile.sign({
             ...parameters,
             if (accessToken != null && accessToken.isNotEmpty)
               'access_key': accessToken,
           }, _clock());
     final headers = {
       'Accept': 'application/json',
-      'User-Agent': AndroidPhoneProfile.userAgentFor(device),
+      'User-Agent': profile.userAgentFor(device),
       'buvid': buvid,
-      'app-key': AndroidPhoneProfile.appKeyHeader,
+      'app-key': profile.appKeyHeader,
       'env': 'prod',
       if (videoAction || history) ...{
         'referer': 'https://www.bilibili.com/',
@@ -454,7 +455,7 @@ final class BiliApiClient {
           path == '/x/v2/feed/index/story' ||
           path == '/x/v2/view' ||
           feedback && parameters.containsKey('spmid'))
-        ...AndroidPhoneProfile.recommendationHeaders(
+        ...ApiAppProfile.recommendationHeaders(
           appAccountMid,
           sessionId: _appSessionId,
           traceId: '${_appRandomHex(16)}:${_appRandomHex(8)}:0:0',
@@ -547,6 +548,7 @@ final class BiliApiClient {
     Map<String, String> parameters, {
     required String buvid,
     required String endpoint,
+    required ApiAppProfile profile,
     bool post = true,
     String? referer,
     ApiRequestContext? context,
@@ -584,14 +586,14 @@ final class BiliApiClient {
       'Accept': 'application/json',
       'User-Agent': device == null
           ? webUserAgent
-          : AndroidPhoneProfile.userAgentFor(device),
+          : profile.userAgentFor(device),
       // This Web registration endpoint chooses Geetest 4 when given App buvid
       // headers. Like the reference flow, request its Web/fullpage registration
       // separately, then use that registration's token for the signed SMS form.
       if (!isCaptchaRegistration) ...{
         'buvid': buvid,
         'env': 'prod',
-        'app-key': AndroidPhoneProfile.appKeyHeader,
+        'app-key': profile.appKeyHeader,
         'x-bili-trace-id': '${_appRandomHex(16)}:${_appRandomHex(8)}:0:0',
         'x-bili-aurora-eid': '',
         'x-bili-aurora-zone': '',
@@ -611,7 +613,7 @@ final class BiliApiClient {
               uri,
               fields: isCaptchaRegistration
                   ? parameters
-                  : AndroidPhoneProfile.sign(parameters, _clock()),
+                  : profile.sign(parameters, _clock()),
               headers: headers,
               timeout: budget,
               cancellation: active.cancellation,
@@ -671,10 +673,13 @@ final class BiliApiClient {
       Uri.https(
         'api.bilibili.com',
         '/x/tv/playurl',
-        AppProfile.sign(parameters, _clock()),
+        ApiAppProfile.hd.sign(parameters, _clock()),
       ),
       endpoint,
-      const {'Accept': 'application/json', 'User-Agent': AppProfile.userAgent},
+      {
+        'Accept': 'application/json',
+        'User-Agent': ApiAppProfile.hd.userAgentFor(const AppDeviceInfo()),
+      },
       active,
       epoch,
       maxAttempts: 2,
@@ -2606,6 +2611,7 @@ final class BiliApiClient {
 
   Future<ApiPage<ApiVideoSummary>> getStoryFeatured({
     required int batch,
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     String? accessToken,
     String? appAccountMid,
@@ -2639,17 +2645,18 @@ final class BiliApiClient {
           'from_spmid': fromSpmid,
           'spmid': spmid,
         },
-        'build': AndroidPhoneProfile.build,
-        'mobi_app': AndroidPhoneProfile.mobiApp,
+        'build': profile.build,
+        'mobi_app': profile.mobiApp,
         'platform': 'android',
         'network': device.network,
-        'statistics': AndroidPhoneProfile.statistics,
+        'statistics': profile.statistics,
         'aid': ?aid,
         'bvid': ?bvid,
         'cid': ?cid,
         'trackid': ?trackId,
       },
       endpoint: 'story_featured',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: appAccountMid,

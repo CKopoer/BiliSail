@@ -11,6 +11,7 @@ import '../../../shared/ui/television_text_field.dart';
 import '../application/auth_controller.dart';
 import '../domain/auth_repository.dart';
 import '../domain/password_sms_auth_repository.dart';
+import 'app_client_label.dart';
 
 typedef LoginCaptchaPresenter = Future<LoginCaptchaProof?> Function(
   BuildContext context,
@@ -328,6 +329,12 @@ class _PasswordSmsLoginDialogState extends ConsumerState<PasswordSmsLoginDialog>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        Text(
+                          'App 登录身份 · ${widget.attempt.clientKind.label}',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 12),
                         if (_maskedPhone == null) ...[
                           SegmentedButton<bool>(
                             segments: const [

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
-import 'package:bili_api/src/app_profile.dart' show AndroidPhoneProfile;
 import 'package:pointycastle/asn1.dart';
 import 'package:pointycastle/export.dart';
 import 'package:test/test.dart';
@@ -523,7 +522,7 @@ class _Transport implements ApiTransport, ApiFormTransport {
       );
       expect(
         fields['sign'],
-        AndroidPhoneProfile.sign(fields, signedAt)['sign'],
+        ApiAppProfile.phone.sign(fields, signedAt)['sign'],
       );
       expect(fields['appkey'], '1d8b6e7d45233436');
     }

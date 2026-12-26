@@ -65,14 +65,14 @@ void main() {
     session.api.close();
     await database.close();
   });
-  String savedSession({Map<String, Object?>? app}) {
+  String savedSession({Map<String, Object?>? app, int? version}) {
     final jar = ApiCookieJar()
       ..receive(Uri.https('passport.bilibili.com', '/'), [
         'SESSDATA=fixture; Domain=.bilibili.com; Path=/; Secure',
         'bili_jct=fixture-csrf; Domain=.bilibili.com; Path=/; Secure',
       ]);
     return jsonEncode({
-      'version': app == null ? 1 : 2,
+      'version': version ?? (app == null ? 1 : 2),
       'mid': '42',
       'name': 'fixture',
       'cookies': jar.exportForSecureStorage(),
@@ -373,6 +373,122 @@ void main() {
     },
   );
 
+  test('HD QR login keeps the same device and profile through restore and guest feed', () async {
+    transport.hd = true;
+    await session.signIn(clientKind: AppClientKind.androidHd);
+    expect(session.current.appClientKind, AppClientKind.androidHd);
+    expect(session.appCredentials?.buvid, _device);
+    expect(jsonDecode(secure.value!)['app']['clientKind'], 'androidHd');
+    await session.restore();
+    await session.checkAppSession();
+    expect(session.current.appClientKind, AppClientKind.androidHd);
+    expect(
+      (await identity.requestIdentity()).clientKind,
+      AppClientKind.androidHd,
+    );
+    final guest = await identity.requestIdentity(asGuest: true);
+    expect(guest.clientKind, AppClientKind.androidHd);
+    expect(guest.accessToken, isNull);
+    expect(guest.accountMid, isNull);
+    final guestFeed = ApiFeedRepository.guest(
+      session.api,
+      session.requests,
+      appIdentity: identity,
+      transport: transport,
+    );
+    addTearDown(guestFeed.api.close);
+    await guestFeed.loadAppRecommendations(
+      request: const AppRecommendationRequest(),
+      cancellation: RequestCancellation(),
+    );
+    transport.feedAccessToken = 'fixture-app';
+    transport.feedAccountMid = '42';
+    await ApiFeedRepository(
+      session.api,
+      session.requests,
+      appIdentity: identity,
+    ).loadAppRecommendations(
+      request: const AppRecommendationRequest(),
+      cancellation: RequestCancellation(),
+    );
+    final previousRevision = identity.revision;
+    await session.signOut();
+    transport.hd = false;
+    await session.signIn();
+    await Future<void>.delayed(Duration.zero);
+    expect(identity.revision, greaterThan(previousRevision));
+    expect(
+      (await identity.requestIdentity()).clientKind,
+      AppClientKind.androidPhone,
+    );
+    expect(session.appCredentials?.buvid, _device);
+  });
+
+  for (final sms in [false, true]) {
+    test('HD login binds all steps to the same profile (SMS=$sms)', () async {
+      transport.hd = true;
+      final attempt = session.beginPasswordSmsLogin(
+        clientKind: AppClientKind.androidHd,
+      )!;
+      if (sms) {
+        await session.sendLoginSms(attempt, '86', '13800000000');
+        await session.loginWithSms(attempt, '123456');
+      } else {
+        transport.passwordVerification = true;
+        await session.loginWithPassword(attempt, 'fixture', 'fixture');
+        await session.sendVerificationSms(attempt);
+        await session.sendVerificationSms(
+          attempt,
+          proof: const LoginCaptchaProof(
+            'sms-proof',
+            'passed',
+            'passed|jordan',
+          ),
+        );
+        await session.verifyLoginPhone(attempt, '123456');
+      }
+      expect(session.current.appSessionAvailable, isTrue);
+      expect(session.current.appClientKind, AppClientKind.androidHd);
+      expect(jsonDecode(secure.value!)['app']['clientKind'], 'androidHd');
+      await session.restore();
+      await session.checkAppSession();
+      expect(session.appCredentials?.clientKind, AppClientKind.androidHd);
+      expect(session.appCredentials?.buvid, _device);
+    });
+  }
+
+  for (final kind in [null, 'unsupported']) {
+    test(
+      'invalid v3 client ($kind) isolates App credentials and restores Web',
+      () async {
+        secure.value = savedSession(
+          version: 3,
+          app: {
+            'clientKind': ?kind,
+            'mid': '42',
+            'buvid': _device,
+            'expiresAtMillis': DateTime.now()
+                .add(const Duration(days: 1))
+                .millisecondsSinceEpoch,
+            'accessToken': 'old',
+            'refreshToken': 'refresh',
+          },
+        );
+        await session.restore();
+        await session.checkAppSession();
+        expect(session.current.isSignedIn, isTrue);
+        expect(session.current.appSessionAvailable, isFalse);
+        expect(session.current.message, contains('重新登录'));
+        expect(transport.paths, ['/x/web-interface/nav']);
+        await expectLater(
+          identity.requestIdentity(),
+          throwsA(isA<AppFailure>()),
+        );
+        expect(secure.writes, 0);
+      },
+    );
+  }
+
   test('one Android phone scan commits Cookie and token together and immediately enables App recommendation', () async {
     await session.signIn();
     expect(session.current.isSignedIn, isTrue);
@@ -383,7 +499,8 @@ void main() {
       contains('SESSDATA=fixture'),
     );
     final snapshot = jsonDecode(secure.value!);
-    expect(snapshot['version'], 2);
+    expect(snapshot['version'], 3);
+    expect(snapshot['app']['clientKind'], 'androidPhone');
     expect(snapshot['app']['accessToken'], 'fixture-app');
     expect(snapshot['app']['refreshToken'], 'fixture-refresh');
     expect(transport.paths, [
@@ -454,6 +571,7 @@ void main() {
       expect(session.current.isSignedIn, isTrue);
       expect(session.current.appSessionAvailable, isTrue);
       expect((await identity.requestIdentity()).accessToken, 'fixture-old-app');
+      expect(session.current.appClientKind, isNull);
       expect(session.appCredentials?.refreshToken, 'fixture-old-refresh');
       expect(session.appCredentials?.buvid, _device);
       await session.checkAppSession();
@@ -630,6 +748,7 @@ const _verificationUrl =
 final class _Transport implements ApiTransport, ApiFormTransport {
   final paths = <String>[];
   int navMid = 42, tokenMid = 42;
+  bool hd = false;
   bool includeCookies = true;
   bool navSignedIn = true;
   final navStarted = Completer<void>();
@@ -657,6 +776,10 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     paths.add(uri.path);
+    if (hd && uri.host == 'passport.bilibili.com') {
+      expect(headers['app-key'], 'android_hd');
+      expect(headers['Cookie'], isNull);
+    }
     if (uri.path == '/x/passport-login/oauth2/info') {
       return response({'mid': 42, 'refresh': false});
     }
@@ -681,7 +804,12 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     }
     if (uri.path == '/x/v2/feed/index') {
       expect(uri.host, 'app.bilibili.com');
-      expect(uri.queryParameters['appkey'], '1d8b6e7d45233436');
+      expect(
+        uri.queryParameters['appkey'],
+        hd ? 'dfca71928277209b' : '1d8b6e7d45233436',
+      );
+      expect(uri.queryParameters['device'], hd ? 'pad' : 'phone');
+      expect(headers['app-key'], hd ? 'android_hd' : 'android64');
       expect(headers.containsKey('Cookie'), isFalse);
       expect(uri.queryParameters['access_key'], feedAccessToken);
       expect(headers['x-bili-mid'], feedAccountMid);
@@ -746,7 +874,27 @@ final class _Transport implements ApiTransport, ApiFormTransport {
       });
     }
     expect(fields['sign'], isNotEmpty);
-    if (uri.path.startsWith('/x/passport-tv-login/qrcode/')) {
+    if (hd) {
+      expect(headers['app-key'], 'android_hd');
+      expect(headers['buvid'], _device);
+      expect(
+        headers['User-Agent'],
+        contains('mobi_app/android_hd build/2001100'),
+      );
+      expect(fields['appkey'], 'dfca71928277209b');
+      if (uri.path.endsWith('/poll')) {
+        expect(fields['auth_code'], 'fixture-code');
+        expect(fields, isNot(contains('mobi_app')));
+      } else if (!uri.path.startsWith('/x/safecenter/')) {
+        expect(fields['mobi_app'], 'android_hd');
+        if (!uri.path.endsWith('/auth_code')) {
+          expect(fields['build'], '2001100');
+          if (!uri.path.endsWith('/access_token')) {
+            expect(jsonDecode(fields['statistics']!)['appId'], 5);
+          }
+        }
+      }
+    } else if (uri.path.startsWith('/x/passport-tv-login/qrcode/')) {
       expect(fields['appkey'], '783bbb7264451d82');
       expect(fields['mobi_app'], 'android');
       expect(headers['app-key'], 'android64');

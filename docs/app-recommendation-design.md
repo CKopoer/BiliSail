@@ -2,7 +2,9 @@
 
 日期：2026-10-27。承接[推荐流设置](recommendation-settings-design.md)，本轮接入 App 来源、独立 buvid、可选 App 授权和服务端反馈，保留原 Web 来源及已保存设置。
 
-推荐请求、扫码和 Neuron 曝光／点击统一使用 Android 手机版。App 推荐请求列数可选 1、2、3、4，默认 4。切换请求列数从首屏重新加载。切换本地封面比例时保留当前列表及分页锚点。[封面实测](validation/shared-video-cards.md#android-手机版推荐封面) · [统一登录](unified-login-design.md)
+2026-12-26 起，App 首页、Story、反馈与 Neuron 曝光／点击跟随[登录身份](unified-login-design.md)。默认使用 Android 手机。选择 Android 平板后，首页使用 HD 2.0.1、`build=2001100`、`mobi_app=android_hd`、`device=pad`，省略手机版冷启动字段。主动使用游客推荐时保留客户端类型和设备标识，移除令牌与账号头。未登录时使用手机游客。手动互动和播放历史沿用各自原有身份规则。
+
+两种身份共用按场景选择的 `flush`、过滤前首卡 `idx` 和请求列数（可选 1、2、3、4，默认 4）。切换请求列数从首屏重新加载。切换本地封面比例时保留当前列表及分页锚点。HD 小卡只将明确返回的 `cover43` 作为独立封面，缺失时按显示比例裁切普通封面。见[封面实测](validation/shared-video-cards.md#android-手机版推荐封面)。
 
 2026-11-16 后续实施：flush 与官方首卡锚点一起传递，统一与 HD 凭据匹配的 profile；Android 读取公开设备事实，其他平台使用固定参考。推荐 trackid 经有界内存引用和播放会话传到既有 Web 心跳，无新增曝光上报。见[请求与播放归因修正](validation/app-recommendation-alignment-2026-11-16.md)。
 

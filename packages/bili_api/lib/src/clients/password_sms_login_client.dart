@@ -50,9 +50,13 @@ final class ApiAppLoginSmsSent extends ApiAppLoginResult {
 /// App Passport protocol, independently implemented from documented endpoints.
 /// The protocol comparison and GPL reference scope are recorded in docs.
 final class PasswordSmsLoginClient {
-  PasswordSmsLoginClient(this.api, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  PasswordSmsLoginClient(
+    this.api, {
+    this.profile = ApiAppProfile.phone,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
   final BiliApiClient api;
+  final ApiAppProfile profile;
   final DateTime Function() _clock;
   final _random = Random.secure();
   late final String _deviceId = _newDeviceId();
@@ -78,11 +82,11 @@ final class PasswordSmsLoginClient {
   }
 
   Map<String, String> _passportFields(String buvid) => {
-    'build': AndroidPhoneProfile.build,
+    'build': profile.build,
     'buvid': buvid,
     'disable_rcmd': '0',
     'local_id': buvid,
-    'mobi_app': AndroidPhoneProfile.mobiApp,
+    'mobi_app': profile.mobiApp,
     'platform': 'android',
   };
 
@@ -91,7 +95,7 @@ final class PasswordSmsLoginClient {
     'c_locale': 'zh_CN',
     'channel': 'master',
     's_locale': 'zh_CN',
-    'statistics': AndroidPhoneProfile.statistics,
+    'statistics': profile.statistics,
   };
 
   Future<Map<String, String>> _device(
@@ -99,9 +103,12 @@ final class PasswordSmsLoginClient {
     ApiRequestContext? context,
   ) async {
     final info = await api.appDeviceInfo(context: context);
-    final model = AndroidPhoneProfile.deviceName(info);
+    final model = profile.deviceName(info);
     return {
-      'bili_local_id': _deviceId, 'device': 'phone', 'device_id': _deviceId,
+      // Both phone and HD Passport login forms use this value.
+      'bili_local_id': _deviceId,
+      'device': 'phone',
+      'device_id': _deviceId,
       'device_name': model,
       'device_platform': 'Android${info.osVersion}$model',
       // These two Passport values are protocol-encoded before form encoding.
@@ -151,6 +158,7 @@ final class PasswordSmsLoginClient {
     fields,
     buvid: buvid,
     endpoint: 'app_password_sms_login',
+    profile: profile,
     post: post,
     referer: referer,
     context: context,
@@ -302,6 +310,7 @@ final class PasswordSmsLoginClient {
     }
     final parsed = AppPassportClient(
       api,
+      profile: profile,
       clock: _clock,
     ).parseLogin(success, endpoint: 'app_password_sms_login');
     final credentials = parsed.credentials;

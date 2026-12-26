@@ -43,6 +43,7 @@ class _Transport implements ApiGrpcTransport {
   FutureOr<ApiHttpResponse> Function() respond = _ok;
   final started = Completer<ApiCancellation>();
   int calls = 0;
+  late Map<String, String> lastHeaders;
   @override
   Future<ApiHttpResponse> postGrpc(
     Uri uri, {
@@ -52,6 +53,7 @@ class _Transport implements ApiGrpcTransport {
     ApiCancellation? cancellation,
   }) async {
     calls++;
+    lastHeaders = headers;
     if (!started.isCompleted) started.complete(cancellation!);
     return respond();
   }
@@ -275,6 +277,37 @@ void main() {
       api.close();
       expect(web.gets + web.posts, 0);
     });
+
+    test(
+      'HD session selects HD metadata, device and Fawkes together',
+      () async {
+        identity = ApiGrpcIdentity(
+          mid: '42',
+          buvid: 'XY1234567890123456',
+          accessToken: 'app-fixture',
+          expiresAt: DateTime.utc(2099),
+          profile: ApiAppProfile.hd,
+        );
+        await messages.sessions();
+        final headers = transport.lastHeaders;
+        ProtoMessage binary(String key) =>
+            ProtoMessage.parse(base64Decode(headers[key]!));
+        final metadata = binary('x-bili-metadata-bin');
+        final device = binary('x-bili-device-bin');
+        expect(metadata.string(2), 'android_hd');
+        expect(metadata.integer(4), 2001100);
+        expect(device.integer(1), 5);
+        expect(device.integer(2), 2001100);
+        expect(device.string(4), 'android_hd');
+        expect(device.string(13), '2.0.1');
+        expect(binary('x-bili-fawkes-req-bin').string(1), 'android_hd');
+        expect(
+          headers['user-agent'],
+          contains('mobi_app/android_hd build/2001100'),
+        );
+        expect(headers['authorization'], 'identify_v1 app-fixture');
+      },
+    );
 
     test(
       'decodes Bilibili status inside Any and cools down only that epoch',

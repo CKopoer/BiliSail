@@ -2,6 +2,20 @@
 
 全平台（含 Android TV）已移除“官网登录”和从网页登录页导入 Cookie 的流程。保留扫码、密码和短信登录，极验仍使用独立 WebView，绑定手机号二次验证继续可用。已有仅含 Cookie 的安全快照仍可恢复，不自动兑换 App token。下文按日期保留历次方案。
 
+## 2026-12-26 登录时选择 Android 手机或平板
+
+[登录弹窗](../lib/features/auth/presentation/account_dialog.dart)每次打开默认选择 Android 手机。开始扫码、密码或短信登录时固定本次身份，刷新二维码、极验、绑定手机验证和授权码交换沿用该选择。返回选择页可改选，旧尝试由取消信号和登录代次隔离。账号页和菜单显示当前身份。更换已登录的身份需要退出后重登，设备标识沿用已有值。
+
+[SessionRepository](../lib/features/auth/data/session_repository.dart) 校验 Web 和 App 的账号一致后，将 Web Cookie 和一套 App 凭据提交到同一安全快照。新登录使用 v3，`app.clientKind` 为 `androidPhone` 或 `androidHd`。授权检查、时间查询、刷新及旧授权确认使用同一配置，替换令牌和标记失效时都保留身份。正常续期不改变账号代次。
+
+- v1／v2 没有 App 授权时保留原有 Web 登录。旧 App 凭据没有签发类型，显示“旧版 App 登录”，按升级前的手机请求策略继续使用，维护写入仍为 v2。升级不主动换发或清除凭据。
+- v3 的 App 凭据若缺少类型或类型未知，禁止使用及续期，保留通过校验的 Web 会话并提示重登。降级到仅读取 v1／v2 的客户端可能需要重新登录。
+- [协议配置](../packages/bili_api/lib/src/app_profile.dart)独立于宿主平台、电视模式和推荐来源。仅切换推荐来源或游客推荐不会改变登录身份。
+
+HD 扫码申请带 `mobi_app=android_hd`，轮询使用 HD 签名以及 `auth_code`、`local_id`。密码和短信表单沿用 [PiliPlus 2.2.1 的 HD Passport 字段](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/http/login.dart#L207)，包括 `device=phone`。只参考协议，独立实现。HD 推荐和带设备类型的续期请求使用 `device=pad`。极验 Web 注册保持隔离。离线用例检查请求与保存行为，服务端设备归类、会员使用限制、真实登录及续期仍需实机验证。
+
+## 既有登录流程与历史记录
+
 2026-12-12 起，有刷新凭据的统一会话在启动恢复、定时或鉴权失败时检查 Passport 授权。服务端要求刷新时，先在隔离客户端校验新 Cookie 和账号，成对安全保存后再确认旧授权。详见 [App 登录凭据自动续期](validation/app-session-refresh-2026-12-12.md)。
 
 日期：2026-10-28。取代 App 推荐的独立扫码授权，由既有 SessionRepository 统一拥有 Cookie、App token 和登录提交。

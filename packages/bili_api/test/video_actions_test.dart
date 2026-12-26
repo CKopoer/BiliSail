@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:bili_api/bili_api.dart';
-import 'package:bili_api/src/app_profile.dart';
 import 'package:test/test.dart';
 
 ApiHttpResponse response(Object? data, {int status = 200}) => ApiHttpResponse(
@@ -137,7 +136,7 @@ void main() {
         expect(transport.uri, target);
         expect(
           transport.fields,
-          AndroidPhoneProfile.sign({...fields, 'access_key': token}, now),
+          ApiAppProfile.phone.sign({...fields, 'access_key': token}, now),
         );
         expect(
           transport.headers,
@@ -462,7 +461,7 @@ void main() {
       );
       expect(
         transport.fields,
-        AndroidPhoneProfile.sign({
+        ApiAppProfile.phone.sign({
           'aid': '9007199254740993',
           'access_key': 'fixture-app-access',
         }, now),
@@ -558,7 +557,7 @@ void main() {
     expect(transport.uri, Uri.https('app.bilibili.com', '/x/v2/view/coin/add'));
     expect(
       transport.fields,
-      AndroidPhoneProfile.sign({
+      ApiAppProfile.phone.sign({
         'aid': '9007199254740993',
         'multiply': '2',
         'select_like': '0',
@@ -572,7 +571,7 @@ void main() {
         containsPair('buvid', 'fixture-device-1234'),
         containsPair(
           'User-Agent',
-          AndroidPhoneProfile.userAgentFor(const AppDeviceInfo()),
+          ApiAppProfile.phone.userAgentFor(const AppDeviceInfo()),
         ),
         containsPair('x-bili-mid', '123'),
         containsPair('x-bili-aurora-eid', 'UFYC'),

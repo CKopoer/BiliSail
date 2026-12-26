@@ -1,5 +1,4 @@
 import 'package:bili_api/bili_api.dart';
-import 'package:bili_api/src/app_profile.dart';
 import 'package:test/test.dart';
 
 import 'message_client_test.dart' show Transport, cookies, response;
@@ -56,7 +55,7 @@ void main() {
     expect(uri.path, '/x/passport-login/$path');
     expect(uri.hasQuery, !post);
     final params = post ? transport.fields : uri.queryParameters;
-    expect(params, AndroidPhoneProfile.sign(params, now));
+    expect(params, ApiAppProfile.phone.sign(params, now));
     expect(params['mobi_app'], 'android');
     expect(params['local_id'], _device);
     expect(transport.headers['buvid'], _device);

@@ -6,6 +6,28 @@ import 'package:test/test.dart';
 
 void main() {
   test(
+    'HD Story uses tablet parameters and signs with the same identity',
+    () async {
+      final transport = _Transport();
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      await api.getStoryFeatured(
+        batch: 1,
+        buvid: 'local-test-device-123',
+        profile: ApiAppProfile.hd,
+        accessToken: 'app-fixture',
+        appAccountMid: '42',
+      );
+      final query = transport.requests.single.queryParameters;
+      expect(query['appkey'], 'dfca71928277209b');
+      expect(query['mobi_app'], 'android_hd');
+      expect(query['build'], '2001100');
+      expect(query['access_key'], 'app-fixture');
+      expect(jsonDecode(query['statistics']!)['appId'], 5);
+    },
+  );
+
+  test(
     'featured desktop batches use the Electron profile and WBI signature',
     () async {
       final transport = _Transport()..includeAds = true;

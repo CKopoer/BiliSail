@@ -1,4 +1,5 @@
 import '../api_client.dart';
+import '../app_profile.dart';
 import '../models.dart';
 import '../risk_control.dart' show ApiVideoCoinChallenge;
 import 'favorite_folder_client.dart';
@@ -150,6 +151,7 @@ final class VideoActionsClient {
   Future<void> likeWithApp(
     String aid,
     bool liked, {
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     required String accessToken,
     required String accountMid,
@@ -161,6 +163,7 @@ final class VideoActionsClient {
       '/x/v2/view/like',
       {'aid': aid, 'like': liked ? '0' : '1'},
       endpoint: 'video_like_app',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: accountMid,
@@ -194,6 +197,7 @@ final class VideoActionsClient {
 
   Future<ApiVideoTripleResult> tripleWithApp(
     String aid, {
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     required String accessToken,
     required String accountMid,
@@ -205,6 +209,7 @@ final class VideoActionsClient {
       '/x/v2/view/like/triple',
       {'aid': aid},
       endpoint: endpoint,
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: accountMid,
@@ -250,6 +255,7 @@ final class VideoActionsClient {
   Future<void> coinWithApp(
     String aid,
     int count, {
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     required String accessToken,
     required String accountMid,
@@ -259,6 +265,7 @@ final class VideoActionsClient {
       '/x/v2/view/coin/add',
       _coinFields(aid, count),
       endpoint: 'video_coin_app',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: accountMid,
@@ -351,6 +358,7 @@ final class VideoActionsClient {
     String aid,
     List<String> add,
     List<String> remove, {
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     required String accessToken,
     required String accountMid,
@@ -366,6 +374,7 @@ final class VideoActionsClient {
         if (remove.isNotEmpty) 'del_media_ids': remove.join(','),
       },
       endpoint: 'video_favorite_app',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: accountMid,

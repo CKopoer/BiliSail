@@ -9,6 +9,7 @@ import '../../../domain/user.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../application/account_overview_controller.dart';
 import '../application/auth_controller.dart';
+import 'app_client_label.dart';
 import 'sign_out_confirmation.dart';
 
 class AccountMenu extends ConsumerWidget {
@@ -140,6 +141,10 @@ class AccountMenu extends ConsumerWidget {
                               style: theme.textTheme.titleMedium?.copyWith(
                                 color: theme.colorScheme.primary,
                               ),
+                            ),
+                            Text(
+                              auth.clientLabel,
+                              style: theme.textTheme.bodySmall,
                             ),
                             if (auth.message case final message?)
                               Text(message, style: theme.textTheme.bodySmall),

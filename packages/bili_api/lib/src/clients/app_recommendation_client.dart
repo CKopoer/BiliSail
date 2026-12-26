@@ -5,7 +5,8 @@ import '../video_identifiers.dart';
 import '../app_profile.dart';
 
 final class AppRecommendationClient {
-  AppRecommendationClient(this.api);
+  AppRecommendationClient(this.api, {this.profile = ApiAppProfile.phone});
+  final ApiAppProfile profile;
   final BiliApiClient api;
 
   /// [column] selects the request layout. [standardCover] defaults it to 2 or 1
@@ -35,22 +36,23 @@ final class AppRecommendationClient {
     final data = await api.requestAppJson(
       '/x/v2/feed/index',
       {
-        'build': AndroidPhoneProfile.build,
-        'mobi_app': AndroidPhoneProfile.mobiApp,
+        'build': profile.build,
+        'mobi_app': profile.mobiApp,
         'platform': 'android',
         'c_locale': 'zh_CN',
         's_locale': 'zh_CN',
         'splash_id': '',
         'channel': 'master',
         'column': '$requestedColumn',
-        'device': 'phone',
-        'device_name': AndroidPhoneProfile.deviceName(device),
+        'device': profile.deviceClass,
+        'device_name': profile.deviceName(device),
         'device_type': '0',
         'disable_rcmd': '0',
         'flush': '${reason.flush}',
         'idx': cursor,
         'pull': '${reason.pull}',
-        if (reason == ApiAppRecommendationLoadReason.initial)
+        if (profile == ApiAppProfile.phone &&
+            reason == ApiAppRecommendationLoadReason.initial)
           'open_event': 'cold',
         'fnval': '976',
         'fnver': '0',
@@ -63,9 +65,10 @@ final class AppRecommendationClient {
         'qn': '32',
         'recsys_mode': '0',
         'voice_balance': '0',
-        'statistics': AndroidPhoneProfile.statistics,
+        'statistics': profile.statistics,
       },
       endpoint: 'app_recommended',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: appAccountMid,
@@ -125,11 +128,12 @@ final class AppRecommendationClient {
       '/x/v2/view',
       {
         'aid': aid,
-        'build': AndroidPhoneProfile.build,
-        'mobi_app': AndroidPhoneProfile.mobiApp,
+        'build': profile.build,
+        'mobi_app': profile.mobiApp,
         'platform': 'android',
       },
       endpoint: 'video_feedback_reasons',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: appAccountMid,
@@ -169,8 +173,8 @@ final class AppRecommendationClient {
       {
         'id': aid,
         'goto': goto,
-        'build': spmid == null ? '1' : AndroidPhoneProfile.build,
-        'mobi_app': 'android',
+        'build': spmid == null ? '1' : profile.build,
+        'mobi_app': profile.mobiApp,
         if (spmid != null) ...{
           'platform': 'android',
           'spmid': spmid,
@@ -188,13 +192,14 @@ final class AppRecommendationClient {
       },
       endpoint: undo ? 'app_feedback_undo' : 'app_feedback',
       appAccountMid: appAccountMid,
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       context: context,
     );
   }
 
-  static ApiAppRecommendation? _parse(
+  ApiAppRecommendation? _parse(
     Map<String, Object?> entry,
     int position, {
     required bool standardCover,
@@ -286,8 +291,11 @@ final class AppRecommendationClient {
         followLabels.contains(legacyReason);
     final trackValues = navigation?.queryParametersAll['trackid'];
     final cover = _image(entry['cover']);
-    // Pegasus supplies the small card's cover in the requested layout.
-    final smallCover = standardCover && entry['card_type'] == 'small_cover_v2';
+    // Only phone Pegasus uses the regular small-card image as a 4:3 cover.
+    final smallCover =
+        profile == ApiAppProfile.phone &&
+        standardCover &&
+        entry['card_type'] == 'small_cover_v2';
     return ApiAppRecommendation(
       aid: aid,
       cardGoto: cardGoto,

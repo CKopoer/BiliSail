@@ -59,6 +59,7 @@ final class RecommendationReportClient {
   Future<void> send(
     List<ApiRecommendationEvent> events, {
     bool desktop = false,
+    ApiAppProfile profile = ApiAppProfile.phone,
     String? appBuvid,
     String? appMid,
     AppDeviceInfo appDevice = const AppDeviceInfo(),
@@ -103,7 +104,13 @@ final class RecommendationReportClient {
       throw const ApiFailure(ApiFailureCategory.cancelled, endpoint);
     }
     final bytes = mobile
-        ? _appBatch(events, appBuvid, appMid, now.millisecondsSinceEpoch)
+        ? _appBatch(
+            events,
+            profile,
+            appBuvid,
+            appMid,
+            now.millisecondsSinceEpoch,
+          )
         : _webBatch(events, desktop, uri, now);
     final response = await (transport as ApiBytesTransport).postBytes(
       uri,
@@ -112,7 +119,7 @@ final class RecommendationReportClient {
       headers: mobile
           ? {
               'Neuron-Events': '${events.length}',
-              'User-Agent': AndroidPhoneProfile.userAgentFor(appDevice),
+              'User-Agent': profile.userAgentFor(appDevice),
             }
           : {
               'Origin': 'https://www.bilibili.com',
@@ -200,19 +207,20 @@ final class RecommendationReportClient {
 
   Uint8List _appBatch(
     List<ApiRecommendationEvent> events,
+    ApiAppProfile profile,
     String buvid,
     String? mid,
     int now,
   ) {
     const logId = '001538';
     final app = _Message()
-      ..number(1, AndroidPhoneProfile.appId)
-      ..number(2, AndroidPhoneProfile.platformId)
+      ..number(1, profile.appId)
+      ..number(2, profile.platformId)
       ..string(3, buvid)
       ..string(4, 'master');
     final runtime = _Message()
-      ..string(5, AndroidPhoneProfile.version)
-      ..string(6, AndroidPhoneProfile.build);
+      ..string(5, profile.version)
+      ..string(6, profile.build);
     final batch = BytesBuilder(copy: false);
     for (final e in events) {
       final name = e.click
@@ -268,9 +276,9 @@ final class RecommendationReportClient {
       _writeNeuronFrame(batch, body.bytes.takeBytes(), {
         'logId': logId,
         'eventId': name,
-        'appId': '${AndroidPhoneProfile.appId}',
-        'appVersionCode': AndroidPhoneProfile.build,
-        'platform': '${AndroidPhoneProfile.platformId}',
+        'appId': '${profile.appId}',
+        'appVersionCode': profile.build,
+        'platform': '${profile.platformId}',
       });
     }
     return batch.takeBytes();

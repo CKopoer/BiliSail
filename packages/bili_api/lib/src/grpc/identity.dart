@@ -10,7 +10,9 @@ final class ApiGrpcIdentity {
     required this.accessToken,
     required this.buvid,
     required this.expiresAt,
+    this.profile = ApiAppProfile.phone,
   });
+  final ApiAppProfile profile;
   final String mid, accessToken, buvid;
   final DateTime expiresAt;
 
@@ -28,8 +30,8 @@ Map<String, String> grpcHeaders(
   required String sessionId,
   required Duration remaining,
 }) {
-  const profile = AndroidPhoneProfile.mobiApp;
-  final build = int.parse(AndroidPhoneProfile.build);
+  final profile = identity.profile;
+  final build = int.parse(profile.build);
   final language = ProtoWriter()
     ..string(1, 'zh')
     ..string(2, 'Hans')
@@ -46,9 +48,9 @@ Map<String, String> grpcHeaders(
     'te': 'trailers',
     'content-type': 'application/grpc',
     'grpc-accept-encoding': 'identity,gzip',
-    'user-agent': AndroidPhoneProfile.userAgentFor(
-      device,
-    ).replaceAll(RegExp(r'[^ -~]'), '_'),
+    'user-agent': profile
+        .userAgentFor(device)
+        .replaceAll(RegExp(r'[^ -~]'), '_'),
     'authorization': 'identify_v1 ${identity.accessToken}',
     'buvid': identity.buvid,
     'bili-http-engine': 'cronet',
@@ -60,7 +62,7 @@ Map<String, String> grpcHeaders(
     'x-bili-metadata-bin': binary(
       ProtoWriter()
         ..string(1, identity.accessToken)
-        ..string(2, profile)
+        ..string(2, profile.mobiApp)
         ..string(3, 'android')
         ..integer(4, build)
         ..string(5, 'master')
@@ -69,15 +71,15 @@ Map<String, String> grpcHeaders(
     ),
     'x-bili-device-bin': binary(
       ProtoWriter()
-        ..integer(1, AndroidPhoneProfile.appId)
+        ..integer(1, profile.appId)
         ..integer(2, build)
         ..string(3, identity.buvid)
-        ..string(4, profile)
+        ..string(4, profile.mobiApp)
         ..string(5, 'android')
         ..string(7, 'master')
-        ..string(9, AndroidPhoneProfile.deviceName(device))
+        ..string(9, profile.deviceName(device))
         ..string(10, device.osVersion)
-        ..string(13, AndroidPhoneProfile.version),
+        ..string(13, profile.version),
     ),
     'x-bili-network-bin': binary(ProtoWriter()..integer(1, network)),
     'x-bili-locale-bin': binary(
@@ -88,7 +90,7 @@ Map<String, String> grpcHeaders(
     ),
     'x-bili-fawkes-req-bin': binary(
       ProtoWriter()
-        ..string(1, profile)
+        ..string(1, profile.mobiApp)
         ..string(2, 'prod')
         ..string(3, sessionId),
     ),

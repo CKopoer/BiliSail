@@ -6,6 +6,7 @@ import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/storage/credential_store.dart';
 import 'package:bilisail/features/auth/data/session_repository.dart';
+import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _device = 'fixture_device_0123456789';
@@ -26,6 +27,7 @@ void main() {
     now: now,
   );
   void seed({
+    bool hd = false,
     bool invalid = false,
     bool refreshable = true,
     String mid = '42',
@@ -37,10 +39,11 @@ void main() {
         'bili_jct=before; Domain=.bilibili.com; Path=/; Secure',
       ]);
     store.value = jsonEncode({
-      'version': 2,
+      'version': hd ? 3 : 2,
       'mid': mid,
       'cookies': jar.exportForSecureStorage(),
       'app': {
+        if (hd) 'clientKind': 'androidHd',
         'mid': mid,
         'buvid': _device,
         'accessToken': 'old-app',
@@ -87,6 +90,28 @@ void main() {
     await session.dispose();
     session.api.close();
   });
+
+  test(
+    'all four Passport calls and both credential writes preserve HD',
+    () async {
+      seed(hd: true);
+      server.before = (path) async {
+        if (path == _refresh || path == _confirm) {
+          expect(store.app['clientKind'], 'androidHd');
+        }
+      };
+      await restore();
+      expect(server.appClients, List.filled(4, 'android_hd'));
+      expect(store.app['accessToken'], 'new-app');
+      expect(store.app['clientKind'], 'androidHd');
+      expect(session.current.appClientKind, AppClientKind.androidHd);
+      expect(session.appCredentials?.clientKind, AppClientKind.androidHd);
+      await session.invalidateAppCredentials(session.appCredentials!);
+      expect(store.app['clientKind'], 'androidHd');
+      expect(store.app['invalid'], isTrue);
+      expect(session.current.appClientKind, AppClientKind.androidHd);
+    },
+  );
 
   test(
     'startup, resume and authorization failures join one rotation',
@@ -413,6 +438,7 @@ final class _Storage implements CredentialStore {
 
 final class _Server implements ApiTransport, ApiFormTransport {
   final paths = <String>[];
+  final appClients = <String?>[];
   final webCookies = <String?>[];
   final inspectedTokens = <String?>[];
   Future<void> Function(String path)? before;
@@ -433,6 +459,7 @@ final class _Server implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     paths.add(uri.path);
+    if (uri.path != _nav) appClients.add(headers['app-key']);
     await before?.call(uri.path);
     switch (uri.path) {
       case _nav:
@@ -464,6 +491,7 @@ final class _Server implements ApiTransport, ApiFormTransport {
     ApiCancellation? cancellation,
   }) async {
     paths.add(uri.path);
+    if (uri.path != _nav) appClients.add(headers['app-key']);
     await before?.call(uri.path);
     if (uri.path == timeoutOn) throw TimeoutException('fixture');
     if (uri.path == _confirm) return reply(null);

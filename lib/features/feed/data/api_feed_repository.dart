@@ -7,6 +7,7 @@ import 'package:bili_api/bili_api.dart';
 import '../../../shared/data/video_access_mapper.dart';
 
 import '../../../core/network/api_requests.dart';
+import '../../../core/network/app_client_profile.dart';
 import '../../../domain/page_result.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
@@ -112,6 +113,7 @@ class ApiFeedRepository
           ),
       ],
       desktop: card.source == RecommendationSource.desktop,
+      profile: (identity?.clientKind).apiProfile,
       appBuvid: identity?.buvid,
       appMid: identity?.accountMid,
       appDevice: device,
@@ -150,13 +152,17 @@ class ApiFeedRepository
       }
       return storyCard;
     }
-    final reasons = await AppRecommendationClient(api).videoFeedbackReasons(
-      aid: aid,
-      buvid: identity.buvid,
-      accessToken: token,
-      appAccountMid: identity.accountMid,
-      context: context,
-    );
+    final reasons =
+        await AppRecommendationClient(
+          api,
+          profile: identity.clientKind.apiProfile,
+        ).videoFeedbackReasons(
+          aid: aid,
+          buvid: identity.buvid,
+          accessToken: token,
+          appAccountMid: identity.accountMid,
+          context: context,
+        );
     if (identity.revision != store?.revision) {
       throw const ApiFailure(
         ApiFailureCategory.cancelled,
@@ -232,7 +238,10 @@ class ApiFeedRepository
           );
         }
         final reason = feedback.selectedReason;
-        await AppRecommendationClient(api).feedback(
+        await AppRecommendationClient(
+          api,
+          profile: identity.clientKind.apiProfile,
+        ).feedback(
           aid: feedback.aid,
           buvid: identity.buvid,
           accessToken: token,
@@ -323,6 +332,7 @@ class ApiFeedRepository
         card?.fromSpmid ?? (seed == null ? '' : 'main.ugc-video-detail.0.0');
     try {
       final page = await api.getStoryFeatured(
+        profile: identity.clientKind.apiProfile,
         batch: batch,
         buvid: identity.buvid,
         accessToken: identity.accessToken,
@@ -372,28 +382,32 @@ class ApiFeedRepository
     final identity = await store.requestIdentity(asGuest: asGuest);
     ApiPage<ApiAppRecommendation> result;
     try {
-      result = await AppRecommendationClient(api).load(
-        cursor: request.cursor,
-        column: request.column,
-        reason: switch (request.reason) {
-          AppRecommendationLoadReason.initial =>
-            ApiAppRecommendationLoadReason.initial,
-          AppRecommendationLoadReason.tabClick =>
-            ApiAppRecommendationLoadReason.tabClick,
-          AppRecommendationLoadReason.pullDown =>
-            ApiAppRecommendationLoadReason.pullDown,
-          AppRecommendationLoadReason.refreshButton =>
-            ApiAppRecommendationLoadReason.refreshButton,
-          AppRecommendationLoadReason.loadMore =>
-            ApiAppRecommendationLoadReason.loadMore,
-          AppRecommendationLoadReason.identityChanged =>
-            ApiAppRecommendationLoadReason.identityChanged,
-        },
-        buvid: identity.buvid,
-        accessToken: identity.accessToken,
-        appAccountMid: identity.accountMid,
-        context: context,
-      );
+      result =
+          await AppRecommendationClient(
+            api,
+            profile: identity.clientKind.apiProfile,
+          ).load(
+            cursor: request.cursor,
+            column: request.column,
+            reason: switch (request.reason) {
+              AppRecommendationLoadReason.initial =>
+                ApiAppRecommendationLoadReason.initial,
+              AppRecommendationLoadReason.tabClick =>
+                ApiAppRecommendationLoadReason.tabClick,
+              AppRecommendationLoadReason.pullDown =>
+                ApiAppRecommendationLoadReason.pullDown,
+              AppRecommendationLoadReason.refreshButton =>
+                ApiAppRecommendationLoadReason.refreshButton,
+              AppRecommendationLoadReason.loadMore =>
+                ApiAppRecommendationLoadReason.loadMore,
+              AppRecommendationLoadReason.identityChanged =>
+                ApiAppRecommendationLoadReason.identityChanged,
+            },
+            buvid: identity.buvid,
+            accessToken: identity.accessToken,
+            appAccountMid: identity.accountMid,
+            context: context,
+          );
     } on ApiFailure catch (failure) {
       if (failure.category == ApiFailureCategory.authentication &&
           identity.accessToken != null &&

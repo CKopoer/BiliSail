@@ -158,6 +158,24 @@ void main() {
     },
   );
 
+  testWidgets('remote selects tablet and keeps it when refreshing the QR', (
+    tester,
+  ) async {
+    await mount(tester);
+    await _press(tester, _up);
+    await _press(tester, _right);
+    await _press(tester, _select);
+    await _press(tester, _down);
+    _focused(tester, '获取登录二维码');
+    await _press(tester, _select);
+    expect(auth.qrKind, AppClientKind.androidHd);
+    expect(find.text('Android 平板'), findsOneWidget);
+    await _press(tester, _down);
+    await _press(tester, _select);
+    expect(auth.qrKind, AppClientKind.androidHd);
+    expect(auth.qrStarts, 2);
+  });
+
   testWidgets('back cancels an active QR exactly once', (tester) async {
     await mount(tester);
     await _press(tester, _select);
@@ -409,6 +427,7 @@ const _signedIn = AuthState(status: AuthStatus.signedIn, mid: '1');
 final class _Auth implements PasswordSmsAuthRepository {
   final events = StreamController<AuthState>.broadcast(sync: true);
   int qrStarts = 0, cancels = 0, passwordCalls = 0, sends = 0, verifies = 0;
+  AppClientKind? qrKind;
   bool challenge = false;
 
   @override
@@ -424,7 +443,10 @@ final class _Auth implements PasswordSmsAuthRepository {
   @override
   Future<void> restore() async {}
   @override
-  Future<void> signIn() async {
+  Future<void> signIn({
+    AppClientKind clientKind = AppClientKind.androidPhone,
+  }) async {
+    qrKind = clientKind;
     qrStarts++;
     emit(
       AuthState(
@@ -444,9 +466,11 @@ final class _Auth implements PasswordSmsAuthRepository {
   Future<void> signOut() async => emit(const AuthState());
 
   @override
-  PasswordSmsLoginAttempt beginPasswordSmsLogin() {
+  PasswordSmsLoginAttempt beginPasswordSmsLogin({
+    AppClientKind clientKind = AppClientKind.androidPhone,
+  }) {
     emit(const AuthState(status: AuthStatus.waitingPasswordSms));
-    return PasswordSmsLoginAttempt();
+    return PasswordSmsLoginAttempt(clientKind: clientKind);
   }
 
   @override

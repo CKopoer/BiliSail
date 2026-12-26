@@ -43,6 +43,85 @@ ApiHttpResponse _response(Object? data, {int code = 0, int status = 200}) =>
 
 void main() {
   test(
+    'HD feed keeps the selected columns, cursor and tablet identity',
+    () async {
+      final transport = _Transport()
+        ..entries = [
+          _entry(extra: {'card_type': 'small_cover_v2'}),
+          _entry(
+            extra: {
+              'card_type': 'small_cover_v2',
+              'cover43': 'https://i0.hdslb.com/real.jpg',
+            },
+          ),
+        ];
+      final now = DateTime.utc(2026);
+      final api = BiliApiClient(transport: transport, clock: () => now);
+      addTearDown(api.close);
+      final client = AppRecommendationClient(api, profile: ApiAppProfile.hd);
+      final page = await client.load(
+        buvid: _device,
+        column: 4,
+        accessToken: 'session',
+        appAccountMid: '42',
+      );
+      expect(page.items.first.video.cover43Url, isNull);
+      expect(page.items.last.video.cover43Url?.path, '/real.jpg');
+      expect(page.nextCursor, '1794819840');
+      final first = transport.uris.first.queryParameters;
+      expect(first['flush'], '0');
+      expect(first['pull'], 'true');
+      expect(first.containsKey('open_event'), isFalse);
+      expect(first['access_key'], 'session');
+      expect(transport.headers.first['x-bili-mid'], '42');
+      await client.load(
+        buvid: _device,
+        column: 4,
+        reason: ApiAppRecommendationLoadReason.loadMore,
+        cursor: page.nextCursor!,
+      );
+      final second = transport.uris.last.queryParameters;
+      expect(second['flush'], '8');
+      expect(second['pull'], 'false');
+      expect(second['idx'], page.nextCursor);
+      expect(second.containsKey('access_key'), isFalse);
+      expect(transport.headers.last.containsKey('x-bili-mid'), isFalse);
+      for (final uri in transport.uris) {
+        final q = uri.queryParameters;
+        expect(q['appkey'], 'dfca71928277209b');
+        expect(q['build'], '2001100');
+        expect(q['mobi_app'], 'android_hd');
+        expect(q['device'], 'pad');
+        expect(q['column'], '4');
+        expect(q['splash_id'], '');
+        expect(jsonDecode(q['statistics']!), {
+          'appId': 5,
+          'platform': 3,
+          'version': '2.0.1',
+          'abtest': '',
+        });
+        expect(q, ApiAppProfile.hd.sign(q, now));
+      }
+      await client.feedback(
+        aid: '170001',
+        buvid: _device,
+        accessToken: 'session',
+        undo: true,
+      );
+      expect(transport.uris.last.queryParameters['mobi_app'], 'android_hd');
+      expect(transport.uris.last.queryParameters['appkey'], first['appkey']);
+      for (final headers in transport.headers) {
+        expect(
+          headers['User-Agent'],
+          contains('mobi_app/android_hd build/2001100'),
+        );
+        expect(headers['app-key'], 'android_hd');
+        expect(headers, isNot(contains('Cookie')));
+      }
+    },
+  );
+
+  test(
     'official scenes and raw card anchors are independent of accepted cards',
     () async {
       final transport = _Transport()

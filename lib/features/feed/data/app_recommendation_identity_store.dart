@@ -187,6 +187,7 @@ final class AppRecommendationIdentityStore
       await _ensureDevice();
       return (
         buvid: _buvid,
+        clientKind: _current?.clientKind,
         accessToken: null,
         accountMid: null,
         revision: _revision,
@@ -205,6 +206,7 @@ final class AppRecommendationIdentityStore
     }
     return (
       buvid: _buvid,
+      clientKind: current?.clientKind,
       accessToken: current?.accessToken,
       accountMid: current?.mid,
       revision: _revision,

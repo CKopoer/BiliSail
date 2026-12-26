@@ -24,6 +24,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/network/api_requests.dart';
+import '../core/network/app_client_profile.dart';
 import '../core/network/web_device_store.dart';
 import '../domain/media_cdn.dart';
 import '../domain/audio_quality.dart';
@@ -312,6 +313,7 @@ class AppDependencies {
           return null;
         }
         return ApiGrpcIdentity(
+          profile: app.clientKind.apiProfile,
           mid: app.mid,
           accessToken: app.accessToken,
           buvid: app.buvid,

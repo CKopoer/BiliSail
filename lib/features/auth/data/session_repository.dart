@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:bili_api/bili_api.dart';
 
 import '../../../core/network/api_requests.dart';
+import '../../../core/network/app_client_profile.dart';
 import '../../../core/storage/credential_store.dart';
 import '../../../domain/app_failure.dart';
 import '../domain/auth_repository.dart';
@@ -67,10 +68,12 @@ class SessionRepository
   _PasswordSmsContext? _passwordSms;
 
   @override
-  PasswordSmsLoginAttempt? beginPasswordSmsLogin() {
+  PasswordSmsLoginAttempt? beginPasswordSmsLogin({
+    AppClientKind clientKind = AppClientKind.androidPhone,
+  }) {
     if (_disposed || _current.isSignedIn || _current.isBusy) return null;
     cancelSignIn();
-    final attempt = PasswordSmsLoginAttempt();
+    final attempt = PasswordSmsLoginAttempt(clientKind: clientKind);
     final client = _loginClientFactory();
     final cancellation = ApiCancellation();
     _loginCancellation = cancellation;
@@ -78,7 +81,11 @@ class SessionRepository
       attempt,
       _generation,
       client,
-      PasswordSmsLoginClient(client, clock: _clock),
+      PasswordSmsLoginClient(
+        client,
+        profile: clientKind.apiProfile,
+        clock: _clock,
+      ),
       cancellation,
       _clock().add(const Duration(minutes: 10)),
     );
@@ -161,6 +168,7 @@ class SessionRepository
             context,
             flow.generation,
             app: credentials,
+            clientKind: attempt.clientKind,
             device: device,
           );
           if (flow.generation != _generation) throw cancelled;
@@ -392,7 +400,7 @@ class SessionRepository
       }
       final Object? decoded = jsonDecode(saved);
       if (decoded is! Map<String, Object?> ||
-          !const {1, 2}.contains(decoded['version']) ||
+          !const {1, 2, 3}.contains(decoded['version']) ||
           decoded['cookies'] is! Map<String, Object?> ||
           decoded['mid'] is! String) {
         throw const FormatException('Invalid secure session');
@@ -419,16 +427,25 @@ class SessionRepository
                     (app['refreshToken'] as String).length > 4096))) {
           throw const FormatException('Invalid App session');
         }
+        final hasProfile = decoded['version'] == 3;
+        final kind = hasProfile
+            ? AppClientKind.values
+                  .where((k) => k.name == app['clientKind'])
+                  .firstOrNull
+            : null;
         _renewal.pending = app['refreshPending'] == true;
         _appCredentials = AppSessionCredentials(
           mid: app['mid'] as String,
+          clientKind: kind,
           accessToken: app['accessToken'] as String,
           expiresAt: DateTime.fromMillisecondsSinceEpoch(
             app['expiresAtMillis'] as int,
           ),
           buvid: app['buvid'] as String,
           refreshToken: app['refreshToken'] as String?,
-          invalid: app['invalid'] == true,
+          // Unknown v3 profiles cannot be used as phone grants. Keep the
+          // Web login and block legacy authorization fallback and renewal.
+          invalid: app['invalid'] == true || (hasProfile && kind == null),
         );
       }
       final name = decoded['name'] is String
@@ -453,6 +470,7 @@ class SessionRepository
             mid: nav.mid,
             isVip: nav.isVip,
             appSessionAvailable: _hasApp,
+            appClientKind: _appCredentials?.clientKind,
             message: _renewal.warning,
           ),
         );
@@ -478,6 +496,7 @@ class SessionRepository
                   : null,
               message: '已恢复本地会话，联网后将重新验证权限',
               appSessionAvailable: _hasApp,
+              appClientKind: _appCredentials?.clientKind,
             ),
           );
           _renewal.schedule(retry: true);
@@ -495,7 +514,9 @@ class SessionRepository
   }
 
   @override
-  Future<void> signIn() async {
+  Future<void> signIn({
+    AppClientKind clientKind = AppClientKind.androidPhone,
+  }) async {
     if (_current.isSignedIn || _current.isBusy) return;
     cancelSignIn();
     final generation = ++_generation;
@@ -511,7 +532,11 @@ class SessionRepository
     try {
       final device = await loadAppDevice?.call() ?? _fallbackDevice;
       if (generation != _generation) return;
-      final passport = AppPassportClient(client, clock: _clock);
+      final passport = AppPassportClient(
+        client,
+        profile: clientKind.apiProfile,
+        clock: _clock,
+      );
       final qr = await passport.generate(buvid: device, context: context);
       if (generation != _generation) return;
       _emit(AuthState(status: AuthStatus.waitingScan, qrUri: qr.url));
@@ -554,6 +579,7 @@ class SessionRepository
               context,
               generation,
               app: app,
+              clientKind: clientKind,
               device: device,
             );
             return;
@@ -613,6 +639,7 @@ class SessionRepository
     ApiRequestContext context,
     int generation, {
     required ApiAppCredentials app,
+    required AppClientKind clientKind,
     required String device,
   }) async {
     final nav = await client.getNav(context: context);
@@ -634,6 +661,7 @@ class SessionRepository
     }
     final appCredentials = AppSessionCredentials(
       mid: app.mid,
+      clientKind: clientKind,
       accessToken: app.accessToken,
       refreshToken: app.refreshToken,
       expiresAt: app.expiresAt,
@@ -684,6 +712,7 @@ class SessionRepository
             mid: nav.mid,
             isVip: nav.isVip,
             appSessionAvailable: _hasApp,
+            appClientKind: _appCredentials?.clientKind,
           ),
         );
         _renewal.schedule();
@@ -709,13 +738,14 @@ class SessionRepository
     bool refreshPending = false,
   }) async {
     final snapshot = jsonEncode({
-      'version': 2,
+      'version': value.clientKind == null ? 2 : 3,
       'mid': value.mid,
       'name': name,
       'avatarUrl': avatar?.toString(),
       'cookies': cookies,
       'app': {
         'mid': value.mid,
+        'clientKind': ?value.clientKind?.name,
         'accessToken': value.accessToken,
         'refreshToken': value.refreshToken,
         'expiresAtMillis': value.expiresAt.millisecondsSinceEpoch,
@@ -741,6 +771,7 @@ class SessionRepository
     _renewal.reset();
     final invalid = AppSessionCredentials(
       mid: expected.mid,
+      clientKind: expected.clientKind,
       accessToken: expected.accessToken,
       refreshToken: expected.refreshToken,
       expiresAt: expected.expiresAt,
@@ -752,6 +783,7 @@ class SessionRepository
     _emit(
       AuthState(
         status: _current.status,
+        appClientKind: invalid.clientKind,
         mid: _current.mid,
         userName: _current.userName,
         avatarUrl: _current.avatarUrl,

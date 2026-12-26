@@ -1,4 +1,5 @@
 import '../api_client.dart';
+import '../app_profile.dart';
 import '../models.dart';
 
 final class ApiCastPlayInfo {
@@ -25,6 +26,7 @@ final class CastClient {
     required String cid,
     required bool episode,
     required int quality,
+    ApiAppProfile profile = ApiAppProfile.phone,
     String? accessToken,
     ApiRequestContext? context,
   }) async => (await playInfo(
@@ -32,6 +34,7 @@ final class CastClient {
     cid: cid,
     episode: episode,
     quality: quality,
+    profile: profile,
     accessToken: accessToken,
     context: context,
   )).uri;
@@ -41,6 +44,7 @@ final class CastClient {
     required String cid,
     required bool episode,
     required int quality,
+    ApiAppProfile profile = ApiAppProfile.phone,
     String? accessToken,
     bool cloudTv = false,
     ApiRequestContext? context,
@@ -60,7 +64,8 @@ final class CastClient {
       'qn': '$quality',
       'fourk': '1',
       'is_proj': '1',
-      'mobi_app': 'android',
+      // Only the source client varies. The TV endpoint keeps its own signer.
+      'mobi_app': profile.mobiApp,
       'platform': 'android',
       'protocol': '1',
       'fnver': '0',

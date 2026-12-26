@@ -11,6 +11,7 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../application/auth_controller.dart';
 import '../domain/auth_repository.dart';
+import 'app_client_label.dart';
 import 'password_sms_login_dialog.dart';
 import 'sign_out_confirmation.dart';
 
@@ -26,6 +27,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
     with WidgetsBindingObserver {
   late final AuthRepository _repository;
   final _password = FocusNode(), _switch = FocusNode();
+  AppClientKind _clientKind = AppClientKind.androidPhone;
   bool _openingPasswordSms = false;
   bool _closed = false;
   int _generation = 0;
@@ -50,7 +52,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
   Future<void> _openPasswordSmsLogin() async {
     if (_openingPasswordSms || _closed) return;
     final controller = ref.read(authControllerProvider.notifier);
-    final attempt = controller.beginPasswordSmsLogin();
+    final attempt = controller.beginPasswordSmsLogin(_clientKind);
     if (attempt == null) return;
     setState(() => _openingPasswordSms = true);
     try {
@@ -112,7 +114,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
     if (_closed || _openingPasswordSms || _repository.current.isBusy) {
       return;
     }
-    ref.read(authControllerProvider.notifier).signIn();
+    ref.read(authControllerProvider.notifier).signIn(_clientKind);
   }
 
   @override
@@ -195,6 +197,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                 Flexible(
                   child: _TelevisionQr(
                     uri: auth.qrUri!,
+                    clientKind: _clientKind,
                     confirmed: auth.status == AuthStatus.waitingConfirm,
                     switchFocus: _switch,
                     refresh: _startQr,
@@ -222,6 +225,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                             auth.userName ?? '已登录',
                             textAlign: TextAlign.center,
                           ),
+                          Text(auth.clientLabel, textAlign: TextAlign.center),
                           const SizedBox(height: 20),
                           if (UserId.tryParse(auth.mid) case final UserId id)
                             if (widget.onOpenUser != null)
@@ -252,6 +256,10 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                             ),
                             const SizedBox(height: 16),
                             Text(
+                              _clientKind.label,
+                              textAlign: TextAlign.center,
+                            ),
+                            Text(
                               auth.status == AuthStatus.waitingConfirm
                                   ? '已扫描，请在手机上确认'
                                   : '使用哔哩哔哩手机客户端扫一扫',
@@ -272,11 +280,46 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                               ),
                             ),
                           ] else ...[
-                            const Icon(Icons.qr_code_2_rounded, size: 80),
-                            const SizedBox(height: 16),
-                            const Text(
-                              '扫码一次即可登录，并使用账号的 Web 和 App 推荐。\n也可以继续以游客身份观看。',
+                            if (controller.canSelectAppClient) ...[
+                              const Text(
+                                'App 登录身份',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 8),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final scaled = MediaQuery.textScalerOf(
+                                    context,
+                                  ).scale(14);
+                                  return SegmentedButton<AppClientKind>(
+                                    direction:
+                                        constraints.maxWidth < 300 * scaled / 14
+                                        ? Axis.vertical
+                                        : Axis.horizontal,
+                                    segments: [
+                                      for (final kind in AppClientKind.values)
+                                        ButtonSegment(
+                                          value: kind,
+                                          label: Text(kind.label),
+                                        ),
+                                    ],
+                                    selected: {_clientKind},
+                                    onSelectionChanged:
+                                        auth.isBusy || _openingPasswordSms
+                                        ? null
+                                        : (selection) => setState(
+                                            () =>
+                                                _clientKind = selection.single,
+                                          ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            Text(
+                              '登录后可同时使用 Web 和 App 服务，也可以继续以游客身份观看。',
                               textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodySmall,
                             ),
                             const SizedBox(height: 20),
                             FilledButton(
@@ -320,6 +363,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
 class _TelevisionQr extends StatelessWidget {
   const _TelevisionQr({
     required this.uri,
+    required this.clientKind,
     required this.confirmed,
     required this.switchFocus,
     required this.refresh,
@@ -327,6 +371,7 @@ class _TelevisionQr extends StatelessWidget {
   });
 
   final Uri uri;
+  final AppClientKind clientKind;
   final bool confirmed;
   final FocusNode switchFocus;
   final VoidCallback refresh, switchMethod;
@@ -355,6 +400,7 @@ class _TelevisionQr extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Text(clientKind.label, textAlign: TextAlign.center),
                     Text(
                       confirmed ? '已扫描，请在手机上确认' : '使用哔哩哔哩手机客户端扫一扫',
                       textAlign: TextAlign.center,

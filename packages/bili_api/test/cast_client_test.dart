@@ -7,6 +7,29 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'HD projection carries the HD source while keeping the TV contract',
+    () async {
+      final transport = _Transport();
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      await CastClient(api).playInfo(
+        objectId: '170001',
+        cid: '99',
+        episode: false,
+        quality: 80,
+        accessToken: 'fixture',
+        profile: ApiAppProfile.hd,
+      );
+      final params = transport.uris.single.queryParameters;
+      expect(params['mobi_app'], 'android_hd');
+      expect(params['appkey'], 'dfca71928277209b');
+      expect(params['mobile_access_key'], 'fixture');
+      expect(params['access_key'], 'fixture');
+      expect(params['is_proj'], '1');
+    },
+  );
+
   for (final episode in [false, true]) {
     test(
       'TV ${episode ? 'PGC' : 'UGC'} signs once without Web cookies',

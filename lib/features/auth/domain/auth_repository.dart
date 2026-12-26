@@ -1,3 +1,7 @@
+import '../../../domain/app_client_kind.dart';
+
+export '../../../domain/app_client_kind.dart';
+
 enum AuthStatus {
   guest,
   restoring,
@@ -20,6 +24,7 @@ final class AuthState {
     this.qrUri,
     this.message,
     this.appSessionAvailable = false,
+    this.appClientKind,
     this.isVip = false,
   });
   final AuthStatus status;
@@ -29,6 +34,7 @@ final class AuthState {
   final Uri? qrUri;
   final String? message;
   final bool appSessionAvailable;
+  final AppClientKind? appClientKind;
   final bool isVip;
   bool get isSignedIn => status == AuthStatus.signedIn;
   bool get isBusy => const {
@@ -45,4 +51,10 @@ abstract interface class AuthRepository {
   Future<void> signIn();
   void cancelSignIn();
   Future<void> signOut();
+}
+
+/// A QR login provider that can issue credentials for a chosen App client.
+abstract interface class AppLoginRepository implements AuthRepository {
+  @override
+  Future<void> signIn({AppClientKind clientKind = AppClientKind.androidPhone});
 }

@@ -1,6 +1,7 @@
 import 'package:bili_api/bili_api.dart';
 
 import '../../../core/network/api_requests.dart';
+import '../../../core/network/app_client_profile.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../auth/domain/app_session_credentials.dart';
@@ -89,6 +90,9 @@ final class ApiCastMediaRepository implements CastMediaRepository {
         cid: cid,
         episode: request.episodeId != null,
         quality: request.quality,
+        profile: token == null
+            ? ApiAppProfile.phone
+            : (credential?.clientKind).apiProfile,
         accessToken: token,
         cloudTv: includeReceiverDanmaku,
         context: context,

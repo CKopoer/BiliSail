@@ -105,6 +105,7 @@ final class PlaybackHistoryClient {
     required String aid,
     required String cid,
     required String mid,
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     required String accessToken,
     required AppDeviceInfo device,
@@ -132,8 +133,8 @@ final class PlaybackHistoryClient {
     await api.requestAppJson(
       '/x/v2/history/report',
       {
-        'mobi_app': AndroidPhoneProfile.mobiApp,
-        'build': AndroidPhoneProfile.build,
+        'mobi_app': profile.mobiApp,
+        'build': profile.build,
         'platform': 'android',
         'aid': aid,
         'cid': cid,
@@ -150,6 +151,7 @@ final class PlaybackHistoryClient {
         'start_ts': '${startedAtSeconds ?? now}',
       },
       endpoint: 'playback_history_app',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: mid,
@@ -162,6 +164,7 @@ final class PlaybackHistoryClient {
     required String aid,
     required String cid,
     required String mid,
+    ApiAppProfile profile = ApiAppProfile.phone,
     required String buvid,
     required String accessToken,
     required String session,
@@ -209,8 +212,8 @@ final class PlaybackHistoryClient {
     await api.requestAppJson(
       '/x/report/heartbeat/mobile',
       {
-        'mobi_app': AndroidPhoneProfile.mobiApp,
-        'build': AndroidPhoneProfile.build,
+        'mobi_app': profile.mobiApp,
+        'build': profile.build,
         'platform': 'android',
         'mid': mid,
         'aid': aid,
@@ -240,6 +243,7 @@ final class PlaybackHistoryClient {
         'track_id': ?trackId,
       },
       endpoint: 'playback_history_mobile',
+      profile: profile,
       buvid: buvid,
       accessToken: accessToken,
       appAccountMid: mid,

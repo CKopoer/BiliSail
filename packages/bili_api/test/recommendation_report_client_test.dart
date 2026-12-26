@@ -134,80 +134,93 @@ void main() {
     );
   }
 
-  test(
-    'Android posts exposure and click under the same phone identity as the feed',
-    () async {
-      await api.recommendationReports.send(
-        [_show, _click],
-        appBuvid: 'app-device',
-        appMid: '13',
-        appDevice: const AppDeviceInfo(model: 'Pixel 9', network: 'mobile'),
-        context: const ApiRequestContext(),
-      );
-      expect(
-        transport.uri.toString(),
-        'https://dataflow.biliapi.com/log/pbmobile/unrealtime?android',
-      );
-      expect(transport.contentType, 'application/octet-stream');
-      expect(transport.headers['Neuron-Events'], '2');
-      expect(
-        transport.headers['User-Agent'],
-        contains('model/Pixel 9 mobi_app/android build/9210300'),
-      );
-      expect(transport.headers['User-Agent'], endsWith('network/1'));
-      final bytes = transport.body;
-      final data = ByteData.sublistView(bytes);
-      var offset = 0;
-      for (final click in [false, true]) {
-        expect(ascii.decode(bytes.sublist(offset, offset + 4)), 'RDIO');
-        final length = data.getUint32(offset + 4);
-        final end = offset + 9 + (length & 0x7fffffff);
-        expect(length >> 31, 1);
-        // Check bytes from the reference Android RDIO length-checksum table.
-        expect(bytes[offset + 8], click ? 176 : 28);
-        offset += 9;
-        final metadata = <String, String>{};
-        int valueLength;
-        do {
-          final keyLength = bytes[offset++];
-          final key = ascii.decode(bytes.sublist(offset, offset + keyLength));
-          offset += keyLength;
-          valueLength = data.getUint32(offset);
-          offset += 4;
-          final valueEnd = offset + (valueLength & 0x7fffffff);
-          metadata[key] = utf8.decode(bytes.sublist(offset, valueEnd));
-          offset = valueEnd;
-        } while (valueLength >> 31 == 1);
-        final name = click
-            ? 'tm.recommend.main-card.0.click'
-            : 'tm.recommend.feed-card.0.show';
-        expect(metadata, {
-          'logId': '001538',
-          'eventId': name,
-          'appId': '1',
-          'appVersionCode': '9210300',
-          'platform': '3',
-        });
-        final event = _fields(bytes.sublist(offset, end));
-        expect(_text(event, 1), name);
-        final app = _nested(event, 2);
-        expect(app[1], [1]);
-        expect(app[2], [3]);
-        expect(_text(app, 3), 'app-device');
-        final runtime = _nested(event, 3);
-        expect(_text(runtime, 5), '9.21.0');
-        expect(_text(runtime, 6), '9210300');
-        expect(_text(event, 4), '13');
-        expect(event[9], [click ? 2 : 3]);
-        expect(_nested(event, click ? 11 : 12), isEmpty);
-        expect(_map(event, 13), containsPair('track_id', 'batch-track'));
-        expect(_map(event, 13), containsPair('param', '42'));
-        offset = end;
-      }
-      expect(offset, bytes.length);
-      expect(transport.headers.containsKey('Cookie'), isFalse);
-    },
-  );
+  for (final (profile, mobiApp, appId, build, version) in [
+    (ApiAppProfile.phone, 'android', 1, '9210300', '9.21.0'),
+    (ApiAppProfile.hd, 'android_hd', 5, '2001100', '2.0.1'),
+  ]) {
+    test(
+      'Android posts exposure and click under the same identity as the feed ($mobiApp)',
+      () async {
+        await api.recommendationReports.send(
+          [_show, _click],
+          profile: profile,
+          appBuvid: 'app-device',
+          appMid: '13',
+          appDevice: const AppDeviceInfo(model: 'Pixel 9', network: 'mobile'),
+          context: const ApiRequestContext(),
+        );
+        expect(
+          transport.uri.toString(),
+          'https://dataflow.biliapi.com/log/pbmobile/unrealtime?android',
+        );
+        expect(transport.contentType, 'application/octet-stream');
+        expect(transport.headers['Neuron-Events'], '2');
+        expect(
+          transport.headers['User-Agent'],
+          contains('model/Pixel 9 mobi_app/$mobiApp build/$build'),
+        );
+        expect(transport.headers['User-Agent'], endsWith('network/1'));
+        final bytes = transport.body;
+        final data = ByteData.sublistView(bytes);
+        var offset = 0;
+        for (final click in [false, true]) {
+          expect(ascii.decode(bytes.sublist(offset, offset + 4)), 'RDIO');
+          final length = data.getUint32(offset + 4);
+          final end = offset + 9 + (length & 0x7fffffff);
+          expect(length >> 31, 1);
+          // The HD version string is one byte shorter in the event payload.
+          final (size, checksum) = switch ((profile, click)) {
+            (ApiAppProfile.phone, false) => (296, 28),
+            (ApiAppProfile.phone, true) => (319, 176),
+            (ApiAppProfile.hd, false) => (295, 89),
+            (ApiAppProfile.hd, true) => (318, 18),
+          };
+          expect(length & 0x7fffffff, size);
+          expect(bytes[offset + 8], checksum);
+          offset += 9;
+          final metadata = <String, String>{};
+          int valueLength;
+          do {
+            final keyLength = bytes[offset++];
+            final key = ascii.decode(bytes.sublist(offset, offset + keyLength));
+            offset += keyLength;
+            valueLength = data.getUint32(offset);
+            offset += 4;
+            final valueEnd = offset + (valueLength & 0x7fffffff);
+            metadata[key] = utf8.decode(bytes.sublist(offset, valueEnd));
+            offset = valueEnd;
+          } while (valueLength >> 31 == 1);
+          final name = click
+              ? 'tm.recommend.main-card.0.click'
+              : 'tm.recommend.feed-card.0.show';
+          expect(metadata, {
+            'logId': '001538',
+            'eventId': name,
+            'appId': '$appId',
+            'appVersionCode': build,
+            'platform': '3',
+          });
+          final event = _fields(bytes.sublist(offset, end));
+          expect(_text(event, 1), name);
+          final app = _nested(event, 2);
+          expect(app[1], [appId]);
+          expect(app[2], [3]);
+          expect(_text(app, 3), 'app-device');
+          final runtime = _nested(event, 3);
+          expect(_text(runtime, 5), version);
+          expect(_text(runtime, 6), build);
+          expect(_text(event, 4), '13');
+          expect(event[9], [click ? 2 : 3]);
+          expect(_nested(event, click ? 11 : 12), isEmpty);
+          expect(_map(event, 13), containsPair('track_id', 'batch-track'));
+          expect(_map(event, 13), containsPair('param', '42'));
+          offset = end;
+        }
+        expect(offset, bytes.length);
+        expect(transport.headers.containsKey('Cookie'), isFalse);
+      },
+    );
+  }
 
   test(
     'Android card context follows the event type and ignores arbitrary fields',

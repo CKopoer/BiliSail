@@ -1,6 +1,7 @@
 import 'package:bili_api/bili_api.dart';
 
 import '../../../core/network/api_requests.dart';
+import '../../../core/network/app_client_profile.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
@@ -144,6 +145,7 @@ final class ApiVideoActionsRepository
         submitApp: (ctx, app) => client.likeWithApp(
           t.aid,
           liked,
+          profile: app.clientKind.apiProfile,
           buvid: app.buvid,
           accessToken: app.accessToken,
           accountMid: app.mid,
@@ -164,6 +166,7 @@ final class ApiVideoActionsRepository
       t.aid,
       add,
       remove,
+      profile: app.clientKind.apiProfile,
       buvid: app.buvid,
       accessToken: app.accessToken,
       accountMid: app.mid,
@@ -184,6 +187,7 @@ final class ApiVideoActionsRepository
     submitApp: (ctx, app) => client.coinWithApp(
       t.aid,
       count,
+      profile: app.clientKind.apiProfile,
       buvid: app.buvid,
       accessToken: app.accessToken,
       accountMid: app.mid,
@@ -208,6 +212,7 @@ final class ApiVideoActionsRepository
     solveCaptcha: solveCaptcha,
     submitApp: (ctx, app) => client.tripleWithApp(
       t.aid,
+      profile: app.clientKind.apiProfile,
       buvid: app.buvid,
       accessToken: app.accessToken,
       accountMid: app.mid,

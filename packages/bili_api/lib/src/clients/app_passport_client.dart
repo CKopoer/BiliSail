@@ -4,9 +4,13 @@ import '../models.dart';
 import '../models/app_recommendation_models.dart';
 
 final class AppPassportClient {
-  AppPassportClient(this.api, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  AppPassportClient(
+    this.api, {
+    this.profile = ApiAppProfile.phone,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
   final BiliApiClient api;
+  final ApiAppProfile profile;
   final DateTime Function() _clock;
 
   Future<Map<String, Object?>> _session(
@@ -18,20 +22,20 @@ final class AppPassportClient {
     Map<String, String> fields = const {},
   }) async {
     final device = await api.appDeviceInfo(context: context);
-    final model = AndroidPhoneProfile.deviceName(device);
+    final model = profile.deviceName(device);
     return api.requestAppJson(
       path,
       {
         'platform': 'android',
-        'mobi_app': AndroidPhoneProfile.mobiApp,
-        'build': AndroidPhoneProfile.build,
+        'mobi_app': profile.mobiApp,
+        'build': profile.build,
         'buvid': buvid,
         'local_id': buvid,
         'channel': 'master',
         'c_locale': 'zh_CN',
         's_locale': 'zh_CN',
         if (currentToken != null) ...{
-          'device': 'phone',
+          'device': profile.deviceClass,
           'device_name': model,
           'device_platform': 'Android${device.osVersion}$model',
           'from_access_key': currentToken,
@@ -39,6 +43,7 @@ final class AppPassportClient {
         ...fields,
       },
       endpoint: endpoint,
+      profile: profile,
       buvid: buvid,
       deviceInfo: device,
       context: context,
@@ -155,10 +160,10 @@ final class AppPassportClient {
     );
   }
 
-  static const _qrParameters = {
+  Map<String, String> get _qrParameters => {
     'local_id': '0',
     'platform': 'android',
-    'mobi_app': AndroidPhoneProfile.mobiApp,
+    'mobi_app': profile.mobiApp,
   };
 
   Future<ApiAppQrCode> generate({
@@ -169,6 +174,7 @@ final class AppPassportClient {
       '/x/passport-tv-login/qrcode/auth_code',
       _qrParameters,
       endpoint: 'app_qr_generate',
+      profile: profile,
       buvid: buvid,
       context: context,
     );
@@ -194,8 +200,15 @@ final class AppPassportClient {
   }) async {
     final data = await api.requestAppJson(
       '/x/passport-tv-login/qrcode/poll',
-      {..._qrParameters, 'auth_code': authCode},
+      {
+        if (profile == ApiAppProfile.phone)
+          ..._qrParameters
+        else
+          'local_id': '0',
+        'auth_code': authCode,
+      },
       endpoint: 'app_qr_poll',
+      profile: profile,
       buvid: buvid,
       context: context,
     );

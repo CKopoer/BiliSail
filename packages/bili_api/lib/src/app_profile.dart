@@ -12,68 +12,69 @@ final class AppDeviceInfo {
   final String model, osVersion, network;
 }
 
-/// Public client profile, separate from a user's App access token.
-abstract final class AppProfile {
-  static const appKey = 'dfca71928277209b';
-  static const build = '2001100';
-  static const mobiApp = 'android_hd';
-  static const _signingSalt = 'b5475a8825547a4fc26c7d518eaaa02e';
-  static const userAgent =
-      'Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android '
-      'model/android_hd mobi_app/android_hd build/2001100 channel/master '
-      'innerVer/2001100 osVer/15 network/2';
-
-  static String userAgentFor(AppDeviceInfo device) {
-    return 'Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android '
-        'model/${_deviceToken(device.model, 'android_hd')} mobi_app/android_hd '
-        'build/2001100 channel/master innerVer/2001100 '
-        'osVer/${_deviceToken(device.osVersion, '0')} '
-        'network/${_networkCode(device.network)}';
-  }
-
-  static Map<String, String> sign(
-    Map<String, String> parameters,
-    DateTime now,
-  ) => _signAppRequest(parameters, now, appKey, _signingSalt);
-}
-
-/// Android phone client identity shared by Passport, Pegasus and Neuron.
-abstract final class AndroidPhoneProfile {
-  static const _appKey = '1d8b6e7d45233436';
-  static const _signingSalt = '560c52ccd288fed045859ed18bffd973';
-  // Passport issues tokens for the feed key through a separate QR login key.
-  static const _qrAppKey = '783bbb7264451d82';
-  static const _qrSigningSalt = '2653583c8873dea268ab9386918b1d65';
-  static const version = '9.21.0';
-  static const build = '9210300';
-  static const mobiApp = 'android';
-  static const appKeyHeader = 'android64';
-  static const appId = 1;
-  static const platformId = 3;
-  static const statistics =
-      '{"appId":$appId,"platform":$platformId,"version":"$version","abtest":""}';
-
-  static String deviceName(AppDeviceInfo device) => _deviceToken(
-    device.model == AppProfile.mobiApp ? '' : device.model,
-    mobiApp,
+/// Protocol identity of one Android login or guest request. Independent of
+/// both the host device and the UI layout.
+enum ApiAppProfile {
+  phone(
+    mobiApp: 'android',
+    version: '9.21.0',
+    build: '9210300',
+    appKeyHeader: 'android64',
+    appId: 1,
+    deviceClass: 'phone',
+    appKey: '1d8b6e7d45233436',
+    signingSalt: '560c52ccd288fed045859ed18bffd973',
+  ),
+  hd(
+    mobiApp: 'android_hd',
+    version: '2.0.1',
+    build: '2001100',
+    appKeyHeader: 'android_hd',
+    appId: 5,
+    deviceClass: 'pad',
+    appKey: 'dfca71928277209b',
+    signingSalt: 'b5475a8825547a4fc26c7d518eaaa02e',
   );
 
-  static String userAgentFor(AppDeviceInfo device) =>
+  const ApiAppProfile({
+    required this.mobiApp,
+    required this.version,
+    required this.build,
+    required this.appKeyHeader,
+    required this.appId,
+    required this.deviceClass,
+    required String appKey,
+    required String signingSalt,
+  }) : _appKey = appKey,
+       _signingSalt = signingSalt;
+
+  final String mobiApp, version, build, appKeyHeader, deviceClass;
+  final String _appKey, _signingSalt;
+  final int appId;
+  int get platformId => 3;
+  String get statistics =>
+      '{"appId":$appId,"platform":$platformId,"version":"$version","abtest":""}';
+
+  String deviceName(AppDeviceInfo device) =>
+      _deviceToken(device.model == hd.mobiApp ? '' : device.model, mobiApp);
+
+  String userAgentFor(AppDeviceInfo device) =>
       'Mozilla/5.0 BiliDroid/$version (bbcallen@gmail.com) os/android '
       'model/${deviceName(device)} mobi_app/$mobiApp '
       'build/$build channel/master innerVer/$build '
       'osVer/${_deviceToken(device.osVersion, '0')} '
       'network/${_networkCode(device.network)}';
 
-  static Map<String, String> sign(
-    Map<String, String> parameters,
-    DateTime now,
-  ) => _signAppRequest(parameters, now, _appKey, _signingSalt);
+  Map<String, String> sign(Map<String, String> parameters, DateTime now) =>
+      _signAppRequest(parameters, now, _appKey, _signingSalt);
 
-  static Map<String, String> signQr(
-    Map<String, String> parameters,
-    DateTime now,
-  ) => _signAppRequest(parameters, now, _qrAppKey, _qrSigningSalt);
+  // Phone Passport issues tokens for the feed key through a separate QR login key.
+  static const _qrAppKey = '783bbb7264451d82';
+  static const _qrSigningSalt = '2653583c8873dea268ab9386918b1d65';
+  Map<String, String> signQr(Map<String, String> parameters, DateTime now) =>
+      this == phone
+      ? _signAppRequest(parameters, now, _qrAppKey, _qrSigningSalt)
+      : sign(parameters, now);
 
   // Unavailable SDK fingerprints are omitted.
   static const _recommendationHeaders = {

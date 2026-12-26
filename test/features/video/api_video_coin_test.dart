@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/domain/app_client_kind.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
@@ -30,6 +31,23 @@ const _challenge = {
 };
 
 void main() {
+  test('all App actions use the selected tablet grant once', () async {
+    final transport = _Transport();
+    final repo = _repository(
+      transport,
+      ApiRequests(),
+      app: _appCredential(clientKind: AppClientKind.androidHd),
+    );
+    await repo.like(_target, true, RequestCancellation());
+    await repo.favorite(_target, ['11'], [], RequestCancellation());
+    await repo.coin(_target, 1, RequestCancellation());
+    await repo.triple(_target, RequestCancellation());
+    expect(transport.paths, [_appLike, _appFavorite, _appCoin, _appTriple]);
+    for (final post in transport.posts) {
+      expect(post.fields['appkey'], 'dfca71928277209b');
+    }
+  });
+
   test('likes and folder changes prefer matching App credentials', () async {
     final transport = _Transport();
     final repo = _repository(transport, ApiRequests(), app: _appCredential());
@@ -403,11 +421,13 @@ const _proofFields = {
 final _now = DateTime.utc(2026, 11, 30, 12);
 
 AppSessionCredentials _appCredential({
+  AppClientKind? clientKind,
   String mid = '1',
   String accessToken = 'fixture-app-access',
   DateTime? expiresAt,
   bool invalid = false,
 }) => AppSessionCredentials(
+  clientKind: clientKind,
   mid: mid,
   accessToken: accessToken,
   expiresAt: expiresAt ?? _now.add(const Duration(hours: 1)),

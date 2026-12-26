@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/domain/app_client_kind.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/playback_progress_reporting.dart';
 import 'package:bilisail/domain/recommendation_playback_context.dart';
@@ -30,8 +31,10 @@ void main() {
   late ApiPlaybackHistoryRepository repository;
   late BiliApiClient api;
   var identityReads = 0, revision = 0;
+  AppClientKind? kind;
   String? mid = '7';
   setUp(() {
+    kind = null;
     identityReads = revision = 0;
     mid = '7';
     requests = ApiRequests();
@@ -52,6 +55,7 @@ void main() {
       loadAppIdentity: () async {
         identityReads++;
         return (
+          clientKind: kind,
           buvid: 'fixture_device_0123456789',
           accountMid: mid,
           accessToken: 'app-fixture',
@@ -87,6 +91,19 @@ void main() {
     ),
     scope: 'user:7',
     cancellation: RequestCancellation(),
+  );
+  test(
+    'both history and mobile heartbeat use the selected HD profile',
+    () async {
+      kind = AppClientKind.androidHd;
+      await report(app);
+      expect(transport.fields, hasLength(2));
+      for (final fields in transport.fields) {
+        expect(fields['mobi_app'], 'android_hd');
+        expect(fields['build'], '2001100');
+        expect(fields['access_key'], 'app-fixture');
+      }
+    },
   );
   test('App recommendation writes App history separately from its mobile heartbeat', () async {
     await report(app);

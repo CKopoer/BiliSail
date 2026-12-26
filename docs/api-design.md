@@ -1,5 +1,7 @@
 # API、鉴权与数据边界
 
+2026-12-26 [统一登录](unified-login-design.md)支持 Android 手机和 Android 平板（HD）。`ApiAppProfile` 统一选择签名、UA、请求头、版本和统计参数。手机沿用 9.21.0／9210300、`android`、请求头 `android64`、appId 1 和专用扫码签名。HD 使用 2.0.1／2001100、`android_hd`、请求头 `android_hd` 和 appId 5。Passport、[App 推荐](app-recommendation-design.md)、视频互动、移动历史与心跳、消息 gRPC 跟随凭据。投屏 `/x/tv/playurl` 保留专用签名和 UA，携带账号凭据时按来源设置 `mobi_app`。现有端点、鉴权通道、分页和重试约束不变。
+
 2026-12-24 [动态抽奖](validation/dynamic-interactions.md#动态抽奖)在隔离网页中打开官方抽奖结果，沿用 Web Cookie 会话与既有动态转发接口。
 
 2026-12-13 番剧、国创与放映厅接入 [PGC 索引筛选、追番时间表与最近追看](validation/home-subtabs.md#pgc-home)。Web 的单类索引用 `type=1` 和对应 `season_type`，放映厅推荐用 `type=0&index_type=102`。追看列表按当前账号和追番／追剧类型查询，筛选观看状态只发起读取。
@@ -397,7 +399,7 @@ Protobuf 只引入所需消息及传递依赖，记录源提交、生成器版�
 | 推荐来源 | HTTPS POST | 事件与身份 |
 | --- | --- | --- |
 | Web、桌面端 / PC | `data.bilibili.com/v2/log/web?content_type=pbrequest&logid=021436&disable_compression=true` | 官网 reporter-pb 的二进制请求。曝光合并为 `333.1007.tianma.feed-card.show` 的 `showlist`，每次点击保留独立的 `333.1007.tianma.feed-card.click`。沿用卡片的内容 ID、CID、track_id、对应来源的 feed_version 和 fresh_type，记录实际展示位置。Web 设备标识和用户 ID 取自适用于目标域的 Cookie。 |
-| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 均使用手机版 appId 1、平台 3 与相同 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均携带响应版式（`column=1/3` 对应 `style=3`，`column=2/4` 对应 `style=2`）、可用的卡片关联 ID、素材 ID 和推荐理由。响应无有效版式时使用请求值。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
+| App | `dataflow.biliapi.com/log/pbmobile/unrealtime?android` | 曝光为 `tm.recommend.feed-card.0.show`，点击为 `tm.recommend.main-card.0.click`。Neuron 的 RDIO 帧头和 AppEvent 使用产生卡片的客户端 appId（手机 1、HD 5）、平台 3 与对应 build。事件携带推荐设备 buvid、可用的 MID、相应 track ID 和原始响应内序号。两类事件均携带响应版式（`column=1/3` 对应 `style=3`，`column=2/4` 对应 `style=2`）、可用的卡片关联 ID、素材 ID 和推荐理由。响应无有效版式时使用请求值。曝光记录当时窗口的逻辑宽高，点击记录卡片标题和服务端返回的 UP 主、分区等字段。 |
 
 两种 POST 都只发送一次，超时上限 3 秒。账号凭据不随请求转发。应用前台、推荐页可见且卡片可见面积达到一半时计一次曝光。点击早于可见性采样时同时记曝光。同一响应的卡片滚回或在刷新后保留时沿用曝光记录。点击、悬停预览和卡片菜单各自独立。
 
