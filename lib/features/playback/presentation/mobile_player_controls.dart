@@ -44,9 +44,10 @@ class MobilePlayerLayout {
       remaining >= 112 &&
       _leftLimit >= navigationHeight + 64;
   bool get showCapture =>
-      (fullScreen
-          ? showLock
-          : !social && size.width >= 320 && remaining >= 192) &&
+      // The featured action rail occupies the right edge. Capture remains
+      // available from More until the viewer hides the rail.
+      !social &&
+      (fullScreen ? showLock : size.width >= 320 && remaining >= 192) &&
       _rightLimit >= navigationHeight + 64;
   double get _sideLimit => showCapture ? _rightLimit : _leftLimit;
 

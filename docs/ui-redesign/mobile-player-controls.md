@@ -22,16 +22,16 @@
 | 精选根页，信息卡可见 | 使用左下已有标题。保留详情及恢复导航入口 | 隐藏，保留翻页 | 进更多，右侧留给互动 |
 | 上下滑观看，信息卡可见 | 同上。另计返回、主页、详情的实际宽度 | 隐藏，保留翻页 | 进更多 |
 | 精选／上下滑手动隐藏叠层 | 依当前内嵌宽高恢复标题，仍可翻页 | 隐藏 | 有空间可直达 |
-| 从任意入口进入全屏 | 按全屏重算，退出后恢复该入口之前的叠层选择 | 按全屏 | 按全屏 |
+| 精选／上下滑全屏 | 与内嵌共用叠层选择，信息卡可见时不重复显示标题 | 锁定，锁定期间隐藏互动叠层 | 互动栏可见时进更多，隐藏后按全屏空间显示 |
 | 直播 | 用房间标题，保留原直播人数。紧凑全屏中间的播放／刷新优先 | 按全屏 | 仅可截帧时显示 |
 
-表中按钮需同时满足下节的空间和能力条件。**锁定限定在全屏**，此时播放页独占手势。内嵌页的评论滚动、上下滑翻页和侧栏收放继续有效。**截图仅在空间不足时进更多**，无法截帧或无法保存时两处都不出现。
+表中按钮需同时满足下节的空间和能力条件。**锁定限定在全屏**，此时播放页独占手势。内嵌页的评论滚动、上下滑翻页和侧栏收放继续有效。**截图在空间不足或互动栏占用右侧时进更多**，无法截帧或无法保存时两处都不出现。
 
 ### 与现有实现的衔接
 
 - [共享面板](../../lib/features/playback/presentation/playback_panel.dart)中，`_ControlsLayout.compact` 由底栏文案实测、字号和按钮集合决定。`smallWindow = compact && !fullScreen`。保留原计算和缓存。精简底栏仍可能处在很高的全屏播放器里。
 - [播放页高度](../../lib/shared/ui/playback_page_layout.dart)随竖视频滚动收缩，可能只露出部分播放器。以实际可见区域为准，进入 `CollapsedPlaybackHeader` 裁切阶段就移除新增项。不要按设备短边、视频元数据或一个全局的 600 断点决定。
-- [精选入口](../../lib/features/video/presentation/featured_video_screen.dart)只给选中的卡片创建播放前景。有种子的上下滑会传入工作区导航。用 [FeaturedPagingScope](../../lib/shared/ui/featured_paging_scope.dart) 的实际 `videoOverlay`、`showVideoOverlays` 和导航回调，保留[信息卡与互动栏](../../lib/features/video/presentation/featured_video_overlay.dart)的横排、竖排、底栏避让和透明度设置。透明度为零仍有文字与热区。全屏的 `_PlayerView` 已将 `featured` 置空。
+- [精选入口](../../lib/features/video/presentation/featured_video_screen.dart)只给选中的卡片创建播放前景。有种子的上下滑会传入工作区导航。内嵌和全屏使用 [FeaturedPagingScope](../../lib/shared/ui/featured_paging_scope.dart) 的 `videoOverlay`、`showVideoOverlays` 和导航回调，保留[信息卡与互动栏](../../lib/features/video/presentation/featured_video_overlay.dart)的横排、竖排、底栏避让和透明度设置。透明度为零仍有文字与热区。
 - [现有顶栏](../validation/player-top-navigation.md)在 2026-10-25 移除了标题。当前版本只在表内移动端场景重新引入，沿用现有返回／主页、投屏、听视频、定时、弹幕配置、字幕样式和播放配置的可用条件。人数沿用原请求和刷新周期，隐藏文案不引起重新请求。
 
 ## 2. 布局怎么算

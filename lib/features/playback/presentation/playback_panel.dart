@@ -123,6 +123,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   bool _devicePickerOpen = false;
   final _remote = ValueNotifier<CastingController?>(null);
   final _pageCommands = ValueNotifier<PlaybackPageCommands?>(null);
+  final _featured = ValueNotifier<FeaturedPagingScope?>(null);
   final _navigation = ValueNotifier<PlaybackNavigation?>(null);
   final _danmakuDraft = TextEditingController();
   int? _handledCompletionGeneration;
@@ -262,6 +263,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _pageCommands.value = commands;
+        _featured.value = featured;
         _navigation.value = navigation;
       }
     });
@@ -569,6 +571,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _controlsVisible.dispose();
     _fullScreenExitCover.dispose();
     _pageCommands.dispose();
+    _featured.dispose();
     _navigation.dispose();
     _danmakuDraft.dispose();
     super.dispose();
@@ -583,7 +586,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   void _backFromFullScreen() {
     if (_locked.value) {
       _unlock();
-    } else {
+    } else if (_paging?.closePanel() != true) {
       unawaited(_exitFullScreen());
     }
   }
@@ -613,6 +616,14 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     Object request,
     Widget player,
   ) {
+    if (_isFeatured) {
+      final fullScreenPlayer = player;
+      player = ValueListenableBuilder(
+        valueListenable: _featured,
+        builder: (_, featured, _) =>
+            featured?.inFullScreen(fullScreenPlayer) ?? fullScreenPlayer,
+      );
+    }
     if (_paging case final paging?) {
       CommandOutcome step(InputStroke stroke, int direction) {
         if (stroke.phase != InputPhase.down || !_presentationActive()) {
@@ -628,10 +639,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
           FeaturedPagingShortcut.previous: (stroke) => step(stroke, -1),
           FeaturedPagingShortcut.next: (stroke) => step(stroke, 1),
         },
-        child: FeaturedPagingScope(
-          paging: paging,
-          child: Listener(onPointerSignal: paging.onWheel, child: player),
-        ),
+        child: player,
       );
     }
     if (_mobileLocation != null) {
@@ -1195,6 +1203,12 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       }
       return CommandOutcome.noOp;
     }
+    if (_fullScreen &&
+        action == ShortcutAction.exitFullscreen &&
+        stroke.phase == InputPhase.down &&
+        _paging?.closePanel() == true) {
+      return CommandOutcome.completed;
+    }
     final remote = _remote.value;
     if (remote == null) return _shortcuts.execute(action, stroke);
     if (!_active || stroke.phase != InputPhase.down) return CommandOutcome.noOp;
@@ -1293,6 +1307,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     // A featured slot can leave the tree while this route is still visible.
     _panelPicture.value = _picture.value;
     setState(() => _fullScreen = true);
+    final paging = _paging;
+    paging?.onFullScreenChanged(request, true);
     _syncFeaturedSurface();
     _syncDeviceOrientation();
     try {
@@ -1311,7 +1327,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       // tree. Use this window's Navigator so its route fills the playback view.
       final navigator = Navigator.of(context);
       final route = _PlayerFullScreenRoute<void>(
-        onPopRequested: widget.window.hasDesktopWindow
+        onPopRequested: widget.window.hasDesktopWindow && paging == null
             ? null
             : _backFromFullScreen,
         requestFocus: false,
@@ -1431,6 +1447,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       await WidgetsBinding.instance.endOfFrame;
       await _setWindowFullScreen(request, false);
       _fullScreenOrientation = null;
+      paging?.onFullScreenChanged(request, false);
       if (mounted) {
         _fullScreenExitCover.value = false;
         _featuredInline?.controller.value = _panelPicture.value;
@@ -2845,9 +2862,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
 
   Widget _buildPlayer(BuildContext context) {
     final session = widget.session;
-    final featured = widget.fullScreen
-        ? null
-        : FeaturedPagingScope.maybeOf(context);
+    final featured = FeaturedPagingScope.maybeOf(context);
     final overlay = featured?.videoOverlay?.call(_featuredControlsOpacity);
     // The featured menu is accessible even when playback controls are hidden.
     final videoOverlay = overlay == null
@@ -3192,7 +3207,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                       enabled:
                                           settings.fullscreenSwipeControls &&
                                           widget.active,
-                                      yieldVerticalDrag: featured != null,
+                                      yieldVerticalDrag:
+                                          !widget.fullScreen &&
+                                          featured != null,
                                       sourceGeneration: sourceGeneration,
                                       volumeTarget: settings.swipeVolumeTarget,
                                       volume: snapshot.volume,
@@ -3883,7 +3900,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                         ),
                                       ),
                                     ),
-                                  if (videoOverlay != null)
+                                  if (videoOverlay != null && !locked)
                                     LayoutId(
                                       id: _BottomPlayerSlot.featuredOverlay,
                                       child: PlayerControlRegion(

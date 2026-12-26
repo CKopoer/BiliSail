@@ -14,11 +14,15 @@ final class FeaturedPaging {
     required this.onWheel,
     required this.onStep,
     required this.onCompleted,
+    required this.onFullScreenChanged,
+    required this.closePanel,
   });
 
   final void Function(PointerSignalEvent) onWheel;
   final ValueChanged<int> onStep;
   final Future<void> Function(PrepareFeaturedAdvance prepareNext) onCompleted;
+  final void Function(Object request, bool active) onFullScreenChanged;
+  final bool Function() closePanel;
 
   /// Non-null while a player presentation owns the viewport.
   bool Function()? presentationActive;
@@ -96,6 +100,7 @@ class FeaturedPagingScope extends InheritedWidget {
     required super.child,
     this.paging,
     this.inlinePicture,
+    this.fullScreenLayout,
     this.videoOverlay,
     this.showVideoOverlays = true,
     this.onToggleVideoOverlays,
@@ -106,6 +111,7 @@ class FeaturedPagingScope extends InheritedWidget {
   final FeaturedOverlayBuilder? videoOverlay;
   final FeaturedPaging? paging;
   final FeaturedInlinePicture? inlinePicture;
+  final Widget Function(Widget player)? fullScreenLayout;
   final bool showVideoOverlays;
   final VoidCallback? onToggleVideoOverlays;
   final bool showWorkspaceNavigation;
@@ -113,9 +119,26 @@ class FeaturedPagingScope extends InheritedWidget {
 
   static FeaturedPagingScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<FeaturedPagingScope>();
+
+  // The route owns its surface. Only the selected video's controls and panels
+  // follow it out of the PageView, never the slot's inline picture.
+  Widget inFullScreen(Widget player) {
+    final content = FeaturedPagingScope(
+      paging: paging,
+      videoOverlay: videoOverlay,
+      showVideoOverlays: showVideoOverlays,
+      onToggleVideoOverlays: onToggleVideoOverlays,
+      showWorkspaceNavigation: showWorkspaceNavigation,
+      onOpenDetails: onOpenDetails,
+      child: Listener(onPointerSignal: paging?.onWheel, child: player),
+    );
+    return fullScreenLayout?.call(content) ?? content;
+  }
+
   @override
   bool updateShouldNotify(FeaturedPagingScope oldWidget) =>
       paging != oldWidget.paging ||
+      fullScreenLayout != oldWidget.fullScreenLayout ||
       !identical(inlinePicture, oldWidget.inlinePicture) ||
       videoOverlay != oldWidget.videoOverlay ||
       showVideoOverlays != oldWidget.showVideoOverlays ||

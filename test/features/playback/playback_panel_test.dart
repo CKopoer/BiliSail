@@ -587,6 +587,27 @@ void main() {
       await tester.tap(findMaterialTooltip('全屏（F）'));
       await _pumpFrames(tester);
       expect(lock, findsOneWidget);
+      expect(camera, findsOneWidget);
+      await tester.tap(findMaterialTooltip('显示视频信息和互动按钮'));
+      await _pumpFrames(tester);
+      expect(find.byType(FeaturedVideoOverlay), findsOneWidget);
+      expect(camera, findsNothing);
+      expect(title, findsNothing);
+      await tester.tap(findMaterialTooltip('更多播放选项'));
+      await tester.pumpAndSettle();
+      expect(find.text('截取当前画面'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _showControls(tester);
+      await tester.tap(lock);
+      await _pumpFrames(tester);
+      expect(find.byType(FeaturedVideoOverlay), findsNothing);
+      await tester.binding.handlePopRoute();
+      await _pumpFrames(tester);
+      expect(window.fullScreen, isTrue);
+      expect(find.byType(FeaturedVideoOverlay), findsOneWidget);
+      await tester.tap(findMaterialTooltip('隐藏视频信息和互动按钮'));
+      await _pumpFrames(tester);
       await tester.binding.handlePopRoute();
       await _pumpFrames(tester);
       expect(find.byType(FeaturedVideoOverlay), findsNothing);
@@ -7180,14 +7201,28 @@ void main() {
         await tester.tap(fullscreen);
         await _pumpFrames(tester);
         expect(window.fullScreen, isTrue);
-        expect(hide.hitTestable(), findsNothing);
+        expect(hide.hitTestable(), findsOneWidget);
         expect(show.hitTestable(), findsNothing);
+        expect(title.hitTestable(), findsOneWidget);
+        expect(comments.hitTestable(), findsOneWidget);
+        expectDockedAt(tester.getTopLeft(controls).dy - 4);
         await tapSurface();
         expect(controls.hitTestable(), findsNothing);
+        expectDockedAt(tester.getBottomLeft(overlay).dy - 12);
         await mouse.moveTo(_surfacePoint(tester));
         await _pumpFrames(tester);
         expect(controls.hitTestable(), findsNothing);
         expect(engine.currentSnapshot.desiredPlaying, initialPlayback);
+        await tapSurface();
+        await tester.tap(hide);
+        await _pumpFrames(tester);
+        expect(overlay, findsNothing);
+        expect(show.hitTestable(), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _pumpFrames(tester);
+        expect(window.fullScreen, isFalse);
+        expect(show.hitTestable(), findsOneWidget);
+        expect(overlay, findsNothing);
       } else {
         await tester.tap(hide, kind: kind);
         await _pumpFrames(tester);
@@ -14063,19 +14098,16 @@ Future<void> _pumpSurfaceTap(WidgetTester tester) async {
 }
 
 Future<void> _showControls(WidgetTester tester) async {
-  if (find.byKey(const ValueKey('player-controls')).evaluate().isNotEmpty) {
-    return;
-  }
+  // Featured layouts keep the hidden toolbar mounted to measure the overlay.
+  final controls = find.byKey(const ValueKey('player-controls')).hitTestable();
+  if (controls.evaluate().isNotEmpty) return;
   final surface = find.byKey(const ValueKey('player-surface-tap-target'));
   await tester.tapAt(
     _surfacePoint(tester),
     view: View.of(tester.element(surface)),
   );
   await _pumpSurfaceTap(tester);
-  expect(
-    find.byKey(const ValueKey('player-controls')).hitTestable(),
-    findsOneWidget,
-  );
+  expect(controls, findsOneWidget);
 }
 
 Future<FocusNode> _focusRecommendation(

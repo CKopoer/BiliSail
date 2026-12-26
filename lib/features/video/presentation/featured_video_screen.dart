@@ -207,6 +207,14 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     onWheel: _wheel,
     onStep: _step,
     onCompleted: (prepare) => _step(1, prepareNext: prepare),
+    onFullScreenChanged: (request, entering) {
+      // A replaced player's native window can finish restoring after re-entry.
+      if (!mounted || !entering && !identical(_fullScreenRequest, request)) {
+        return;
+      }
+      setState(() => _fullScreenRequest = entering ? request : null);
+    },
+    closePanel: _closePanel,
   );
   // A direct jump moves the player that owns the route/overlay to the new
   // slot. Inline swipes still keep each slot's own prepared video surface.
@@ -227,6 +235,12 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   ).copyWith(scrollbars: false);
   final _visitedParts = <(VideoId, String?)>{};
   bool _showVideoOverlays = true;
+  Object? _fullScreenRequest;
+  bool get _fullScreen => _fullScreenRequest != null;
+  // The workspace may be narrower than the route (e.g. with a sidebar).
+  Size get _viewport =>
+      _fullScreen ? MediaQuery.sizeOf(context) : widget.bounds.biggest;
+  bool get _wide => _viewport.width >= (_television ? 850 : screen.splitWidth);
   _FeaturedTouchDrag? _touchDrag;
   _Info? panel;
   Timer? wheelIdle;
@@ -406,7 +420,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       ((widget.wide && !_television) || panel == null);
 
   bool get _canNavigate =>
-      _ready && (_paging.presentationActive?.call() ?? _canPage);
+      _ready &&
+      (!_fullScreen || panel == null || _wide) &&
+      (_paging.presentationActive?.call() ?? _canPage);
 
   bool get _canStep =>
       _canNavigate &&
@@ -481,7 +497,13 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
 
   void _toggle(_Info kind) {
     setState(() => panel = panel == kind ? null : kind);
-    if (panel != null && (!widget.wide || _television)) _cancelPaging();
+    if (panel != null && (!_wide || _television)) _cancelPaging();
+  }
+
+  bool _closePanel() {
+    if (!mounted || panel == null) return false;
+    setState(() => panel = null);
+    return true;
   }
 
   CommandOutcome _pageWithKey(InputStroke stroke, int direction) {
@@ -604,18 +626,15 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         (WindowSizePolicy.isMobile(Theme.of(context).platform)
             ? restoreBottomNavigation
             : null);
-    final wide = _television ? widget.bounds.maxWidth >= 850 : widget.wide;
-    final openPanel = panel;
+    final wide = _wide;
+    final openPanel = _fullScreen ? null : panel;
     final needsNavigationFallback =
         current == null ||
         _partFor(current, detail?.value, seed: false) == null;
     return PageBackHandler(
-      enabled: active && (panel != null || backAction != null),
+      enabled: active && !_fullScreen && (panel != null || backAction != null),
       onBack: () {
-        if (panel != null) {
-          setState(() => panel = null);
-          return true;
-        }
+        if (_closePanel()) return true;
         if (backAction == null) return false;
         backAction();
         return true;
@@ -631,57 +650,35 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                         actionLabel: '重新加载',
                         onAction: feed.hasMore ? feed.load : feed.refresh,
                       )
-              : Stack(
-                  children: [
-                    Positioned.fill(
-                      right: wide && openPanel != null
-                          ? PlaybackSplitLayout.sidebarWidth
-                          : 0,
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: _onPaging,
-                        child: PageView.builder(
-                          controller: pages,
-                          scrollBehavior: _scrollBehavior,
-                          scrollDirection: Axis.vertical,
-                          // Our physics keeps the chosen page for touch drags
-                          // and interrupted animated steps.
-                          pageSnapping: false,
-                          // Keep one viewport on either side so a prepared
-                          // texture is attached before the first drag frame.
-                          allowImplicitScrolling: !_economy && _canPage,
-                          physics: _canPage
-                              ? _FeaturedScrollPhysics(
-                                  feed.first,
-                                  _landingPage,
-                                  reduceMotion: shouldReduceMotion(context),
-                                )
-                              : const NeverScrollableScrollPhysics(),
-                          itemCount: feed.end,
-                          itemBuilder: (context, index) => _page(index, detail),
-                        ),
-                      ),
+              : _withPanel(
+                  wide: wide,
+                  height: widget.bounds.maxHeight,
+                  info: openPanel == null
+                      ? null
+                      : _infoPanel(openPanel, current, detail),
+                  player: NotificationListener<ScrollNotification>(
+                    onNotification: _onPaging,
+                    child: PageView.builder(
+                      controller: pages,
+                      scrollBehavior: _scrollBehavior,
+                      scrollDirection: Axis.vertical,
+                      // Our physics keeps the chosen page for touch drags
+                      // and interrupted animated steps.
+                      pageSnapping: false,
+                      // Keep one viewport on either side so a prepared
+                      // texture is attached before the first drag frame.
+                      allowImplicitScrolling: !_economy && _canPage,
+                      physics: _canPage
+                          ? _FeaturedScrollPhysics(
+                              feed.first,
+                              _landingPage,
+                              reduceMotion: shouldReduceMotion(context),
+                            )
+                          : const NeverScrollableScrollPhysics(),
+                      itemCount: feed.end,
+                      itemBuilder: (context, index) => _page(index, detail),
                     ),
-                    if (openPanel != null && !wide)
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => panel = null),
-                        ),
-                      ),
-                    if (openPanel != null)
-                      Positioned(
-                        key: const ValueKey('featured-info-panel'),
-                        right: 0,
-                        left: wide ? null : 0,
-                        top: wide || _television ? 0 : null,
-                        bottom: 0,
-                        width: wide ? PlaybackSplitLayout.sidebarWidth : null,
-                        height: wide || _television
-                            ? null
-                            : widget.bounds.maxHeight * .62,
-                        child: _infoPanel(openPanel, current, detail),
-                      ),
-                  ],
+                  ),
                 ),
           if (feed.error case final message?
               when current != null && (wide || openPanel == null))
@@ -728,6 +725,38 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     );
   }
 
+  Widget _withPanel({
+    required Widget player,
+    required Widget? info,
+    required bool wide,
+    required double height,
+  }) => Stack(
+    children: [
+      Positioned.fill(
+        right: wide && info != null ? PlaybackSplitLayout.sidebarWidth : 0,
+        child: player,
+      ),
+      if (info != null && !wide)
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _closePanel,
+          ),
+        ),
+      if (info != null)
+        Positioned(
+          key: const ValueKey('featured-info-panel'),
+          right: 0,
+          left: wide ? null : 0,
+          top: wide || _television ? 0 : null,
+          bottom: 0,
+          width: wide ? PlaybackSplitLayout.sidebarWidth : null,
+          height: wide || _television ? null : height * .62,
+          child: info,
+        ),
+    ],
+  );
+
   void _openDetails(VideoId id, String cid, {required bool seed}) {
     final session = ref.read(playbackManagerProvider) == null
         ? null
@@ -755,7 +784,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         _touchDrag = null;
         _clearSwipePreview();
         seedPositionPending = false;
-        _playerKey = GlobalKey();
+        // A prepared replacement can take over the current fullscreen route.
+        if (!_fullScreen) _playerKey = GlobalKey();
         _direction = 1;
         panel = null;
         feed.removeRejected(item);
@@ -914,6 +944,12 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             ),
           )
         : builder;
+    final openPanel = _fullScreen ? panel : null;
+    final info = openPanel == null
+        ? null
+        : _infoPanel(openPanel, item, AsyncData(detail));
+    final wide = _wide;
+    final height = _viewport.height;
     return RecommendationPlaybackScope(
       key: _playerKey,
       value: seed ? screen.seedAttribution : item.recommendationPlayback,
@@ -923,6 +959,12 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             : const ContentLink(),
         child: FeaturedPagingScope(
           paging: _paging,
+          fullScreenLayout: (player) => _withPanel(
+            player: player,
+            info: info,
+            wide: wide,
+            height: height,
+          ),
           inlinePicture: _preparingSession == null ? null : inline,
           videoOverlay: overlay,
           showVideoOverlays: _showVideoOverlays,
@@ -997,11 +1039,11 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
           trailing: _television
               ? TextButton.icon(
                   autofocus: true,
-                  onPressed: () => setState(() => panel = null),
+                  onPressed: _closePanel,
                   icon: const Icon(Icons.arrow_back),
                   label: const Text('返回画面'),
                 )
-              : CloseButton(onPressed: () => setState(() => panel = null)),
+              : CloseButton(onPressed: _closePanel),
         ),
         if (_television &&
             screen.onOpenDetails != null &&
@@ -1014,7 +1056,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             },
             child: const Text('打开完整视频'),
           ),
-        if (widget.wide) const Divider(height: 1),
+        if (_wide) const Divider(height: 1),
         Expanded(child: _infoContent(kind, current, result)),
       ],
     ),
@@ -1047,7 +1089,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         children: [
           _FeaturedIntroduction(
             video: detail,
-            sidebar: widget.wide,
+            sidebar: _wide,
             onLogin: screen.onLogin,
             onOpenUser: screen.onOpenUser,
             onSearchTag: screen.onSearchTag,

@@ -30,6 +30,7 @@ import 'package:bilisail/features/video/application/video_actions_controller.dar
 import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/features/video/application/video_extras_controller.dart';
 import 'package:bilisail/features/video/domain/video_repository.dart';
+import 'package:bilisail/features/video/presentation/featured_video_overlay.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
 import 'package:bilisail/features/video/presentation/video_screen.dart';
@@ -159,9 +160,143 @@ void main() {
     );
   }
 
+  for (final seeded in [false, true]) {
+    testWidgets(
+      'fullscreen ${seeded ? 'Story' : 'featured'} keeps actions and panels on the selected clip',
+      (tester) async {
+        final videos = _Videos(withPanelContent: true);
+        final engine = _PlaybackEngine();
+        final window = _FeaturedWindow(tester);
+        final opened = <(VideoId, String?)>[];
+        final session = await _pumpPlayer(
+          tester,
+          videos,
+          engine,
+          window,
+          seeded: seeded,
+          onOpenDetails: (id, cid, _) => opened.add((id, cid)),
+        );
+        final panel = find.byKey(const ValueKey('featured-info-panel'));
+        final comments = find.descendant(
+          of: find.byType(FeaturedVideoActions),
+          matching: findMaterialTooltip('评论'),
+        );
+        final picture = find.byKey(const ValueKey('fake-card-video-surface'));
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        // Also cover entering fullscreen with an already open sidebar.
+        if (seeded) {
+          await tester.tap(comments);
+          await tester.pumpAndSettle();
+        }
+        await press(LogicalKeyboardKey.keyF);
+        expect(find.text('片段 1').hitTestable(), findsOneWidget);
+        expect(comments.hitTestable(), findsOneWidget);
+        if (!seeded) {
+          await tester.tap(comments);
+          await tester.pumpAndSettle();
+        }
+        final sidebar = tester.getRect(panel);
+        expect(tester.getRect(picture).right, lessThanOrEqualTo(sidebar.left));
+        expect(find.byType(CommentsPanel, skipOffstage: false), findsOneWidget);
+        tester.binding.handlePointerEvent(
+          PointerScrollEvent(
+            kind: PointerDeviceKind.mouse,
+            position: sidebar.center,
+            scrollDelta: const Offset(0, 130),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(session.part?.cid, '1');
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(session.part?.cid, '2');
+        expect(find.text('片段 2').hitTestable(), findsOneWidget);
+        expect(tester.getRect(panel), sidebar);
+        expect(
+          tester.widget<CommentsPanel>(find.byType(CommentsPanel)).target.oid,
+          '2',
+        );
+
+        await tester.tap(find.text('片段 2'));
+        await tester.pumpAndSettle();
+        expect(find.byType(CommentsPanel), findsNothing);
+        expect(find.text('标签 ${videos.items[1].id.value}'), findsOneWidget);
+        engine.complete();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(panel), sidebar);
+        expect(find.text('标签 ${videos.items[2].id.value}'), findsOneWidget);
+        expect(picture, findsOneWidget);
+        await press(LogicalKeyboardKey.escape);
+        expect(panel, findsNothing);
+        expect(window.changes, ['fullscreen']);
+        await tester.tapAt(const Offset(450, 300));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        await tester.tap(findMaterialTooltip('进入视频详情'));
+        await tester.pumpAndSettle();
+        expect(opened, [(videos.items[2].id, '3')]);
+        expect(window.changes, ['fullscreen', 'restore']);
+        expect(find.text('片段 3').hitTestable(), findsOneWidget);
+        expect(comments.hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
+  testWidgets(
+    'narrow fullscreen closes the featured bottom panel before exiting',
+    (tester) async {
+      final window = _FeaturedWindow(tester);
+      final session = await _pumpPlayer(
+        tester,
+        _Videos(withPanelContent: true),
+        _PlaybackEngine(),
+        window,
+      );
+      tester.view.physicalSize = const Size(520, 800);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('片段 1'));
+      await tester.pumpAndSettle();
+      final panel = find.byKey(const ValueKey('featured-info-panel'));
+      expect(tester.getRect(panel).width, 520);
+      expect(tester.getRect(panel).top, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '1');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(window.changes, ['fullscreen']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '2');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(window.changes, ['fullscreen', 'restore']);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets(
     'fullscreen hands off prepared media without duplicating the active surface',
     (tester) async {
+      // Engine retirement can finish without scheduling another Flutter frame.
+      Future<void> drainEngines() async {
+        for (var i = 0; i < 7; i++) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
       final engine = _PlaybackEngine();
       final window = _FeaturedWindow(tester);
       final manager = PlaybackManager(
@@ -203,19 +338,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.part?.cid, '3');
       expect(active, findsOneWidget);
+      final overlay = tester.widget<FeaturedVideoOverlay>(
+        find.byType(FeaturedVideoOverlay),
+      );
+      final feedback = overlay.feedback;
+      expect(feedback?.item.id, session.detail?.summary.id);
+      feedback?.onRejected();
+      await drainEngines();
+      await tester.pumpAndSettle();
+      expect(session.part?.cid, '4');
+      expect(session.isResolving, isFalse);
+      expect(session.snapshots.value.phase, PlaybackPhase.playing);
+      expect(active, findsOneWidget);
       expect(window.changes, ['fullscreen']);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(active, findsOneWidget);
       expect(window.changes, ['fullscreen', 'restore']);
+      expect(active, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
-      // Drain asynchronous standby and retired-engine releases before teardown.
       final closing = session.close();
-      for (var i = 0; i < 7; i++) {
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
+      await drainEngines();
       await closing;
       await manager.close();
     },
@@ -1567,6 +1710,7 @@ Future<PlaybackSession> _pumpPlayer(
   _PlaybackEngine engine,
   _FeaturedWindow window, {
   bool seeded = false,
+  void Function(VideoId, String?, Duration?)? onOpenDetails,
   PlaybackManager? manager,
   ValueNotifier<AppSettings>? settings,
 }) async {
@@ -1593,6 +1737,11 @@ Future<PlaybackSession> _pumpPlayer(
     ProviderScope(
       overrides: [
         videoRepositoryProvider.overrideWithValue(videos),
+        if (videos.withPanelContent) ...[
+          authControllerProvider.overrideWith(_GuestAuth.new),
+          videoTagsProvider.overrideWith((ref, id) => ['标签 ${id.value}']),
+          videoCommentsRepositoryProvider.overrideWithValue(_Comments()),
+        ],
         if (manager != null) ...[
           playbackManagerProvider.overrideWithValue(manager),
           featuredPlayInfoPreparationProvider.overrideWithValue(
@@ -1607,6 +1756,7 @@ Future<PlaybackSession> _pumpPlayer(
           body: _screen(
             videos,
             seeded: seeded,
+            onOpenDetails: onOpenDetails,
             playerBuilder: (_, detail, part) => ValueListenableBuilder(
               valueListenable: values,
               builder: (_, value, _) => PlaybackPanel(

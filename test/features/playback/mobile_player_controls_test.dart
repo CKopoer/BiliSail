@@ -46,6 +46,9 @@ void main() {
     expect(inline.showInfo && inline.showCapture && !inline.showLock, isTrue);
     final feed = layout(700, 300, full: false, social: true);
     expect(feed.showInfo || feed.showCapture || feed.showLock, isFalse);
+    final fullFeed = layout(700, 300, social: true);
+    expect(fullFeed.showInfo || fullFeed.showCapture, isFalse);
+    expect(fullFeed.showLock, isTrue);
   });
 
   testWidgets(
