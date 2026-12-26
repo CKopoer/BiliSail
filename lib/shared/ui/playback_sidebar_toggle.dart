@@ -28,20 +28,7 @@ class PlaybackInfoScope extends InheritedWidget {
              onToggle();
              return true;
            },
-           child: Stack(
-             fit: StackFit.expand,
-             children: [
-               player,
-               if (wide)
-                 Align(
-                   alignment: Alignment.centerRight,
-                   child: _SidebarEdgeToggle(
-                     showInfo: showInfo,
-                     onToggle: onToggle,
-                   ),
-                 ),
-             ],
-           ),
+           child: player,
          ),
        );
 
@@ -54,6 +41,21 @@ class PlaybackInfoScope extends InheritedWidget {
 
   static PlaybackInfoScope? read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<PlaybackInfoScope>();
+
+  Widget? buildEdgeToggle({Widget Function(Widget button)? wrap}) {
+    if (!hasEdgeToggle) return null;
+    final button = _SidebarEdgeToggle(showInfo: showInfo, onToggle: onToggle);
+    return Align(
+      alignment: Alignment.centerRight,
+      child: wrap?.call(button) ?? button,
+    );
+  }
+
+  /// Listening and casting have persistent controls.
+  static Widget withEdgeToggle(BuildContext context, Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [child, ?maybeOf(context)?.buildEdgeToggle()],
+  );
 
   @override
   bool updateShouldNotify(PlaybackInfoScope oldWidget) =>
@@ -151,6 +153,7 @@ class PlaybackInfoPlaceholder extends StatelessWidget {
           child: PlaybackSidebarToggle(color: Colors.white),
         ),
       ),
+      ?PlaybackInfoScope.maybeOf(context)?.buildEdgeToggle(),
     ],
   );
 }

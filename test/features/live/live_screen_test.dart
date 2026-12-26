@@ -26,6 +26,7 @@ import 'package:bilisail/features/live/presentation/live_chat_bubble.dart';
 import 'package:bilisail/features/live/presentation/live_player_danmaku.dart';
 import 'package:bilisail/features/live/presentation/live_room_header.dart';
 import 'package:bilisail/features/live/presentation/live_super_chat_card.dart';
+import 'package:bilisail/shared/ui/playback_sidebar_toggle.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/shared/ui/smooth_scroll_behavior.dart';
 import 'package:bilisail/shared/ui/paging_tab_strip.dart';
@@ -238,7 +239,12 @@ void main() {
   testWidgets('sidebar toggle follows the live split layout breakpoint', (
     tester,
   ) async {
-    await showPage(tester, width: 390);
+    await showPage(
+      tester,
+      width: 390,
+      playerBuilder: (_, _, _) =>
+          const PlaybackInfoPlaceholder(child: _PlayerProbe()),
+    );
     await tester.pumpAndSettle();
     final player = tester.state(find.byType(_PlayerProbe));
     final collapseEdge = findMaterialTooltip('收起右侧信息栏');

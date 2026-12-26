@@ -2898,9 +2898,10 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         : null;
     final workspaceNavigationOverride = featured?.showWorkspaceNavigation;
     final onOpenDetails = featured?.onOpenDetails;
+    final info = PlaybackInfoScope.maybeOf(context);
     final infoToggle = featuredNavigation != null
         ? const FeaturedNavigationToggle()
-        : PlaybackInfoScope.maybeOf(context) != null
+        : info != null
         ? const PlaybackSidebarToggle()
         : null;
     final overlayToggle = switch (featured) {
@@ -3934,6 +3935,13 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                               ),
                             ),
                             ?completedOverlay,
+                            ?info?.buildEdgeToggle(
+                              wrap: (button) => _controlsVisibility(
+                                visible: controls,
+                                retainDynamicPress: true,
+                                child: button,
+                              ),
+                            ),
                             if (locked)
                               Positioned.fill(
                                 child: BlockSemantics(

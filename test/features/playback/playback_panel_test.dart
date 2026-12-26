@@ -3858,6 +3858,50 @@ void main() {
     );
   }
 
+  testWidgets('live sidebar edge follows dynamic controls and holds on hover', (
+    tester,
+  ) async {
+    final session = _session(_FakeEngine());
+    addTearDown(session.close);
+    await tester.pumpWidget(
+      PlaybackInfoScope(
+        showInfo: true,
+        hasEdgeToggle: true,
+        tooltip: '收起直播信息',
+        onToggle: () {},
+        child: _app(
+          session,
+          _FakeWindowService(),
+          AppSettings(playerControlsMode: PlayerControlsMode.dynamic),
+          target: const LivePlaybackTarget('12'),
+        ),
+      ),
+    );
+    await _pumpFrames(tester);
+    final edge = findMaterialTooltip('收起右侧信息栏');
+    final controls = find.byKey(const ValueKey('player-controls'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(-10, -10));
+    await mouse.moveTo(tester.getCenter(edge));
+    await tester.pump(const Duration(seconds: 3));
+    expect(edge.hitTestable(), findsOneWidget);
+    expect(controls.hitTestable(), findsOneWidget);
+    await mouse.moveTo(_surfacePoint(tester));
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(edge.hitTestable(), findsNothing);
+    expect(controls.hitTestable(), findsNothing);
+    await tester.pump(const Duration(milliseconds: 216));
+    expect(edge, findsNothing);
+    await mouse.moveTo(_surfacePoint(tester) + const Offset(5, 0));
+    await tester.pump();
+    expect(edge.hitTestable(), findsOneWidget);
+    await mouse.moveTo(const Offset(-10, -10));
+    await tester.pumpAndSettle();
+    expect(edge, findsNothing);
+    await mouse.removePointer();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final width in [320.0, 999.0, 1440.0]) {
     testWidgets('video info button stays left of fullscreen at $width', (
       tester,
@@ -3912,12 +3956,20 @@ void main() {
         expect(tester.getTopRight(sidebar).dx, tester.getTopLeft(button).dx);
       }
 
+      expect(collapseEdge, findsNothing);
       await _showControls(tester);
       expectAdjacent(fullscreen);
       if (width >= 1000) {
         final player = tester.getRect(find.byType(PlaybackPanel));
         expect(tester.getRect(collapseEdge).centerRight, player.centerRight);
         expect(tester.getSize(collapseEdge), const Size(36, 56));
+        await tester.pump(const Duration(seconds: 5));
+        expect(sidebar.hitTestable(), findsNothing);
+        expect(collapseEdge.hitTestable(), findsNothing);
+        await tester.pump(const Duration(milliseconds: 216));
+        expect(collapseEdge, findsNothing);
+        await _showControls(tester);
+        expect(collapseEdge.hitTestable(), findsOneWidget);
       } else {
         expect(collapseEdge, findsNothing);
       }
@@ -3933,9 +3985,15 @@ void main() {
       expect(find.byType(PlaybackInfoTabs), findsNothing);
       if (width >= 1000) {
         await _showControls(tester);
+        final edgeCenter = tester.getCenter(expandEdge);
         await tester.tapAt(_surfacePoint(tester));
         await _pumpSurfaceTap(tester);
         expect(sidebar.hitTestable(), findsNothing);
+        expect(expandEdge, findsNothing);
+        await tester.tapAt(edgeCenter);
+        await _pumpSurfaceTap(tester);
+        expect(find.byType(PlaybackInfoTabs), findsNothing);
+        expect(expandEdge.hitTestable(), findsOneWidget);
         await tester.tap(expandEdge);
         await _pumpFrames(tester);
         expect(find.byType(PlaybackInfoTabs), findsOneWidget);

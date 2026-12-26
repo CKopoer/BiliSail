@@ -328,7 +328,9 @@ class AudioPlaybackView extends StatelessWidget {
       ),
     );
     final overlay = featuredOverlay;
-    if (overlay == null) return content;
+    if (overlay == null) {
+      return PlaybackInfoScope.withEdgeToggle(context, content);
+    }
     final toolbarHeight =
         _verticalPadding +
         _audioTimelineHeight +
