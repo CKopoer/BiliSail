@@ -866,6 +866,11 @@ void main() {
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = dimensions;
+        tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+          bottom: 34,
+        );
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetViewInsets);
@@ -899,6 +904,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final switchTab = find.byKey(const ValueKey('live-tab-1'));
+        expect(tester.getRect(switchTab).bottom, dimensions.height - 34 - 9);
         await tester.tap(find.byKey(const Key('keyboard-editor')));
         await tester.pumpAndSettle();
         final focus = FocusManager.instance.primaryFocus;
@@ -906,8 +913,13 @@ void main() {
         playerBuilds = 0;
         final maxInset = dimensions.width < dimensions.height ? 320.0 : 150.0;
         for (final inset in [maxInset / 2, maxInset, maxInset / 2, 0.0]) {
+          tester.view.padding = FakeViewPadding(bottom: inset == 0 ? 34 : 0);
           tester.view.viewInsets = FakeViewPadding(bottom: inset);
           await tester.pump();
+          expect(
+            tester.getRect(switchTab).bottom,
+            dimensions.height - (inset == 0 ? 34 : inset) - 9,
+          );
           expect(playerBuilds, 0);
           expect(editor.text, '直播草稿');
           expect(FocusManager.instance.primaryFocus, same(focus));

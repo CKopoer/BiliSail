@@ -38,3 +38,11 @@
 - 修复前，新增四项布局回归全部失败：例如 900×600 窗口的查看器实际范围为 `(16, 24)–(884, 576)`；更新后的系统栏透明色断言同样失败。修复后，连同原有系统栏回归共 10 项全部通过。
 - `tool/check.ps1 -SkipPub` 完整通过：格式、全工程静态分析与打包边界检查通过；根应用 3,912、`bili_api` 538、`bili_player` 121、`bili_danmaku` 153、`bili_mux` 5 项，共 4,729 项测试通过。根应用 13 项因 Windows 符号链接权限不足跳过，mux 10 项因未配置 `BILI_MUX_LIBRARY` 跳过，不计为原生回归通过。定向修复前／后和完整检查日志分别保留在本机忽略目录 `build/issue-46-regression-before.log`、`build/issue-46-regression-after.log`、`build/issue-46-check.log`；文档相对链接和 `git diff --check` 通过。
 - 按用户要求不构建、不安装、不进行实机操作或性能采样。未发现运行中的 DTD／调试应用，热重载无法执行；Samsung One UI 的实际系统合成、手势／三键导航和横竖屏往返仍由后续实机验收确认。
+
+## 2026-12-26 Android／iOS 底部手势区
+
+Android 导航栏已经透明，但[工作区](../../lib/app/shell.dart)的外层 `SafeArea` 会把整页截在手势区上方，露出固定的主题底色。iOS 共用此布局。组件测试在高度 844、底部安全区 24 的窗口复现了页面只绘制到 820 的现象。
+
+移动端无外框页面现在绘制到屏幕底边。[底栏](../../lib/shared/ui/bottom_navigation_scroll_region.dart)可见时由底栏背景填满手势区，收起或没有底栏时由页面接管。[列表末尾](../../lib/shared/ui/sliver_bottom_inset.dart)留出可滚动的安全距离，固定输入框和贴近底边的播放控件单独避让。顶部状态栏、带外框的侧栏布局和全屏系统栏策略保持原样。
+
+[页面像素](../../test/core/presentation/mobile_playback_status_bar_test.dart)、[底栏切换](../../test/app/bottom_navigation_scroll_test.dart)、[相关推荐末项](../../test/features/video/video_screen_test.dart)和[评论输入框](../../test/shared/ui/playback_comments_scroll_test.dart)均有组件回归。未构建或安装应用。Android 手势／三键导航和 iOS 主屏幕指示条的实际系统合成仍需实机确认。

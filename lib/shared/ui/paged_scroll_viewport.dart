@@ -258,12 +258,15 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
           Positioned(
             right: 20,
             bottom: 20,
-            child: ValueListenableBuilder(
-              valueListenable: _showTop,
-              builder: (context, showTop, _) => ScrollFloatingActions(
-                refreshTooltip: widget.refreshTooltip,
-                onRefresh: _refresh,
-                onToTop: showTop ? _toTop : null,
+            child: SafeArea(
+              top: false,
+              child: ValueListenableBuilder(
+                valueListenable: _showTop,
+                builder: (context, showTop, _) => ScrollFloatingActions(
+                  refreshTooltip: widget.refreshTooltip,
+                  onRefresh: _refresh,
+                  onToTop: showTop ? _toTop : null,
+                ),
               ),
             ),
           ),

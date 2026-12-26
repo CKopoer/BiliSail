@@ -132,7 +132,12 @@ final class _SearchDiscoveryPanelState
     final history = _expanded ? state.history : state.history.take(10);
     return SingleChildScrollView(
       key: const ValueKey('search-discovery-panel'),
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -334,7 +339,12 @@ final class _SearchSuggestionsState extends ConsumerState<_SearchSuggestions> {
     if (items != null && items.isNotEmpty) _items = items;
     return SingleChildScrollView(
       key: const ValueKey('search-discovery-panel'),
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        12,
+        12,
+        12 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

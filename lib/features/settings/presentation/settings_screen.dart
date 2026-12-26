@@ -643,7 +643,10 @@ final class _SettingsCategoryPageState
       primary: false,
       padding: tv
           ? const EdgeInsets.all(16)
-          : const EdgeInsets.only(top: 10, bottom: 24),
+          : EdgeInsets.only(
+              top: 10,
+              bottom: 24 + MediaQuery.paddingOf(context).bottom,
+            ),
       children: [
         ref
             .watch(settingsControllerProvider)

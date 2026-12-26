@@ -278,6 +278,30 @@ void main() {
   double height(WidgetTester tester) =>
       tester.getSize(find.byKey(const ValueKey('player'))).height;
 
+  testWidgets('only a player reaching the bottom inherits the gesture inset', (
+    tester,
+  ) async {
+    tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+      bottom: 34,
+    );
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await show(tester);
+    final player = tester.element(find.byKey(const ValueKey('player')));
+    expect(MediaQuery.paddingOf(player).bottom, 0);
+    expect(
+      MediaQuery.paddingOf(tester.element(find.byKey(const ValueKey('info'))))
+          .bottom,
+      34,
+    );
+    await show(tester, showInfo: false);
+    expect(tester.element(find.byKey(const ValueKey('player'))), same(player));
+    expect(height(tester), 800);
+    expect(MediaQuery.paddingOf(player).bottom, 34);
+    await show(tester);
+    expect(MediaQuery.paddingOf(player).bottom, 0);
+  });
+
   for (final (dimensions, expandedHeight) in [
     (const VideoDimensions(1080, 1920), 520.0),
     (const VideoDimensions(1080, 1080), 390.0),

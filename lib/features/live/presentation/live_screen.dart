@@ -486,7 +486,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                       onToggle: () => setState(
                         () => _infoVisibilityOverride = !_infoVisible,
                       ),
-                      player: player,
+                      player: MediaQuery.removePadding(
+                        context: context,
+                        removeBottom:
+                            showInfo && (!wide || bottomSummary != null),
+                        child: player,
+                      ),
                     ),
                   ),
                   if (bottomSummary != null)
@@ -738,7 +743,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           if (compact || composer != null) ...[
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              padding: EdgeInsets.fromLTRB(
+                10,
+                9,
+                10,
+                9 + MediaQuery.paddingOf(context).bottom,
+              ),
               child: Row(
                 children: [
                   if (compact) ...[

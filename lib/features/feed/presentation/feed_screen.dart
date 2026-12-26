@@ -12,6 +12,7 @@ import '../../../core/presentation/workspace_activity.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/retained_tab_view.dart';
 import '../../../shared/ui/content_section_tabs.dart';
@@ -655,6 +656,7 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
                           SliverCardGridPadding(
                             sliver: _videoItemsSliver(feed, channel),
                           ),
+                        const SliverBottomInset(),
                       ],
                     ),
                   ),

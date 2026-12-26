@@ -79,6 +79,11 @@ void main() {
   ) async {
     tester.view.physicalSize = const Size(320, 600);
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+      bottom: 34,
+    );
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     var refreshCalls = 0;
@@ -86,6 +91,8 @@ void main() {
       _app(contentHeight: 1400, onRefresh: () async => refreshCalls++),
     );
     await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(ListView)).bottom, 600);
+    expect(tester.getRect(find.byType(IconButton)).bottom, 600 - 34 - 20);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();

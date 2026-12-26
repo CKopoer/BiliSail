@@ -35,6 +35,7 @@ import '../../../shared/ui/video_card_interaction_scope.dart';
 import '../../video/domain/video_card_interactions.dart';
 import '../../video/domain/video_actions_repository.dart';
 import 'watch_later_toolbar.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/workspace_link.dart';
@@ -475,6 +476,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                     return SliverToBoxAdapter(child: SizedBox(height: gap));
                   },
                 ),
+              const SliverBottomInset(),
             ],
           ),
         ),

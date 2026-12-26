@@ -225,6 +225,7 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
                   child: _grid
                       ? GridView.builder(
                           key: const ValueKey('pgc-episode-grid'),
+                          padding: EdgeInsets.zero,
                           controller: _scroll,
                           itemCount: episodes.length,
                           gridDelegate:
@@ -242,6 +243,7 @@ final class _PgcEpisodePanelState extends State<PgcEpisodePanel> {
                         )
                       : ListView.builder(
                           key: const ValueKey('pgc-episode-list'),
+                          padding: EdgeInsets.zero,
                           controller: _scroll,
                           itemExtent: listRowHeight,
                           itemCount: episodes.length,

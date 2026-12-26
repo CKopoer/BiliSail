@@ -33,6 +33,7 @@ import '../../../shared/ui/workspace_link.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/playback_page_layout.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/playback_info_tabs.dart';
 import '../../../shared/ui/playback_selection_area.dart';
@@ -429,6 +430,7 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
                                   const SliverToBoxAdapter(
                                     child: SizedBox(height: 24),
                                   ),
+                                  const SliverBottomInset(),
                                 ],
                               ),
                             },

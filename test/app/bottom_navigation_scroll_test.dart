@@ -17,51 +17,59 @@ const _listKey = ValueKey('scroll-test-list');
 
 void main() {
   for (final location in ['/', '/?channel=dynamic', '/me']) {
-    testWidgets('vertical scrolling hides and restores the bar at $location', (
-      tester,
-    ) async {
-      _size(tester);
-      final scroll = ScrollController();
-      addTearDown(scroll.dispose);
-      await _pumpShell(tester, location, body: (_) => _list(scroll));
+    testWidgets(
+      'vertical scrolling hides and restores the bar at $location',
+      (tester) async {
+        _size(tester);
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        await _pumpShell(tester, location, body: (_) => _list(scroll));
 
-      final bar = find.byKey(_barKey);
-      final content = find.byKey(_contentKey);
-      final height = tester.getSize(content).height;
-      final barHeight = tester.getSize(bar).height;
-      final safeBottom = tester.getBottomLeft(bar).dy;
-      final list = find.byKey(_listKey);
-      final retained = tester.element(list);
-      expect(safeBottom, 776);
+        final bar = find.byKey(_barKey);
+        final content = find.byKey(_contentKey);
+        final height = tester.getSize(content).height;
+        final barHeight = tester.getSize(bar).height;
+        final list = find.byKey(_listKey);
+        final retained = tester.element(list);
+        expect(tester.getRect(bar).bottom, 800);
+        expect(tester.getRect(content).bottom, 800 - 24 - 52);
+        expect(MediaQuery.paddingOf(retained).bottom, 0);
 
-      await tester.drag(list, const Offset(140, -10));
-      await tester.pumpAndSettle();
-      expect(bar, findsOneWidget);
+        await tester.drag(list, const Offset(140, -10));
+        await tester.pumpAndSettle();
+        expect(bar, findsOneWidget);
 
-      unawaited(
-        scroll.animateTo(
-          480,
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.linear,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(bar, findsOneWidget);
+        unawaited(
+          scroll.animateTo(
+            480,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.linear,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(bar, findsOneWidget);
 
-      await tester.fling(list, const Offset(0, -180), 1000);
-      await tester.pumpAndSettle();
-      expect(bar, findsNothing);
-      expect(tester.getSize(content).height, height + barHeight);
-      expect(tester.getBottomLeft(content).dy, safeBottom);
-      expect(tester.element(list), same(retained));
-      expect(scroll.offset, greaterThan(480));
+        await tester.fling(list, const Offset(0, -180), 1000);
+        await tester.pumpAndSettle();
+        expect(bar, findsNothing);
+        expect(tester.getSize(content).height, height + barHeight);
+        expect(tester.getBottomLeft(content).dy, 800);
+        expect(MediaQuery.paddingOf(retained).bottom, 24);
+        expect(tester.element(list), same(retained));
+        expect(scroll.offset, greaterThan(480));
 
-      await tester.drag(list, const Offset(0, 140));
-      await tester.pumpAndSettle();
-      expect(bar.hitTestable(), findsOneWidget);
-      expect(tester.getSize(content).height, height);
-      expect(tester.element(list), same(retained));
-    });
+        await tester.drag(list, const Offset(0, 140));
+        await tester.pumpAndSettle();
+        expect(bar.hitTestable(), findsOneWidget);
+        expect(tester.getSize(content).height, height);
+        expect(tester.element(list), same(retained));
+        expect(MediaQuery.paddingOf(retained).bottom, 0);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
   }
 
   testWidgets('keyboard, routes, and sidebar changes restore navigation', (

@@ -7045,6 +7045,56 @@ void main() {
     );
   }
 
+  testWidgets(
+    'edge-to-edge featured picture keeps actions and controls above gestures',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        _app(
+          session,
+          _FakeWindowService(desktop: false),
+          const AppSettings.defaults(),
+          featured: true,
+          playerHeight: 844,
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      final picture = find.byKey(const ValueKey('player-surface-tap-target'));
+      final controls = find.byKey(const ValueKey('player-controls'));
+      final actions = find.byType(FeaturedVideoActions);
+      final rect = tester.getRect(picture);
+      final initialActions = tester.getRect(actions);
+      final opens = engine.opens;
+      expect(rect.bottom, 844);
+      expect(tester.getRect(controls).bottom, rect.bottom);
+      for (final bottom in [34.0, 24.0, 0.0]) {
+        tester.view.padding = tester.view.viewPadding = FakeViewPadding(
+          bottom: bottom,
+        );
+        await _pumpFrames(tester);
+        expect(tester.getRect(picture), rect);
+        expect(tester.getRect(controls).bottom, rect.bottom - bottom);
+        expect(
+          tester.getRect(actions).bottom,
+          closeTo(initialActions.bottom - bottom, .01),
+        );
+        expect(engine.opens, opens);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   for (final (width, kind) in [
     (800.0, PointerDeviceKind.mouse),
     (360.0, PointerDeviceKind.touch),

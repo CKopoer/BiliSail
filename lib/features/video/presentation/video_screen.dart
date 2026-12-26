@@ -23,6 +23,7 @@ import '../../../shared/ui/responsive_layout_scope.dart';
 import '../../../shared/ui/width_layout_builder.dart';
 import '../../../domain/video.dart';
 import '../../../domain/playback_mode.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/playback_page_layout.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
@@ -642,6 +643,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                           onOpenUser: widget.onOpenUser,
                                         ),
                                       ),
+                                      const SliverBottomInset(),
                                     ],
                                   )
                                 : VideoCommentsPanel(

@@ -175,6 +175,9 @@ class _PlaybackSplitLayoutState extends State<PlaybackSplitLayout> {
               child: SingleChildScrollView(
                 key: PageStorageKey(('playback-summary', widget.contentKey)),
                 primary: false,
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom,
+                ),
                 child: Builder(
                   builder: (context) =>
                       widget.summaryBuilder!(context, measuring: false),

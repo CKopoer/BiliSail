@@ -56,7 +56,6 @@ class AudioPlaybackView extends StatelessWidget {
       color: scheme.surfaceContainer,
       child: SafeArea(
         top: fullScreen,
-        bottom: fullScreen,
         left: fullScreen,
         right: fullScreen,
         child: LayoutBuilder(

@@ -385,7 +385,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                                     controller.closeConversation();
                                     return true;
                                   },
-                                  child: conversation,
+                                  child: SafeArea(
+                                    top: false,
+                                    child: conversation,
+                                  ),
                                 );
                                 if (!wide) {
                                   return selectedId == null ? list : thread;
@@ -472,7 +475,12 @@ class _MessageSections extends ConsumerWidget {
     if (sidebar) {
       return SingleChildScrollView(
         key: const ValueKey('message-sidebar'),
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.fromLTRB(
+          12,
+          12,
+          12,
+          12 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Column(
           children: [
             if (actions case final controls?) ...[
@@ -785,7 +793,10 @@ class _InboxListState extends ConsumerState<_InboxList> {
             itemCount: visible.length + 1,
             itemBuilder: (context, index) {
               if (index == visible.length) {
-                return _InboxFooter(section: section);
+                return SafeArea(
+                  top: false,
+                  child: _InboxFooter(section: section),
+                );
               }
               final entry = visible[index];
               if (isPrivate) {

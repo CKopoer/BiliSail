@@ -136,7 +136,13 @@ void main() {
           const ValueKey('workspace-bottom-navigation'),
         );
         if (size.width < 600) {
-          expect(tester.getRect(navigation).bottom, size.height - 24);
+          expect(tester.getRect(navigation).bottom, size.height);
+          expect(
+            tester
+                .getRect(find.byKey(const ValueKey('workspace-bottom-home')))
+                .bottom,
+            size.height - 24,
+          );
         } else {
           expect(navigation, findsNothing);
         }

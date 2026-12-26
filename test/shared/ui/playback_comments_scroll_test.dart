@@ -129,6 +129,10 @@ void main() {
       testWidgets(
         '${pgc ? 'PGC' : 'video'} composer stays above a changing mobile keyboard at $size',
         (tester) async {
+          const padding = FakeViewPadding(bottom: 34);
+          tester.view.padding = tester.view.viewPadding = padding;
+          addTearDown(tester.view.resetPadding);
+          addTearDown(tester.view.resetViewPadding);
           await _mount(tester, pgc: pgc, size: size, signedIn: true);
           addTearDown(tester.view.resetViewInsets);
           final player = tester.element(find.byKey(_player));
@@ -141,11 +145,17 @@ void main() {
           await tester.enterText(field, '保留草稿\n第二行');
           await tester.pumpAndSettle();
           final focus = FocusManager.instance.primaryFocus;
+          final composer = find
+              .ancestor(of: field, matching: find.byType(SingleChildScrollView))
+              .first;
+          expect(tester.getRect(composer).bottom, size.height - 34);
+          tester.view.padding = const FakeViewPadding();
           for (final inset in [100.0, 180.0, 240.0, 200.0, 120.0]) {
             tester.view.viewInsets = FakeViewPadding(bottom: inset);
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 16));
             final keyboardTop = size.height - inset;
+            expect(tester.getRect(composer).bottom, keyboardTop);
             expect(
               tester.getRect(field).bottom,
               lessThanOrEqualTo(keyboardTop),
@@ -164,7 +174,13 @@ void main() {
             expect(tester.takeException(), isNull);
           }
           tester.view.resetViewInsets();
+          tester.view.padding = padding;
           await tester.pumpAndSettle();
+          // In a short landscape viewport the player and details scroll
+          // together again once the keyboard has closed.
+          await tester.ensureVisible(composer);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(composer).bottom, size.height - 34);
           expect(tester.widget<TextField>(field).controller!.text, '保留草稿\n第二行');
           expect(tester.takeException(), isNull);
         },

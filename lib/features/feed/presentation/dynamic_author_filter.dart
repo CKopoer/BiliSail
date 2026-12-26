@@ -161,7 +161,12 @@ final class _DynamicAuthorFilterState extends State<DynamicAuthorFilter> {
         primary: false,
         scrollDirection: widget.wide ? Axis.vertical : Axis.horizontal,
         padding: widget.wide
-            ? const EdgeInsets.fromLTRB(12, 0, 12, 12)
+            ? EdgeInsets.fromLTRB(
+                12,
+                0,
+                12,
+                12 + MediaQuery.paddingOf(context).bottom,
+              )
             : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         itemExtent: widget.wide
             ? 56

@@ -252,7 +252,13 @@ class _PlaybackPageLayoutState extends State<PlaybackPageLayout> {
                         showInfo: widget.showInfo,
                         tooltip: widget.toggleTooltip,
                         onToggle: widget.toggleInfo,
-                        player: widget.player,
+                        // Only a player touching the window edge needs to
+                        // move its controls above the gesture indicator.
+                        player: MediaQuery.removePadding(
+                          context: context,
+                          removeBottom: playerAreaHeight < bounds.maxHeight,
+                          child: widget.player,
+                        ),
                       ),
                     ),
                   ),

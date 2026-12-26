@@ -750,10 +750,10 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
               ),
             ),
           if (restoreBottomNavigation != null && needsNavigationFallback) ...[
-            const PositionedDirectional(
+            PositionedDirectional(
               end: 8,
-              bottom: 8,
-              child: Material(
+              bottom: 8 + MediaQuery.paddingOf(context).bottom,
+              child: const Material(
                 color: Colors.black54,
                 child: FeaturedNavigationToggle(color: Colors.white),
               ),
@@ -1136,7 +1136,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       ),
       _Info.description => ListView(
         key: ValueKey(detail.summary.id),
-        padding: const EdgeInsets.only(bottom: 16),
+        padding: EdgeInsets.only(
+          bottom: 16 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           _FeaturedIntroduction(
             video: detail,

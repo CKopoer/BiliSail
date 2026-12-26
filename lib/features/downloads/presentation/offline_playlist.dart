@@ -7,6 +7,7 @@ import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/workspace_link.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/playback_split_layout.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/video_card.dart' show durationLabel;
 import '../domain/download_models.dart';
@@ -446,6 +447,7 @@ class _OfflinePlaylistState extends State<OfflinePlaylist> {
             );
           },
         ),
+        const SliverBottomInset(),
       ],
     );
   }

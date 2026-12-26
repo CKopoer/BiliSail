@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/app_failure.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../application/search_controller.dart';
 import '../domain/search_result.dart';
@@ -202,6 +203,7 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 ),
                         ),
                 ),
+                const SliverBottomInset(),
               ],
             ),
           ),

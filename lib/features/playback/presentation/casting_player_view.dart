@@ -462,7 +462,6 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
       color: theme.colorScheme.surfaceContainer,
       child: SafeArea(
         top: widget.fullScreen,
-        bottom: widget.fullScreen,
         left: widget.fullScreen,
         right: widget.fullScreen,
         child: ListenableBuilder(

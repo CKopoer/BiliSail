@@ -497,7 +497,10 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             ),
           ),
           LayoutId(id: _CommentsSlot.list, child: _list()),
-          LayoutId(id: _CommentsSlot.composer, child: _composer()),
+          LayoutId(
+            id: _CommentsSlot.composer,
+            child: SafeArea(top: false, child: _composer()),
+          ),
         ],
       ),
     );

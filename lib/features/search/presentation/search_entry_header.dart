@@ -682,6 +682,7 @@ final class _SearchPageState extends State<_SearchPage> {
     ),
     body: SafeArea(
       top: false,
+      bottom: false,
       child: SearchDiscoveryPanel(controller: _text, onSearch: _submit),
     ),
   );

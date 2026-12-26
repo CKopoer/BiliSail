@@ -3,6 +3,7 @@ import 'package:bilisail/domain/user.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/messages/application/messages_controller.dart';
 import 'package:bilisail/features/messages/domain/message_repository.dart';
+import 'package:bilisail/features/messages/presentation/message_composer_bar.dart';
 import 'package:bilisail/features/messages/presentation/messages_screen.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -88,6 +89,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsOneWidget);
       expect(bar, findsNothing);
+      final composer = find.byType(MessageComposerBar);
+      expect(tester.getRect(composer).bottom, 850 - 34);
 
       final list = find.byType(ListView).hitTestable();
       final position = _scrollPosition(tester, list);
@@ -111,6 +114,7 @@ void main() {
       expect(find.text('会话 3'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
       expect(bar.hitTestable(), findsOneWidget);
+      expect(tester.getRect(composer).bottom, tester.getRect(bar).top);
 
       tester.view.physicalSize = const Size(390, 850);
       await tester.pumpAndSettle();
@@ -139,6 +143,9 @@ ScrollPosition _scrollPosition(WidgetTester tester, Finder list) => tester
 Future<MessageRepositoryFake> _mountInbox(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 850);
+  tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+    bottom: 34,
+  );
   addTearDown(tester.view.reset);
   final auth = AuthFake();
   addTearDown(auth.stream.close);

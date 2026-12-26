@@ -23,6 +23,7 @@ import '../../live/domain/live_room.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/favorite_content_toolbar.dart';
 import '../../../domain/favorite_content_filter.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/retained_tab_view.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
@@ -894,6 +895,7 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
               ),
             ),
           ),
+          const SliverBottomInset(),
         ],
       ),
     );

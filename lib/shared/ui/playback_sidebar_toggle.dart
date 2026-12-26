@@ -148,9 +148,12 @@ class PlaybackInfoPlaceholder extends StatelessWidget {
       child,
       const Align(
         alignment: Alignment.bottomRight,
-        child: Material(
-          color: Colors.black54,
-          child: PlaybackSidebarToggle(color: Colors.white),
+        child: SafeArea(
+          top: false,
+          child: Material(
+            color: Colors.black54,
+            child: PlaybackSidebarToggle(color: Colors.white),
+          ),
         ),
       ),
       ?PlaybackInfoScope.maybeOf(context)?.buildEdgeToggle(),

@@ -17,6 +17,7 @@ import '../../auth/application/auth_controller.dart';
 import '../domain/dynamic_composer_repository.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/sliver_dynamic_post_list.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/video_card.dart';
 import '../application/dynamic_topic_controller.dart';
@@ -339,6 +340,7 @@ class DynamicTopicScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                  const SliverBottomInset(),
                 ],
               ),
             ),

@@ -1424,7 +1424,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
                         left: !immersive,
                         right: !immersive,
                         top: !immersive,
-                        bottom: !immersive,
+                        // Frameless mobile pages paint through the gesture area.
+                        // The visible navigation bar or the page owns its inset.
+                        bottom:
+                            !immersive &&
+                            (!_mobile || _television || sidebarLayout),
                         child: Column(
                           children: [
                             if (!_television) ...header,

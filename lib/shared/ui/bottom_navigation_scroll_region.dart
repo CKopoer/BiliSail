@@ -180,21 +180,27 @@ class _BottomNavigationScrollRegionState
           padding: EdgeInsets.only(
             bottom: showBar ? widget.navigationHeight : 0,
           ),
-          child: FeaturedNavigationScope(
-            navigation: _usesFeaturedNavigation
-                ? (
-                    placement: FeaturedNavigationPlacement.bottom,
-                    visible: _visible,
-                    onToggle: _visible
-                        ? _hideFeaturedNavigation
-                        : _showFeaturedNavigation,
-                  )
-                : widget.featuredSidebarNavigation,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: Listener(
-                onPointerSignal: _onPointerSignal,
-                child: widget.child,
+          child: SafeArea(
+            left: false,
+            top: false,
+            right: false,
+            bottom: showBar,
+            child: FeaturedNavigationScope(
+              navigation: _usesFeaturedNavigation
+                  ? (
+                      placement: FeaturedNavigationPlacement.bottom,
+                      visible: _visible,
+                      onToggle: _visible
+                          ? _hideFeaturedNavigation
+                          : _showFeaturedNavigation,
+                    )
+                  : widget.featuredSidebarNavigation,
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: Listener(
+                  onPointerSignal: _onPointerSignal,
+                  child: widget.child,
+                ),
               ),
             ),
           ),
@@ -204,7 +210,8 @@ class _BottomNavigationScrollRegionState
             left: 0,
             right: 0,
             bottom: 0,
-            height: widget.navigationHeight,
+            // Both navigation variants include their own bottom SafeArea.
+            // Slide the entire painted bar, including that inset.
             child: ClipRect(
               child: _animatedNavigation(context, navigation, visible: showBar),
             ),

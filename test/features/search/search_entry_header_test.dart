@@ -480,13 +480,20 @@ void main() {
   testWidgets(
     'wide Android search keeps its layout during keyboard inset changes',
     (tester) async {
-      const closedPadding = FakeViewPadding(left: 12, top: 24, right: 48);
+      const closedPadding = FakeViewPadding(
+        left: 12,
+        top: 24,
+        right: 48,
+        bottom: 24,
+      );
       tester.view.viewPadding = closedPadding;
       tester.view.padding = closedPadding;
       addTearDown(tester.view.resetViewPadding);
       addTearDown(tester.view.resetPadding);
 
-      await _mount(tester, width: 900, height: 500, inline: true, calls: []);
+      // Keep the viewport shorter than the history and trending content.
+      const height = 400.0;
+      await _mount(tester, width: 900, height: height, inline: true, calls: []);
       await tester.tap(find.byKey(const ValueKey('workspace-search')));
       await tester.pumpAndSettle();
 
@@ -501,6 +508,7 @@ void main() {
       final submitRect = tester.getRect(submit);
       expect(panelRect.left, 12);
       expect(panelRect.right, 852);
+      expect(panelRect.bottom, height);
 
       for (final bottom in [100.0, 300.0, 150.0, 0.0, 300.0]) {
         // Some Android devices move the side navigation inset when the IME
@@ -518,12 +526,12 @@ void main() {
         final visiblePanel = tester.getRect(panel);
         expect(visiblePanel.topLeft, panelRect.topLeft);
         expect(visiblePanel.width, panelRect.width);
-        expect(visiblePanel.bottom, lessThanOrEqualTo(500 - bottom));
+        expect(visiblePanel.bottom, height - bottom);
         expect(editor.focusNode.hasFocus, isTrue);
       }
 
       // A real window resize still picks up the new safe area while editing.
-      tester.view.physicalSize = const Size(780, 500);
+      tester.view.physicalSize = const Size(780, height);
       const resizedPadding = FakeViewPadding(left: 30, top: 24, right: 16);
       tester.view.viewPadding = resizedPadding;
       tester.view.padding = resizedPadding;

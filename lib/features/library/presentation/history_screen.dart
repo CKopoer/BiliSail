@@ -16,6 +16,7 @@ import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
 import '../../../domain/responsive_layout_settings.dart';
+import '../../../shared/ui/sliver_bottom_inset.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/video_card.dart';
 import '../../../shared/ui/workspace_link.dart';
@@ -427,6 +428,7 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 ],
               ),
             ),
+            const SliverBottomInset(),
           ],
         ),
       ),

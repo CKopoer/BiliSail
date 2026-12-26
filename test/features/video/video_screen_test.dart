@@ -2709,6 +2709,43 @@ void main() {
     expect(created, 1);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'related videos scroll behind the gesture area and clear it at the end',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+        bottom: 34,
+      );
+      addTearDown(tester.view.reset);
+      final operations = _RelatedCardOperations();
+      addTearDown(() => unawaited(operations.previews.close()));
+      await tester.pumpWidget(
+        _relatedCardApp(
+          operations,
+          extras: _ExtrasRepository(related: _manyRelated()),
+          onOpen: () {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = _introScrollable();
+      expect(tester.getRect(scroll).bottom, 844);
+      await tester.scrollUntilVisible(
+        find.text('推荐视频 39'),
+        500,
+        scrollable: scroll,
+      );
+      await tester.drag(scroll, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      final last = find.byType(HorizontalVideoCard).last;
+      expect(tester.getRect(last).bottom, closeTo(844 - 34 - 12 - 10, .01));
+      expect(last.hitTestable(), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
   for (final size in [const Size(1100, 800), const Size(480, 800)]) {
     testWidgets('related videos build lazily and retain player at $size', (
       tester,

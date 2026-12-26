@@ -161,6 +161,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final theme = Theme.of(context);
     final tv = TelevisionScope.active(context);
     return SafeArea(
+      bottom: false,
       child: ScrollHeaderLayout(
         enabled: !tv && ScrollHeaderRegion.isEnabled(context),
         remoteTab: tv ? _selected : null,

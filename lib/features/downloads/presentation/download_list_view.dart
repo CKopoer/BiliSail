@@ -24,8 +24,11 @@ final class DownloadListView extends ListView {
   final bool reuseExtents;
 
   @override
-  Widget buildChildLayout(BuildContext context) => SliverCachedExtentList(
-    delegate: childrenDelegate,
-    cacheExtents: reuseExtents,
+  Widget buildChildLayout(BuildContext context) => SliverSafeArea(
+    top: false,
+    sliver: SliverCachedExtentList(
+      delegate: childrenDelegate,
+      cacheExtents: reuseExtents,
+    ),
   );
 }

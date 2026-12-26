@@ -204,7 +204,7 @@ class _SettingsDirectoryState extends State<SettingsDirectory> {
       primary: false,
       padding: wide
           ? const EdgeInsets.fromLTRB(9, 0, 9, 10)
-          : const EdgeInsets.only(bottom: 24),
+          : EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

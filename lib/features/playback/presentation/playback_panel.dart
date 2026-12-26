@@ -3055,6 +3055,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                   final insets = mobileFullScreen
                       ? MediaQuery.paddingOf(context)
                       : EdgeInsets.zero;
+                  // Keep the picture edge-to-edge. Inline players above
+                  // details receive zero bottom padding from the page.
+                  final bottomInset = widget.fullScreen
+                      ? 0.0
+                      : MediaQuery.paddingOf(context).bottom;
                   final rateFeedback =
                       !locked &&
                           (widget.shortcuts.rateFeedback ||
@@ -3502,7 +3507,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                 builder: (context, snapshot) => Positioned(
                                   left: 0,
                                   right: 0,
-                                  bottom: 0,
+                                  bottom: bottomInset,
                                   child: RepaintBoundary(
                                     child: IgnorePointer(
                                       child: CustomPaint(
@@ -3572,6 +3577,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                 ),
                               ),
                             Positioned.fill(
+                              bottom: bottomInset,
                               child: _BottomPlayerLayers(
                                 controlsVisible: controls && widget.active,
                                 subtitleBottomPadding:

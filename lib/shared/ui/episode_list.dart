@@ -176,7 +176,9 @@ class _EpisodeListState extends State<EpisodeList> {
         child: ListView.builder(
           key: widget.listKey,
           controller: _scroll,
-          padding: EdgeInsets.zero,
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
           itemCount: widget.rows.length,
           itemExtentBuilder: (index, _) =>
               widget.rows.elementAtOrNull(index)?.height,
