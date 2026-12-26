@@ -240,7 +240,21 @@ void main() {
     expect(findMaterialTooltip('关闭').hitTestable(), findsOneWidget);
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
-    expect(auth.current.isSignedIn, false);
+    expect(auth.current.isSignedIn, isTrue);
+    expect(find.text('确认退出').hitTestable(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(auth.current.isSignedIn, isTrue);
+    expect(find.byType(AccountMenu), findsOneWidget);
+    expect(find.text('确认退出'), findsNothing);
+
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认退出'));
+    await tester.pumpAndSettle();
+    expect(auth.current.isSignedIn, isFalse);
+    expect(find.byType(AccountMenu), findsNothing);
+    expect(findMaterialTooltip('登录'), findsOneWidget);
   });
   testWidgets('account panel slides in from the right at full height', (
     tester,

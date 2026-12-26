@@ -9,6 +9,7 @@ import '../../../domain/user.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../application/account_overview_controller.dart';
 import '../application/auth_controller.dart';
+import 'sign_out_confirmation.dart';
 
 class AccountMenu extends ConsumerWidget {
   const AccountMenu({
@@ -255,10 +256,7 @@ class AccountMenu extends ConsumerWidget {
                         ),
                         leading: const Icon(Icons.logout, size: 20),
                         title: const Text('退出登录'),
-                        onTap: () {
-                          if (!embedded) Navigator.pop(context);
-                          ref.read(authControllerProvider.notifier).signOut();
-                        },
+                        onTap: () => confirmSignOut(context, ref),
                       ),
                     const SizedBox(height: 12),
                   ],

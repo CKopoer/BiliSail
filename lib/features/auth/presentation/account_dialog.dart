@@ -7,11 +7,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/presentation/television_scope.dart';
 import '../../../domain/user.dart';
+import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../application/auth_controller.dart';
 import '../domain/auth_repository.dart';
 import 'password_sms_login_dialog.dart';
-import '../../../shared/ui/app_dialog.dart';
+import 'sign_out_confirmation.dart';
 
 class AccountDialog extends ConsumerStatefulWidget {
   const AccountDialog({super.key, this.onOpenUser, this.onSettings});
@@ -233,7 +234,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                                 child: const Text('个人主页'),
                               ),
                           TextButton(
-                            onPressed: controller.signOut,
+                            onPressed: () => confirmSignOut(context, ref),
                             child: const Text('退出登录'),
                           ),
                         ] else ...[

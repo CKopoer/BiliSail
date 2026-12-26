@@ -292,6 +292,27 @@ void main() {
     },
   );
 
+  testWidgets('account dialog focuses cancel before signing out', (
+    tester,
+  ) async {
+    auth.current = _signedIn;
+    await mount(tester, home: const AccountDialog());
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    _focused(tester, '取消');
+    await _press(tester, _select);
+    expect(auth.current.isSignedIn, isTrue);
+    expect(find.text('确认退出'), findsNothing);
+
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    await _press(tester, _right);
+    _focused(tester, '确认退出');
+    await _press(tester, _select);
+    expect(auth.current.isSignedIn, isFalse);
+    expect(find.text('获取登录二维码'), findsOneWidget);
+  });
+
   testWidgets(
     'account drawer opens the signed in profile and restores its trigger',
     (tester) async {
