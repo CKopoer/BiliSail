@@ -108,11 +108,41 @@ final class DesktopPlaybackWindowController {
     ]);
   }
 
-  Future<void> close() => _closing ??= _close();
+  /// On app exit, remove video surfaces before releasing their players, then
+  /// let the SDK destroy native views while the shared engine is still alive.
+  Future<void> close({
+    WindowService? mainWindow,
+    Future<void> Function()? releasePlayback,
+  }) => _closing ??= _close(mainWindow, releasePlayback);
 
-  Future<void> _close() async {
+  Future<void> _close(
+    WindowService? mainWindow,
+    Future<void> Function()? releasePlayback,
+  ) async {
     _closed = true;
-    await Future.wait([for (final host in _hosts.toList()) host._shutdown()]);
+    final hosts = _hosts.toList();
+    final released = _unmountPlayback(mainWindow)
+        .whenComplete(() async => releasePlayback?.call());
+    await Future.wait([
+      released,
+      for (final host in hosts) host._shutdown(released),
+    ]);
+  }
+
+  Future<void> _unmountPlayback(WindowService? mainWindow) async {
+    // The main view stays mounted during exit. Its overlay needs an explicit
+    // removal, whereas _shutdown removes the entire detached playback subtree.
+    final main = mainWindow?.hasDesktopWindow == true ? mainWindow : null;
+    final commands = main?.beginClose();
+    final removeOverlay = main?.onMiniPlayerShutdown;
+    removeOverlay?.call();
+    if (removeOverlay != null ||
+        _hosts.any((host) => host._playbackKey.currentContext != null)) {
+      final binding = WidgetsBinding.instance;
+      if (!binding.framesEnabled) binding.scheduleForcedFrame();
+      await binding.endOfFrame;
+    }
+    await commands;
   }
 }
 
@@ -168,6 +198,7 @@ class _DesktopPlaybackWindowState extends State<DesktopPlaybackWindow> {
   Object? _opening;
   final _openingTasks = <Future<void>>{};
   Future<void> _retiring = Future.value();
+  Future<void>? _shutdownRelease;
   bool _shuttingDown = false;
 
   @override
@@ -225,7 +256,12 @@ class _DesktopPlaybackWindowState extends State<DesktopPlaybackWindow> {
       // Keep settling callers moving until the queued event gets its turn.
       binding.ensureVisualUpdate();
     });
-    binding.ensureVisualUpdate();
+    // A hidden or minimized application has no normal frame requests.
+    if (binding.framesEnabled) {
+      binding.ensureVisualUpdate();
+    } else {
+      binding.scheduleForcedFrame();
+    }
   }
 
   void _cancelWindowUpdate() {
@@ -383,6 +419,7 @@ class _DesktopPlaybackWindowState extends State<DesktopPlaybackWindow> {
         try {
           await saved;
           await waitForPlaybackRelease?.call();
+          await _shutdownRelease;
           await window.prepareToClose();
           // Channel completion can run inside a Flutter frame microtask.
           await Future<void>.delayed(Duration.zero);
@@ -414,7 +451,8 @@ class _DesktopPlaybackWindowState extends State<DesktopPlaybackWindow> {
     await _retiring;
   }
 
-  Future<void> _shutdown() {
+  Future<void> _shutdown([Future<void>? release]) {
+    _shutdownRelease ??= release;
     if (!_shuttingDown) {
       _shuttingDown = true;
       _cancelWindowUpdate();

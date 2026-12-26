@@ -1015,16 +1015,16 @@ class AppDependencies {
       await _downloadDiagnosticSubscription.cancel();
       await downloads.close();
       await cardPreviews.close();
-      // Flush the final history observation while its account epoch is valid.
-      await playback.close();
     } finally {
-      _mobileNetwork?.dispose();
-      _androidDownloadStorage?.stopMediaScanLogging();
       try {
-        // SDK-managed HWNDs must retire while the shared engine and its message
-        // loop are still alive, after their Flutter views have unmounted.
-        await playbackWindow.close();
+        // Keep the account epoch valid until the last playback progress flush.
+        await playbackWindow.close(
+          mainWindow: window,
+          releasePlayback: playback.close,
+        );
       } finally {
+        _mobileNetwork?.dispose();
+        _androidDownloadStorage?.stopMediaScanLogging();
         requests.advanceSession();
         try {
           try {

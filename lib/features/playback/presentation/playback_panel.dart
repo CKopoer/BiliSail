@@ -164,6 +164,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   bool _systemPip = false;
   OverlayEntry? _miniOverlay;
   Object? _miniRequest;
+  WindowService? _miniWindow;
   bool _fullScreenPresented = false;
   bool _active = false;
   bool _wasOnWifi = false;
@@ -1592,6 +1593,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   }
 
   Future<void> _enterMiniPlayer({bool inApp = false}) async {
+    if (widget.window.isClosing) return;
     if (!_active || _miniPlayer || _fullScreen || _session.media == null) {
       return;
     }
@@ -1604,6 +1606,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final service = PictureInPictureService.instance;
     final request = Object();
     _miniRequest = request;
+    if (widget.window.hasDesktopWindow) {
+      _miniWindow = widget.window;
+      widget.window.onMiniPlayerShutdown = _shutdownMiniPlayer;
+    }
     final tvScope = context
         .getInheritedWidgetOfExactType<TelevisionPlaybackScope>();
     _shortcuts.cancel();
@@ -1762,6 +1768,28 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     return dimensions == null ? 16 / 9 : dimensions.width / dimensions.height;
   }
 
+  void _shutdownMiniPlayer() {
+    // Invalidate pending entry and keep the inline player covered. Restoring
+    // the page here would attach a new surface to the retiring engine.
+    _miniRequest = null;
+    _removeMiniOverlay();
+    _unbindMiniWindow();
+  }
+
+  void _unbindMiniWindow() {
+    final window = _miniWindow;
+    _miniWindow = null;
+    if (window != null && window.onMiniPlayerShutdown == _shutdownMiniPlayer) {
+      window.onMiniPlayerShutdown = null;
+    }
+  }
+
+  void _removeMiniOverlay() {
+    _miniOverlay?.remove();
+    _miniOverlay?.dispose();
+    _miniOverlay = null;
+  }
+
   Future<void> _exitMiniPlayer() async {
     final request = _miniRequest;
     if (request == null) return;
@@ -1769,7 +1797,6 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _mobileLocation?.coordinator.release(request);
     if (_systemPip) PictureInPictureService.instance.stop();
     final overlay = _miniOverlay;
-    _miniOverlay = null;
     try {
       if (widget.window.hasDesktopWindow) {
         await widget.window.setMiniPlayer(false);
@@ -1777,14 +1804,16 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     } catch (error) {
       if (mounted) showAppNotice(context, '还原窗口失败：$error');
     } finally {
-      overlay?.remove();
-      overlay?.dispose();
+      if (identical(_miniOverlay, overlay)) _removeMiniOverlay();
       if (_miniRequest == null) _systemPip = false;
       await WidgetsBinding.instance.endOfFrame;
       if (mounted && _miniRequest == null) {
-        setState(() => _miniPlayer = false);
-        _syncFeaturedSurface();
-        _syncDeviceOrientation();
+        _unbindMiniWindow();
+        if (!widget.window.isClosing) {
+          setState(() => _miniPlayer = false);
+          _syncFeaturedSurface();
+          _syncDeviceOrientation();
+        }
       }
     }
   }
@@ -1794,10 +1823,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final request = _miniRequest;
     if (request != null) _mobileLocation?.coordinator.release(request);
     if (_systemPip) PictureInPictureService.instance.stop();
-    _miniRequest = null;
-    _miniOverlay?.remove();
-    _miniOverlay?.dispose();
-    _miniOverlay = null;
+    _shutdownMiniPlayer();
     _miniPlayer = false;
     _systemPip = false;
     if (restore) _syncFeaturedSurface();

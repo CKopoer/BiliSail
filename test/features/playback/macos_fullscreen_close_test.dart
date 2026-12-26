@@ -27,6 +27,122 @@ import '../../support/video_card_fake_engine.dart';
 import '../../support/window_service_fake.dart';
 
 void main() {
+  for (final detached in [true, false]) {
+    testWidgets(
+      'application exit unmounts the mini surface before player disposal detached=$detached',
+      (tester) async {
+        final transitions = <bool>[];
+        const channel = MethodChannel('bilisail/desktop_window');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            if (call.method == 'setMiniPlayer') {
+              transitions.add(
+                (call.arguments as Map<Object?, Object?>)['enabled'] as bool,
+              );
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+        final mainWindow = WindowService();
+        final controller = DesktopPlaybackWindowController();
+        final windows = FakeDetachedWindowFactory(tester.view);
+        final engine = _Engine();
+        final manager = PlaybackManager(
+          createSession: (sleepTimer) => PlaybackSession(
+            sleepTimer: sleepTimer,
+            engine: engine,
+            repository: _Repository(),
+            progress: _Progress(),
+            accountScope: () => 'guest',
+          ),
+        );
+        addTearDown(manager.close);
+        final page = ProviderScope(
+          overrides: [
+            playbackSessionProvider.overrideWith((ref) {
+              final session = manager.acquire('video');
+              ref.onDispose(() => manager.release('video', session));
+              return session;
+            }),
+          ],
+          child: InputTestApp(
+            home: Builder(
+              builder: (context) => PlaybackPanel(
+                detail: _detail,
+                part: _part,
+                settings: AppSettings(
+                  danmakuEnabled: false,
+                  resumePlayback: false,
+                ),
+                onToggleComments: () {},
+                window: WindowServiceScope.maybeOf(context) ?? mainWindow,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          DesktopPlaybackWindow(
+            controller: controller,
+            waitForPlaybackRelease: manager.drainReleases,
+            windowFactory: windows.call,
+            onCloseRequested: () => fail('Exit must not navigate'),
+            onError: (error) => fail('$error'),
+            playback: detached ? page : null,
+            child: detached ? const SizedBox() : page,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final window = windows.lastWindow?.windowService ?? mainWindow;
+        window.onMiniPlayerRequested!();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('mini-player')), findsOneWidget);
+        expect(engine.surfaces, 1);
+        expect(transitions, [true]);
+
+        final release = engine.disposing = Completer<void>();
+        addTearDown(() {
+          if (!release.isCompleted) release.complete();
+        });
+        var exited = false;
+        final closing = controller.close(
+          mainWindow: mainWindow,
+          releasePlayback: manager.close,
+        );
+        expect(controller.close(), same(closing));
+        unawaited(closing.then((_) => exited = true));
+        unawaited(window.setMiniPlayer(false));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+        expect(engine.surfacesAtDisposal, 0);
+        expect(engine.surfaces, 0);
+        expect(transitions, [true]);
+        expect(exited, isFalse);
+        if (detached) expect(windows.lastWindow!.disposed, isFalse);
+        release.complete();
+        await tester.pumpAndSettle();
+        await closing;
+        expect(engine.disposals, 1);
+        if (detached) expect(windows.lastWindow!.disposed, isTrue);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        if (!detached) TargetPlatform.linux,
+      }),
+    );
+  }
+
   for (final mini in [false, true]) {
     testWidgets(
       'detached close drains only its engine before native close and reopening mini=$mini',
@@ -283,6 +399,14 @@ class _Window extends FakeDetachedWindow {
 
 class _Engine extends CardFakeEngine {
   int surfaces = 0, maxSurfaces = 0;
+  int? surfacesAtDisposal;
+
+  @override
+  Future<void> dispose() {
+    surfacesAtDisposal = surfaces;
+    return super.dispose();
+  }
+
   @override
   PlayerCapabilities get capabilities =>
       const PlayerCapabilities(externalAudio: true, externalAudioHeaders: true);

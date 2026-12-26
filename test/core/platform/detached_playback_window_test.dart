@@ -378,6 +378,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('hidden exit drains an app-owned player before native destroy', (
+    tester,
+  ) async {
+    final controller = DesktopPlaybackWindowController();
+    final released = Completer<void>();
+    final events = <String>[];
+    await tester.pumpWidget(
+      DesktopPlaybackWindow(
+        controller: controller,
+        playback: _DisposeProbe(onDispose: () => events.add('unmount')),
+        onCloseRequested: () => fail('Shutdown must not navigate'),
+        onError: (error) => fail('$error'),
+        windowFactory: ({required title, required onCloseRequested}) =>
+            _FakeWindow(
+              tester.view,
+              onCloseRequested,
+              onPrepareClose: () async => events.add('prepare'),
+              onDispose: () => events.add('destroy'),
+            ),
+        child: const SizedBox(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final binding = tester.binding;
+    addTearDown(
+      () => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed),
+    );
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    expect(binding.framesEnabled, isFalse);
+    final closing = controller.close(
+      releasePlayback: () async {
+        events.add('release');
+        await released.future;
+      },
+    );
+    expect(binding.hasScheduledFrame, isTrue);
+    await tester.pump();
+    await tester.pump(Duration.zero);
+    expect(events, ['unmount', 'release']);
+    released.complete();
+    await tester.pump();
+    await tester.pump(Duration.zero);
+    await closing;
+    expect(events, ['unmount', 'release', 'prepare', 'destroy']);
+    expect(binding.framesEnabled, isFalse);
+  });
+
   testWidgets('failed fullscreen close barrier retains the native view', (
     tester,
   ) async {

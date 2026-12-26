@@ -104,6 +104,7 @@ class WindowService {
   bool _requestingExit = false;
   Future<void>? _preparingToClose;
   bool _closing = false;
+  bool get isClosing => _closing;
 
   final _maximized = ValueNotifier(false);
   ValueListenable<bool> get maximized => _maximized;
@@ -112,6 +113,7 @@ class WindowService {
   final alwaysOnTop = ValueNotifier(false);
   VoidCallback? onMiniPlayerRequested;
   VoidCallback? onMiniPlayerClose;
+  VoidCallback? onMiniPlayerShutdown;
   bool _beforeMiniPlayerTopmost = false;
   Future<void> Function(bool mini)? configureMiniPlayerConstraints;
   Future<void> _presentationCommands = Future.value();

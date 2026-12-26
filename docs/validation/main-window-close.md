@@ -2,6 +2,16 @@
 
 日期：2026-10-25。
 
+## 桌面迷你小窗播放中退出应用（2026-12-26）
+
+macOS 用户报告小窗播放时关闭主窗口会收到系统崩溃提示。按原退出顺序运行[小窗回归](../../test/features/playback/macos_fullscreen_close_test.dart)，播放引擎开始释放时仍有一个视频画面挂载。macOS／Windows 独立播放窗和 macOS／Windows／Linux 主窗小窗的五组模拟都出现这一顺序。未取得本次 macOS 崩溃栈，具体原生故障仍待实机复核。
+
+[应用清理](../../lib/app/dependencies.dart)通过[播放窗控制器](../../lib/core/platform/detached_playback_window.dart)先阻止新的窗口呈现请求，卸载独立播放页或移除主窗内的[小窗浮层](../../lib/features/playback/presentation/playback_panel.dart)。退出时不还原普通窗口或重新挂载内嵌视频。等待卸载帧和播放器释放后，独立窗再通过原有的原生全屏关闭检查并销毁。隐藏状态下也请求一次清理帧。单独关播放窗仍只释放对应会话。
+
+[窗口回归](../../test/core/platform/detached_playback_window_test.dart)还覆盖隐藏状态下退出、延迟释放和原生销毁顺序。Windows 主机上的 10 个相关测试文件共 1183 项通过，1 项 Linux 专属 GTK 标题栏测试跳过。改动文件静态分析通过。组件测试使用模拟窗口和播放器，未构建应用或验证 AppKit 和真实媒体输出。
+
+设备复测时分别在双标签独立小窗播放中关闭主窗、按 ⌘Q、进入小窗时退出，再单独关小窗并重开，核对进程正常结束、无遗留音频及浏览窗行为。
+
 ## Windows Release 关闭等待隐藏页面（2026-12-05）
 
 现场的 Release 日志已记录退出请求和账号请求世代切换，主窗口仍然存在。在带阶段记录的 AOT 探针中保留一个暂停的推荐身份订阅，发送关闭消息后主窗口和进程超过 5 秒仍存在。播放已释放，独立播放窗已销毁，清理停在推荐身份仓储。隐藏页面的 Riverpod 订阅会暂停，Dart 广播流等待该订阅恢复或取消才完成关闭 Future，而页面通常要到应用退出时才卸载。[推荐身份仓储](../../lib/features/feed/data/app_recommendation_identity_store.dart)
