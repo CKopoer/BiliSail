@@ -14,14 +14,18 @@ import 'package:bilisail/features/settings/domain/settings_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-VideoSummary _video(String id, {String? title, int seconds = 60}) =>
-    VideoSummary(
-      id: VideoId(id),
-      title: title ?? id,
-      coverUrl: '',
-      author: '',
-      duration: Duration(seconds: seconds),
-    );
+VideoSummary _video(
+  String id, {
+  String? title,
+  String author = '',
+  int seconds = 60,
+}) => VideoSummary(
+  id: VideoId(id),
+  title: title ?? id,
+  coverUrl: '',
+  author: author,
+  duration: Duration(seconds: seconds),
+);
 PageResult<VideoSummary> _page(List<VideoSummary> items, {bool more = true}) =>
     PageResult(items: items, hasMore: more);
 
@@ -112,6 +116,30 @@ void main() {
     expect(ids(), ['keep', 'blocked']);
     expect(feed.calls.length, 2);
   });
+
+  test(
+    'editing uploader keywords refilters loaded and incoming pages locally',
+    () async {
+      await refresh([
+        _video('one', author: '甲频道'),
+        _video('two', author: '乙频道'),
+      ]);
+      final rules = RecommendationSettings(uploaderKeywords: ['甲']);
+      await configure(rules);
+      expect(ids(), ['two']);
+      final more = controller.loadMore();
+      feed.calls.last.complete(
+        _page([_video('three', author: '甲频道'), _video('four')]),
+      );
+      await more;
+      expect(ids(), ['two', 'four']);
+      await configure(rules.copyWith(uploaderKeywords: ['乙']));
+      expect(ids(), ['one', 'three', 'four']);
+      await configure(rules.copyWith(uploaderKeywords: []));
+      expect(ids(), ['one', 'two', 'three', 'four']);
+      expect(feed.pages, [1, 2]);
+    },
+  );
 
   test(
     'fully filtered pages retain the existing bounded empty-page budget',

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 VideoSummary _video({
   String title = 'video',
+  String author = '',
   int? plays,
   int? likes,
   int seconds = 60,
@@ -13,7 +14,7 @@ VideoSummary _video({
   id: const VideoId('sample'),
   title: title,
   coverUrl: '',
-  author: '',
+  author: author,
   duration: Duration(seconds: seconds),
   playCount: plays,
   likeCount: likes,
@@ -185,6 +186,56 @@ void main() {
       filter.allows(_video(plays: 1), RecommendationSurface.recommended),
       isFalse,
     );
+  });
+
+  test('uploader keywords match only names and respect filter switches', () {
+    final settings = RecommendationSettings(
+      uploaderKeywords: ['Studio', '猫.*'],
+    );
+    final filter = RecommendationFilter(settings);
+    final followed = _video(author: '猫.*频道', followed: true);
+    for (final surface in RecommendationSurface.values) {
+      expect(filter.allows(_video(author: '小猫STUDIO官方'), surface), isFalse);
+      expect(filter.allows(_video(author: '猫咪'), surface), isTrue);
+      expect(
+        filter.allows(_video(title: 'studio', category: '猫.*'), surface),
+        isTrue,
+      );
+      expect(
+        filter.allows(followed, surface),
+        surface == RecommendationSurface.recommended,
+      );
+    }
+    final changed = RecommendationFilter(
+      settings.copyWith(exemptFollowed: false, filterRelated: false),
+    );
+    expect(
+      changed.allows(followed, RecommendationSurface.recommended),
+      isFalse,
+    );
+    expect(changed.allows(followed, RecommendationSurface.related), isTrue);
+  });
+
+  test('invalid uploader keywords cannot enable or broaden a filter', () {
+    expect(
+      RecommendationSettings.fromJson({'uploaderKeywords': 'bad'})
+          .uploaderKeywords,
+      isEmpty,
+    );
+    final settings = RecommendationSettings.fromJson({
+      'uploaderKeywords': [
+        null,
+        1,
+        '',
+        '  ',
+        'a\u0000b',
+        'x' * 65,
+        ' UP ',
+        'UP',
+      ],
+    });
+    expect(settings.uploaderKeywords, ['UP']);
+    expect(() => settings.uploaderKeywords.clear(), throwsUnsupportedError);
   });
 
   test('malformed snapshots fall back by field; keyword collections are bounded and immutable', () {

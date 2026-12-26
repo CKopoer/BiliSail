@@ -825,6 +825,57 @@ void main() {
     expect((pc.source, pc.freshType), (RecommendationSource.desktop, 0));
   });
   test(
+    'uploader filtering uses video names across sources and skips card labels',
+    () async {
+      transport.entries = [
+        {
+          ..._entry('av'),
+          'args': {'up_name': '系列作者'},
+        },
+        {
+          ..._entry('vertical_av'),
+          'up_args': {'up_name': '系列作者'},
+        },
+        _entry('av'),
+        _entry('bangumi'),
+        _entry('picture', uri: 'bilibili://video/170001'),
+      ];
+      transport.webEntries = [
+        {
+          'bvid': 'BV17x411w7KC',
+          'title': '推荐',
+          'owner': {'name': '系列作者'},
+        },
+      ];
+      final app = await repository.loadAppRecommendations(
+        request: const AppRecommendationRequest(),
+        cancellation: RequestCancellation(),
+      );
+      final web = await repository.loadFeed(
+        page: 1,
+        categoryId: null,
+        cancellation: RequestCancellation(),
+      );
+      final desktop = await repository.loadDesktopRecommendations(
+        page: 1,
+        cancellation: RequestCancellation(),
+      );
+      final filter = RecommendationFilter(
+        RecommendationSettings(uploaderKeywords: ['系列']),
+      );
+      bool allows(VideoSummary video) =>
+          filter.allows(video, RecommendationSurface.recommended);
+      expect(app.items.map(allows), [false, false, true, true, true]);
+      expect(allows(web.items.single), isFalse);
+      expect(allows(desktop.items.single), isFalse);
+      expect(
+        transport.uris.where((uri) => uri.path.endsWith('/view')),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'Web and App recommendation mappings preserve publication timestamps',
     () async {
       const seconds = 1793505600;

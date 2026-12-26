@@ -217,6 +217,7 @@ void main() {
         }),
       );
       final legacy = await repository.load();
+      expect(legacy.recommendations.uploaderKeywords, isEmpty);
       expect(legacy.recommendations.reportInteractions, isTrue);
       expect(
         legacy.recommendations.toJson(),
@@ -235,12 +236,17 @@ void main() {
         minimumDurationSeconds: 90,
         minimumPlayCount: 500,
         titleKeywords: ['spam'],
+        uploaderKeywords: ['Studio', '测试频道'],
         categoryKeywords: ['游戏'],
         exemptFollowed: false,
         filterRelated: false,
       );
       await repository.save(legacy.copyWith(recommendations: selected));
       final restored = await repository.load();
+      expect(
+        restored.recommendations.uploaderKeywords,
+        selected.uploaderKeywords,
+      );
       expect(restored.recommendations.toJson(), selected.toJson());
       expect(
         restored.recommendations.toJson(),
@@ -265,7 +271,7 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        89,
+        90,
       );
     },
   );
@@ -364,6 +370,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(repository.value.recommendations.keepPrevious, !failSave);
         expect(tester.widget<SwitchListTile>(toggle).value, !failSave);
+        final uploader = find.widgetWithText(ListTile, 'UP 主名称关键词过滤');
+        await tester.ensureVisible(uploader);
+        await tester.pumpAndSettle();
+        await tester.tap(uploader);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('recommendation-keywords')),
+          ' Studio \n测试频道\nStudio',
+        );
+        await tester.tap(find.widgetWithText(FilledButton, '保存'));
+        await tester.pumpAndSettle();
+        expect(
+          repository.value.recommendations.uploaderKeywords,
+          failSave ? isEmpty : equals(['Studio', '测试频道']),
+        );
+        expect(
+          find.text('Studio、测试频道'),
+          failSave ? findsNothing : findsOneWidget,
+        );
+        expect(repository.value.recommendations.titleKeywords, isEmpty);
+        expect(repository.value.recommendations.categoryKeywords, isEmpty);
         expect(repository.value.theme, AppThemePreference.dark);
         if (failSave) {
           expect(find.text('设置保存失败，请重试'), findsOneWidget);
@@ -378,6 +405,7 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
+          expect(repository.value.recommendations.uploaderKeywords, isEmpty);
           expect(repository.value.recommendations.homeAsGuest, isFalse);
           expect(repository.value.recommendations.popularAsGuest, isFalse);
           expect(repository.value.recommendations.featuredAsGuest, isFalse);

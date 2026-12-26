@@ -23,6 +23,7 @@ final class RecommendationSettings {
     int minimumDurationSeconds = 0,
     int minimumPlayCount = 0,
     List<String> titleKeywords = const [],
+    List<String> uploaderKeywords = const [],
     List<String> categoryKeywords = const [],
     this.exemptFollowed = true,
     this.filterRelated = true,
@@ -43,6 +44,7 @@ final class RecommendationSettings {
            ? minimumPlayCount
            : 0,
        titleKeywords = _keywords(titleKeywords),
+       uploaderKeywords = _keywords(uploaderKeywords),
        categoryKeywords = _keywords(categoryKeywords);
 
   const RecommendationSettings.defaults({
@@ -61,6 +63,7 @@ final class RecommendationSettings {
        minimumDurationSeconds = 0,
        minimumPlayCount = 0,
        titleKeywords = const [],
+       uploaderKeywords = const [],
        categoryKeywords = const [],
        exemptFollowed = true,
        filterRelated = true;
@@ -83,13 +86,14 @@ final class RecommendationSettings {
   final int appColumn;
   final FeaturedSource featuredSource;
   final int minimumLikeRatio, minimumDurationSeconds, minimumPlayCount;
-  final List<String> titleKeywords, categoryKeywords;
+  final List<String> titleKeywords, uploaderKeywords, categoryKeywords;
 
   Object get filterKey => (
     minimumLikeRatio,
     minimumDurationSeconds,
     minimumPlayCount,
     titleKeywords.join('\u0000'),
+    uploaderKeywords.join('\u0000'),
     categoryKeywords.join('\u0000'),
     exemptFollowed,
     filterRelated,
@@ -154,6 +158,7 @@ final class RecommendationSettings {
       minimumDurationSeconds: number('minimumDurationSeconds'),
       minimumPlayCount: number('minimumPlayCount'),
       titleKeywords: words('titleKeywords'),
+      uploaderKeywords: words('uploaderKeywords'),
       categoryKeywords: words('categoryKeywords'),
       exemptFollowed: flag('exemptFollowed', true),
       filterRelated: flag('filterRelated', true),
@@ -176,6 +181,7 @@ final class RecommendationSettings {
     'minimumDurationSeconds': minimumDurationSeconds,
     'minimumPlayCount': minimumPlayCount,
     'titleKeywords': titleKeywords,
+    'uploaderKeywords': uploaderKeywords,
     'categoryKeywords': categoryKeywords,
     'exemptFollowed': exemptFollowed,
     'filterRelated': filterRelated,
@@ -197,6 +203,7 @@ final class RecommendationSettings {
     int? minimumDurationSeconds,
     int? minimumPlayCount,
     List<String>? titleKeywords,
+    List<String>? uploaderKeywords,
     List<String>? categoryKeywords,
     bool? exemptFollowed,
     bool? filterRelated,
@@ -217,6 +224,7 @@ final class RecommendationSettings {
         minimumDurationSeconds ?? this.minimumDurationSeconds,
     minimumPlayCount: minimumPlayCount ?? this.minimumPlayCount,
     titleKeywords: titleKeywords ?? this.titleKeywords,
+    uploaderKeywords: uploaderKeywords ?? this.uploaderKeywords,
     categoryKeywords: categoryKeywords ?? this.categoryKeywords,
     exemptFollowed: exemptFollowed ?? this.exemptFollowed,
     filterRelated: filterRelated ?? this.filterRelated,
@@ -227,19 +235,20 @@ final class RecommendationSettings {
 /// scroll frames. Literal terms avoid unbounded user-defined regex execution.
 final class RecommendationFilter {
   RecommendationFilter(this.settings)
-    : _titles = settings.titleKeywords
-          .map((word) => word.toLowerCase())
-          .toList(),
-      _categories = settings.categoryKeywords
-          .map((word) => word.toLowerCase())
-          .toList();
+    : _titles = _lowercase(settings.titleKeywords),
+      _uploaders = _lowercase(settings.uploaderKeywords),
+      _categories = _lowercase(settings.categoryKeywords);
 
   final RecommendationSettings settings;
-  final List<String> _titles, _categories;
+  final List<String> _titles, _uploaders, _categories;
+
+  static List<String> _lowercase(List<String> words) =>
+      words.map((word) => word.toLowerCase()).toList();
 
   bool enabledFor(RecommendationSurface surface) =>
       (surface != RecommendationSurface.related || settings.filterRelated) &&
       (_titles.isNotEmpty ||
+          _uploaders.isNotEmpty ||
           _categories.isNotEmpty ||
           settings.minimumLikeRatio > 0 ||
           settings.minimumPlayCount > 0 ||
@@ -275,6 +284,11 @@ final class RecommendationFilter {
     if (_titles.isNotEmpty) {
       final title = video.title.toLowerCase();
       if (_titles.any(title.contains)) return false;
+    }
+    // Non-video cards can use the author line for a navigation label.
+    if (_uploaders.isNotEmpty && video.recommendationCard?.isVideo != false) {
+      final name = video.author.toLowerCase();
+      if (_uploaders.any(name.contains)) return false;
     }
     final category = video.categoryName ?? fallbackCategoryName;
     if (_categories.isNotEmpty && category != null) {

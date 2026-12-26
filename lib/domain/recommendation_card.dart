@@ -15,12 +15,14 @@ final class RecommendationCard {
     this.freshType,
     this.cardType,
     this.cardGoto,
+    this.isVideo = true,
     this.identityRevision = 0,
     this.asGuest = false,
   });
 
   final RecommendationSource source;
   final bool asGuest;
+  final bool isVideo;
   final int epoch, identityRevision;
   final String id, goto, trackId;
   final String? cid, cardType, cardGoto, clickTrackId;

@@ -472,6 +472,7 @@ class ApiFeedRepository
             ),
             recommendationCard: RecommendationCard(
               source: RecommendationSource.app,
+              isVideo: isVideo,
               asGuest: asGuest,
               epoch: epoch,
               identityRevision: identity.revision,

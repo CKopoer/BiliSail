@@ -95,21 +95,26 @@ final class _RecommendationSettingsSectionState
     );
   }
 
-  Future<void> _editKeywords(bool category) async {
-    final words = category
-        ? widget.settings.categoryKeywords
-        : widget.settings.titleKeywords;
-    final result = await showAppDialog<List<String>>(
-      context: context,
-      builder: (_) => _KeywordDialog(category: category, words: words),
-    );
-    if (!mounted || result == null) return;
-    await _save(
-      (current) => category
-          ? current.copyWith(categoryKeywords: result)
-          : current.copyWith(titleKeywords: result),
-    );
-  }
+  Widget _keywordFilter(
+    String label,
+    List<String> words,
+    RecommendationSettings Function(RecommendationSettings, List<String>)
+    change, {
+    String emptyText = '未设置',
+  }) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text('$label过滤'),
+    subtitle: Text(words.isEmpty ? emptyText : words.join('、')),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () async {
+      final result = await showAppDialog<List<String>>(
+        context: context,
+        builder: (_) => _KeywordDialog(label: label, words: words),
+      );
+      if (!mounted || result == null) return;
+      await _save((current) => change(current, result));
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -224,25 +229,22 @@ final class _RecommendationSettingsSectionState
             '用于推荐、热门、排行、分区及启用过滤的相关视频；未提供点赞数或播放量时不按点赞率过滤。',
             style: TextStyle(fontSize: 12),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('标题关键词过滤'),
-            subtitle: Text(
-              s.titleKeywords.isEmpty ? '未设置' : s.titleKeywords.join('、'),
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _editKeywords(false),
+          _keywordFilter(
+            '标题关键词',
+            s.titleKeywords,
+            (current, words) => current.copyWith(titleKeywords: words),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('分区关键词过滤'),
-            subtitle: Text(
-              s.categoryKeywords.isEmpty
-                  ? '未设置；仅过滤提供分区名称的视频'
-                  : s.categoryKeywords.join('、'),
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _editKeywords(true),
+          _keywordFilter(
+            'UP 主名称关键词',
+            s.uploaderKeywords,
+            (current, words) => current.copyWith(uploaderKeywords: words),
+            emptyText: '黑名单为空。UP 主名称包含任一关键词时隐藏视频。',
+          ),
+          _keywordFilter(
+            '分区关键词',
+            s.categoryKeywords,
+            (current, words) => current.copyWith(categoryKeywords: words),
+            emptyText: '未设置；仅过滤提供分区名称的视频',
           ),
           _threshold(
             'duration',
@@ -366,8 +368,8 @@ final class _NumberDialogState extends State<_NumberDialog> {
 }
 
 final class _KeywordDialog extends StatefulWidget {
-  const _KeywordDialog({required this.category, required this.words});
-  final bool category;
+  const _KeywordDialog({required this.label, required this.words});
+  final String label;
   final List<String> words;
   @override
   State<_KeywordDialog> createState() => _KeywordDialogState();
@@ -391,7 +393,7 @@ final class _KeywordDialogState extends State<_KeywordDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: Text(widget.category ? '分区关键词过滤' : '标题关键词过滤'),
+    title: Text('${widget.label}过滤'),
     content: SizedBox(
       width: 440,
       child: Form(
@@ -399,7 +401,7 @@ final class _KeywordDialogState extends State<_KeywordDialog> {
         child: adaptiveTextFormField(
           context,
           key: const ValueKey('recommendation-keywords'),
-          televisionLabel: widget.category ? '分区关键词' : '标题关键词',
+          televisionLabel: widget.label,
           controller: _controller,
           autofocus: true,
           minLines: 4,
