@@ -10,7 +10,32 @@ import '../domain/app_settings.dart';
 import '../domain/shortcut_settings.dart';
 import '../domain/settings_repository.dart';
 
-class SqliteSettingsRepository implements SettingsRepository {
+class SqliteSettingsRepository
+    implements SettingsRepository, QuickSetupRepository {
+  static const _quickSetupKey = 'onboarding.quickSetup.v1';
+
+  @override
+  Future<QuickSetupEntry> quickSetupEntry() async {
+    final value = await database.readSetting(_quickSetupKey);
+    if (QuickSetupOutcome.values.any((status) => status.name == value)) {
+      return QuickSetupEntry.handled;
+    }
+    return await database.readSetting(_snapshotKey) == null
+        ? QuickSetupEntry.firstUse
+        : QuickSetupEntry.upgrade;
+  }
+
+  @override
+  Future<void> finishQuickSetup(
+    QuickSetupOutcome outcome,
+    AppSettings? changes,
+  ) => database.transaction(() async {
+    if (outcome == QuickSetupOutcome.completed && changes != null) {
+      await save(changes);
+    }
+    await database.writeSetting(_quickSetupKey, outcome.name);
+  });
+
   static const _snapshotKey = 'preferences.v1';
   static const _snapshotVersion = 90;
   static const _firstMobileQualityVersion = 87;

@@ -1,0 +1,615 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/bili_theme.dart';
+import '../application/settings_controller.dart';
+import '../domain/app_settings.dart';
+import '../domain/settings_repository.dart';
+import 'quick_setup_draft.dart';
+import 'quick_setup_fields.dart';
+import 'quick_setup_preview.dart';
+
+Future<void> showQuickSetup(BuildContext context) => showAppDialog<void>(
+  context: context,
+  barrierDismissible: false,
+  useSafeArea: false,
+  builder: (context) => Padding(
+    padding: EdgeInsets.only(
+      top: MediaQuery.sizeOf(context).width >= 760 ? 44 : 0,
+    ),
+    child: const QuickSetupScreen(),
+  ),
+);
+
+/// Startup owns the shell until setup finishes. Reopening from Settings uses
+/// the same body in a modal route and never changes the startup marker.
+class QuickSetupScreen extends ConsumerStatefulWidget {
+  const QuickSetupScreen({
+    super.key,
+    this.entry,
+    this.windowControls,
+    this.dragRegion,
+    this.captionInset = 0,
+  });
+  final QuickSetupEntry? entry;
+  final Widget? windowControls, dragRegion;
+  final double captionInset;
+
+  @override
+  ConsumerState<QuickSetupScreen> createState() => _QuickSetupScreenState();
+}
+
+class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
+  late final _draft = QuickSetupDraft(
+    ref.read(settingsControllerProvider).requireValue,
+  );
+  final _visited = <QuickSetupStep>{};
+  final _expanded = <QuickSetupStep>{};
+  final _narrowScroll = ScrollController(keepScrollOffset: false);
+  QuickSetupStep _step = QuickSetupStep.appearance;
+  bool _review = false,
+      _editingReview = false,
+      _saving = false,
+      _confirming = false;
+  bool _previewOpen = true;
+  ThemeData? _theme;
+  (Brightness, String?)? _appearance;
+  bool get _startup => widget.entry != null;
+  bool get _last => _step == QuickSetupStep.skip;
+
+  @override
+  void dispose() {
+    _narrowScroll.dispose();
+    super.dispose();
+  }
+
+  void _togglePreview() {
+    setState(() => _previewOpen = !_previewOpen);
+    if (_previewOpen && _narrowScroll.hasClients) _narrowScroll.jumpTo(0);
+  }
+
+  void _go(QuickSetupStep next, {bool editing = false}) {
+    if (_saving) return;
+    setState(() {
+      _visited.add(_step);
+      _step = next;
+      _review = false;
+      _editingReview = editing;
+      _previewOpen = true;
+    });
+  }
+
+  void _showReview() => setState(() => _review = true);
+
+  void _exit() {
+    if (_startup) {
+      ref.read(quickSetupStartupProvider.notifier).enterWorkspace();
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _save({bool skip = false}) async {
+    if (_saving || !mounted) return;
+    if (!_startup && (skip || _draft.count == 0)) {
+      _exit();
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .commitQuickSetup(
+            apply: skip || _draft.count == 0 ? null : _draft.applyTo,
+            outcome: !_startup
+                ? null
+                : skip
+                ? QuickSetupOutcome.skipped
+                : QuickSetupOutcome.completed,
+          );
+    } on Exception {
+      if (!mounted) return;
+      final retry = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('设置保存失败'),
+          content: Text(
+            _startup ? '已保留本次修改。也可以先使用原设置，下次启动时重试。' : '已保留本次修改，请重试。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('返回编辑'),
+            ),
+            if (_startup)
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('本次先进入'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _saving = false);
+      if (retry == true) await _save(skip: skip);
+      if (retry == false) _exit();
+      return;
+    }
+    if (mounted) _exit();
+  }
+
+  Future<void> _skip() async {
+    if (_saving || _confirming) return;
+    if (_draft.count > 0) {
+      _confirming = true;
+      final discard = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text('放弃这 ${_draft.count} 项更改？'),
+          content: Text(
+            _startup ? '跳过后将沿用原设置，下次启动不再提示。可以在设置中重新打开快速设置。' : '放弃后将保留原设置。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(_startup ? '放弃并跳过' : '放弃更改'),
+            ),
+            FilledButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('继续设置'),
+            ),
+          ],
+        ),
+      );
+      _confirming = false;
+      if (!mounted || discard != true) return;
+    }
+    await _save(skip: true);
+  }
+
+  void _back() {
+    if (_saving || _confirming) return;
+    if (_review) {
+      _go(_step);
+    } else if (_editingReview) {
+      _showReview();
+    } else if (_step.index > 0) {
+      _go(QuickSetupStep.values[_step.index - 1]);
+    } else {
+      unawaited(_skip());
+    }
+  }
+
+  Widget _header(BuildContext context, bool compact) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 22, vertical: 4),
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/branding/app_icon.png',
+            height: 30,
+            width: 30,
+            cacheWidth: 90,
+            excludeFromSemantics: true,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              compact
+                  ? (_review ? '确认设置' : '快速设置　${_step.index + 1}/6')
+                  : 'BiliSail 哔帆　·　快速设置',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          TextButton(onPressed: _skip, child: Text(_startup ? '跳过引导' : '取消')),
+        ],
+      ),
+    );
+  }
+
+  Widget _steps(BuildContext context, bool compact) {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        for (final step in QuickSetupStep.values)
+          Expanded(
+            child: Semantics(
+              selected: step == _step,
+              child: InkWell(
+                key: ValueKey('quick-step-${step.name}'),
+                autofocus: step == _step && TelevisionScope.active(context),
+                onTap: () => _go(step),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        width: step == _step ? 3 : 1,
+                        color: step == _step
+                            ? colors.primary
+                            : colors.outlineVariant,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (!compact) ...[
+                        CircleAvatar(
+                          radius: 11,
+                          backgroundColor: step == _step
+                              ? colors.primary
+                              : colors.surfaceContainerHigh,
+                          foregroundColor: step == _step
+                              ? colors.onPrimary
+                              : colors.onSurfaceVariant,
+                          child: _visited.contains(step) && step != _step
+                              ? const Icon(Icons.check, size: 14)
+                              : FittedBox(
+                                  child: Text(
+                                    '${step.index + 1}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Flexible(
+                        child: Text(
+                          compact ? step.shortLabel : step.title,
+                          semanticsLabel: '第 ${step.index + 1} 步，${step.title}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: step == _step
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: step == _step
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _summary(QuickSetupStep step) {
+    final s = _draft.value;
+    final grid = s.responsiveLayout.videoGridMinWidths;
+    return switch (step) {
+      QuickSetupStep.appearance =>
+        '${setupThemes[s.theme]} · ${setupTabs[s.navigationMode]} · ${grid == null ? '默认列数' : '自定义列数'}',
+      QuickSetupStep.home =>
+        '${setupSources[s.recommendations.source]} · ${s.recommendations.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${s.recommendations.reportInteractions ? '开启' : '关闭'}',
+      QuickSetupStep.playback =>
+        '${s.autoPlay ? '自动播放' : '手动播放'} · ${s.playbackMode.label} · ${s.defaultPlaybackRate}×',
+      QuickSetupStep.quality =>
+        '${videoQualityLabel(s.preferredQuality)} · ${s.preferredAudioQuality.displayLabel}',
+      QuickSetupStep.danmaku =>
+        '${s.danmakuEnabled ? '弹幕区域 ${(100 * s.danmakuArea).round()}%' : '关闭弹幕'} · ${s.subtitlesEnabled ? '显示字幕' : '关闭字幕'}',
+      QuickSetupStep.skip =>
+        '${setupSkips[s.sponsorBlockMode]} · 官方片头片尾${s.autoSkipPgcIntroOutro ? '自动跳过' : '未单独开启'}',
+    };
+  }
+
+  Widget _reviewBody(BuildContext context) {
+    final theme = Theme.of(context);
+    return SingleChildScrollView(
+      key: const ValueKey('quick-summary'),
+      padding: const EdgeInsets.all(20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _draft.count == 0 ? '沿用当前设置' : '确认这 ${_draft.count} 项更改',
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              const Text('点任意一行可以返回修改。未改动的选项都会保留。'),
+              const SizedBox(height: 16),
+              for (final step in QuickSetupStep.values) ...[
+                const Divider(),
+                ListTile(
+                  key: ValueKey('quick-edit-${step.name}'),
+                  contentPadding: EdgeInsets.zero,
+                  autofocus: step.index == 0 && TelevisionScope.active(context),
+                  title: Text(step.title),
+                  subtitle: Text(
+                    _draft.changes(step).isEmpty
+                        ? _summary(step)
+                        : _draft.changes(step).join('\n'),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _go(step, editing: true),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, bool wide) {
+    final network =
+        ref.watch(networkQualitySupportedProvider) &&
+        !TelevisionScope.active(context);
+    final preview = QuickSetupPreview(
+      settings: _draft.value,
+      originalScale: _draft.original.interfaceScale.percent,
+      step: _step,
+      networkQuality: network,
+      compact: !wide,
+    );
+    final fields = QuickSetupFields(
+      draft: _draft,
+      step: _step,
+      upgrade: widget.entry != QuickSetupEntry.firstUse,
+      changed: () {
+        if (mounted) setState(() {});
+      },
+      networkQuality: network,
+      expanded: _expanded.contains(_step),
+      toggleMore: () => setState(() {
+        if (!_expanded.remove(_step)) _expanded.add(_step);
+      }),
+    );
+    final colors = Theme.of(context).colorScheme;
+    final stage = ColoredBox(
+      color: colors.surfaceContainerLow,
+      child: Center(child: preview),
+    );
+    if (wide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 53,
+            child: ColoredBox(
+              color: colors.surfaceContainerLow,
+              child: Center(
+                child: SingleChildScrollView(primary: false, child: preview),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 47,
+            child: SingleChildScrollView(key: ValueKey(_step), child: fields),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        Material(
+          color: colors.surfaceContainerLow,
+          child: InkWell(
+            onTap: _togglePreview,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _summary(_step),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ),
+                  Text(
+                    _previewOpen ? '收起预览' : '展开预览',
+                    style: TextStyle(color: colors.primary, fontSize: 12),
+                  ),
+                  Icon(
+                    _previewOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            key: ValueKey(_step),
+            controller: _narrowScroll,
+            child: Column(children: [if (_previewOpen) stage, fields]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _footer(BuildContext context, bool compact) {
+    final changes = _draft.count;
+    final finish = _startup
+        ? (changes == 0 ? '进入哔帆' : '保存并进入')
+        : (changes == 0 ? '返回设置' : '保存更改');
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 22, vertical: 10),
+      child: OverflowBar(
+        alignment: MainAxisAlignment.end,
+        spacing: 8,
+        overflowSpacing: 6,
+        children: [
+          if (!_review && !_editingReview)
+            TextButton(
+              key: const ValueKey('quick-review'),
+              onPressed: _showReview,
+              child: Text(changes == 0 ? '查看设置' : '查看更改 ($changes)'),
+            ),
+          if (_review || (_step.index > 0 && !_editingReview))
+            OutlinedButton(
+              onPressed: _back,
+              child: Text(_review ? '返回修改' : '上一步'),
+            ),
+          FilledButton(
+            key: const ValueKey('quick-next'),
+            onPressed: _saving
+                ? null
+                : () {
+                    if (_review) {
+                      unawaited(_save());
+                    } else if (_last || _editingReview) {
+                      _showReview();
+                    } else {
+                      _go(QuickSetupStep.values[_step.index + 1]);
+                    }
+                  },
+            child: Text(
+              _saving
+                  ? '保存中…'
+                  : _review
+                  ? finish
+                  : _editingReview
+                  ? '返回确认'
+                  : _last
+                  ? '确认设置'
+                  : '下一步',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panel(BuildContext context) {
+    final theme = Theme.of(context);
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+      1.0,
+      2.0,
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = bounds.maxWidth >= 760 * scale;
+        final compact = bounds.maxWidth < 600 * scale;
+        final short = bounds.maxHeight < 390 * scale;
+        return Material(
+          color: theme.colorScheme.surface,
+          shape: wide
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: theme.colorScheme.outlineVariant),
+                )
+              : null,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              _header(context, compact),
+              if (!_review) _steps(context, compact),
+              if (_review) const Divider(),
+              Expanded(
+                child: _review ? _reviewBody(context) : _body(context, wide),
+              ),
+              const Divider(),
+              if (short)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: _footer(context, compact),
+                )
+              else
+                _footer(context, compact),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _draft.value;
+    final brightness = switch (s.theme) {
+      AppThemePreference.system => MediaQuery.platformBrightnessOf(context),
+      AppThemePreference.light => Brightness.light,
+      AppThemePreference.dark => Brightness.dark,
+    };
+    if (_appearance != (brightness, s.fontFamily)) {
+      _appearance = (brightness, s.fontFamily);
+      _theme = brightness == Brightness.light
+          ? BiliTheme.light(font: s.font, systemFontFamily: s.systemFontFamily)
+          : BiliTheme.dark(font: s.font, systemFontFamily: s.systemFontFamily);
+    }
+    final theme = _theme ?? Theme.of(context);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _back();
+      },
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _back},
+        child: Theme(
+          data: theme,
+          child: Material(
+            color: theme.scaffoldBackgroundColor,
+            child: SafeArea(
+              minimum: TelevisionScope.active(context)
+                  ? TelevisionScope.safeInsets(context)
+                  : EdgeInsets.only(top: widget.captionInset),
+              child: Column(
+                children: [
+                  if (widget.windowControls case final controls?)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(height: 36, child: widget.dragRegion),
+                        ),
+                        controls,
+                      ],
+                    ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: 1040,
+                          maxHeight: MediaQuery.sizeOf(context).width >= 760
+                              ? 760
+                              : double.infinity,
+                        ),
+                        child: AbsorbPointer(
+                          absorbing: _saving,
+                          child: ExcludeFocus(
+                            excluding: _saving,
+                            child: Builder(builder: _panel),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,505 @@
+import 'dart:async';
+
+import 'package:bilisail/app/router.dart';
+import 'package:bilisail/app/shell.dart';
+import 'package:bilisail/core/presentation/television_scope.dart';
+import 'package:bilisail/core/storage/app_database.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
+import 'package:bilisail/features/auth/application/auth_controller.dart';
+import 'package:bilisail/features/auth/domain/auth_repository.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
+import 'package:bilisail/features/settings/data/sqlite_settings_repository.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/features/settings/domain/settings_repository.dart';
+import 'package:bilisail/features/settings/presentation/quick_setup_screen.dart';
+import 'package:bilisail/features/settings/presentation/settings_screen.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  group('Quick setup persistence', () {
+    late AppDatabase db;
+    late SqliteSettingsRepository repo;
+    setUp(() {
+      db = AppDatabase(NativeDatabase.memory());
+      repo = SqliteSettingsRepository(db);
+    });
+    tearDown(() => db.close());
+
+    test(
+      'first use and explicit skip never create a preference snapshot',
+      () async {
+        expect(await repo.quickSetupEntry(), QuickSetupEntry.firstUse);
+        await repo.finishQuickSetup(QuickSetupOutcome.skipped, repo.defaults);
+        expect(await db.readSetting('preferences.v1'), isNull);
+        expect(await repo.quickSetupEntry(), QuickSetupEntry.handled);
+        await repo.save(repo.defaults);
+        expect(
+          await SqliteSettingsRepository(db).quickSetupEntry(),
+          QuickSetupEntry.handled,
+        );
+      },
+    );
+
+    test('an upgrade with no changes keeps the exact saved snapshot', () async {
+      await repo.save(repo.defaults.copyWith(theme: AppThemePreference.dark));
+      final old = await db.readSetting('preferences.v1');
+      expect(await repo.quickSetupEntry(), QuickSetupEntry.upgrade);
+      await repo.finishQuickSetup(QuickSetupOutcome.completed, null);
+      expect(await db.readSetting('preferences.v1'), old);
+      expect(await repo.quickSetupEntry(), QuickSetupEntry.handled);
+    });
+
+    test('a failed marker rolls back preferences and allows retry', () async {
+      await repo.save(repo.defaults);
+      final before = await db.readSetting('preferences.v1');
+      await db.customStatement(
+        """CREATE TRIGGER reject_setup BEFORE INSERT ON settings
+        WHEN NEW.key = 'onboarding.quickSetup.v1'
+        BEGIN SELECT RAISE(ABORT, 'test failure'); END""",
+      );
+      final updated = repo.defaults.copyWith(theme: AppThemePreference.dark);
+      await expectLater(
+        repo.finishQuickSetup(QuickSetupOutcome.completed, updated),
+        throwsA(isA<Exception>()),
+      );
+      expect(await db.readSetting('preferences.v1'), before);
+      expect(await repo.quickSetupEntry(), QuickSetupEntry.upgrade);
+      await db.customStatement('DROP TRIGGER reject_setup');
+      await repo.finishQuickSetup(QuickSetupOutcome.completed, updated);
+      expect((await repo.load()).theme, AppThemePreference.dark);
+      expect(await repo.quickSetupEntry(), QuickSetupEntry.handled);
+    });
+  });
+
+  test(
+    'queued settings and setup changes merge without publishing unsaved values',
+    () async {
+      final repo = _Repository()..wait = Completer<void>();
+      final container = await _container(repo);
+      final controller = container.read(settingsControllerProvider.notifier);
+      final original = repo.settings;
+      final writing = controller.commitQuickSetup(
+        apply: (s) => s.copyWith(theme: AppThemePreference.dark),
+        outcome: QuickSetupOutcome.completed,
+      );
+      final toggling = controller.setAutoPlay(!original.autoPlay);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container.read(settingsControllerProvider).requireValue,
+        same(original),
+      );
+      repo.wait?.complete();
+      await Future.wait([writing, toggling]);
+      expect(repo.settings.theme, AppThemePreference.dark);
+      expect(repo.settings.autoPlay, !original.autoPlay);
+      final visible = container.read(settingsControllerProvider).requireValue;
+      expect(visible.theme, repo.settings.theme);
+      expect(visible.autoPlay, repo.settings.autoPlay);
+    },
+  );
+
+  testWidgets(
+    'router defers the destination, skip once and reopen from settings',
+    (tester) async {
+      final repo = _Repository();
+      final container = await _container(repo);
+      final router = createBiliRouter(
+        playerBuilder: (_, _, _) => const SizedBox.shrink(),
+        initialLocation: '/settings',
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('欢迎使用哔帆'), findsOneWidget);
+      expect(find.byType(BiliAppShell), findsNothing);
+      await _tap(tester, _key('quick-step-home'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('欢迎使用哔帆'), findsOneWidget);
+      await _tap(tester, find.text('跳过引导'));
+      expect(repo.outcomes, [QuickSetupOutcome.skipped]);
+      expect(repo.writes, 0);
+      expect(router.state.uri.path, '/settings');
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await _tap(tester, _key('quick-setup'));
+      await _tap(tester, _key('quick-step-playback'));
+      await _tap(tester, find.text('自动播放').last);
+      await _tap(tester, _key('quick-review'));
+      await _tap(tester, _key('quick-next'));
+      expect(find.byType(QuickSetupScreen), findsNothing);
+      expect(repo.writes, 1);
+      expect(repo.outcomes, [QuickSetupOutcome.skipped]);
+    },
+  );
+
+  testWidgets(
+    'completed setup can be reopened from the phone settings directory after restart',
+    (tester) async {
+      const size = Size(390, 844);
+      final repo = _Repository();
+      await _show(tester, repo, size: size);
+      await _tap(tester, find.widgetWithText(ChoiceChip, '深色'));
+      await _tap(tester, _key('quick-review'));
+      await _tap(tester, find.text('保存并进入'));
+      expect(repo.outcomes, [QuickSetupOutcome.completed]);
+      expect(repo.settings.theme, AppThemePreference.dark);
+
+      // A fresh container must read the persisted completion, not the state
+      // that dismissed the first-run screen in the previous app instance.
+      final container = await _container(repo);
+      final router = createBiliRouter(
+        playerBuilder: (_, _, _) => const SizedBox.shrink(),
+        initialLocation: '/settings',
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QuickSetupScreen), findsNothing);
+      await _tap(tester, find.text('快速设置'));
+      expect(find.text('按现有设置开始'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '深色'))
+            .selected,
+        isTrue,
+      );
+      await _tap(tester, find.widgetWithText(ChoiceChip, '浅色'));
+      await _tap(tester, _key('quick-review'));
+      await _tap(tester, find.text('保存更改'));
+      expect(repo.settings.theme, AppThemePreference.light);
+      expect(find.byType(QuickSetupScreen), findsNothing);
+      await _tap(tester, find.text('快速设置'));
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '浅色'))
+            .selected,
+        isTrue,
+      );
+      await _tap(tester, find.text('取消'));
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.text('快速设置'), findsOneWidget);
+      expect(repo.writes, 2);
+      expect(repo.outcomes, [QuickSetupOutcome.completed]);
+      expect(container.read(pendingQuickSetupProvider), isNull);
+    },
+  );
+
+  testWidgets(
+    'draft visualizes the grid breakpoint and saves only the edited field',
+    (tester) async {
+      final repo = _Repository()..entry = QuickSetupEntry.upgrade;
+      repo.settings = repo.settings.copyWith(
+        recommendations: RecommendationSettings(
+          appColumn: 2,
+          titleKeywords: ['keep'],
+        ),
+      );
+      final container = await _show(tester, repo);
+      expect(find.text('按现有设置开始'), findsOneWidget);
+      await _tap(tester, find.text('视频卡片列数阈值'));
+      await _tap(tester, _key('video-grid-column-2'));
+      expect(find.text('示例网格宽度 286 · 2 列'), findsOneWidget);
+      await tester.enterText(_key('video-grid-exact-width'), '320');
+      await tester.pumpAndSettle();
+      expect(find.text('示例网格宽度 286 · 1 列'), findsOneWidget);
+      await _tap(tester, find.text('应用到预览'));
+      expect(repo.writes, 0);
+      expect(
+        container
+            .read(settingsControllerProvider)
+            .requireValue
+            .responsiveLayout
+            .videoGridMinWidths,
+        isNull,
+      );
+      await _tap(tester, _key('quick-review'));
+      expect(find.textContaining('2 列 320'), findsOneWidget);
+      await _tap(tester, _key('quick-edit-appearance'));
+      await _tap(tester, find.text('返回确认'));
+      await container
+          .read(settingsControllerProvider.notifier)
+          .setTheme(AppThemePreference.dark);
+      await _tap(tester, _key('quick-next'));
+      expect(repo.outcomes, [QuickSetupOutcome.completed]);
+      expect(repo.settings.responsiveLayout.videoGridMinWidths?.first, 320);
+      expect(repo.settings.recommendations.appColumn, 2);
+      expect(repo.settings.recommendations.titleKeywords, ['keep']);
+      expect(repo.settings.theme, AppThemePreference.dark);
+    },
+  );
+
+  testWidgets(
+    'back, discard and failure recovery leave the old settings intact',
+    (tester) async {
+      final repo = _Repository();
+      final container = await _show(tester, repo);
+      final initial = repo.settings;
+      await _tap(tester, _key('quick-step-playback'));
+      await _tap(tester, find.text('自动播放').last);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('推荐来源'), findsOneWidget);
+      await _tap(tester, find.text('跳过引导'));
+      await _tap(tester, find.text('继续设置'));
+      await _tap(tester, _key('quick-review'));
+      repo.fail = true;
+      await _tap(tester, _key('quick-next'));
+      expect(find.text('设置保存失败'), findsOneWidget);
+      expect(
+        container.read(settingsControllerProvider).requireValue,
+        same(initial),
+      );
+      expect(repo.outcomes, isEmpty);
+      await _tap(tester, find.text('返回编辑'));
+      await _tap(tester, find.text('跳过引导'));
+      repo.fail = false;
+      await _tap(tester, find.text('放弃并跳过'));
+      expect(repo.outcomes, [QuickSetupOutcome.skipped]);
+      expect(repo.settings, same(initial));
+    },
+  );
+
+  testWidgets(
+    'narrow editor accepts exact input, reset restores automatic layout',
+    (tester) async {
+      final repo = _Repository();
+      await _show(tester, repo, size: const Size(320, 690));
+      await _tap(tester, find.text('视频卡片列数阈值'));
+      await _tap(tester, _key('video-grid-column-2'));
+      await tester.enterText(_key('video-grid-exact-width'), '350');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('应用到预览'));
+      expect(find.textContaining('示例网格宽度 312 · 1 列'), findsOneWidget);
+      await _tap(tester, find.text('视频卡片列数阈值'));
+      await _tap(tester, find.text('恢复默认'));
+      await _tap(tester, find.text('应用到预览'));
+      expect(find.textContaining('示例网格宽度 312 · 2 列'), findsOneWidget);
+      await _tap(tester, _key('quick-review'));
+      expect(find.text('沿用当前设置'), findsOneWidget);
+      await _tap(tester, _key('quick-next'));
+      expect(repo.writes, 0);
+    },
+  );
+
+  testWidgets(
+    'failure bypass is temporary and a later retry commits only once',
+    (tester) async {
+      final repo = _Repository()..fail = true;
+      await _show(tester, repo);
+      await _tap(tester, find.text('跳过引导'));
+      await _tap(tester, find.text('本次先进入'));
+      expect(find.byType(QuickSetupScreen), findsNothing);
+      expect(await repo.quickSetupEntry(), QuickSetupEntry.firstUse);
+      await _show(tester, repo);
+      await _tap(tester, _key('quick-step-skip'));
+      await _tap(tester, find.text('跳过赞助'));
+      expect(find.text('再试一次'), findsOneWidget);
+      await _tap(tester, find.text('自动跳过官方片头／片尾'));
+      await _tap(tester, _key('quick-next'));
+      await _tap(tester, _key('quick-next'));
+      repo.fail = false;
+      await _tap(tester, find.text('重试'));
+      expect(repo.writes, 1);
+      expect(repo.outcomes, [QuickSetupOutcome.completed]);
+    },
+  );
+
+  testWidgets('rotation keeps theme preview and step without applying early', (
+    tester,
+  ) async {
+    final repo = _Repository();
+    await _show(tester, repo, size: const Size(390, 844));
+    await _tap(tester, find.widgetWithText(ChoiceChip, '深色'));
+    await _tap(tester, _key('quick-step-home'));
+    await _tap(tester, find.text('首页推荐使用游客身份'));
+    for (final size in [
+      const Size(844, 390),
+      const Size(1200, 840),
+      const Size(390, 844),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(find.text('推荐来源'), findsOneWidget);
+      expect(
+        Theme.of(tester.element(find.text('推荐来源'))).brightness,
+        Brightness.dark,
+      );
+      expect(find.text('查看更改 (2)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    expect(repo.writes, 0);
+    await _tap(tester, _key('quick-review'));
+    await _tap(tester, _key('quick-next'));
+    expect(repo.settings.theme, AppThemePreference.dark);
+    expect(repo.settings.recommendations.homeAsGuest, isTrue);
+    expect(repo.writes, 1);
+  });
+
+  testWidgets('TV directional focus can select a step, go back and skip', (
+    tester,
+  ) async {
+    final repo = _Repository();
+    await _show(tester, repo, tv: true);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('推荐来源'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('欢迎使用哔帆'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(repo.outcomes, [QuickSetupOutcome.skipped]);
+  });
+
+  for (final tv in [false, true]) {
+    testWidgets(
+      'all six steps fit ${tv ? 'TV' : 'narrow phone with large text'}',
+      (tester) async {
+        final repo = _Repository();
+        await _show(
+          tester,
+          repo,
+          tv: tv,
+          size: tv ? const Size(1280, 720) : const Size(320, 700),
+          scale: tv ? 1 : 1.4,
+        );
+        expect(find.text('视频卡片列数阈值'), tv ? findsNothing : findsOneWidget);
+        for (var i = 0; i < 6; i++) {
+          if (!tv) {
+            await _tap(tester, find.text('收起预览'));
+            await _tap(tester, find.text('展开预览'));
+          }
+          final more = find.textContaining('更多');
+          if (more.evaluate().isNotEmpty) await _tap(tester, more.last);
+          await _tap(tester, _key('quick-next'));
+          expect(tester.takeException(), isNull);
+        }
+        expect(find.text('沿用当前设置'), findsOneWidget);
+        await _tap(tester, _key('quick-next'));
+        expect(repo.writes, 0);
+        expect(repo.outcomes, [QuickSetupOutcome.completed]);
+      },
+    );
+  }
+}
+
+Finder _key(String name) => find.byKey(ValueKey(name));
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<ProviderContainer> _container(_Repository repo) async {
+  final container = ProviderContainer(
+    overrides: [
+      authControllerProvider.overrideWith(_Guest.new),
+      settingsRepositoryProvider.overrideWithValue(repo),
+      quickSetupRepositoryProvider.overrideWithValue(repo),
+      networkQualitySupportedProvider.overrideWithValue(true),
+    ],
+  );
+  addTearDown(container.dispose);
+  await container.read(settingsControllerProvider.future);
+  await container.read(quickSetupStartupProvider.future);
+  return container;
+}
+
+Future<ProviderContainer> _show(
+  WidgetTester tester,
+  _Repository repo, {
+  Size size = const Size(1100, 820),
+  bool tv = false,
+  double scale = 1,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  final container = await _container(repo);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: TelevisionScope(
+            enabled: tv,
+            safeInsetPercent: 4,
+            economy: false,
+            chooseMode: null,
+            offerMode: null,
+            child: child!,
+          ),
+        ),
+        home: Consumer(
+          builder: (context, ref, _) {
+            final entry = ref.watch(pendingQuickSetupProvider);
+            return entry == null
+                ? const SizedBox.shrink()
+                : QuickSetupScreen(entry: entry);
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+class _Guest extends AuthController {
+  @override
+  AuthState build() => const AuthState();
+}
+
+class _Repository implements SettingsRepository, QuickSetupRepository {
+  AppSettings settings = const AppSettings.defaults();
+  QuickSetupEntry entry = QuickSetupEntry.firstUse;
+  final outcomes = <QuickSetupOutcome>[];
+  int writes = 0;
+  bool fail = false;
+  Completer<void>? wait;
+
+  @override
+  Future<AppSettings> load() async => settings;
+
+  @override
+  Future<void> save(AppSettings value) async {
+    writes++;
+    settings = value;
+  }
+
+  @override
+  Future<QuickSetupEntry> quickSetupEntry() async => entry;
+
+  @override
+  Future<void> finishQuickSetup(
+    QuickSetupOutcome outcome,
+    AppSettings? changes,
+  ) async {
+    await wait?.future;
+    if (fail) throw Exception('test failure');
+    if (changes != null) await save(changes);
+    outcomes.add(outcome);
+    entry = QuickSetupEntry.handled;
+  }
+}

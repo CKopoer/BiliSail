@@ -16,6 +16,7 @@ import 'package:bilisail/features/playback/data/api_playback_repository.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
 import 'package:bilisail/features/playback/presentation/playback_panel.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
+import 'package:bilisail/features/settings/domain/settings_repository.dart';
 import 'package:bilisail/shared/ui/bili_icons.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:drift/native.dart';
@@ -75,6 +76,8 @@ Future<void> main() async {
     databaseOverride: memoryDb,
   );
   final loaded = await dependencies.settings.load();
+  // The isolated in-memory playback fixture opens the workspace directly.
+  await dependencies.settings.finishQuickSetup(QuickSetupOutcome.skipped, null);
   // Audible output and automatic resume/next would spoil matched time windows.
   await dependencies.settings.save(
     loaded.copyWith(

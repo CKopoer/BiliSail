@@ -1,0 +1,737 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/platform/detached_playback_window.dart';
+import '../../../core/platform/window_size_policy.dart';
+import '../../../core/presentation/motion_preferences.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../domain/responsive_layout_settings.dart';
+import '../../../shared/ui/responsive_card_grid.dart';
+import '../../../shared/ui/responsive_layout_scope.dart';
+import '../domain/app_settings.dart';
+import 'quick_setup_art.dart';
+import 'quick_setup_draft.dart';
+import 'quick_setup_fields.dart';
+
+const _samples = [
+  (title: '在海边等一场日落', author: '海岛来信', seconds: 522),
+  (title: '雪山脚下的湖', author: '山间慢行', seconds: 18),
+  (title: '开往秋天的列车', author: '沿线日记', seconds: 72),
+  (title: '蓝调时刻的城市', author: '天台放映室', seconds: 726),
+];
+
+const _moreCovers = [
+  (title: '午后小站', author: '漫游计划', seconds: 395),
+  (title: '山里的早晨', author: '林间小路', seconds: 604),
+  (title: '灯火慢慢亮起', author: '街头夜色', seconds: 279),
+  (title: '海风和帆船', author: '远方的岛', seconds: 189),
+];
+
+class QuickSetupPreview extends StatelessWidget {
+  const QuickSetupPreview({
+    super.key,
+    required this.settings,
+    required this.originalScale,
+    required this.step,
+    required this.compact,
+    required this.networkQuality,
+  });
+  final AppSettings settings;
+  final int? originalScale;
+  final QuickSetupStep step;
+  final bool compact, networkQuality;
+
+  @override
+  Widget build(BuildContext context) {
+    final feed =
+        step == QuickSetupStep.appearance || step == QuickSetupStep.home;
+    return Padding(
+      padding: EdgeInsets.all(compact ? 12 : 22),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: compact ? 360 : 490),
+        child: ResponsiveLayoutScope(
+          settings: settings.responsiveLayout,
+          child: feed
+              ? _FeedPreview(
+                  s: settings,
+                  originalScale: originalScale,
+                  compact: compact,
+                  filter: step == QuickSetupStep.home,
+                )
+              : _PlayerPreview(
+                  key: ValueKey((
+                    step,
+                    settings.sponsorBlockMode,
+                    settings.sponsorBlockCategories.contains('sponsor'),
+                  )),
+                  s: settings,
+                  step: step,
+                  networkQuality: networkQuality,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PreviewFrame extends StatelessWidget {
+  const _PreviewFrame({required this.child, required this.caption});
+  final Widget child;
+  final String caption;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: theme.colorScheme.surface,
+          elevation: 2,
+          shadowColor: Colors.black26,
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(12),
+          child: MediaQuery.withNoTextScaling(child: child),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          caption,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontSize: 13,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FeedPreview extends StatelessWidget {
+  const _FeedPreview({
+    required this.s,
+    required this.originalScale,
+    required this.filter,
+    required this.compact,
+  });
+  final AppSettings s;
+  final int? originalScale;
+  final bool compact, filter;
+
+  Widget _cover(BuildContext context, int index, double width) {
+    final alternate = index >= _samples.length;
+    final scene = alternate ? const [2, 1, 3, 0][index % 4] : index;
+    final sample = alternate ? _moreCovers[index % 4] : _samples[index];
+    String digits(int n) => n.toString().padLeft(2, '0');
+    final ratio = s.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home);
+    return SizedBox(
+      width: width,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: AspectRatio(
+              aspectRatio: ratio.aspectRatio,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Transform.flip(
+                    flipX: alternate,
+                    child: CustomPaint(painter: QuickSetupArt(scene)),
+                  ),
+                  if (width > 80)
+                    Positioned(
+                      right: 4,
+                      bottom: 3,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            '${digits(sample.seconds ~/ 60)}:${digits(sample.seconds % 60)}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (width >= 80) ...[
+            Text(
+              sample.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize:
+                    12 *
+                    ((s.interfaceScale.percent ?? 100) / 100).clamp(.8, 1.5),
+              ),
+            ),
+            Text(
+              sample.author,
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ] else
+            Container(
+              height: 4,
+              width: width * .74,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // InterfaceScale has already applied the saved preference to MediaQuery.
+    // Preview the new viewport without resizing the controls under the cursor.
+    final width =
+        (MediaQuery.sizeOf(context).width -
+            MediaQuery.paddingOf(context).horizontal) *
+        (originalScale ?? 100) /
+        (s.interfaceScale.percent ?? 100);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final tv = TelevisionScope.active(context);
+    final mobile = WindowSizePolicy.isMobile(theme.platform);
+    final layout = s.responsiveLayout;
+    final protect =
+        mobile &&
+        WindowSizePolicy.compactLayout(
+          mobile: mobile,
+          displaySize: WindowSizePolicy.displaySize(View.of(context)),
+          availableWidth: width,
+        );
+    final side =
+        tv ||
+        (!protect &&
+            switch (s.navigationBarMode) {
+              NavigationBarMode.automatic =>
+                width >= layout.navigationBarBreakpoint,
+              NavigationBarMode.bottom => false,
+              NavigationBarMode.sidebar => true,
+            });
+    final expanded = tv
+        ? width >= 900
+        : s.sidebarStyle == SidebarStyle.expanded ||
+              (s.sidebarStyle == SidebarStyle.automatic &&
+                  width >= layout.sidebarExpandedWidth);
+    final rail = side && (tv || !s.sidebarCollapsed);
+    final contentWidth = width - (rail ? (expanded ? 164 : 76) : 0);
+    final gridWidth = math.max(
+      1.0,
+      contentWidth - 2 * cardGridHorizontalInset(contentWidth),
+    );
+    final columns = filter ? 2 : cardGridColumns(context, gridWidth);
+    final rec = s.recommendations;
+    final items = [
+      if (filter) ...[
+        for (final (i, x) in _samples.indexed)
+          if (x.seconds >= rec.minimumDurationSeconds) i,
+      ] else ...[
+        for (var i = 0; i < columns * (compact || columns == 1 ? 1 : 2); i++)
+          i % 8,
+      ],
+    ];
+    final tabs = filter ? WorkspaceNavigationMode.singlePage : s.navigationMode;
+    final floating =
+        tabs == WorkspaceNavigationMode.dualTabs &&
+        DetachedPlaybackWindow.isSupported;
+    final explanation = switch (tabs) {
+      WorkspaceNavigationMode.singlePage => '当前页打开，按访问顺序返回',
+      WorkspaceNavigationMode.dualTabs =>
+        floating ? '浏览保留在主窗口，视频共用独立播放窗' : '浏览和播放分开，下一条复用播放页',
+      WorkspaceNavigationMode.multipleTabs => '视频各开一页，可以切换回看',
+    };
+    final caption = filter
+        ? '${setupSources[rec.source]} · ${rec.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${rec.reportInteractions ? '开启' : '关闭'}\n4 条示例中保留 ${items.length} 条，实际内容由所选来源提供。'
+        : '示例网格宽度 ${gridWidth.floor()} · $columns 列\n${protect && s.navigationBarMode == NavigationBarMode.sidebar ? '手机小屏优先使用底栏' : explanation}';
+    final destinations = [
+      (Icons.home_outlined, '首页'),
+      if (s.showFeaturedNavigation) (Icons.star_outline, '精选'),
+      (Icons.dynamic_feed, '动态'),
+      if (side) (Icons.live_tv, '直播'),
+      (Icons.person_outline, '我的'),
+    ];
+    final navigation = [
+      for (final (icon, name) in destinations)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Flex(
+            mainAxisSize: MainAxisSize.min,
+            direction: side && !expanded ? Axis.vertical : Axis.horizontal,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: name == '首页' ? colors.primary : colors.onSurfaceVariant,
+              ),
+              Text(
+                name,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: name == '首页'
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+    return _PreviewFrame(
+      caption: caption,
+      child: ExcludeSemantics(
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                if (tabs != WorkspaceNavigationMode.singlePage && !floating)
+                  Container(
+                    width: double.infinity,
+                    color: colors.surfaceContainerLow,
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      tabs == WorkspaceNavigationMode.dualTabs
+                          ? '首页　　 播放 · 雪山'
+                          : '首页　　 日落 ×　　 雪山 ×',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (rail)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(7, 8, 3, 4),
+                        child: Column(children: navigation),
+                      ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  '推荐',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    side ? '　热门　番剧　国创' : '　热门　直播　番剧',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.fade,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.search,
+                                  size: 17,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (items.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(18),
+                                child: Text('没有符合条件的示例视频'),
+                              )
+                            else
+                              LayoutBuilder(
+                                builder: (context, box) {
+                                  final gap = math.min(
+                                    9.0,
+                                    box.maxWidth / (columns * 4),
+                                  );
+                                  final cardWidth =
+                                      (box.maxWidth - gap * (columns - 1)) /
+                                      columns;
+                                  return Wrap(
+                                    spacing: gap,
+                                    runSpacing: 10,
+                                    children: [
+                                      for (final i in items)
+                                        _cover(context, i, cardWidth - .01),
+                                    ],
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (!side) ...[
+                  const Divider(),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: navigation,
+                  ),
+                ],
+              ],
+            ),
+            if (floating)
+              Positioned.fill(
+                child: Align(
+                  alignment: const Alignment(.84, .6),
+                  child: FractionallySizedBox(
+                    widthFactor: .6,
+                    child: Material(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      clipBehavior: Clip.antiAlias,
+                      elevation: 8,
+                      child: const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('独立播放窗口', style: TextStyle(fontSize: 11)),
+                          Flexible(
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: CustomPaint(painter: QuickSetupArt(1)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerPreview extends StatefulWidget {
+  const _PlayerPreview({
+    super.key,
+    required this.s,
+    required this.step,
+    required this.networkQuality,
+  });
+  final AppSettings s;
+  final QuickSetupStep step;
+  final bool networkQuality;
+  @override
+  State<_PlayerPreview> createState() => _PlayerPreviewState();
+}
+
+class _PlayerPreviewState extends State<_PlayerPreview> {
+  bool _jumped = false;
+  AppSettings get s => widget.s;
+
+  Widget _overlay() {
+    final lines = [
+      '终于等到日落了',
+      if (!s.danmakuBlockColored) '把这一刻收藏起来',
+      s.danmakuMergeDuplicates ? '好美！ ×2' : '好美！',
+      '风好温柔',
+      if (!s.danmakuMergeDuplicates) '好美！',
+    ];
+    final still = shouldReduceMotion(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final font = (box.maxWidth * .046 * s.danmakuFontScale).clamp(
+          6.0,
+          32.0,
+        );
+        final h = box.maxHeight * s.danmakuArea;
+        final count = (h / (font * 1.5)).floor().clamp(1, lines.length);
+        return Stack(
+          children: [
+            if (s.danmakuEnabled)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: h,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: Colors.white54)),
+                  ),
+                  child: ClipRect(
+                    child: TweenAnimationBuilder<double>(
+                      duration: still
+                          ? Duration.zero
+                          : const Duration(seconds: 5),
+                      tween: Tween(begin: still ? .4 : 0, end: still ? .4 : 1),
+                      builder: (context, t, _) => Stack(
+                        children: [
+                          for (var i = 0; i < count; i++)
+                            Positioned(
+                              top: 4 + i * h / count,
+                              left:
+                                  box.maxWidth *
+                                  ((i.isEven ? .38 : .71) - t * .31),
+                              child: Text(
+                                lines[i],
+                                style: TextStyle(
+                                  color:
+                                      (lines[i] == '把这一刻收藏起来'
+                                              ? Colors.amber.shade100
+                                              : Colors.white)
+                                          .withValues(alpha: s.danmakuOpacity),
+                                  fontWeight: s.danmakuBold
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  fontSize: font,
+                                  height: 1.15,
+                                  shadows: const [
+                                    Shadow(blurRadius: 3, color: Colors.black),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (s.subtitlesEnabled)
+              Align(
+                alignment: const Alignment(0, .51),
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                    alpha: s.subtitleBackgroundOpacity,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      '天边还剩最后一抹晚霞',
+                      style: TextStyle(
+                        fontSize: box.maxWidth * .037 * s.subtitleFontScale,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skip = widget.step == QuickSetupStep.skip;
+    final playback = widget.step == QuickSetupStep.playback;
+    final dan = widget.step == QuickSetupStep.danmaku;
+    final active =
+        skip &&
+        s.sponsorBlockMode != SponsorBlockMode.disabled &&
+        s.sponsorBlockCategories.contains('sponsor');
+    final manual = active && s.sponsorBlockMode == SponsorBlockMode.manual;
+    final jumped = active && (!manual || _jumped);
+    final paused = playback && !s.autoPlay;
+    final position = skip
+        ? (jumped ? .48 : .32)
+        : playback && !s.resumePlayback
+        ? 0.0
+        : .5;
+    final time = skip
+        ? (jumped ? '01:00 / 02:05' : '00:40 / 02:05')
+        : (position == 0 ? '00:00' : '04:21');
+    final next = switch (s.playbackMode) {
+      PlaybackMode.pause => '停在本集末尾',
+      PlaybackMode.continuous => '进入第 3 集',
+      PlaybackMode.listLoop => '第 3 集后回到第 1 集',
+      PlaybackMode.singleLoop => '从头重播第 2 集',
+    };
+    String quality(int video, int live) =>
+        '视频 ${videoQualityLabel(video)} · 直播 ${AppSettings.liveQualityOptions[live]}';
+    final caption = switch (widget.step) {
+      QuickSetupStep.playback => '普通点播示例 · 上次看到 04:21',
+      QuickSetupStep.quality => '清晰度为观看偏好，画面仅作示意。',
+      QuickSetupStep.danmaku =>
+        s.danmakuEnabled ? '横线标出弹幕最远能到的位置。' : '弹幕和字幕可以分别开启。',
+      _ =>
+        manual && !jumped
+            ? '点画面中的「跳过赞助」，看看进度变化。'
+            : jumped
+            ? '已跳到 01:00，继续播放后面的内容。'
+            : '这个示例中的赞助片段将正常播放。',
+    };
+    final details = switch (widget.step) {
+      QuickSetupStep.playback => [
+        '第 2 集 / 共 3 集　·　${s.defaultPlaybackRate}×　·　${s.defaultShowComments ? '评论' : '简介'}',
+        '打开时　$time ${paused ? '等待点击' : '自动播放'}',
+        '播完后　$next',
+      ],
+      QuickSetupStep.quality => [
+        if (widget.networkQuality) ...[
+          'Wi-Fi　${quality(s.preferredQuality, s.wifiLiveQuality)}',
+          '移动数据　${quality(s.preferredMobileQuality, s.preferredMobileLiveQuality)}',
+        ] else
+          quality(s.preferredQuality, s.preferredLiveQuality),
+        '${s.preferredAudioQuality.displayLabel}　·　${s.preferredVideoCodec == VideoCodecPreference.dolbyVision ? '杜比视界' : s.preferredVideoCodec.name.toUpperCase()}',
+        if (s.preferredQuality > 80 ||
+            (widget.networkQuality && s.preferredMobileQuality > 80))
+          '例如，片源最高只有 1080P 时，仍会使用可用的档位。',
+      ],
+      QuickSetupStep.danmaku => [
+        '${s.danmakuEnabled ? '顶部 ${(100 * s.danmakuArea).round()}% · 不透明度 ${(100 * s.danmakuOpacity).round()}%' : '弹幕已关闭'}　·　字幕${s.subtitlesEnabled ? '已开启' : '已关闭'}',
+      ],
+      _ => [
+        '00:40 – 01:00　赞助广告 · ${jumped
+            ? '已跳过 20 秒'
+            : manual
+            ? '等待点击'
+            : '照常播放'}',
+        '官方片头／片尾　${s.autoSkipPgcIntroOutro ? '有官方区间时自动跳过' : '未单独开启'}',
+      ],
+    };
+    return _PreviewFrame(
+      caption: caption,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: QuickSetupArt(
+                      skip
+                          ? 2
+                          : widget.step == QuickSetupStep.quality
+                          ? 1
+                          : 0,
+                    ),
+                  ),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.center,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black45],
+                    ),
+                  ),
+                ),
+                if (dan) _overlay(),
+                if (paused)
+                  const Center(
+                    child: Icon(
+                      Icons.play_circle_fill,
+                      color: Colors.white,
+                      size: 48,
+                    ),
+                  ),
+                if (manual)
+                  Align(
+                    alignment: const Alignment(.86, .3),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => setState(() => _jumped = !_jumped),
+                      icon: Icon(
+                        _jumped ? Icons.replay : Icons.skip_next,
+                        size: 18,
+                      ),
+                      label: Text(_jumped ? '再试一次' : '跳过赞助'),
+                    ),
+                  ),
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  bottom: 8,
+                  child: Row(
+                    children: [
+                      Icon(
+                        paused ? Icons.play_arrow : Icons.pause,
+                        color: Colors.white,
+                        size: 15,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        time,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            LinearProgressIndicator(
+                              value: position,
+                              backgroundColor: Colors.white38,
+                              color: const Color(0xffff6987),
+                            ),
+                            if (active)
+                              const FractionallySizedBox(
+                                widthFactor: 1,
+                                child: Row(
+                                  children: [
+                                    Spacer(flex: 32),
+                                    Expanded(
+                                      flex: 16,
+                                      child: ColoredBox(
+                                        color: Colors.amber,
+                                        child: SizedBox(height: 4),
+                                      ),
+                                    ),
+                                    Spacer(flex: 52),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.fullscreen,
+                        color: Colors.white,
+                        size: 17,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              details.join('\n'),
+              style: const TextStyle(fontSize: 13, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

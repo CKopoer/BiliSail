@@ -14,10 +14,12 @@ class VideoGridBreakpointEditor extends StatefulWidget {
     super.key,
     required this.values,
     required this.onChanged,
+    this.onSelectWidth,
   });
 
   final List<int> values;
   final ValueChanged<List<int>> onChanged;
+  final ValueChanged<int>? onSelectWidth;
 
   @override
   State<VideoGridBreakpointEditor> createState() =>
@@ -72,6 +74,7 @@ class _VideoGridBreakpointEditorState extends State<VideoGridBreakpointEditor> {
 
   void _select(int index) {
     if (_selected != index) {
+      widget.onSelectWidth?.call(widget.values[index]);
       setState(() {
         _selected = index;
         _input.text = '${widget.values[index]}';

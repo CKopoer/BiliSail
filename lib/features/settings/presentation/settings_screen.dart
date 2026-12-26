@@ -37,6 +37,7 @@ import 'app_update_host.dart';
 import 'cdn_settings_tile.dart';
 import 'log_export_button.dart';
 import 'playback_cache_settings_tile.dart';
+import 'quick_setup_screen.dart';
 import 'recommendation_settings_section.dart';
 import 'responsive_layout_settings_controls.dart';
 import 'settings_directory.dart';
@@ -174,6 +175,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required bool loaded,
     required bool wide,
     required bool compact,
+    required bool showSetupLabel,
     required bool detail,
     required bool tv,
   }) {
@@ -182,6 +184,19 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final theme = Theme.of(context);
     final back = detail ? _directory : widget.onExit;
     final canReset = !_resetting && loaded;
+    final setupAction = showSetupLabel
+        ? TextButton.icon(
+            key: const ValueKey('quick-setup'),
+            onPressed: canReset ? () => showQuickSetup(context) : null,
+            icon: const Icon(Icons.tune),
+            label: const Text('快速设置'),
+          )
+        : IconButton(
+            key: const ValueKey('quick-setup'),
+            tooltip: '快速设置',
+            onPressed: canReset ? () => showQuickSetup(context) : null,
+            icon: const Icon(Icons.tune),
+          );
     final logAction = LogExportButton(
       key: const ValueKey('settings-log-action'),
       compact: compact,
@@ -221,6 +236,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ),
+              if (!detail && !tv) setupAction,
               if (!tv) logAction,
               if (!compact || tv)
                 if (compact)
@@ -238,6 +254,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     label: const Text('恢复默认设置'),
                   ),
               // On TV, Up from the first category must reach reset first.
+              if (tv) setupAction,
               if (tv) logAction,
             ],
           ),
@@ -394,6 +411,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 loaded: loaded,
                 wide: wide,
                 compact: bounds.maxWidth < 600 * scale,
+                showSetupLabel: bounds.maxWidth >= 320 * scale,
                 detail: detail,
                 tv: tv,
               ),

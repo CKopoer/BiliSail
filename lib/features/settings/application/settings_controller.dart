@@ -16,6 +16,30 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
 
 final networkQualitySupportedProvider = Provider<bool>((ref) => false);
 
+final quickSetupRepositoryProvider = Provider<QuickSetupRepository?>(
+  (ref) => null,
+);
+final quickSetupStartupProvider =
+    AsyncNotifierProvider<QuickSetupStartup, QuickSetupEntry>(
+      QuickSetupStartup.new,
+    );
+
+final pendingQuickSetupProvider = Provider<QuickSetupEntry?>((ref) {
+  final entry = ref.watch(quickSetupStartupProvider).value;
+  if (entry == null || entry == QuickSetupEntry.handled) return null;
+  return ref.watch(settingsControllerProvider).hasValue ? entry : null;
+});
+
+final class QuickSetupStartup extends AsyncNotifier<QuickSetupEntry> {
+  @override
+  FutureOr<QuickSetupEntry> build() {
+    final repository = ref.watch(quickSetupRepositoryProvider);
+    return repository?.quickSetupEntry() ?? QuickSetupEntry.handled;
+  }
+
+  void enterWorkspace() => state = const AsyncData(QuickSetupEntry.handled);
+}
+
 final settingsDefaultsProvider = Provider<AppSettings>(
   (ref) => const AppSettings.defaults(),
 );
@@ -46,6 +70,46 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   int _interfaceRevision = 0;
   int _shortcutCommitRevision = 0;
   bool iconRestoreFailed = false;
+  Future<void>? _setupWrite;
+
+  /// Commit only the user's edits against the last successful write. Unlike
+  /// ordinary toggles, a draft never becomes visible before storage succeeds.
+  Future<void> commitQuickSetup({
+    AppSettings Function(AppSettings)? apply,
+    QuickSetupOutcome? outcome,
+  }) async {
+    if (_setupWrite != null) throw StateError('Quick setup already saving');
+    final write = _writeQueue.then((_) async {
+      final saved = _persisted;
+      if (!ref.mounted || saved == null) {
+        throw StateError('Settings unavailable');
+      }
+      final next = outcome == QuickSetupOutcome.skipped
+          ? null
+          : apply?.call(saved).normalized();
+      if (outcome != null) {
+        final repository = ref.read(quickSetupRepositoryProvider);
+        if (repository == null) throw StateError('Quick setup unavailable');
+        await repository.finishQuickSetup(outcome, next);
+      } else if (next != null) {
+        await ref.read(settingsRepositoryProvider).save(next);
+      }
+      if (next != null) {
+        _persisted = next;
+        if (ref.mounted) state = AsyncData(next);
+      }
+    });
+    _writeQueue = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _setupWrite = _writeQueue;
+    try {
+      await write;
+    } finally {
+      _setupWrite = null;
+    }
+  }
 
   @override
   Future<AppSettings> build() async {
@@ -72,6 +136,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   }
 
   Future<void> setShortcuts(ShortcutSettings value) async {
+    if (_setupWrite case final pending?) await pending;
     if (value.conflict case final String conflict) {
       throw ArgumentError(conflict);
     }
@@ -421,6 +486,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     bool commitsInterface = false,
     bool commitsHdr = false,
   }) async {
+    if (_setupWrite case final pending?) await pending;
     final previous = state.asData?.value ?? await future;
     final shortcutRevision = _shortcutCommitRevision;
     final candidate = cb(previous);

@@ -129,12 +129,13 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     final binding = WidgetsBinding.instance;
     binding.deferFirstFrame();
     unawaited(
-      ref
-          .read(settingsControllerProvider.future)
-          .then<void>(
-            (_) => binding.allowFirstFrame(),
-            onError: (Object _, StackTrace _) => binding.allowFirstFrame(),
-          ),
+      Future.wait<Object>([
+        ref.read(settingsControllerProvider.future),
+        ref.read(quickSetupStartupProvider.future),
+      ]).then<void>(
+        (_) => binding.allowFirstFrame(),
+        onError: (Object _, StackTrace _) => binding.allowFirstFrame(),
+      ),
     );
     _router = createBiliRouter(
       onExitRequested: widget.dependencies.close,
@@ -526,8 +527,12 @@ class _BiliAppState extends ConsumerState<BiliApp> {
 
   @override
   Widget build(BuildContext context) {
+    final startup = ref.watch(quickSetupStartupProvider);
+    final setup = ref.watch(pendingQuickSetupProvider) != null;
     // Keep consent and source changes observed while a card opens another tab.
-    ref.listen(recommendationReporterProvider, (_, _) {});
+    if (!setup && !startup.isLoading) {
+      ref.listen(recommendationReporterProvider, (_, _) {});
+    }
     ref.listen(authControllerProvider, (previous, next) {
       // Session epoch may change while the visible MID and name stay the same.
       ref.invalidate(watchLaterQueueRegistryProvider);
@@ -553,7 +558,8 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     final loaded = ref.watch(settingsControllerProvider);
     // Deferring the first frame alone still lets the router start authenticated
     // feed requests before saved guest preferences have been restored.
-    if (loaded.isLoading && !loaded.hasValue && !loaded.hasError) {
+    if (startup.isLoading ||
+        (loaded.isLoading && !loaded.hasValue && !loaded.hasError)) {
       return const SizedBox.shrink();
     }
     final settings =
@@ -578,7 +584,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
           device: widget.dependencies.androidDevice,
           diagnostics: widget.dependencies.coreLog,
           onEconomyChanged: widget.dependencies.downloads.setEconomyMode,
-          ready: loaded.hasValue,
+          ready: loaded.hasValue && !setup,
           settings: settings,
           navigatorKey: _router.routerDelegate.navigatorKey,
           isRoot: () =>
@@ -613,6 +619,9 @@ class _BiliAppState extends ConsumerState<BiliApp> {
                       child: WindowShortcutTarget(
                         window: widget.dependencies.window,
                         child: AppUpdateHost(
+                          enabled: !setup,
+                          activeDialog: () =>
+                              _input.routes.modal ? _input.routes.top : null,
                           navigatorKey: _router.routerDelegate.navigatorKey,
                           child: AppNoticeHost(
                             child: VideoCardInteractionScope(

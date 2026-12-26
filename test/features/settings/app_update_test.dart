@@ -117,6 +117,52 @@ Widget _app(
 }
 
 void main() {
+  testWidgets('startup update waits for setup and the active layout dialog', (
+    tester,
+  ) async {
+    final repo = _UpdateRepository()..release = _release('0.2.0');
+    final container = _container(repo, _CheckStore());
+    final navigator = GlobalKey<NavigatorState>();
+    final enabled = ValueNotifier(false);
+    addTearDown(enabled.dispose);
+    Route<Object?>? active;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          navigatorKey: navigator,
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: enabled,
+            builder: (context, ready, _) => AppUpdateHost(
+              enabled: ready,
+              activeDialog: () => active,
+              navigatorKey: navigator,
+              child: child!,
+            ),
+          ),
+          home: const Scaffold(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.calls, 0);
+    final dialog = DialogRoute<Object?>(
+      context: navigator.currentContext!,
+      builder: (_) => const AlertDialog(title: Text('界面模式')),
+    );
+    active = dialog;
+    unawaited(navigator.currentState!.push(dialog));
+    enabled.value = true;
+    await tester.pumpAndSettle();
+    expect(repo.calls, 1);
+    expect(find.text('界面模式'), findsOneWidget);
+    expect(find.text('发现新版本 0.2.0'), findsNothing);
+    active = null;
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本 0.2.0'), findsOneWidget);
+  });
+
   testWidgets(
     'TV long release notes scroll from the remote without opening a link',
     (tester) async {

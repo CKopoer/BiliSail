@@ -70,6 +70,10 @@ import 'responsive_layout_scope.dart';
   );
 }
 
+/// Resolve the same grid as the real cards without building a feed or player.
+int cardGridColumns(BuildContext context, double extent) =>
+    _layout(context, extent).columns;
+
 double cardGridHorizontalInset(double width, {double desktopInset = 20}) =>
     width < 600 ? 4 : desktopInset;
 

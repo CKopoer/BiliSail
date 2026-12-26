@@ -17,10 +17,14 @@ import '../application/app_update_controller.dart';
 final class AppUpdateHost extends ConsumerStatefulWidget {
   const AppUpdateHost({
     super.key,
+    this.enabled = true,
+    this.activeDialog,
     required this.navigatorKey,
     required this.child,
   });
   final GlobalKey<NavigatorState> navigatorKey;
+  final bool enabled;
+  final Route<Object?>? Function()? activeDialog;
   final Widget child;
 
   @override
@@ -33,8 +37,18 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
   @override
   void initState() {
     super.initState();
+    if (widget.enabled) _start();
+  }
+
+  @override
+  void didUpdateWidget(AppUpdateHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled && !oldWidget.enabled) _start();
+  }
+
+  void _start() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && widget.enabled) {
         unawaited(
           ref.read(appUpdateControllerProvider.notifier).checkOnStartup(),
         );
@@ -75,6 +89,17 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
   }
 
   Future<void> _showPrompt() async {
+    if (!widget.enabled) return;
+    // Leave Android's layout suggestion and manually opened setup in front.
+    // Keep the release pending until the last modal has closed.
+    if (widget.activeDialog?.call() case final route?) {
+      _showing = true;
+      await route.popped;
+      if (!mounted) return;
+      _showing = false;
+      _schedulePrompt();
+      return;
+    }
     final dialogContext = widget.navigatorKey.currentState?.overlay?.context;
     if (dialogContext == null || _showing) return;
     final controller = ref.read(appUpdateControllerProvider.notifier);
@@ -107,6 +132,7 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
     ref.listen(appUpdateControllerProvider, (_, next) {
       if (next.pendingRelease != null) _schedulePrompt();
     });

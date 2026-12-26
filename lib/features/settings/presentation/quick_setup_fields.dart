@@ -1,0 +1,755 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/platform/window_size_policy.dart';
+import '../../../core/presentation/television_scope.dart';
+import '../../../domain/recommendation_settings.dart';
+import '../../../domain/responsive_layout_settings.dart';
+import '../../../shared/ui/mobile_mini_player_settings.dart';
+import '../../../shared/ui/settings_group.dart';
+import '../../../shared/ui/television_step_slider.dart';
+import '../domain/app_settings.dart';
+import 'quick_setup_draft.dart';
+import 'responsive_layout_settings_controls.dart';
+import 'settings_theme_picker.dart';
+
+const setupSources = {
+  RecommendationSource.web: 'Web 推荐',
+  RecommendationSource.app: 'App 推荐',
+  RecommendationSource.desktop: '桌面端 / PC',
+};
+
+const setupThemes = {
+  AppThemePreference.system: '跟随系统',
+  AppThemePreference.light: '浅色',
+  AppThemePreference.dark: '深色',
+};
+
+const setupTabs = {
+  WorkspaceNavigationMode.singlePage: '单标签页',
+  WorkspaceNavigationMode.dualTabs: '双标签页',
+  WorkspaceNavigationMode.multipleTabs: '多标签页',
+};
+
+const setupSkips = {
+  SponsorBlockMode.disabled: '关闭',
+  SponsorBlockMode.manual: '手动提示',
+  SponsorBlockMode.automatic: '自动跳过',
+};
+
+const _categories = {
+  'sponsor': '赞助广告',
+  'intro': '片头',
+  'outro': '片尾',
+  'selfpromo': '自我推广',
+  'interaction': '互动提醒',
+  'preview': '预告',
+};
+
+class QuickSetupFields extends StatelessWidget {
+  const QuickSetupFields({
+    super.key,
+    required this.draft,
+    required this.step,
+    required this.changed,
+    required this.expanded,
+    required this.toggleMore,
+    required this.networkQuality,
+    required this.upgrade,
+  });
+
+  final QuickSetupDraft draft;
+  final QuickSetupStep step;
+  final VoidCallback changed, toggleMore;
+  final bool expanded, networkQuality, upgrade;
+  AppSettings get s => draft.value;
+
+  void _set<T>(
+    String name,
+    T Function(AppSettings) get,
+    T value,
+    AppSettings Function(AppSettings, T) update,
+    String Function(T) label,
+  ) {
+    draft.set(step, name, get, value, update, label);
+    changed();
+  }
+
+  Widget _choice<T extends Object>(
+    String name,
+    T Function(AppSettings) get,
+    Map<T, String> choices,
+    AppSettings Function(AppSettings, T) set, {
+    bool menu = false,
+  }) => SettingChoice<T>(
+    title: name,
+    value: get(s),
+    choices: choices,
+    menu: menu,
+    onChanged: (v) =>
+        _set(name, get, v, set, (x) => choices[x] ?? x.toString()),
+  );
+
+  Widget _toggle(
+    String name,
+    bool Function(AppSettings) get,
+    AppSettings Function(AppSettings, bool) set, [
+    String? description,
+  ]) => SwitchListTile.adaptive(
+    contentPadding: EdgeInsets.zero,
+    title: Text(name, style: const TextStyle(fontSize: 14)),
+    subtitle: description == null
+        ? null
+        : Text(description, style: const TextStyle(fontSize: 12)),
+    value: get(s),
+    onChanged: (v) => _set(name, get, v, set, (x) => x ? '开启' : '关闭'),
+  );
+
+  Widget _slider(
+    BuildContext context,
+    String name,
+    double Function(AppSettings) get,
+    double min,
+    double max,
+    AppSettings Function(AppSettings, double) set, {
+    bool percent = false,
+  }) {
+    String label(double v) => percent
+        ? '${(v * 100).round()}%'
+        : '${double.parse(v.toStringAsFixed(2))}×';
+    void save(double v) => _set(name, get, v, set, label);
+    final steps = ((max - min) * 20).round();
+    if (TelevisionScope.active(context)) {
+      final factor = percent ? 100 : 1;
+      return TelevisionStepSlider(
+        label: name,
+        value: get(s) * factor,
+        min: min * factor,
+        max: max * factor,
+        divisions: steps,
+        save: (v) => save(v / factor),
+        fractionDigits: percent ? 0 : 2,
+        suffix: percent ? '%' : '×',
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(name)),
+            Text(
+              label(get(s)),
+              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+            ),
+          ],
+        ),
+        Slider(
+          key: ValueKey('quick-$name'),
+          value: get(s).clamp(min, max),
+          min: min,
+          max: max,
+          divisions: steps,
+          semanticFormatterCallback: label,
+          onChanged: (v) => save(double.parse(v.toStringAsFixed(2))),
+        ),
+      ],
+    );
+  }
+
+  Widget _more(String title, List<Widget> children) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(),
+      TextButton(
+        key: const ValueKey('quick-more'),
+        onPressed: toggleMore,
+        child: Row(
+          children: [
+            Expanded(child: Text(title)),
+            Icon(expanded ? Icons.expand_less : Icons.expand_more),
+          ],
+        ),
+      ),
+      if (expanded) ...children,
+    ],
+  );
+
+  void _setGrid(List<int>? widths) {
+    const defaults = ResponsiveLayoutSettings.defaultVideoGridMinWidths;
+    final before =
+        draft.original.responsiveLayout.videoGridMinWidths ?? defaults;
+    final after = widths ?? defaults;
+    String describe(List<int>? values) {
+      if (values == null) return '默认规则';
+      final changes = [
+        for (final (i, width) in values.indexed)
+          if (before[i] != after[i]) '${i + 2} 列 $width',
+      ];
+      return changes.isEmpty ? '自定义阈值' : changes.join('、');
+    }
+
+    _set<List<int>?>(
+      '视频卡片列数阈值',
+      (a) => a.responsiveLayout.videoGridMinWidths,
+      widths,
+      (a, x) => a.copyWith(
+        responsiveLayout: a.responsiveLayout.copyWith(
+          videoGridMinWidths: x,
+          resetVideoGrid: x == null,
+        ),
+      ),
+      describe,
+    );
+  }
+
+  List<Widget> _appearance(bool tv) {
+    final original = draft.original;
+    return [
+      const Text('界面主题'),
+      const SizedBox(height: 8),
+      SettingsThemePicker(
+        value: s.theme,
+        onChanged: (v) => _set(
+          '界面主题',
+          (a) => a.theme,
+          v,
+          (a, x) => a.copyWith(theme: x),
+          (x) => setupThemes[x] ?? '',
+        ),
+      ),
+      if (!tv)
+        VideoGridBreakpointTile(
+          settings: s.responsiveLayout,
+          draft: true,
+          onChanged: (widths) async => _setGrid(widths),
+        ),
+      _choice(
+        '页面导航模式',
+        (a) => a.navigationMode,
+        setupTabs,
+        (a, x) => a.copyWith(navigationMode: x),
+      ),
+      if (!tv)
+        _choice('导航栏模式', (a) => a.navigationBarMode, const {
+          NavigationBarMode.automatic: '自动',
+          NavigationBarMode.bottom: '底栏',
+          NavigationBarMode.sidebar: '侧边栏',
+        }, (a, x) => a.copyWith(navigationBarMode: x)),
+      if (tv) ...[
+        TelevisionStepSlider(
+          label: '电视安全区',
+          value: s.tvSafeInsetPercent.toDouble(),
+          min: 0,
+          max: AppSettings.maxTvSafeInsetPercent.toDouble(),
+          divisions: AppSettings.maxTvSafeInsetPercent,
+          suffix: '%',
+          save: (v) => _set(
+            '电视安全区',
+            (a) => a.tvSafeInsetPercent,
+            v.round(),
+            (a, x) => a.copyWith(tvSafeInsetPercent: x),
+            (x) => '$x%',
+          ),
+        ),
+        const Text('电视网格自动排列，视频卡片列数阈值仅影响普通界面。'),
+      ],
+      _more('更多布局与显示选项', [
+        _choice(
+          '界面字体',
+          (a) => a.font,
+          {
+            AppFontPreference.douyinSans: '抖音美好体',
+            AppFontPreference.harmonyOsSans: 'HarmonyOS Sans',
+            AppFontPreference.system: '系统默认',
+            if (original.font == AppFontPreference.installed)
+              AppFontPreference.installed: original.systemFontFamily,
+          },
+          (a, x) => a.copyWith(font: x),
+          menu: true,
+        ),
+        _choice(
+          '界面缩放',
+          (a) => a.interfaceScale,
+          {
+            for (final scale in InterfaceScalePreference.values)
+              scale: scale.percent == null ? '自动' : '${scale.percent}%',
+          },
+          (a, x) => a.copyWith(interfaceScale: x),
+          menu: true,
+        ),
+        _choice(
+          '首页卡片封面比例',
+          (a) => a.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home),
+          const {
+            CardCoverRatio.widescreen: '16:9',
+            CardCoverRatio.standard: '4:3',
+          },
+          (a, x) => a.copyWith(
+            responsiveLayout: a.responsiveLayout.copyWith(
+              cardCoverRatios: {
+                ...a.responsiveLayout.cardCoverRatios,
+                CardCoverGroup.home: x,
+              },
+            ),
+          ),
+        ),
+        if (!tv && s.navigationBarMode != NavigationBarMode.bottom)
+          _choice(
+            '侧栏样式',
+            (a) => a.sidebarStyle,
+            const {
+              SidebarStyle.automatic: '随窗口宽度',
+              SidebarStyle.expanded: '完整侧栏',
+              SidebarStyle.compact: '图标文字上下',
+            },
+            (a, x) => a.copyWith(sidebarStyle: x),
+            menu: true,
+          ),
+        _toggle(
+          '显示精选入口',
+          (a) => a.showFeaturedNavigation,
+          (a, x) => a.copyWith(showFeaturedNavigation: x),
+        ),
+        if (s.navigationMode == WorkspaceNavigationMode.multipleTabs)
+          _toggle(
+            '允许多个标签页同时播放',
+            (a) => a.allowConcurrentPlayback,
+            (a, x) => a.copyWith(allowConcurrentPlayback: x),
+          ),
+      ]),
+    ];
+  }
+
+  List<Widget> _home(bool mobile, bool tv) => [
+    _choice(
+      '推荐来源',
+      (a) => a.recommendations.source,
+      setupSources,
+      (a, x) =>
+          a.copyWith(recommendations: a.recommendations.copyWith(source: x)),
+    ),
+    _choice(
+      '最短视频时长',
+      (a) => a.recommendations.minimumDurationSeconds,
+      {
+        for (final t in {
+          ...RecommendationSettings.durations,
+          draft.original.recommendations.minimumDurationSeconds,
+        })
+          t: t == 0 ? '不限' : '$t 秒',
+      },
+      (a, x) => a.copyWith(
+        recommendations: a.recommendations.copyWith(minimumDurationSeconds: x),
+      ),
+      menu: true,
+    ),
+    _toggle(
+      '首页推荐使用游客身份',
+      (a) => a.recommendations.homeAsGuest,
+      (a, x) => a.copyWith(
+        recommendations: a.recommendations.copyWith(homeAsGuest: x),
+      ),
+      '只影响首页推荐及其反馈，播放仍使用当前账号。',
+    ),
+    _toggle(
+      '上报推荐卡片曝光和点击',
+      (a) => a.recommendations.reportInteractions,
+      (a, x) => a.copyWith(
+        recommendations: a.recommendations.copyWith(reportInteractions: x),
+      ),
+      '向哔哩哔哩反馈实际看到和点击的推荐卡片。',
+    ),
+    _more('更多推荐与浏览选项', [
+      _toggle(
+        '刷新后保留上次推荐',
+        (a) => a.recommendations.keepPrevious,
+        (a, x) => a.copyWith(
+          recommendations: a.recommendations.copyWith(keepPrevious: x),
+        ),
+      ),
+      _toggle(
+        '过滤详情页相关视频',
+        (a) => a.recommendations.filterRelated,
+        (a, x) => a.copyWith(
+          recommendations: a.recommendations.copyWith(filterRelated: x),
+        ),
+      ),
+      _toggle(
+        '记录搜索历史',
+        (a) => a.recordSearchHistory,
+        (a, x) => a.copyWith(recordSearchHistory: x),
+      ),
+      if (mobile)
+        _toggle(
+          '首页 Story 卡进入上下滑模式',
+          (a) => a.recommendations.openStoryCardsInFeed,
+          (a, x) => a.copyWith(
+            recommendations: a.recommendations.copyWith(
+              openStoryCardsInFeed: x,
+            ),
+          ),
+        )
+      else if (!tv)
+        _toggle(
+          '卡片悬停播放',
+          (a) => a.videoCardHoverPlayback,
+          (a, x) => a.copyWith(videoCardHoverPlayback: x),
+          '鼠标停留在视频或直播卡片上时静音预览。',
+        ),
+    ]),
+  ];
+
+  List<Widget> _playback(bool mobile, bool tv) => [
+    _toggle(
+      '自动播放',
+      (a) => a.autoPlay,
+      (a, x) => a.copyWith(autoPlay: x),
+      '打开普通点播内容时开始播放。直播和精选有独立规则。',
+    ),
+    _toggle(
+      '记住播放进度',
+      (a) => a.resumePlayback,
+      (a, x) => a.copyWith(resumePlayback: x),
+      '先从本地进度继续，没有时使用云端进度。',
+    ),
+    _choice(
+      '播放模式',
+      (a) => a.playbackMode,
+      {for (final m in PlaybackMode.values) m: m.label},
+      (a, x) => a.copyWith(playbackMode: x),
+      menu: true,
+    ),
+    if (s.playbackMode == PlaybackMode.continuous)
+      _toggle(
+        '连续播放相关视频',
+        (a) => a.continuousRelatedPlayback,
+        (a, x) => a.copyWith(
+          continuousRelatedPlayback: x,
+          playbackMode: a.playbackMode,
+        ),
+        '分 P 或合集结束后接着看相关视频。',
+      ),
+    _choice(
+      '默认播放倍速',
+      (a) => a.defaultPlaybackRate,
+      {for (final r in s.playbackRates) r: '$r×'},
+      (a, x) => a.copyWith(defaultPlaybackRate: x),
+      menu: true,
+    ),
+    _more(mobile ? '更多播放、手势与小窗选项' : '更多播放选项', [
+      _toggle(
+        '记忆播放倍速',
+        (a) => a.rememberPlaybackRate,
+        (a, x) => a.copyWith(rememberPlaybackRate: x),
+        '本次运行中沿用最近手动选择的倍速。',
+      ),
+      _toggle(
+        '精选／上下滑自动播放',
+        (a) => a.featuredAutoPlay,
+        (a, x) => a.copyWith(featuredAutoPlay: x),
+      ),
+      _toggle(
+        '进入播放页默认显示评论区',
+        (a) => a.defaultShowComments,
+        (a, x) => a.copyWith(defaultShowComments: x),
+      ),
+      if (!tv)
+        _choice('双击画面', (a) => a.playerDoubleTapAction, const {
+          PlayerDoubleTapAction.playPause: '播放／暂停',
+          PlayerDoubleTapAction.toggleFullscreen: '切换全屏',
+        }, (a, x) => a.copyWith(playerDoubleTapAction: x)),
+      if (mobile) ...[
+        _toggle(
+          '滑动调节亮度和音量',
+          (a) => a.fullscreenSwipeControls,
+          (a, x) => a.copyWith(fullscreenSwipeControls: x),
+        ),
+        _toggle(
+          '后台播放',
+          (a) => a.backgroundPlayback,
+          (a, x) => a.copyWith(backgroundPlayback: x),
+        ),
+        MobileMiniPlayerSettings(
+          settings: s,
+          onUpdate: (update) async {
+            final next = update(s);
+            if (next.mobileMiniPlayerMode != s.mobileMiniPlayerMode) {
+              _set(
+                '小窗播放方式',
+                (a) => a.mobileMiniPlayerMode,
+                next.mobileMiniPlayerMode,
+                (a, x) => a.copyWith(mobileMiniPlayerMode: x),
+                (x) => x.label,
+              );
+            }
+            if (next.autoMiniPlayerOnBack != s.autoMiniPlayerOnBack) {
+              _set(
+                '返回时自动小窗',
+                (a) => a.autoMiniPlayerOnBack,
+                next.autoMiniPlayerOnBack,
+                (a, x) => a.copyWith(autoMiniPlayerOnBack: x),
+                (x) => x ? '开启' : '关闭',
+              );
+            }
+          },
+        ),
+      ] else
+        _toggle(
+          '高能进度条',
+          (a) => a.highEnergyProgressEnabled,
+          (a, x) => a.copyWith(highEnergyProgressEnabled: x),
+        ),
+    ]),
+  ];
+
+  List<Widget> _quality(bool network) {
+    final live = {...AppSettings.liveQualityOptions}
+      ..remove(AppSettings.networkLiveQuality);
+    return [
+      _choice(
+        network ? '视频 · Wi-Fi' : '视频默认清晰度',
+        (a) => a.preferredQuality,
+        videoQualityOptions,
+        (a, x) => a.copyWith(preferredQuality: x),
+        menu: true,
+      ),
+      if (network)
+        _choice(
+          '视频 · 移动数据',
+          (a) => a.preferredMobileQuality,
+          videoQualityOptions,
+          (a, x) => a.copyWith(preferredMobileQuality: x),
+          menu: true,
+        ),
+      _choice(
+        network ? '直播 · Wi-Fi' : '直播默认清晰度',
+        (a) => network ? a.wifiLiveQuality : a.preferredLiveQuality,
+        network ? live : AppSettings.liveQualityOptions,
+        (a, x) => a.copyWith(preferredLiveQuality: x),
+        menu: true,
+      ),
+      if (network)
+        _choice(
+          '直播 · 移动数据',
+          (a) => a.preferredMobileLiveQuality,
+          live,
+          (a, x) => a.copyWith(preferredMobileLiveQuality: x),
+          menu: true,
+        ),
+      _choice(
+        '优先音质',
+        (a) => a.preferredAudioQuality,
+        {for (final q in AudioQualityPreference.values) q: q.displayLabel},
+        (a, x) => a.copyWith(preferredAudioQuality: x),
+        menu: true,
+      ),
+      const Text('实际档位取决于片源、账号权限和设备支持。'),
+      _more('更多编码、声音与缓存选项', [
+        _choice(
+          '优先视频编码',
+          (a) => a.preferredVideoCodec,
+          const {
+            VideoCodecPreference.h264: 'H.264 / AVC',
+            VideoCodecPreference.hevc: 'H.265 / HEVC',
+            VideoCodecPreference.av1: 'AV1',
+            VideoCodecPreference.dolbyVision: '杜比视界 / dvh1',
+          },
+          (a, x) => a.copyWith(preferredVideoCodec: x),
+          menu: true,
+        ),
+        _toggle(
+          '全局音量记忆',
+          (a) => a.rememberVolumeGlobally,
+          (a, x) => a.copyWith(rememberVolumeGlobally: x),
+        ),
+        _toggle(
+          '缓存图片',
+          (a) => a.cacheImages,
+          (a, x) => a.copyWith(cacheImages: x),
+        ),
+      ]),
+    ];
+  }
+
+  List<Widget> _danmaku(BuildContext context) => [
+    _toggle(
+      '显示弹幕',
+      (a) => a.danmakuEnabled,
+      (a, x) => a.copyWith(danmakuEnabled: x),
+    ),
+    if (s.danmakuEnabled) ...[
+      _slider(
+        context,
+        '显示区域',
+        (a) => a.danmakuArea,
+        .25,
+        1,
+        (a, x) => a.copyWith(danmakuArea: x),
+        percent: true,
+      ),
+      _slider(
+        context,
+        '不透明度',
+        (a) => a.danmakuOpacity,
+        .2,
+        1,
+        (a, x) => a.copyWith(danmakuOpacity: x),
+        percent: true,
+      ),
+      _slider(
+        context,
+        '弹幕字号缩放',
+        (a) => a.danmakuFontScale,
+        .2,
+        1.5,
+        (a, x) => a.copyWith(danmakuFontScale: x),
+      ),
+    ],
+    _toggle(
+      '默认显示字幕',
+      (a) => a.subtitlesEnabled,
+      (a, x) => a.copyWith(subtitlesEnabled: x),
+      '视频有可用字幕时自动选择。',
+    ),
+    if (s.danmakuEnabled || s.subtitlesEnabled)
+      _more('更多弹幕与字幕选项', [
+        if (s.danmakuEnabled) ...[
+          _toggle(
+            '合并重复弹幕',
+            (a) => a.danmakuMergeDuplicates,
+            (a, x) => a.copyWith(danmakuMergeDuplicates: x),
+          ),
+          _toggle(
+            '弹幕加粗',
+            (a) => a.danmakuBold,
+            (a, x) => a.copyWith(danmakuBold: x),
+          ),
+          _toggle(
+            '屏蔽彩色弹幕',
+            (a) => a.danmakuBlockColored,
+            (a, x) => a.copyWith(danmakuBlockColored: x),
+          ),
+        ],
+        if (s.subtitlesEnabled) ...[
+          _slider(
+            context,
+            '字幕字号',
+            (a) => a.subtitleFontScale,
+            .5,
+            2,
+            (a, x) => a.copyWith(subtitleFontScale: x),
+          ),
+          _slider(
+            context,
+            '字幕背景不透明度',
+            (a) => a.subtitleBackgroundOpacity,
+            0,
+            1,
+            (a, x) => a.copyWith(subtitleBackgroundOpacity: x),
+            percent: true,
+          ),
+        ],
+      ]),
+  ];
+
+  List<Widget> _skip() => [
+    _choice(
+      '空降助手',
+      (a) => a.sponsorBlockMode,
+      setupSkips,
+      (a, x) => a.copyWith(sponsorBlockMode: x),
+    ),
+    Text(
+      s.sponsorBlockMode == SponsorBlockMode.disabled
+          ? '关闭后不向空降服务器查询片段。'
+          : '开启后会向所选第三方服务器查询视频片段，不发送账号信息。',
+    ),
+    const SizedBox(height: 12),
+    _toggle(
+      '自动跳过官方片头／片尾',
+      (a) => a.autoSkipPgcIntroOutro,
+      (a, x) => a.copyWith(autoSkipPgcIntroOutro: x),
+      '番剧、国创和剧集可独立使用哔哩哔哩提供的区间。两者都适用时优先使用官方区间。',
+    ),
+    if (s.sponsorBlockMode != SponsorBlockMode.disabled)
+      _more('选择空降助手识别的片段', [
+        for (final e in _categories.entries)
+          _toggle(
+            e.value,
+            (a) => a.sponsorBlockCategories.contains(e.key),
+            (a, x) => a.copyWith(
+              sponsorBlockCategories: x
+                  ? [
+                      ...{...a.sponsorBlockCategories, e.key},
+                    ]
+                  : a.sponsorBlockCategories
+                        .where((id) => id != e.key)
+                        .toList(),
+            ),
+          ),
+      ]),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = TelevisionScope.active(context);
+    final mobile = !tv && WindowSizePolicy.isMobile(Theme.of(context).platform);
+    final (title, description, options) = switch (step) {
+      QuickSetupStep.appearance => (
+        upgrade ? '按现有设置开始' : '欢迎使用哔帆',
+        upgrade ? '只有确认后才会更改，未调整的选项都会保留。' : '先挑个喜欢的界面。随时都能在设置里调整。',
+        _appearance(tv),
+      ),
+      QuickSetupStep.home => (
+        '让首页更合心意',
+        '选择推荐来源，再试试哪些视频会留下来。',
+        _home(mobile, tv),
+      ),
+      QuickSetupStep.playback => (
+        '打开视频后，怎么播？',
+        '用一集看过一半的视频，试试开始和结束时的动作。',
+        _playback(mobile, tv),
+      ),
+      QuickSetupStep.quality => (
+        '想用什么画质观看？',
+        networkQuality ? '可以为 Wi-Fi 和移动数据分别设置。' : '为视频、直播和音频选择偏好的档位。',
+        _quality(networkQuality),
+      ),
+      QuickSetupStep.danmaku => (
+        '给画面留多少空间？',
+        '调节弹幕和字幕，看看会不会挡住画面。',
+        _danmaku(context),
+      ),
+      QuickSetupStep.skip => ('遇到可跳过的片段时', '可以自己决定是否跳过，也可以交给空降助手。', _skip()),
+    };
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(title, style: theme.textTheme.titleLarge),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            description,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 18),
+          ...options,
+          const SizedBox(height: 12),
+          Text(
+            '设置 › ${step.categories}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

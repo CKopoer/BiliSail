@@ -960,6 +960,9 @@ class AppDependencies {
           ),
         ),
         settingsRepositoryProvider.overrideWithValue(settings),
+        quickSetupRepositoryProvider.overrideWith(
+          (_) => playback.sessions.isEmpty ? settings : null,
+        ),
         appIconServiceProvider.overrideWithValue(const NativeAppIconService()),
         cdnSpeedTestRepositoryProvider.overrideWithValue(
           ApiCdnSpeedTestRepository(api, requests),
