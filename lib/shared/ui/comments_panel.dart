@@ -1245,7 +1245,13 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         storageKey: PageStorageKey(
           'comments:${widget.target.type.name}:${widget.target.oid}:${root?.id ?? state.sort.name}',
         ),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        // The first comment already has 12px above its author header.
+        padding: EdgeInsets.fromLTRB(
+          16,
+          root == null && comments.isNotEmpty ? 0 : 8,
+          16,
+          12,
+        ),
         identities: [
           if (root != null) ...[
             if (focused != null) ...[(focused, false), ('original',)],

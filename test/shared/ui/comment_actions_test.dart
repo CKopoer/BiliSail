@@ -246,6 +246,8 @@ void main() {
           );
           final avatar = tester.getRect(find.byType(NetworkAvatar));
           final header = tester.getRect(find.byType(CommentAuthorHeader));
+          final list = tester.getRect(find.byType(ListView));
+          expect(header.top - list.top, closeTo(12, .01));
           final author = tester.getRect(find.text(comment.author));
           final metadata = tester.getRect(find.text('IP属地：浙江'));
           final decoration = tester.getRect(
