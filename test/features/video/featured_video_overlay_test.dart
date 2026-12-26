@@ -276,6 +276,8 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(share);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('复制链接'));
       await tester.pump();
       expect(
         copied.last,

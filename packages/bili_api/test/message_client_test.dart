@@ -481,6 +481,76 @@ void main() {
     },
   );
   test(
+    'Web recall uses the original key verbatim and never guesses a key',
+    () async {
+      const key = '9007199254740993125';
+      transport.handler = (_) => {
+        'messages': [
+          {...message(sequence: '1'), 'msg_key': int.parse(key)},
+          {...message(sequence: '2'), 'msg_key': 0},
+          {...message(sequence: '3'), 'msg_key': 1.2},
+          {...message(sequence: '4', status: 1), 'msg_key': key},
+        ],
+        'has_more': 0,
+      };
+      final page = await client.thread('456', 1);
+      expect(page.items.map((row) => row.messageKey), [key, null, null, null]);
+      await client.recall('123', '456', key);
+      expect(transport.uri?.path, '/web_im/v1/web_im/send_msg');
+      expect(transport.uri?.queryParameters['w_receiver_id'], '456');
+      expect(transport.fields['msg[msg_type]'], '5');
+      expect(transport.fields['msg[content]'], key);
+      expect(transport.fields['csrf'], 'csrf-fixture');
+      for (final invalid in ['0', '', '1.2', '00', '9223372036854775808']) {
+        await expectLater(
+          client.recall('123', '456', invalid),
+          throwsArgumentError,
+        );
+      }
+      expect(transport.posts, 1);
+    },
+  );
+  test(
+    'a recall marker and stale original yield one redacted bubble',
+    () async {
+      transport.handler = (_) => {
+        'messages': [
+          message(sequence: '19', type: 5, content: '17'),
+          message(sequence: '17', content: '{"content":"residual"}'),
+        ],
+        'has_more': 1,
+      };
+      final page = await client.thread('456', 1);
+      expect(page.items.single.text, '消息已撤回');
+      expect(page.items.single.messageKey, isNull);
+      expect(page.items.single.sequence, '17');
+      expect(page.nextCursor, '17');
+    },
+  );
+  test('Web video share encodes a native card with the exact aid', () async {
+    await client.shareDynamic(
+      '123',
+      '456',
+      id: '9007199254740993123',
+      title: '标题 & 测试',
+      author: 'UP',
+      authorId: '789',
+      source: 5,
+      thumbnail: Uri.https('i0.hdslb.com', '/cover.jpg'),
+    );
+    expect(transport.fields['msg[msg_type]'], '7');
+    expect(jsonDecode(transport.fields['msg[content]'] ?? ''), {
+      'source': 5,
+      'id': '9007199254740993123',
+      'title': '标题 & 测试',
+      'headline': '标题 & 测试',
+      'author': 'UP',
+      'author_id': '789',
+      'thumb': 'https://i0.hdslb.com/cover.jpg',
+    });
+    expect(transport.posts, 1);
+  });
+  test(
     'article share signs the Web send and carries the CV card in its form',
     () async {
       const sender = '9007199254740993123';

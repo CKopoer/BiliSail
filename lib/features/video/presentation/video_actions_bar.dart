@@ -24,9 +24,12 @@ import '../../../shared/ui/interaction_icon.dart';
 import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/video_card.dart';
 import '../../settings/application/settings_controller.dart';
+import '../../playback/application/playback_session.dart';
 import '../application/video_actions_controller.dart';
 import '../domain/video_actions_repository.dart';
+import '../domain/video_share.dart';
 import 'video_feedback_dialog.dart';
+import 'video_share_dialog.dart';
 
 typedef FeaturedVideoFeedback = ({
   VideoSummary item,
@@ -58,10 +61,12 @@ class VideoActionsScope extends ConsumerStatefulWidget {
     required this.detail,
     required this.onLogin,
     required this.child,
+    this.part,
     this.active = true,
     this.featuredFeedback,
   });
   final VideoDetail detail;
+  final VideoPart? part;
   final VoidCallback onLogin;
   final Widget child;
   final bool active;
@@ -121,6 +126,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
   void didUpdateWidget(VideoActionsScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.detail.summary.id != widget.detail.summary.id ||
+        oldWidget.part?.playbackKey != widget.part?.playbackKey ||
         oldWidget.detail.aid != widget.detail.aid ||
         !identical(
           oldWidget.featuredFeedback?.item,
@@ -492,14 +498,42 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
     }
   }
 
+  VideoShare _shareTarget() {
+    final session = ref.exists(playbackSessionProvider)
+        ? ref.read(playbackSessionProvider)
+        : null;
+    final matches =
+        session != null &&
+        session.detail?.summary.id == widget.detail.summary.id &&
+        (widget.part == null ||
+            session.part?.playbackKey == widget.part?.playbackKey);
+    return VideoShare(
+      widget.detail,
+      page: widget.part?.page ?? (matches ? session.part?.page : null) ?? 1,
+      position: matches && !session.isResolving
+          ? session.snapshots.value.position
+          : Duration.zero,
+    );
+  }
+
+  Future<void> _showShareOptions() async {
+    if (!_active || _interaction != null) return;
+    await _withInteraction(
+      () => showVideoShareDialog(
+        context,
+        ref,
+        _shareTarget(),
+        onLogin: widget.onLogin,
+        current: _currentOperation(),
+      ),
+    );
+  }
+
   Future<CommandOutcome> _share() async {
     final revision = _revision;
     try {
       await Clipboard.setData(
-        ClipboardData(
-          text:
-              'https://www.bilibili.com/video/${widget.detail.summary.id.value}',
-        ),
+        ClipboardData(text: _shareTarget().link().toString()),
       );
     } on PlatformException {
       if (revision == _revision) _notice('无法复制视频链接');
@@ -988,7 +1022,7 @@ class VideoActionsBar extends StatelessWidget {
               const InteractionIcon(InteractionGlyph.share),
               '分享',
               compactCount(detail.shareCount),
-              () => owner._invoke(ShortcutAction.shareVideo),
+              owner._showShareOptions,
             ),
             action(
               const InteractionIcon(InteractionGlyph.external),
@@ -1177,7 +1211,7 @@ class FeaturedVideoActions extends StatelessWidget {
           icon: const InteractionIcon(InteractionGlyph.share),
           label: '分享',
           count: detail.shareCount,
-          onPressed: () => owner._invoke(ShortcutAction.shareVideo),
+          onPressed: owner._showShareOptions,
         ),
         SizedBox(
           key: owner._featuredMenuKey,

@@ -152,6 +152,7 @@ final class InboxEntry {
   bool get canSend => sessionType == 1 && !system && userId != null;
 
   InboxEntry copy({
+    String? text,
     bool? pinned,
     bool? muted,
     bool read = false,
@@ -159,7 +160,7 @@ final class InboxEntry {
   }) => InboxEntry(
     id: id,
     title: title,
-    text: text,
+    text: text ?? this.text,
     userId: userId,
     avatarUrl: avatarUrl,
     time: time,
@@ -189,6 +190,7 @@ final class PrivateMessage {
     required this.senderId,
     required this.text,
     required this.type,
+    this.messageKey,
     this.isChatHint = false,
     this.time,
     this.imageUrl,
@@ -204,6 +206,7 @@ final class PrivateMessage {
     this.emotes = const {},
   });
   final String id, sequence, text;
+  final String? messageKey;
   final UserId senderId;
   final int type;
   final bool isChatHint;
@@ -218,8 +221,32 @@ final class PrivateMessage {
   final double? imageAspectRatio;
   final Map<String, Uri> emotes;
 
+  static const recallWindow = Duration(minutes: 2);
+
+  bool canRecall(String? ownMid, DateTime now) {
+    final sent = time;
+    return senderId.value == ownMid &&
+        messageKey != null &&
+        kind != MessageContentKind.withdrawn &&
+        !isChatHint &&
+        sent != null &&
+        !now.isBefore(sent) &&
+        now.difference(sent) < recallWindow;
+  }
+
+  PrivateMessage withdrawn() => PrivateMessage(
+    id: id,
+    sequence: sequence,
+    senderId: senderId,
+    text: '消息已撤回',
+    type: type,
+    time: time,
+    kind: MessageContentKind.withdrawn,
+  );
+
   PrivateMessage withEmotes(Map<String, Uri> value) => PrivateMessage(
     id: id,
+    messageKey: messageKey,
     sequence: sequence,
     senderId: senderId,
     text: text,
@@ -273,6 +300,11 @@ abstract interface class MessageRepository {
   Future<void> sendText(
     InboxEntry entry,
     String text, {
+    required RequestCancellation cancellation,
+  });
+  Future<void> recall(
+    InboxEntry entry,
+    PrivateMessage message, {
     required RequestCancellation cancellation,
   });
   Future<void> markRead(

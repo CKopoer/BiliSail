@@ -94,6 +94,7 @@ import '../features/video/application/interactive_video_controller.dart';
 import '../features/video/application/video_card_controller.dart';
 import '../features/video/application/video_card_preview_playback.dart';
 import '../features/video/application/video_actions_controller.dart';
+import '../features/video/application/video_share_controller.dart';
 import '../features/video/data/api_video_actions_repository.dart';
 import '../features/video/application/video_author_controller.dart';
 import '../features/video/data/api_video_author_repository.dart';
@@ -612,6 +613,12 @@ class AppDependencies {
 
   Widget scope(Widget child) {
     final videos = ApiVideoRepository(api, requests);
+    final videoActions = ApiVideoActionsRepository(
+      VideoActionsClient(api),
+      requests,
+      accountScope: () => session.accountScope,
+      appCredentials: () => session.appCredentials,
+    );
     final feed = ApiFeedRepository(
       api,
       requests,
@@ -835,14 +842,8 @@ class AppDependencies {
             accountScope: () => session.accountScope,
           ),
         ),
-        videoActionsRepositoryProvider.overrideWithValue(
-          ApiVideoActionsRepository(
-            VideoActionsClient(api),
-            requests,
-            accountScope: () => session.accountScope,
-            appCredentials: () => session.appCredentials,
-          ),
-        ),
+        videoActionsRepositoryProvider.overrideWithValue(videoActions),
+        videoShareRepositoryProvider.overrideWithValue(videoActions),
         featuredPlayInfoPreparationProvider.overrideWithValue(
           _playbackRepository.featuredPlayInfo.prepare,
         ),

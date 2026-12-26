@@ -13,6 +13,7 @@ import io.flutter.util.ViewUtils
 
 class MainActivity : AudioServiceActivity() {
     private var applicationExit: MethodChannel? = null
+    private var share: MethodChannel? = null
     private var playerBattery: MethodChannel? = null
     private var confirmedExit = false
     private var downloadStorage: DownloadStorageHandler? = null
@@ -29,6 +30,28 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        share = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/share")
+        share?.setMethodCallHandler { call, result ->
+            val text = call.argument<String>("text")
+            if (call.method != "shareText") {
+                result.notImplemented()
+            } else if (text.isNullOrBlank() || isFinishing || isDestroyed) {
+                result.success(false)
+            } else {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                try {
+                    startActivity(Intent.createChooser(send, null))
+                    result.success(true)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    result.success(false)
+                } catch (_: SecurityException) {
+                    result.success(false)
+                }
+            }
+        }
         applicationExit = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/application_exit")
         applicationExit?.setMethodCallHandler { call, result ->
             if (call.method == "finishTask") {
@@ -161,6 +184,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        share?.setMethodCallHandler(null)
+        share = null
         applicationExit?.setMethodCallHandler(null)
         applicationExit = null
         appRequestDevice?.close()

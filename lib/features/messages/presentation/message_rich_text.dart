@@ -8,6 +8,45 @@ import '../../../domain/bilibili_video_reference.dart';
 import '../../../shared/ui/workspace_link.dart';
 import 'private_message_image.dart';
 
+/// Text selection owns gestures inside the bubble. Keep its normal commands
+/// and offer recall in that same menu for eligible outgoing messages.
+class MessageRecallScope extends InheritedWidget {
+  const MessageRecallScope({
+    super.key,
+    required this.recall,
+    required super.child,
+  });
+  final VoidCallback? recall;
+
+  static Widget selectable(BuildContext context, Widget child) {
+    final recall = context
+        .dependOnInheritedWidgetOfExactType<MessageRecallScope>()
+        ?.recall;
+    if (recall == null) return SelectionArea(child: child);
+    return SelectionArea(
+      contextMenuBuilder: (_, region) =>
+          AdaptiveTextSelectionToolbar.buttonItems(
+            anchors: region.contextMenuAnchors,
+            buttonItems: [
+              ContextMenuButtonItem(
+                label: '撤回',
+                onPressed: () {
+                  region.hideToolbar();
+                  recall();
+                },
+              ),
+              ...region.contextMenuButtonItems,
+            ],
+          ),
+      child: child,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(MessageRecallScope oldWidget) =>
+      oldWidget.recall != recall;
+}
+
 /// Unknown emote tokens retain their text. Supported Bilibili links are active.
 class MessageRichText extends StatefulWidget {
   const MessageRichText({
@@ -140,6 +179,6 @@ class _MessageRichTextState extends State<MessageRichText> {
       );
     }
     // Paint message text directly in the list while keeping selection support.
-    return SelectionArea(child: Text.rich(span));
+    return MessageRecallScope.selectable(context, Text.rich(span));
   }
 }

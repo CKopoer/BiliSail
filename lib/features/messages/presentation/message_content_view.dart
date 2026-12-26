@@ -33,8 +33,9 @@ class MessageContentView extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (message.title.isNotEmpty) ...[
-          SelectionArea(
-            child: Text(message.title, style: theme.textTheme.titleSmall),
+          MessageRecallScope.selectable(
+            context,
+            Text(message.title, style: theme.textTheme.titleSmall),
           ),
           const SizedBox(height: 8),
         ],
@@ -98,7 +99,7 @@ class MessageContentView extends StatelessWidget {
               runSpacing: 3,
               children: [
                 Text(detail.label, style: theme.textTheme.bodySmall),
-                SelectionArea(child: Text(detail.value)),
+                MessageRecallScope.selectable(context, Text(detail.value)),
               ],
             ),
           ),

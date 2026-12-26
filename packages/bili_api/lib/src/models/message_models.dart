@@ -139,6 +139,7 @@ final class ApiPrivateMessage {
     required this.senderMid,
     required this.text,
     required this.type,
+    this.messageKey,
     this.isChatHint = false,
     this.time,
     this.imageUrl,
@@ -154,6 +155,7 @@ final class ApiPrivateMessage {
     this.emotes = const {},
   });
   final String id, sequence, senderMid, text;
+  final String? messageKey;
   final int type;
   final bool isChatHint;
   final DateTime? time;

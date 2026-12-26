@@ -169,6 +169,14 @@ final class MessageListState<T> {
   final List<T> items;
   final String? cursor, error;
   final bool hasMore, loading;
+
+  MessageListState<T> mapItems(T Function(T) transform) => MessageListState(
+    items: List.unmodifiable(items.map(transform)),
+    cursor: cursor,
+    hasMore: hasMore,
+    loading: loading,
+    error: error,
+  );
 }
 
 final class MessagesState {
@@ -241,6 +249,8 @@ final class MessagesState {
 }
 
 class MessagesController extends Notifier<MessagesState> {
+  // A page already in flight may still contain the original payload.
+  final _recalled = <(String, String)>{};
   int _generation = 0, _inboxVersion = 0, _threadVersion = 0;
   RequestCancellation? _inboxRead, _threadRead;
   final Set<RequestCancellation> _writes = {};
@@ -286,6 +296,7 @@ class MessagesController extends Notifier<MessagesState> {
   }
 
   void _cancel() {
+    _recalled.clear();
     _emotesRead?.cancel();
     _emoteAccount = null;
     _emoteLookup.clear();
@@ -599,7 +610,8 @@ class MessagesController extends Notifier<MessagesState> {
       if (!_current(generation, scope, epoch) || version != _threadVersion) {
         return;
       }
-      final unique = {for (final item in old.items) item.id: item};
+      // A recall or emote load may have changed the retained rows while we waited.
+      final unique = {for (final item in state.thread.items) item.id: item};
       for (final item in page.items) {
         unique[item.id] = _enrichMessage(item);
       }
@@ -631,7 +643,7 @@ class MessagesController extends Notifier<MessagesState> {
       if (_current(generation, scope, epoch) && version == _threadVersion) {
         state = state.copy(
           thread: MessageListState(
-            items: old.items,
+            items: state.thread.items,
             cursor: old.cursor,
             hasMore: old.hasMore,
             error: _error(error),
@@ -683,21 +695,6 @@ class MessagesController extends Notifier<MessagesState> {
           }
         }
       }
-      final inbox = state.inbox, thread = state.thread;
-      final enrichedInbox = MessageListState<InboxEntry>(
-        items: List.unmodifiable(inbox.items.map(_enrichEntry)),
-        cursor: inbox.cursor,
-        hasMore: inbox.hasMore,
-        loading: inbox.loading,
-        error: inbox.error,
-      );
-      final enrichedThread = MessageListState<PrivateMessage>(
-        items: List.unmodifiable(thread.items.map(_enrichMessage)),
-        cursor: thread.cursor,
-        hasMore: thread.hasMore,
-        loading: thread.loading,
-        error: thread.error,
-      );
       state = state.copy(
         emotePackages: List.unmodifiable(packages),
         emotesLoading: false,
@@ -707,8 +704,8 @@ class MessagesController extends Notifier<MessagesState> {
           final selected? => _enrichEntry(selected),
           _ => null,
         },
-        inbox: enrichedInbox,
-        thread: enrichedThread,
+        inbox: state.inbox.mapItems(_enrichEntry),
+        thread: state.thread.mapItems(_enrichMessage),
       );
     } catch (error) {
       if (_current(generation, account.$1, account.$2) &&
@@ -738,6 +735,9 @@ class MessagesController extends Notifier<MessagesState> {
   }
 
   InboxEntry _enrichEntry(InboxEntry entry) {
+    if (_recalled.contains((entry.id, entry.lastSequence))) {
+      return entry.copy(text: '消息已撤回', emotes: const {});
+    }
     final emotes = _emotesFor(
       '${entry.text}\n${entry.sourceText}',
       entry.emotes,
@@ -747,6 +747,9 @@ class MessagesController extends Notifier<MessagesState> {
 
   PrivateMessage _enrichMessage(PrivateMessage message) {
     if (message.kind == MessageContentKind.withdrawn) return message;
+    if (_recalled.contains((state.selected?.id, message.sequence))) {
+      return message.withdrawn();
+    }
     final emotes = _emotesFor(
       '${message.text}\n${message.title}\n${message.subtitle}\n${message.cards.map((card) => '${card.title}\n${card.description}').join('\n')}',
       message.emotes,
@@ -767,7 +770,6 @@ class MessagesController extends Notifier<MessagesState> {
     }
     return _write(
       entry,
-      send: true,
       action: (repository, cancellation) =>
           (repository as MessageComposeRepository).sendImage(
             entry,
@@ -792,13 +794,61 @@ class MessagesController extends Notifier<MessagesState> {
     }
     return _write(
       entry,
-      send: true,
       action: (repository, cancellation) =>
           repository.sendText(entry, text, cancellation: cancellation),
     );
   }
 
   bool get hasPendingThreadRead => _threadAccount != null && _pendingThreadRead;
+
+  Future<bool> recall(PrivateMessage message) async {
+    final entry = state.selected;
+    final repository = ref.read(messageRepositoryProvider);
+    if (entry == null ||
+        !entry.canSend ||
+        state.sending ||
+        state.markingRead ||
+        state.managingIds.contains(entry.id) ||
+        _threadAccount != (repository.accountScope, repository.sessionEpoch) ||
+        !state.thread.items.contains(message) ||
+        !message.canRecall(
+          ref.read(authControllerProvider).mid,
+          DateTime.now(),
+        )) {
+      return false;
+    }
+    return _write(
+      entry,
+      recall: message,
+      action: (repo, cancellation) =>
+          repo.recall(entry, message, cancellation: cancellation),
+    );
+  }
+
+  void _applyRecall(InboxEntry entry, PrivateMessage message) {
+    _recalled.add((entry.id, message.sequence));
+    if (_recalled.length > 500) _recalled.remove(_recalled.first);
+    final selected = state.selected;
+    final current = selected?.id == entry.id;
+    final sent = message.time;
+    InboxEntry update(InboxEntry item) {
+      if (item.id != entry.id) return item;
+      final latest =
+          item.lastSequence == message.sequence ||
+          (item.lastSequence == null &&
+              current &&
+              state.thread.items.lastOrNull?.sequence == message.sequence &&
+              sent != null &&
+              (item.time?.difference(sent).inSeconds ?? 0) <= 0);
+      return latest ? item.copy(text: '消息已撤回', emotes: const {}) : item;
+    }
+
+    state = state.copy(
+      inbox: state.inbox.mapItems(update),
+      selected: selected == null ? null : update(selected),
+      thread: current ? state.thread.mapItems(_enrichMessage) : null,
+    );
+  }
 
   Future<bool> markRead({bool automatic = false}) async {
     final entry = state.selected;
@@ -825,7 +875,7 @@ class MessagesController extends Notifier<MessagesState> {
     _pendingThreadRead = false;
     return _write(
       entry,
-      send: false,
+      read: true,
       notifySuccess: !automatic,
       action: (repository, cancellation) =>
           repository.markRead(entry, sequence, cancellation: cancellation),
@@ -1083,7 +1133,8 @@ class MessagesController extends Notifier<MessagesState> {
 
   Future<bool> _write(
     InboxEntry entry, {
-    required bool send,
+    bool read = false,
+    PrivateMessage? recall,
     bool notifySuccess = true,
     required Future<void> Function(MessageRepository, RequestCancellation)
     action,
@@ -1095,28 +1146,31 @@ class MessagesController extends Notifier<MessagesState> {
     final cancellation = RequestCancellation();
     _writes.add(cancellation);
     state = state.copy(
-      sending: send,
-      markingRead: !send,
+      sending: !read,
+      markingRead: read,
       clearWriteMessage: true,
     );
     try {
       await action(repository, cancellation);
       if (!_current(generation, scope, epoch)) return false;
+      if (recall != null) _applyRecall(entry, recall);
       state = state.copy(
         sending: false,
         markingRead: false,
         writeMessage: state.selected?.id == entry.id && notifySuccess
-            ? send
-                  ? '已发送'
-                  : '已标为已读'
+            ? recall != null
+                  ? '撤回成功'
+                  : read
+                  ? '已标为已读'
+                  : '已发送'
             : null,
         clearWriteMessage: state.selected?.id != entry.id || !notifySuccess,
       );
-      if (state.selected?.id == entry.id && send) {
+      if (state.selected?.id == entry.id && !read && recall == null) {
         // A confirmed send must supersede a read started before the write.
         unawaited(_loadThread(refresh: true));
       }
-      if (state.section == InboxSection.private && (send || notifySuccess)) {
+      if (state.section == InboxSection.private && (!read || notifySuccess)) {
         unawaited(_loadInbox(refresh: true));
       }
       return true;

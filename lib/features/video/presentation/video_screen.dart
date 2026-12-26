@@ -763,6 +763,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     return onLogin != null && widget.actionsBuilder != null
         ? VideoActionsScope(
             detail: video,
+            part: selected,
             onLogin: onLogin,
             active: !transitioning,
             child: page,

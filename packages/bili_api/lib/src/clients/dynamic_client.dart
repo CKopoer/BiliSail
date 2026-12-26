@@ -357,6 +357,33 @@ final class DynamicClient {
     ApiRequestContext? context,
   }) async {
     _id(id);
+    return _publishShare({'dyn_id_str': id}, 4, text, context);
+  }
+
+  Future<String> shareVideo(
+    String aid,
+    String text, {
+    ApiRequestContext? context,
+  }) async {
+    _id(aid);
+    final rid = int.tryParse(aid);
+    if (rid == null) throw ArgumentError('Invalid video ID');
+    return _publishShare(
+      {
+        'revs_id': {'dyn_type': 8, 'rid': rid},
+      },
+      5,
+      text,
+      context,
+    );
+  }
+
+  Future<String> _publishShare(
+    Map<String, Object> source,
+    int scene,
+    String text,
+    ApiRequestContext? context,
+  ) async {
     if (text.runes.length > 1000) throw ArgumentError('Repost text too long');
     const endpoint = 'dynamic_repost';
     final result = await api.submitDynamicJson(
@@ -364,11 +391,13 @@ final class DynamicClient {
       endpoint,
       {
         'dyn_req': {
-          'scene': 4,
+          'scene': scene,
           'content': {
             'contents': [
               {
-                'raw_text': text.trim().isEmpty ? '转发动态' : text,
+                'raw_text': text.trim().isEmpty
+                    ? (scene == 5 ? '分享视频' : '转发动态')
+                    : text,
                 'type': 1,
                 'biz_id': '',
               },
@@ -378,7 +407,7 @@ final class DynamicClient {
             'app_meta': {'from': 'create.dynamic.web', 'mobi_app': 'web'},
           },
         },
-        'web_repost_src': {'dyn_id_str': id},
+        'web_repost_src': source,
       },
       context: context,
     );

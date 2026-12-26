@@ -16,6 +16,7 @@
 #include "mini_player_window.h"
 
 class CaptionBackButton;
+class WindowShare;
 
 class DesktopWindowChannel {
  public:
@@ -31,6 +32,7 @@ class DesktopWindowChannel {
   flutter::MethodChannel<flutter::EncodableValue> channel_;
   ViewResolver resolve_view_;
   std::function<void(HWND)> apply_icon_;
+  std::unique_ptr<WindowShare> share_;
   playback_window::WindowGeometrySession geometry_{
       playback_window::WindowGeometryStore(L"playback")};
   int64_t frame_view_ = -1;

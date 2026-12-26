@@ -462,6 +462,18 @@ private final class DesktopWindowController {
         result(nil)
         return
       }
+      if call.method == "shareText" {
+        guard let text = args["text"] as? String, !text.isEmpty,
+              let view = NSApp.windows.compactMap({ $0.contentViewController as? FlutterViewController })
+                .first(where: { $0.viewIdentifier == viewID })?.view else {
+          result(false)
+          return
+        }
+        let anchor = NSRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        NSSharingServicePicker(items: [text]).show(relativeTo: anchor, of: view, preferredEdge: .minY)
+        result(true)
+        return
+      }
       guard let handle = (args["windowHandle"] as? NSNumber)?.uint64Value,
             let window = NSApp.windows.first(where: {
               UInt64(UInt(bitPattern: Unmanaged.passUnretained($0).toOpaque())) == handle

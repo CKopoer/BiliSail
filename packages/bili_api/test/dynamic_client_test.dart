@@ -57,6 +57,28 @@ void main() {
   );
 
   test(
+    'share video uses the resource scene and exact video ID, not a post ID',
+    () async {
+      final transport = _Transport()..result = _response({'dyn_id_str': '20'});
+      final client = DynamicClient(api(transport));
+      expect(await client.shareVideo(id, '分享 & 测试'), '20');
+      expect(transport.uri?.path, '/x/dynamic/feed/create/dyn');
+      expect(transport.uri?.queryParameters['csrf'], 'fixture-csrf');
+      expect(transport.jsonBody['web_repost_src'], {
+        'revs_id': {'dyn_type': 8, 'rid': int.parse(id)},
+      });
+      final request = transport.jsonBody['dyn_req'] as Map<String, Object?>;
+      expect(request['scene'], 5);
+      expect(request['content'], {
+        'contents': [
+          {'raw_text': '分享 & 测试', 'type': 1, 'biz_id': ''},
+        ],
+      });
+      await expectLater(client.shareVideo('0', ''), throwsArgumentError);
+      expect(transport.posts, 1);
+    },
+  );
+  test(
     'reservation and cancellation preserve IDs, query CSRF and server updates',
     () async {
       final transport = _Transport()

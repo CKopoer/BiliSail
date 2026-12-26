@@ -26,10 +26,23 @@
 | im | `SessionSecondary` | 按页类型和独立游标读取未关注人 2、陌生人 3、垃圾箱 4、粉丝团 5、AI 7、客服 8。折叠入口不能充当聊天 UID |
 | ImInterface | `SessionDetail` | 手动标记单聊时传字段 1 的对方 UID、字段 2 的会话类型 1。核对响应的对象和类型后，取字段 9 的 `ack_seqno`，无分页 |
 | ImInterface | `SyncFetchSessionMsgs` | 单聊和群聊按 `end_seqno` 向前读取，每页 20 条，保留 64 位序号、表情及撤回语义 |
-| ImInterface | `SendMsg` | 显式发送单人文本、图片或分享卡片。校验发送方身份，图片先走已有 Web 上传 |
+| ImInterface | `SendMsg` | 显式发送单人文本、图片、分享卡片或撤回自己的消息。校验发送方身份，图片先走已有 Web 上传 |
 | im | `PinSession`、`UnpinSession` | 单个私聊置顶或取消置顶，检查置顶回复内的业务状态 |
 | im | `ClearUnread` | 用户确认整页已读后仅传字段 1 的 `page_type`，主列表为 1，二级列表沿用对应 `SessionSecondary` 类型 |
 | im | `KeywordBlockingList`、`KeywordBlockingAdd`、`KeywordBlockingDelete` | 读取完整屏蔽词列表，显式增删，无分页 |
+
+## 视频分享与私信撤回
+
+[需求 #271](https://github.com/CKopoer/BiliSail/issues/271) 对照 PiliPlus `217fb54f` 的[视频分享菜单](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/video/introduction/ugc/controller.dart)、[收件人面板](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/share/view.dart)和[发送顺序](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/utils/request_utils.dart)。撤回对照[官方消息站公开脚本](https://s1.hdslb.com/bfs/static/2233-monorepo/message-pc/static/js/index.f9c057f6.js)中的时间检查、单聊目标、撤回内容和成功后的气泡与列表更新。
+
+- 普通视频与精选共用分享菜单。`V` 直接复制链接。分享链接保留当前分 P，精确复制另加已播放的整秒数。站内卡片和动态指向完整投稿。公开链接、带标题复制、二维码和外部打开允许游客使用。
+- Android 使用系统发送选择器，iOS 使用活动面板，Windows 和 macOS 按发起操作的 Flutter 视图定位窗口，分别使用系统分享面板和服务选择器。只交给系统标题、作者和公开链接。目标应用由系统提供，打开面板不表示已发送。Linux 可复制或扫码转交。
+- 选人复用私信会话首屏和 Web 用户搜索 `GET api.bilibili.com/x/polymer/web-dynamic/v1/mention/search`，Web Cookie、可选 `keyword`、JSON 分组、无游标，沿用有界读取。只展示可发送的个人会话，不打开聊天正文或触发已读。多选按 UID 去重，跨搜索保留选择。
+- 分享卡片和撤回复用上表 `SendMsg` 或 [Web 发送](../api-design.md) 的 `POST api.vc.bilibili.com/web_im/v1/web_im/send_msg`。后者使用 Web Cookie、WBI 查询签名、表单 CSRF、JSON 响应。均无分页，单次提交，发出后不跨协议重试。视频卡片使用 `msg_type=7`、`source=5` 和字符串稿件 ID，带标题、封面和作者信息。逐人确认卡片成功后才发送可选文本附言。部分失败按人展示，重试跳过已送达的卡片，未知结果需先核对对应会话。
+- 视频转动态使用 Web Cookie 和查询 CSRF，`POST api.bilibili.com/x/dynamic/feed/create/dyn`，JSON 的 `dyn_req.scene=5`，`web_repost_src.revs_id` 携带 `dyn_type=8` 和数值 `rid=aid`。成功读取 `dyn_id_str`，无分页，不自动重试。转发已有动态仍使用场景 4。
+- 可发送的单聊内，自己的有效消息在两分钟内可通过撤回按钮、长按或右键确认撤回。消息键来自 Web `msg_key` 或 gRPC `Msg` 字段 11。撤回发 `msg_type=5`，内容是原键的十进制文本，保留有符号 64 位精度。缺失、零值、浮点值均不可用，不以分页或已读序号代替。确认后清除原文、图片、卡片和链接，更新最新摘要。超时保留原显示并提示刷新核对。
+
+协议和交互测试使用模拟数据，见[视频分享](../../test/features/video/video_share_test.dart)、[私信控制器](../../test/features/messages/messages_controller_test.dart)、[私信界面](../../test/features/messages/messages_screen_test.dart)和[消息 RPC](../../packages/bili_api/test/message_thread_grpc_test.dart)。未以真实账号发送、发布或撤回，未验证外部聊天应用实际接收。
 
 ## 头像、消息页和折叠入口
 

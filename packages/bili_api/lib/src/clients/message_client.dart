@@ -260,13 +260,17 @@ final class MessageClient {
           'end_seqno': ?cursor,
         }, active);
     if (!data.containsKey('messages')) _fail(e);
-    final emotes = _emotes(data);
-    final messages = _list(
-      data['messages'],
+    return _threadPage(
+      _list(
+        data['messages'],
+        e,
+        nullable: true,
+      ).map((v) => _map(v, e)).toList(),
+      _yes(data['has_more']),
+      cursor,
       e,
-      nullable: true,
-    ).map((v) => _message(_map(v, e), e, emotes: emotes)).toList();
-    return _threadPage(messages, _yes(data['has_more']), cursor);
+      _emotes(data),
+    );
   }
 
   ApiPage<ApiPrivateMessage> _grpcThreadPage(
@@ -283,7 +287,7 @@ final class MessageClient {
             'gif_url': emote.string(4),
           },
       ]);
-      final messages = <ApiPrivateMessage>[];
+      final messages = <Map<String, Object?>>[];
       for (final row in reply.messages(1)) {
         if (messages.length >= 500 || !row.has(7) || !row.has(5)) {
           _fail(endpoint);
@@ -295,23 +299,61 @@ final class MessageClient {
           'msg_type': row.integer(5),
           'content': row.string(6),
           'msg_seqno': row.integer(7),
+          'msg_key': row.integer(11),
           'timestamp': row.integer(8),
           'msg_status': row.integer(12),
           'msg_source': row.integer(15),
         };
-        messages.add(_message(fields, endpoint, emotes: emotes));
+        messages.add(fields);
       }
-      return _threadPage(messages, reply.integer(2) != 0, cursor);
+      return _threadPage(
+        messages,
+        reply.integer(2) != 0,
+        cursor,
+        endpoint,
+        emotes,
+      );
     } on FormatException {
       _fail(endpoint);
     }
   }
 
   ApiPage<ApiPrivateMessage> _threadPage(
-    List<ApiPrivateMessage> messages,
+    List<Map<String, Object?>> rows,
     bool hasMore,
     String? cursor,
+    String endpoint,
+    Map<String, Uri> emotes,
   ) {
+    // A recall may arrive alongside the original message. Only show one
+    // placeholder and suppress the payload even if its status is still stale.
+    final targets = {
+      for (final row in rows)
+        if (row['msg_type'] == 5) ?_messageKey(row['content']),
+    };
+    final paired = {
+      if (targets.isNotEmpty)
+        for (final row in rows)
+          if (row['msg_type'] != 5 &&
+              targets.contains(_messageKey(row['msg_key'])))
+            _messageKey(row['msg_key']),
+    };
+    final messages = <ApiPrivateMessage>[];
+    for (final row in rows) {
+      if (row['msg_type'] == 5 &&
+          paired.contains(_messageKey(row['content']))) {
+        continue;
+      }
+      final recalled =
+          targets.isNotEmpty && targets.contains(_messageKey(row['msg_key']));
+      messages.add(
+        _message(
+          recalled ? {...row, 'msg_status': 1} : row,
+          endpoint,
+          emotes: emotes,
+        ),
+      );
+    }
     messages.sort(
       (a, b) => BigInt.parse(a.sequence).compareTo(BigInt.parse(b.sequence)),
     );
@@ -482,7 +524,31 @@ final class MessageClient {
     if (text.trim().isEmpty || text.runes.length > 1000) {
       throw ArgumentError('Invalid message');
     }
-    await _send(sender, receiver, e, 1, {'content': text}, context);
+    await _send(sender, receiver, e, 1, jsonEncode({'content': text}), context);
+  }
+
+  // Msg.msg_key is a signed int64. A zero key is a placeholder, and
+  // accepting a double here could target a different message.
+  static String? _messageKey(Object? value) {
+    if (value is! int && value is! String) return null;
+    final key = int.tryParse('$value', radix: 10);
+    return key == null || key == 0 || '$key' != '$value' ? null : '$key';
+  }
+
+  Future<void> recall(
+    String sender,
+    String receiver,
+    String messageKey, {
+    ApiRequestContext? context,
+  }) async {
+    const endpoint = 'message_recall';
+    _decimal(sender, endpoint);
+    _decimal(receiver, endpoint);
+    if (_messageKey(messageKey) == null || sender == receiver) {
+      throw ArgumentError('Invalid recall target');
+    }
+    // Type 5 carries the original decimal key directly, without JSON quotes.
+    await _send(sender, receiver, endpoint, 5, messageKey, context);
   }
 
   Future<void> _send(
@@ -490,12 +556,11 @@ final class MessageClient {
     String receiver,
     String endpoint,
     int type,
-    Map<String, Object> payload,
+    String content,
     ApiRequestContext? context,
   ) async {
     final active = api.boundedReadContext(context);
     final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final content = jsonEncode(payload);
     if (api.hasGrpcIdentity) {
       final message = ProtoWriter()
         ..integer(1, int.tryParse(sender) ?? _fail(endpoint))
@@ -549,7 +614,7 @@ final class MessageClient {
     _decimal(receiver, endpoint);
     _decimal(id, endpoint);
     _decimal(authorId, endpoint);
-    if (!const {2, 6, 11}.contains(source) ||
+    if (!const {2, 5, 6, 11}.contains(source) ||
         title.runes.length > 32768 ||
         author.length > 200 ||
         (thumbnail != null &&
@@ -557,15 +622,22 @@ final class MessageClient {
       throw ArgumentError('Invalid dynamic share');
     }
     final caption = String.fromCharCodes(title.runes.take(1000));
-    await _send(sender, receiver, endpoint, 7, {
-      'id': id,
-      'title': source == 6 ? '- 哔哩哔哩专栏' : caption,
-      'headline': source == 6 ? caption : '',
-      'source': source,
-      if (thumbnail != null) 'thumb': thumbnail.toString(),
-      'author': author,
-      'author_id': authorId,
-    }, context);
+    await _send(
+      sender,
+      receiver,
+      endpoint,
+      7,
+      jsonEncode({
+        'id': id,
+        'title': source == 6 ? '- 哔哩哔哩专栏' : caption,
+        'headline': source == 6 || source == 5 ? caption : '',
+        'source': source,
+        if (thumbnail != null) 'thumb': thumbnail.toString(),
+        'author': author,
+        'author_id': authorId,
+      }),
+      context,
+    );
   }
 
   Future<List<ApiMessageEmotePackage>> emotes({
@@ -623,16 +695,23 @@ final class MessageClient {
         !{'image/jpeg', 'image/png', 'image/gif'}.contains(mimeType)) {
       throw ArgumentError('Invalid message picture');
     }
-    await _send(sender, receiver, endpoint, 2, {
-      'url': picture.url.toString(),
-      'height': picture.height,
-      'width': picture.width,
-      'imageType': mimeType.substring('image/'.length) == 'jpeg'
-          ? 'jpg'
-          : mimeType.substring('image/'.length),
-      'original': 1,
-      'size': picture.sizeKiB,
-    }, context);
+    await _send(
+      sender,
+      receiver,
+      endpoint,
+      2,
+      jsonEncode({
+        'url': picture.url.toString(),
+        'height': picture.height,
+        'width': picture.width,
+        'imageType': mimeType.substring('image/'.length) == 'jpeg'
+            ? 'jpg'
+            : mimeType.substring('image/'.length),
+        'original': 1,
+        'size': picture.sizeKiB,
+      }),
+      context,
+    );
   }
 
   /// For a manual action from an App session row, which has no message
@@ -829,6 +908,9 @@ final class MessageClient {
       // Some notification messages reuse msg_key=0; sequence is unique per thread.
       id: sequence,
       sequence: sequence,
+      messageKey: !revoked && (row['msg_status'] ?? 0) == 0
+          ? _messageKey(row['msg_key'])
+          : null,
       isChatHint: type == 18 && row['msg_source'] == 18,
       senderMid: sender,
       type: type,

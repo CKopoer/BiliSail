@@ -151,6 +151,7 @@ class ApiMessageRepository
         page.items.map(
           (m) => PrivateMessage(
             id: m.id,
+            messageKey: m.messageKey,
             sequence: m.sequence,
             isChatHint: m.isChatHint,
             senderId: UserId(m.senderMid),
@@ -212,6 +213,32 @@ class ApiMessageRepository
       cancellation,
     );
   }
+
+  @override
+  Future<void> recall(
+    InboxEntry entry,
+    PrivateMessage message, {
+    required RequestCancellation cancellation,
+  }) => _run((context) async {
+    final receiver = entry.userId;
+    final key = message.messageKey;
+    final sender = accountScope.substring('user:'.length);
+    if (!entry.canSend ||
+        receiver == null ||
+        key == null ||
+        !message.canRecall(sender, DateTime.now())) {
+      throw const AppFailure(AppFailureKind.permission, '此消息无法撤回');
+    }
+    try {
+      await client.recall(sender, receiver.value, key, context: context);
+    } on ApiFailure catch (error) {
+      if (error.businessCode == 21042) return; // Already recalled.
+      if (error.businessCode == 21041) {
+        throw const AppFailure(AppFailureKind.unknown, '发送超过 2 分钟，无法撤回');
+      }
+      rethrow;
+    }
+  }, cancellation);
 
   @override
   Future<List<MessageEmotePackage>> emotes({

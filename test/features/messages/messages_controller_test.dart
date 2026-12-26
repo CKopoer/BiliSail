@@ -35,6 +35,112 @@ void main() {
     container.dispose();
     await auth.stream.close();
   });
+  PrivateMessage sent({
+    String sender = '1',
+    String? key = '9007199254740993123',
+    Duration age = Duration.zero,
+  }) => PrivateMessage(
+    id: '999',
+    sequence: '999',
+    messageKey: key,
+    senderId: UserId(sender),
+    time: DateTime.now().subtract(age),
+    type: 7,
+    kind: MessageContentKind.share,
+    text: '原文',
+    title: '原卡片',
+    targetUrl: Uri.https('www.bilibili.com', '/video/av1'),
+    imageUrl: Uri.https('i0.hdslb.com', '/image.jpg'),
+    cards: const [MessageCard(title: '卡片')],
+  );
+  test(
+    'recall removes all payload, preserves the cursor and resists stale pages',
+    () async {
+      final item = sent();
+      repo.messages = [item];
+      controller.selectConversation(conversation);
+      await flush();
+      final write = repo.writePending = Completer<void>();
+      final first = controller.recall(item);
+      expect(await controller.recall(item), isFalse);
+      expect(state().thread.items.single.title, '原卡片');
+      write.complete();
+      expect(await first, isTrue);
+      await flush();
+      expect(repo.recalls, ['9007199254740993123']);
+      expect(state().inbox.items.first.text, '消息已撤回');
+      expect(state().thread.cursor, '10');
+      await controller.loadThread(refresh: true);
+      final row = state().thread.items.single;
+      expect(row.kind, MessageContentKind.withdrawn);
+      expect(row.sequence, '999');
+      expect(row.text, '消息已撤回');
+      expect(row.title, isEmpty);
+      expect(row.cards, isEmpty);
+      expect(row.imageUrl, isNull);
+      expect(row.targetUrl, isNull);
+      expect(row.messageKey, isNull);
+      expect(await controller.recall(row), isFalse);
+      expect(await controller.recall(item), isFalse);
+      expect(repo.recalls, hasLength(1));
+    },
+  );
+  test(
+    'recall requires the current account, row, eligible time and conversation',
+    () async {
+      for (final item in [
+        sent(sender: '2'),
+        sent(key: null),
+        sent(age: const Duration(minutes: 2)),
+        sent(age: const Duration(seconds: -1)),
+      ]) {
+        repo.messages = [item];
+        controller.selectConversation(conversation);
+        await flush();
+        expect(await controller.recall(item), isFalse);
+      }
+      final message = sent();
+      repo.messages = [message];
+      controller.selectConversation(
+        const InboxEntry(
+          id: '2:2',
+          sessionType: 2,
+          userId: UserId('2'),
+          title: '群',
+          text: '',
+        ),
+      );
+      await flush();
+      expect(await controller.recall(message), isFalse);
+      controller.selectConversation(conversation);
+      await flush();
+      expect(await controller.recall(sent()), isFalse);
+      repo.sessionEpoch++;
+      expect(await controller.recall(message), isFalse);
+      expect(repo.recalls, isEmpty);
+    },
+  );
+  test('an uncertain recall is never replayed and cannot replace another conversation', () async {
+    final message = sent();
+    repo.messages = [message];
+    controller.selectConversation(conversation);
+    await flush();
+    repo.writeFailure = const AppFailure(AppFailureKind.timeout, 'timeout');
+    expect(await controller.recall(message), isFalse);
+    expect(repo.recalls, hasLength(1));
+    expect(state().writeMessage, contains('核对'));
+    expect(state().thread.items.single, same(message));
+    repo.writeFailure = null;
+    final pending = repo.writePending = Completer<void>();
+    final result = controller.recall(message);
+    repo.messages = [sent(sender: '3', key: '5')];
+    controller.selectConversation(otherConversation);
+    await flush();
+    pending.complete();
+    expect(await result, isTrue);
+    expect(state().thread.items.single.messageKey, '5');
+    expect(state().writeMessage, isNull);
+  });
   test('loading inbox/thread waits for visible-page acknowledgement', () async {
     expect(state().inbox.items, hasLength(2));
     controller.selectConversation(conversation);

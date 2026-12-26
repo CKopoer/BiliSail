@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1542,7 +1544,11 @@ class _ConversationThread extends ConsumerWidget {
     );
     final contact = ref.watch(
       messagesControllerProvider.select(
-        (state) => (state.selected?.title, state.selected?.avatarUrl),
+        (state) => (
+          state.selected?.title,
+          state.selected?.avatarUrl,
+          state.selected?.canSend == true,
+        ),
       ),
     );
     final ownProfile = ref.watch(
@@ -1622,7 +1628,9 @@ class _ConversationThread extends ConsumerWidget {
                     : MainAxisAlignment.start,
                 children: [
                   if (!own) ...[avatar, const SizedBox(width: 8)],
-                  Flexible(
+                  _MessageBubble(
+                    message: message,
+                    ownMid: contact.$3 ? ownMid : null,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 460),
                       child: DecoratedBox(
@@ -1659,6 +1667,123 @@ class _ConversationThread extends ConsumerWidget {
         return false;
       },
       child: list,
+    );
+  }
+}
+
+class _MessageBubble extends ConsumerStatefulWidget {
+  const _MessageBubble({
+    required this.message,
+    required this.ownMid,
+    required this.child,
+  });
+  final PrivateMessage message;
+  final String? ownMid;
+  final Widget child;
+
+  @override
+  ConsumerState<_MessageBubble> createState() => _MessageBubbleState();
+}
+
+class _MessageBubbleState extends ConsumerState<_MessageBubble> {
+  Timer? _expiry;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(_MessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message != oldWidget.message ||
+        widget.ownMid != oldWidget.ownMid) {
+      _scheduleExpiry();
+    }
+  }
+
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    final now = DateTime.now();
+    final sent = widget.message.time;
+    if (sent == null || !widget.message.canRecall(widget.ownMid, now)) return;
+    _expiry = Timer(
+      sent.add(PrivateMessage.recallWindow).difference(now),
+      () => setState(() {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final message = widget.message;
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('撤回这条消息？'),
+        content: const Text('撤回后，双方会话中将不再显示原消息。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('撤回'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || widget.message != message) return;
+    if (!message.canRecall(widget.ownMid, DateTime.now())) {
+      showAppNotice(context, '发送超过 2 分钟，无法撤回');
+      return;
+    }
+    await ref.read(messagesControllerProvider.notifier).recall(message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eligible = widget.message.canRecall(widget.ownMid, DateTime.now());
+    final busy =
+        eligible &&
+        ref.watch(
+          messagesControllerProvider.select(
+            (s) =>
+                s.sending ||
+                s.markingRead ||
+                s.managingIds.contains(s.selected?.id),
+          ),
+        );
+    return Flexible(
+      child: eligible
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '撤回消息',
+                  iconSize: 18,
+                  onPressed: busy ? null : _confirm,
+                  icon: const Icon(Icons.undo_rounded),
+                ),
+                Flexible(
+                  child: GestureDetector(
+                    onLongPress: busy ? null : _confirm,
+                    onSecondaryTap: busy ? null : _confirm,
+                    child: MessageRecallScope(
+                      recall: busy ? null : _confirm,
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : widget.child,
     );
   }
 }

@@ -88,6 +88,19 @@ class MessageRepositoryFake implements MessageRepository {
   RequestCancellation? inboxRead, threadRead, writeRead;
   int sends = 0, marks = 0, reads = 0, systemMarks = 0, unreadReads = 0;
   String? lastText, lastAck, lastSystemCursor;
+  final recalls = <String?>[];
+  @override
+  Future<void> recall(
+    InboxEntry entry,
+    PrivateMessage message, {
+    required RequestCancellation cancellation,
+  }) async {
+    recalls.add(message.messageKey);
+    writeRead = cancellation;
+    if (writeFailure case final error?) throw error;
+    await writePending?.future;
+  }
+
   InboxEntry? lastThread, lastSend, lastMarked;
   @override
   Future<InboxUnread> unread({
