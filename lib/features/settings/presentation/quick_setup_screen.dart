@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,7 +50,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
     ref.read(settingsControllerProvider).requireValue,
   );
   final _visited = <QuickSetupStep>{};
-  final _expanded = <QuickSetupStep>{};
+  final _expanded = <QuickSetupStep, bool>{};
   final _narrowScroll = ScrollController(keepScrollOffset: false);
   QuickSetupStep _step = QuickSetupStep.appearance;
   bool _review = false,
@@ -356,7 +357,17 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
     );
   }
 
-  Widget _body(BuildContext context, bool wide) {
+  Widget _body(
+    BuildContext context,
+    BoxConstraints bounds,
+    bool wide,
+    double scale,
+  ) {
+    if (_review && !wide) return _reviewBody(context);
+    final spacious = wide && bounds.maxHeight >= 680 * scale;
+    // Only automatic disclosure follows the window. Keep explicit choices
+    // when resizing, revisiting a step or returning from the review.
+    final expanded = _expanded[_step] ?? spacious;
     final network =
         ref.watch(networkQualitySupportedProvider) &&
         !TelevisionScope.active(context);
@@ -366,31 +377,29 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
       step: _step,
       networkQuality: network,
       compact: !wide,
+      availableHeight: bounds.maxHeight,
     );
     final fields = QuickSetupFields(
       draft: _draft,
+      spacious: spacious,
       step: _step,
       upgrade: widget.entry != QuickSetupEntry.firstUse,
       changed: () {
         if (mounted) setState(() {});
       },
       networkQuality: network,
-      expanded: _expanded.contains(_step),
-      toggleMore: () => setState(() {
-        if (!_expanded.remove(_step)) _expanded.add(_step);
-      }),
+      expanded: expanded,
+      toggleMore: () => setState(() => _expanded[_step] = !expanded),
     );
     final colors = Theme.of(context).colorScheme;
-    final stage = ColoredBox(
-      color: colors.surfaceContainerLow,
-      child: Center(child: preview),
-    );
     if (wide) {
+      // Give the preview the extra width once the controls are comfortably
+      // readable. Keep it independent of the form's scroll position.
+      final formWidth = math.min(bounds.maxWidth * .47, 660 * scale);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            flex: 53,
             child: ColoredBox(
               color: colors.surfaceContainerLow,
               child: Center(
@@ -398,13 +407,19 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
               ),
             ),
           ),
-          Expanded(
-            flex: 47,
-            child: SingleChildScrollView(key: ValueKey(_step), child: fields),
+          SizedBox(
+            width: formWidth,
+            child: _review
+                ? _reviewBody(context)
+                : SingleChildScrollView(key: ValueKey(_step), child: fields),
           ),
         ],
       );
     }
+    final stage = ColoredBox(
+      color: colors.surfaceContainerLow,
+      child: Center(child: preview),
+    );
     return Column(
       children: [
         Material(
@@ -512,32 +527,46 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
         final wide = bounds.maxWidth >= 760 * scale;
         final compact = bounds.maxWidth < 600 * scale;
         final short = bounds.maxHeight < 390 * scale;
-        return Material(
-          color: theme.colorScheme.surface,
-          shape: wide
-              ? RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: theme.colorScheme.outlineVariant),
-                )
-              : null,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              _header(context, compact),
-              if (!_review) _steps(context, compact),
-              if (_review) const Divider(),
-              Expanded(
-                child: _review ? _reviewBody(context) : _body(context, wide),
-              ),
-              const Divider(),
-              if (short)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: _footer(context, compact),
-                )
-              else
-                _footer(context, compact),
-            ],
+        final side = wide
+            ? ((bounds.maxWidth - 1040) * .06).clamp(0.0, 64.0)
+            : 0.0;
+        final vertical = math.min(
+          side,
+          ((bounds.maxHeight - 740) * .12).clamp(0.0, 40.0),
+        );
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: side, vertical: vertical),
+          child: Material(
+            key: const ValueKey('quick-setup-panel'),
+            color: theme.colorScheme.surface,
+            shape: wide
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: theme.colorScheme.outlineVariant),
+                  )
+                : null,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                _header(context, compact),
+                if (!_review) _steps(context, compact),
+                if (_review) const Divider(),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, body) =>
+                        _body(context, body, wide, scale),
+                  ),
+                ),
+                const Divider(),
+                if (short)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: _footer(context, compact),
+                  )
+                else
+                  _footer(context, compact),
+              ],
+            ),
           ),
         );
       },
@@ -586,21 +615,11 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
                       ],
                     ),
                   Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: 1040,
-                          maxHeight: MediaQuery.sizeOf(context).width >= 760
-                              ? 760
-                              : double.infinity,
-                        ),
-                        child: AbsorbPointer(
-                          absorbing: _saving,
-                          child: ExcludeFocus(
-                            excluding: _saving,
-                            child: Builder(builder: _panel),
-                          ),
-                        ),
+                    child: AbsorbPointer(
+                      absorbing: _saving,
+                      child: ExcludeFocus(
+                        excluding: _saving,
+                        child: Builder(builder: _panel),
                       ),
                     ),
                   ),

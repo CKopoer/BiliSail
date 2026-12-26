@@ -10,7 +10,9 @@
 
 ## 选择与预览
 
-[快速设置](../../lib/features/settings/presentation/quick_setup_screen.dart)可按顺序完成，也可以直接点选步骤或进入汇总。宽屏左右并排，窄屏上下排列并可折叠预览。电视根据现有电视模式显示安全区和遥控步进控件。示例使用本地绘制的画面，不启动播放器或发起推荐、历史、反馈及空降请求。
+[快速设置](../../lib/features/settings/presentation/quick_setup_screen.dart)可按顺序完成，也可以直接点选步骤或进入汇总。电视根据现有电视模式显示安全区和遥控步进控件。示例使用本地绘制的画面，不启动播放器或发起推荐、历史、反馈及空降请求。
+
+宽屏下，面板使用扣除安全区和窗口标题栏后的空间。右侧表单限制行宽，剩余宽度交给左侧预览。首页示例按可用高度排列卡片，实际列数仍按窗口的网格宽度计算。汇总页保留当前步骤的预览。高度充足时默认展开更多选项，手动展开或收起后，同一次引导内切换步骤和调整窗口都会保留选择。窄屏采用单栏，预览可以折叠。
 
 | 步骤 | 预览与设置 |
 | --- | --- |
@@ -35,4 +37,4 @@
 
 执行 `flutter test --no-pub test/features/settings/quick_setup_test.dart test/features/settings/app_update_test.dart test/features/settings/television_settings_test.dart test/features/settings/responsive_layout_settings_controls_test.dart`。覆盖启动与重新打开、系统返回、旧设置保留、事务回滚与重试、窄屏与电视、阈值预览及更新弹窗顺序。
 
-真机验收时另查系统返回手势、软键盘遮挡、电视遥控器焦点、桌面窗口控件和冷启动。
+宽屏回归用例模拟 1920 × 1031 的 Windows 窗口和 44 像素标题栏，检查双标签下的六列卡片、独立播放窗预览、表单和汇总布局，并在调整窗口后核对展开状态。真机验收时另查系统返回手势、软键盘遮挡、电视遥控器焦点、桌面窗口控件和冷启动。

@@ -49,6 +49,7 @@ class QuickSetupFields extends StatelessWidget {
   const QuickSetupFields({
     super.key,
     required this.draft,
+    required this.spacious,
     required this.step,
     required this.changed,
     required this.expanded,
@@ -60,7 +61,7 @@ class QuickSetupFields extends StatelessWidget {
   final QuickSetupDraft draft;
   final QuickSetupStep step;
   final VoidCallback changed, toggleMore;
-  final bool expanded, networkQuality, upgrade;
+  final bool expanded, networkQuality, upgrade, spacious;
   AppSettings get s => draft.value;
 
   void _set<T>(
@@ -724,13 +725,20 @@ class QuickSetupFields extends StatelessWidget {
     };
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: spacious
+          ? const EdgeInsets.symmetric(horizontal: 32, vertical: 24)
+          : const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Semantics(
             header: true,
-            child: Text(title, style: theme.textTheme.titleLarge),
+            child: Text(
+              title,
+              style: spacious
+                  ? theme.textTheme.headlineSmall
+                  : theme.textTheme.titleLarge,
+            ),
           ),
           const SizedBox(height: 5),
           Text(
@@ -739,7 +747,7 @@ class QuickSetupFields extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 18),
+          SizedBox(height: spacious ? 24 : 18),
           ...options,
           const SizedBox(height: 12),
           Text(

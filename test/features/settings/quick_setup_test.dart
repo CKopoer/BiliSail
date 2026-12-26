@@ -318,6 +318,64 @@ void main() {
     },
   );
 
+  testWidgets(
+    'wide desktop uses the window for a readable six-column preview and form',
+    (tester) async {
+      const window = Size(1920, 1031);
+      final repo = _Repository()..entry = QuickSetupEntry.upgrade;
+      repo.settings = repo.settings.copyWith(
+        navigationMode: WorkspaceNavigationMode.dualTabs,
+      );
+      await _show(
+        tester,
+        repo,
+        size: window,
+        windowControls: const SizedBox(height: 44),
+      );
+      final panel = tester.getRect(_key('quick-setup-panel'));
+      final frame = tester.getRect(_key('quick-preview-frame'));
+      expect(panel.top, greaterThanOrEqualTo(44));
+      expect(panel.width, greaterThan(window.width * .9));
+      expect(panel.height, greaterThan((window.height - 44) * .9));
+      expect(frame.width, greaterThan(panel.width * .5));
+      expect(frame.height, greaterThan(panel.height * .5));
+      expect(find.textContaining('示例网格宽度 1804 · 6 列'), findsOneWidget);
+      expect(find.text('独立播放窗口'), findsOneWidget);
+      expect(find.text('在海边等一场日落'), findsWidgets);
+      expect(tester.getRect(find.text('界面主题')).left, greaterThan(frame.right));
+      expect(find.text('界面字体'), findsOneWidget);
+      await _tap(tester, _key('quick-more'));
+      expect(find.text('界面字体'), findsNothing);
+      await _tap(tester, _key('quick-step-playback'));
+      expect(
+        tester.getSize(_key('quick-preview-frame')).width,
+        greaterThan(900),
+      );
+      await _tap(tester, _key('quick-review'));
+      expect(
+        tester.getRect(_key('quick-summary')).left,
+        greaterThan(tester.getRect(_key('quick-preview-frame')).right),
+      );
+      await _tap(tester, _key('quick-edit-appearance'));
+      for (final size in [
+        const Size(390, 844),
+        const Size(1366, 768),
+        window,
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.text('界面字体'), findsNothing);
+        expect(
+          find.text('收起预览'),
+          size.width < 760 ? findsOneWidget : findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      expect(repo.writes, 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets('rotation keeps theme preview and step without applying early', (
     tester,
   ) async {
@@ -427,6 +485,7 @@ Future<ProviderContainer> _show(
   WidgetTester tester,
   _Repository repo, {
   Size size = const Size(1100, 820),
+  Widget? windowControls,
   bool tv = false,
   double scale = 1,
 }) async {
@@ -456,7 +515,10 @@ Future<ProviderContainer> _show(
             final entry = ref.watch(pendingQuickSetupProvider);
             return entry == null
                 ? const SizedBox.shrink()
-                : QuickSetupScreen(entry: entry);
+                : QuickSetupScreen(
+                    entry: entry,
+                    windowControls: windowControls,
+                  );
           },
         ),
       ),

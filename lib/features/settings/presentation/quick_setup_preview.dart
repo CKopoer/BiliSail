@@ -34,28 +34,52 @@ class QuickSetupPreview extends StatelessWidget {
     required this.settings,
     required this.originalScale,
     required this.step,
+    required this.availableHeight,
     required this.compact,
     required this.networkQuality,
   });
   final AppSettings settings;
   final int? originalScale;
   final QuickSetupStep step;
+  final double availableHeight;
   final bool compact, networkQuality;
 
   @override
   Widget build(BuildContext context) {
     final feed =
         step == QuickSetupStep.appearance || step == QuickSetupStep.home;
+    // The wide preview scrolls independently, so its own incoming height is
+    // unbounded. Fit the image and its caption to the visible pane instead.
+    final inset = compact
+        ? 12.0
+        : availableHeight >= 680
+        ? 32.0
+        : 22.0;
+    final height = availableHeight - inset * 2;
+    // Let the grid use the whole pane. Reserve room for two rows of
+    // filter samples or a 16:9 player with its details and caption.
+    final width = switch (step) {
+      QuickSetupStep.appearance => double.infinity,
+      QuickSetupStep.home =>
+        (height - 150) *
+            settings.responsiveLayout
+                .cardCoverRatioFor(CardCoverGroup.home)
+                .aspectRatio,
+      _ => (height - 120) * 16 / 9,
+    };
     return Padding(
-      padding: EdgeInsets.all(compact ? 12 : 22),
+      padding: EdgeInsets.all(inset),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: compact ? 360 : 490),
+        constraints: BoxConstraints(
+          maxWidth: compact ? 360 : math.max(420, width),
+        ),
         child: ResponsiveLayoutScope(
           settings: settings.responsiveLayout,
           child: feed
               ? _FeedPreview(
                   s: settings,
                   originalScale: originalScale,
+                  availableHeight: height,
                   compact: compact,
                   filter: step == QuickSetupStep.home,
                 )
@@ -86,6 +110,7 @@ class _PreviewFrame extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Material(
+          key: const ValueKey('quick-preview-frame'),
           color: theme.colorScheme.surface,
           elevation: 2,
           shadowColor: Colors.black26,
@@ -111,11 +136,13 @@ class _FeedPreview extends StatelessWidget {
   const _FeedPreview({
     required this.s,
     required this.originalScale,
+    required this.availableHeight,
     required this.filter,
     required this.compact,
   });
   final AppSettings s;
   final int? originalScale;
+  final double availableHeight;
   final bool compact, filter;
 
   Widget _cover(BuildContext context, int index, double width) {
@@ -238,14 +265,9 @@ class _FeedPreview extends StatelessWidget {
     );
     final columns = filter ? 2 : cardGridColumns(context, gridWidth);
     final rec = s.recommendations;
-    final items = [
-      if (filter) ...[
-        for (final (i, x) in _samples.indexed)
-          if (x.seconds >= rec.minimumDurationSeconds) i,
-      ] else ...[
-        for (var i = 0; i < columns * (compact || columns == 1 ? 1 : 2); i++)
-          i % 8,
-      ],
+    final filtered = [
+      for (final (i, x) in _samples.indexed)
+        if (x.seconds >= rec.minimumDurationSeconds) i,
     ];
     final tabs = filter ? WorkspaceNavigationMode.singlePage : s.navigationMode;
     final floating =
@@ -258,7 +280,7 @@ class _FeedPreview extends StatelessWidget {
       WorkspaceNavigationMode.multipleTabs => '视频各开一页，可以切换回看',
     };
     final caption = filter
-        ? '${setupSources[rec.source]} · ${rec.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${rec.reportInteractions ? '开启' : '关闭'}\n4 条示例中保留 ${items.length} 条，实际内容由所选来源提供。'
+        ? '${setupSources[rec.source]} · ${rec.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${rec.reportInteractions ? '开启' : '关闭'}\n4 条示例中保留 ${filtered.length} 条，实际内容由所选来源提供。'
         : '示例网格宽度 ${gridWidth.floor()} · $columns 列\n${protect && s.navigationBarMode == NavigationBarMode.sidebar ? '手机小屏优先使用底栏' : explanation}';
     final destinations = [
       (Icons.home_outlined, '首页'),
@@ -351,7 +373,7 @@ class _FeedPreview extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            if (items.isEmpty)
+                            if (filter && filtered.isEmpty)
                               const Padding(
                                 padding: EdgeInsets.all(18),
                                 child: Text('没有符合条件的示例视频'),
@@ -366,12 +388,36 @@ class _FeedPreview extends StatelessWidget {
                                   final cardWidth =
                                       (box.maxWidth - gap * (columns - 1)) /
                                       columns;
+                                  final ratio = layout.cardCoverRatioFor(
+                                    CardCoverGroup.home,
+                                  );
+                                  final rowExtent =
+                                      cardWidth / ratio.aspectRatio +
+                                      (cardWidth >= 80 ? 48 : 18);
+                                  final rows = compact || columns == 1
+                                      ? 1
+                                      : ((availableHeight - 120) / rowExtent)
+                                            .floor()
+                                            .clamp(1, 4);
                                   return Wrap(
                                     spacing: gap,
                                     runSpacing: 10,
                                     children: [
-                                      for (final i in items)
-                                        _cover(context, i, cardWidth - .01),
+                                      if (filter)
+                                        for (final i in filtered)
+                                          _cover(context, i, cardWidth - .01)
+                                      else
+                                        for (var row = 0; row < rows; row++)
+                                          for (
+                                            var col = 0;
+                                            col < columns;
+                                            col++
+                                          )
+                                            _cover(
+                                              context,
+                                              (row * 3 + col) % 8,
+                                              cardWidth - .01,
+                                            ),
                                     ],
                                   );
                                 },
@@ -396,7 +442,7 @@ class _FeedPreview extends StatelessWidget {
                 child: Align(
                   alignment: const Alignment(.84, .6),
                   child: FractionallySizedBox(
-                    widthFactor: .6,
+                    widthFactor: compact ? .6 : .44,
                     child: Material(
                       color: colors.surface,
                       borderRadius: BorderRadius.circular(8),
