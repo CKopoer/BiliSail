@@ -7,6 +7,16 @@ import 'player_picture.dart';
 
 typedef PrepareFeaturedAdvance = bool Function(VideoId id, String cid);
 
+const featuredStepDuration = Duration(milliseconds: 220);
+const featuredStepCurve = Curves.easeOutCubic;
+
+typedef FeaturedSlide = Future<bool> Function(
+  VideoSummary video,
+  String cid,
+  int direction,
+  bool Function() commit,
+);
+
 /// Fullscreen routes and mini overlays live outside the inline page tree.
 /// Keep their input and completion tied to this viewer's selection.
 final class FeaturedPaging {
@@ -26,22 +36,23 @@ final class FeaturedPaging {
 
   /// Non-null while a player presentation owns the viewport.
   bool Function()? presentationActive;
-}
 
-// The PageView slot owns its inline surface in both preview and selected modes.
-final class FeaturedInlinePicture {
-  final controller = PlayerPictureController();
-  final suspended = ValueNotifier(false);
+  /// The visible route or window supplies the ticker and the viewport size.
+  FeaturedSlide? slide;
+
+  // The active picture and all cached neighbors transfer together. An old
+  // player finishing disposal cannot release a newer player's presentation.
+  final suspendedBy = ValueNotifier<Object?>(null);
   bool _disposed = false;
 
-  void setSuspended(bool value) {
-    if (!_disposed) suspended.value = value;
+  void setSuspended(Object owner, bool value) {
+    if (_disposed || !value && !identical(suspendedBy.value, owner)) return;
+    suspendedBy.value = value ? owner : null;
   }
 
   void dispose() {
     _disposed = true;
-    controller.dispose();
-    suspended.dispose();
+    suspendedBy.dispose();
   }
 }
 
@@ -110,7 +121,7 @@ class FeaturedPagingScope extends InheritedWidget {
 
   final FeaturedOverlayBuilder? videoOverlay;
   final FeaturedPaging? paging;
-  final FeaturedInlinePicture? inlinePicture;
+  final PlayerPictureController? inlinePicture;
   final Widget Function(Widget player)? fullScreenLayout;
   final bool showVideoOverlays;
   final VoidCallback? onToggleVideoOverlays;
@@ -130,7 +141,7 @@ class FeaturedPagingScope extends InheritedWidget {
       onToggleVideoOverlays: onToggleVideoOverlays,
       showWorkspaceNavigation: showWorkspaceNavigation,
       onOpenDetails: onOpenDetails,
-      child: Listener(onPointerSignal: paging?.onWheel, child: player),
+      child: player,
     );
     return fullScreenLayout?.call(content) ?? content;
   }

@@ -10,6 +10,7 @@ import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../settings/domain/app_settings.dart';
 import '../application/playback_session.dart';
+import 'featured_player_viewport.dart';
 import 'player_controls_interaction.dart';
 import 'playback_snapshot_builder.dart';
 import 'playback_audio_notice.dart';
@@ -497,11 +498,13 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final desktop = _desktop;
+    final featured = FeaturedPictureScope.maybeOf(context);
     final content = Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
           child: VideoSurface(
+            key: featured?.surfaceKey(widget.session.engine),
             engine: widget.session.engine,
             autoSwitchSystemHdr: widget.session.autoSwitchSystemHdr(
               fullScreen: false,
@@ -509,6 +512,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
             keepScreenOn: !widget.session.audioOnly,
           ),
         ),
+        ?featured?.preview,
         PlaybackSnapshotBuilder(
           snapshots: widget.session.snapshots,
           select: (s) => (s.phase, s.isBuffering, s.isSeeking),

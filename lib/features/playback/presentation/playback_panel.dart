@@ -63,6 +63,7 @@ import 'player_controls_interaction.dart';
 import 'player_loading_indicator.dart';
 import 'casting_dialog.dart';
 import 'casting_player_view.dart';
+import 'featured_player_viewport.dart';
 import '../domain/casting.dart';
 import '../application/casting_controller.dart';
 import 'player_swipe_controls.dart';
@@ -138,10 +139,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   final _fullScreenExitCover = ValueNotifier(false);
   final _panelPicture = PlayerPictureController();
   FeaturedPaging? _paging;
-  FeaturedInlinePicture? _featuredInline;
-  PlayerPictureController get _picture => _fullScreen
-      ? _panelPicture
-      : _featuredInline?.controller ?? _panelPicture;
+  PlayerPictureController? _featuredInline;
+  PlayerPictureController get _picture =>
+      _fullScreen ? _panelPicture : _featuredInline ?? _panelPicture;
   late int _pictureGeneration;
   bool _fullScreen = false;
   bool _miniPlayer = false;
@@ -242,13 +242,11 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final isFeatured = featured != null;
     final featuredChanged = isFeatured != _isFeatured;
     _isFeatured = isFeatured;
+    final previousPaging = _paging;
     _paging = featured?.paging;
-    final previousInline = _featuredInline;
     _featuredInline = featured?.inlinePicture;
-    if (!identical(previousInline, _featuredInline)) {
-      if (previousInline != null) {
-        scheduleMicrotask(() => previousInline.setSuspended(false));
-      }
+    if (previousPaging != _paging) {
+      _releaseFeaturedSurface(previousPaging);
       _syncFeaturedSurface();
     }
     final recommendation = RecommendationPlaybackScope.of(context);
@@ -554,11 +552,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _dismissFullScreen();
     _session.playbackNetwork?.removeListener(_networkChanged);
     _session.removeListener(_syncPicture);
-    if (_paging?.presentationActive == _presentationActive) {
-      _paging?.presentationActive = null;
-    }
-    final featured = _featuredInline;
-    if (featured != null) scheduleMicrotask(() => featured.setSuspended(false));
+    _releaseFeaturedSurface(_paging);
     _panelPicture.dispose();
     _casting?.removeListener(_syncCasting);
     _casting?.dispose();
@@ -617,7 +611,14 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     Widget player,
   ) {
     if (_isFeatured) {
-      final fullScreenPlayer = player;
+      final fullScreenPlayer = switch (_paging) {
+        final paging? => FeaturedPlayerViewport(
+          paging: paging,
+          session: _session,
+          child: player,
+        ),
+        null => player,
+      };
       player = ValueListenableBuilder(
         valueListenable: _featured,
         builder: (_, featured, _) =>
@@ -1450,7 +1451,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       paging?.onFullScreenChanged(request, false);
       if (mounted) {
         _fullScreenExitCover.value = false;
-        _featuredInline?.controller.value = _panelPicture.value;
+        _featuredInline?.value = _panelPicture.value;
         setState(() => _fullScreen = false);
         _syncFeaturedSurface();
         _syncDeviceOrientation();
@@ -1707,12 +1708,15 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
           return widget.window.hasDesktopWindow || _systemPip
               ? Positioned.fill(
                   child: BlockSemantics(
-                    child: _paging == null
-                        ? player
-                        : Listener(
-                            onPointerSignal: _paging?.onWheel,
-                            child: player,
-                          ),
+                    child: switch (_paging) {
+                      final paging? when widget.window.hasDesktopWindow =>
+                        FeaturedPlayerViewport(
+                          paging: paging,
+                          session: _session,
+                          child: player,
+                        ),
+                      _ => player,
+                    },
                   ),
                 )
               : Positioned.fill(
@@ -1828,17 +1832,26 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                 _miniOverlay != null &&
                 (ModalRoute.isCurrentOf(context) ?? true));
 
+  void _releaseFeaturedSurface(FeaturedPaging? paging) {
+    if (paging == null) return;
+    if (paging.presentationActive == _presentationActive) {
+      paging.presentationActive = null;
+    }
+    scheduleMicrotask(() => paging.setSuspended(this, false));
+  }
+
   void _syncFeaturedSurface() {
-    _paging?.presentationActive = _fullScreen || _miniPlayer
+    final paging = _paging;
+    if (paging == null) return;
+    paging.presentationActive = _fullScreen || _miniPlayer
         ? _presentationActive
         : null;
-    final inline = _featuredInline;
-    if (inline == null) return;
     // Visibility can change while Flutter updates the workspace tree. Apply
     // the new owner before the next painted frame, outside the build stack.
     scheduleMicrotask(() {
-      if (mounted && identical(inline, _featuredInline)) {
-        inline.setSuspended(
+      if (mounted && identical(paging, _paging)) {
+        paging.setSuspended(
+          this,
           _fullScreen || _miniPlayer || _remote.value != null,
         );
       }
@@ -2863,6 +2876,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   Widget _buildPlayer(BuildContext context) {
     final session = widget.session;
     final featured = FeaturedPagingScope.maybeOf(context);
+    final featuredPicture = FeaturedPictureScope.maybeOf(context);
     final overlay = featured?.videoOverlay?.call(_featuredControlsOpacity);
     // The featured menu is accessible even when playback controls are hidden.
     final videoOverlay = overlay == null
@@ -3122,6 +3136,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                               PlayerPicture(
                                 controller: widget.picture,
                                 child: VideoSurface(
+                                  key: featuredPicture?.surfaceKey(
+                                    session.engine,
+                                  ),
                                   engine: session.engine,
                                   autoSwitchSystemHdr: session
                                       .autoSwitchSystemHdr(
@@ -3130,6 +3147,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                   keepScreenOn: true,
                                 ),
                               ),
+                            ?featuredPicture?.preview,
                             if (widget.active &&
                                 settings.danmakuEnabled &&
                                 !session.isResolving &&

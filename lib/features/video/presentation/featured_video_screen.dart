@@ -216,8 +216,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     },
     closePanel: _closePanel,
   );
-  // A direct jump moves the player that owns the route/overlay to the new
-  // slot. Inline swipes still keep each slot's own prepared video surface.
+  // Transfer the player owning the route/overlay only after the slide lands.
   var _playerKey = GlobalKey();
   int _stepRevision = 0;
   InputScope<Object>? _input;
@@ -246,6 +245,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   Timer? wheelIdle;
   double wheelDelta = 0;
   int? _stepTarget;
+  bool _animatingAdvance = false;
   bool wheelConsumed = false, active = false;
   bool presented = false;
   bool resettingPage = false;
@@ -318,6 +318,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     _preparingSession?.clearFeaturedVisits(this);
     _preparingSession?.leaveFeatured(this);
     wheelIdle?.cancel();
+    _paging.dispose();
     pages.dispose();
     feed.dispose();
     super.dispose();
@@ -336,8 +337,10 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     final target = (skip ?? before) + direction;
     final presentation = _paging.presentationActive;
     bool valid() =>
+        mounted &&
         request == _stepRevision &&
-        _canStep &&
+        _canLand &&
+        pages.hasClients &&
         presentation == _paging.presentationActive &&
         before == feed.selected &&
         identical(current, feed.at(before)) &&
@@ -346,7 +349,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     if (target >= feed.end && feed.hasMore) await feed.load();
     if (!mounted || !valid()) return;
     final item = feed.at(target);
-    if (item == null || !pages.hasClients) return;
+    if (item == null) return;
     if (presentation != null || prepareNext != null) {
       // A loading placeholder would unmount the player and close its window.
       // Keep the detail alive until the selected page starts watching it.
@@ -357,12 +360,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       final subscription = ref.listenManual(provider, (_, _) {});
       try {
         final result = await AsyncValue.guard(() => ref.read(provider.future));
-        if (!mounted ||
-            !valid() ||
-            !identical(item, feed.at(target)) ||
-            !pages.hasClients) {
-          return;
-        }
+        if (!mounted || !valid() || !identical(item, feed.at(target))) return;
         final part = _partFor(item, result.value, seed: feed.isSeed(item));
         if (part == null) {
           final canSkip =
@@ -384,9 +382,51 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
           );
           return;
         }
-        if (prepareNext != null && !prepareNext(item.id, part.cid)) return;
-        _settle(target, keepPlayer: true);
-        pages.jumpToPage(target);
+        bool commit() {
+          if (!valid() || !identical(item, feed.at(target))) return false;
+          // Do not install an autoplay intent until the move can still land.
+          if (prepareNext != null && !prepareNext(item.id, part.cid)) {
+            return false;
+          }
+          _settle(target, keepPlayer: true);
+          if (pages.page != target) pages.jumpToPage(target);
+          return true;
+        }
+
+        final animate = !shouldReduceMotion(context) && !_television;
+        final slide = _paging.slide;
+        if (animate && presentation != null && slide != null) {
+          // The hidden PageView stays on the source until the visible viewport
+          // has finished moving. Its slots must not also mount the preview.
+          _stepTarget = target;
+          _preparingSession?.setFeaturedSwipePreview(this, (item.id, part.cid));
+          try {
+            if (!await slide(item, part.cid, direction, commit) && mounted) {
+              _clearSwipePreview();
+            }
+          } finally {
+            _stepTarget = null;
+          }
+          return;
+        }
+        if (animate && presentation == null && skip == null) {
+          _animatingAdvance = true;
+          try {
+            await _animateToPage(target);
+          } finally {
+            _animatingAdvance = false;
+          }
+          if (!mounted || !pages.hasClients) return;
+          if (pages.page != target || !commit()) {
+            if (!pages.position.isScrollingNotifier.value) {
+              pages.jumpToPage(feed.selected);
+              _clearSwipePreview();
+            }
+            return;
+          }
+        } else if (!commit()) {
+          return;
+        }
         await WidgetsBinding.instance.endOfFrame;
       } finally {
         subscription.close();
@@ -397,16 +437,20 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       _settle(target);
       pages.jumpToPage(target);
     } else {
-      _stepTarget = target;
-      try {
-        await pages.animateToPage(
-          target,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-        );
-      } finally {
-        _stepTarget = null;
-      }
+      await _animateToPage(target);
+    }
+  }
+
+  Future<void> _animateToPage(int target) async {
+    _stepTarget = target;
+    try {
+      await pages.animateToPage(
+        target,
+        duration: featuredStepDuration,
+        curve: featuredStepCurve,
+      );
+    } finally {
+      _stepTarget = null;
     }
   }
 
@@ -424,10 +468,13 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       (!_fullScreen || panel == null || _wide) &&
       (_paging.presentationActive?.call() ?? _canPage);
 
-  bool get _canStep =>
+  bool get _canLand =>
       _canNavigate &&
       _input?.routes.modal != true &&
-      (_input?.dispatcher.barriers ?? 0) == 0 &&
+      (_input?.dispatcher.barriers ?? 0) == 0;
+
+  bool get _canStep =>
+      _canLand &&
       _stepTarget == null &&
       (!pages.hasClients || pages.page == feed.selected);
 
@@ -517,7 +564,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   bool _onPaging(ScrollNotification notification) {
     if (notification.depth != 0 || !_canPage) return false;
     if (notification is ScrollStartNotification) {
-      _stepRevision++;
+      if (!_animatingAdvance || notification.dragDetails != null) {
+        _stepRevision++;
+      }
       final page = pages.page;
       _touchDrag =
           notification.dragDetails?.kind == PointerDeviceKind.touch &&
@@ -529,6 +578,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     if (notification is ScrollEndNotification && pages.hasClients) {
       final fromTouchDrag = _touchDrag != null;
       _touchDrag = null;
+      // Auto-advance validates the completed source before selecting the page.
+      if (_animatingAdvance) return false;
       final position = pages.position;
       final page = pages.page;
       if (page == null) return false;
@@ -853,7 +904,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   Widget _slotPicture(
     VideoId video,
     String? cid,
-    FeaturedInlinePicture inline,
+    PlayerPictureController inline,
   ) {
     final session = _preparingSession;
     if (session == null || !active) {
@@ -863,10 +914,10 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       animation: Listenable.merge([
         session,
         session.featuredStandby?.previewChanges,
-        inline.suspended,
+        _paging.suspendedBy,
       ]),
       builder: (_, _) {
-        final engine = inline.suspended.value
+        final engine = _paging.suspendedBy.value != null
             ? null
             : session.featuredSlotEngine(
                 this,
@@ -878,7 +929,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             ? const SizedBox.expand()
             : IgnorePointer(
                 child: PlayerPicture(
-                  controller: inline.controller,
+                  controller: inline,
                   child: VideoSurface(
                     engine: engine,
                     autoSwitchSystemHdr:
@@ -896,7 +947,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     VideoSummary item,
     VideoDetail? detail,
     VideoPart? part,
-    FeaturedInlinePicture inline, {
+    PlayerPictureController inline, {
     required FeaturedOverlayBuilder? overlay,
     required bool seed,
     required bool failed,
@@ -1142,15 +1193,15 @@ class _FeaturedIntroductionState extends ConsumerState<_FeaturedIntroduction> {
 final class _FeaturedSlot extends StatefulWidget {
   const _FeaturedSlot({super.key, required this.picture, this.foreground});
 
-  final Widget Function(FeaturedInlinePicture) picture;
-  final Widget Function(FeaturedInlinePicture)? foreground;
+  final Widget Function(PlayerPictureController) picture;
+  final Widget Function(PlayerPictureController)? foreground;
 
   @override
   State<_FeaturedSlot> createState() => _FeaturedSlotState();
 }
 
 final class _FeaturedSlotState extends State<_FeaturedSlot> {
-  final _inline = FeaturedInlinePicture();
+  final _inline = PlayerPictureController();
 
   @override
   void dispose() {

@@ -286,84 +286,280 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets(
-    'fullscreen hands off prepared media without duplicating the active surface',
-    (tester) async {
-      // Engine retirement can finish without scheduling another Flutter frame.
-      Future<void> drainEngines() async {
-        for (var i = 0; i < 7; i++) {
-          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  for (final mode in ['inline', 'fullscreen', 'mini']) {
+    testWidgets(
+      '$mode cancels a revoked advance during animation and honors reduced motion',
+      (tester) async {
+        final engine = _PlaybackEngine();
+        final window = _FeaturedWindow(tester);
+        final settings = ValueNotifier(
+          const AppSettings.defaults().copyWith(featuredAutoAdvance: true),
+        );
+        addTearDown(settings.dispose);
+        final session = await _pumpPlayer(
+          tester,
+          _Videos(),
+          engine,
+          window,
+          settings: settings,
+        );
+        if (mode != 'inline') {
+          await tester.sendKeyEvent(
+            mode == 'mini' ? LogicalKeyboardKey.keyS : LogicalKeyboardKey.keyF,
+          );
+          await tester.pumpAndSettle();
+        }
+        final picture = find.byKey(const ValueKey('fake-card-video-surface'));
+        final initial = tester.getRect(picture);
+        engine.complete();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.getRect(picture).top, lessThan(initial.top));
+        expect(session.part?.cid, '1');
+        settings.value = settings.value.copyWith(featuredAutoAdvance: false);
+        await tester.pumpAndSettle();
+        expect(session.part?.cid, '1');
+        expect(tester.getRect(picture), initial);
+        expect(window.changes, mode == 'inline' ? isEmpty : [mode]);
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(reduceMotion: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump();
+        }
+        expect(session.part?.cid, '2');
+        expect(tester.getRect(picture), initial);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
+      '$mode slides two prepared pictures before handing off the active surface',
+      (tester) async {
+        // Engine retirement can finish without scheduling another Flutter frame.
+        Future<void> drainEngines() async {
+          for (var i = 0; i < 7; i++) {
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+
+        final engine = _PlaybackEngine();
+        final window = _FeaturedWindow(tester);
+        final manager = PlaybackManager(
+          createSession: (_) => throw UnimplementedError(),
+        );
+        final session = await _pumpPlayer(
+          tester,
+          _Videos(),
+          engine,
+          window,
+          seeded: mode == 'mini',
+          manager: manager,
+        );
+        engine.publish(
+          engine.snapshot.copyWith(buffered: const Duration(seconds: 6)),
+        );
+        await tester.pumpAndSettle();
+        final prepared = session.featuredStandby?.preview((
+          'guest',
+          session.sessionEpoch(),
+          const VideoId('BV1234567892'),
+          '2',
+        ), owner: session);
+        expect(prepared, isNotNull);
+        if (mode != 'inline') {
+          await tester.sendKeyEvent(
+            mode == 'mini' ? LogicalKeyboardKey.keyS : LogicalKeyboardKey.keyF,
+          );
+          await tester.pumpAndSettle();
+        }
+        final active = find.byWidgetPredicate(
+          (widget) =>
+              widget is VideoSurface &&
+              identical(widget.engine, session.engine),
+          skipOffstage: false,
+        );
+        expect(active, findsOneWidget);
+        final frame = tester.getRect(active);
+        Future<State> checkMotion(int direction, String cid) async {
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 72));
+          final next = session.featuredPreview(VideoId('BV123456789$cid'), cid);
+          expect(next, isNotNull);
+          expect(next?.currentSnapshot.volume, 0);
+          expect(next?.currentSnapshot.desiredPlaying, isTrue);
+          final incoming = find.byWidgetPredicate(
+            (w) => w is VideoSurface && identical(w.engine, next),
+            skipOffstage: false,
+          );
+          expect(incoming, findsOneWidget);
+          final sourceRect = tester.getRect(active);
+          final targetRect = tester.getRect(incoming);
+          expect(sourceRect.size, frame.size);
+          expect(targetRect.size, frame.size);
+          expect(
+            (frame.top - sourceRect.top) * direction,
+            inExclusiveRange(0, frame.height),
+          );
+          expect(
+            targetRect.top - sourceRect.top,
+            closeTo(direction * frame.height, .001),
+          );
+          return tester.state(incoming);
+        }
+
+        tester.binding.handlePointerEvent(
+          const PointerScrollEvent(
+            kind: PointerDeviceKind.mouse,
+            position: Offset(450, 300),
+            scrollDelta: Offset(0, 100),
+          ),
+        );
+        final forward = await checkMotion(1, '2');
+        expect(window.changes, mode == 'inline' ? isEmpty : [mode]);
+        expect(session.engine, same(engine));
+        expect(session.part?.cid, '1');
+        final pause = engine.pauseBarrier = Completer<void>();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump(const Duration(milliseconds: 180));
+        for (var i = 0; i < 4; i++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
-      }
+        expect(session.isResolving, isTrue);
+        expect(session.engine, same(engine));
+        final landing = find.byWidgetPredicate(
+          (widget) =>
+              widget is VideoSurface && identical(widget.engine, prepared),
+          skipOffstage: false,
+        );
+        expect(tester.state(landing), same(forward));
+        expect(tester.getRect(landing), frame);
+        if (mode == 'fullscreen') {
+          expect(find.text('片段 2').hitTestable(), findsOneWidget);
+        }
+        pause.complete();
+        engine.pauseBarrier = null;
+        await tester.pumpAndSettle();
+        expect(session.engine, same(prepared));
+        expect(session.part?.cid, '2');
+        expect(active, findsOneWidget);
+        expect(tester.state(active), same(forward));
+        expect(engine.snapshot.desiredPlaying, isFalse);
+        expect(tester.getRect(active), frame);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        final reverse = await checkMotion(-1, '1');
+        expect(session.engine, same(prepared));
+        await tester.pumpAndSettle();
+        expect(session.engine, same(engine));
+        expect(session.part?.cid, '1');
+        expect(tester.state(active), same(reverse));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(session.part?.cid, '2');
+        await drainEngines();
+        (session.engine as _PlaybackEngine).complete();
+        final automatic = await checkMotion(1, '3');
+        expect(session.part?.cid, '2');
+        await tester.pumpAndSettle();
+        expect(session.part?.cid, '3');
+        expect(active, findsOneWidget);
+        expect(tester.state(active), same(automatic));
+        expect(tester.getRect(active), frame);
+        if (mode == 'fullscreen') {
+          final overlay = tester.widget<FeaturedVideoOverlay>(
+            find.byType(FeaturedVideoOverlay),
+          );
+          final feedback = overlay.feedback;
+          expect(feedback?.item.id, session.detail?.summary.id);
+          feedback?.onRejected();
+          await drainEngines();
+          await tester.pumpAndSettle();
+          expect(session.part?.cid, '4');
+          expect(session.isResolving, isFalse);
+          expect(session.snapshots.value.phase, PlaybackPhase.playing);
+          expect(active, findsOneWidget);
+        }
+        if (mode == 'mini') {
+          final current = session.engine as _PlaybackEngine;
+          current.publish(
+            current.snapshot.copyWith(buffered: const Duration(seconds: 6)),
+          );
+          await drainEngines();
+          expect(
+            session.featuredPreview(const VideoId('BV1234567894'), '4'),
+            isNotNull,
+          );
+        }
+        if (mode != 'inline') {
+          expect(window.changes, [mode]);
+          await tester.sendKeyEvent(
+            mode == 'mini'
+                ? LogicalKeyboardKey.keyS
+                : LogicalKeyboardKey.escape,
+          );
+          await tester.pumpAndSettle();
+          expect(window.changes, [mode, 'restore']);
+        }
+        expect(active, findsOneWidget);
+        if (mode == 'mini') {
+          // A neighbor prepared under the mini overlay must become visible
+          // again when the inline PageView takes back the next slide.
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await checkMotion(1, '4');
+          await tester.pumpAndSettle();
+          expect(session.part?.cid, '4');
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        final closing = session.close();
+        await drainEngines();
+        await closing;
+        await manager.close();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
-      final engine = _PlaybackEngine();
-      final window = _FeaturedWindow(tester);
-      final manager = PlaybackManager(
-        createSession: (_) => throw UnimplementedError(),
-      );
-      final session = await _pumpPlayer(
-        tester,
-        _Videos(),
-        engine,
-        window,
-        manager: manager,
-      );
-      engine.publish(
-        engine.snapshot.copyWith(buffered: const Duration(seconds: 6)),
-      );
-      await tester.pumpAndSettle();
-      final prepared = session.featuredStandby?.preview((
-        'guest',
-        session.sessionEpoch(),
-        const VideoId('BV1234567892'),
-        '2',
-      ), owner: session);
-      expect(prepared, isNotNull);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-      await tester.pumpAndSettle();
-      final active = find.byWidgetPredicate(
-        (widget) =>
-            widget is VideoSurface && identical(widget.engine, session.engine),
-        skipOffstage: false,
-      );
-      expect(active, findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(session.engine, same(prepared));
-      expect(session.part?.cid, '2');
-      expect(active, findsOneWidget);
-      expect(engine.snapshot.desiredPlaying, isFalse);
-      (session.engine as _PlaybackEngine).complete();
-      await tester.pumpAndSettle();
-      expect(session.part?.cid, '3');
-      expect(active, findsOneWidget);
-      final overlay = tester.widget<FeaturedVideoOverlay>(
-        find.byType(FeaturedVideoOverlay),
-      );
-      final feedback = overlay.feedback;
-      expect(feedback?.item.id, session.detail?.summary.id);
-      feedback?.onRejected();
-      await drainEngines();
-      await tester.pumpAndSettle();
-      expect(session.part?.cid, '4');
-      expect(session.isResolving, isFalse);
-      expect(session.snapshots.value.phase, PlaybackPhase.playing);
-      expect(active, findsOneWidget);
-      expect(window.changes, ['fullscreen']);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(window.changes, ['fullscreen', 'restore']);
-      expect(active, findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-      final closing = session.close();
-      await drainEngines();
-      await closing;
-      await manager.close();
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
+  for (final mini in [false, true]) {
+    testWidgets(
+      'leaving ${mini ? 'mini' : 'fullscreen'} cancels a step during the slide',
+      (tester) async {
+        final engine = _PlaybackEngine();
+        final window = _FeaturedWindow(tester);
+        final session = await _pumpPlayer(tester, _Videos(), engine, window);
+        await tester.sendKeyEvent(
+          mini ? LogicalKeyboardKey.keyS : LogicalKeyboardKey.keyF,
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.sendKeyEvent(
+          mini ? LogicalKeyboardKey.keyS : LogicalKeyboardKey.escape,
+        );
+        await tester.pumpAndSettle();
+        expect(window.changes, [mini ? 'mini' : 'fullscreen', 'restore']);
+        expect(session.part?.cid, '1');
+        expect(engine.opens, 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(session.part?.cid, '2');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
   testWidgets(
     'fullscreen stays on the current video when the next part is unavailable',
@@ -1777,6 +1973,7 @@ Future<PlaybackSession> _pumpPlayer(
 }
 
 class _PlaybackEngine extends CardFakeEngine {
+  Completer<void>? pauseBarrier;
   void complete() => publish(
     snapshot.copyWith(
       phase: PlaybackPhase.ended,
@@ -1794,9 +1991,12 @@ class _PlaybackEngine extends CardFakeEngine {
   );
 
   @override
-  Future<void> pause() async => publish(
-    snapshot.copyWith(phase: PlaybackPhase.paused, desiredPlaying: false),
-  );
+  Future<void> pause() async {
+    publish(
+      snapshot.copyWith(phase: PlaybackPhase.paused, desiredPlaying: false),
+    );
+    await pauseBarrier?.future;
+  }
 }
 
 class _Videos implements FeaturedFeedRepository, VideoRepository {
