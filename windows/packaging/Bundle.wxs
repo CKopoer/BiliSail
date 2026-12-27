@@ -15,7 +15,7 @@
     <!-- The branded Options page edits this variable and supplies a Browse button. -->
     <Variable Name="InstallFolder" Type="formatted" Value="[ProgramFiles64Folder]BiliSail"
               Persisted="yes" />
-    <Variable Name="CreateDesktopShortcut" Type="numeric" Value="1" />
+    <Variable Name="CreateDesktopShortcut" Type="numeric" Value="0" />
     <Variable Name="LaunchBiliSail" Type="numeric" Value="1" />
     <util:RegistrySearch Id="PreviousInstallFolder" Root="HKLM" Key="Software\BiliSail\Installer"
                          Value="InstallFolder" Variable="InstallFolder" Result="value" Bitness="always64" />

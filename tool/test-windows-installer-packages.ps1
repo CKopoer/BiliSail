@@ -70,10 +70,12 @@ $msiSuccess = "//*[local-name()='Dialog' and @Id='BiliSailExitDialog']"
 $msiInstall = 'NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT ReplacedInUseFiles'
 $exeSuccess = "//*[local-name()='Page' and @Name='Success']"
 $exeInstall = 'WixBundleAction = 6 AND NOT WixStdBARestartRequired'
+Assert-PackageNode $msiXml "//*[local-name()='Package' and not(.//*[local-name()='Property' and @Id='CreateDesktopShortcut' and @Value])]" 'MSI desktop shortcut must start unchecked with an unset property.'
+Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='LaunchBiliSail' and @Value='1']" 'MSI launch must start checked.'
 foreach ($option in @('CreateDesktopShortcut', 'LaunchBiliSail')) {
-  Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='$option' and @Value='1']" "MSI $option is not checked by default."
   Assert-PackageNode $msiXml "$msiSuccess/*[local-name()='Control' and @Type='CheckBox' and @Property='$option' and @CheckBoxValue='1' and @Hidden='yes' and @ShowCondition='$msiInstall']" "MSI $option is not bound to a successful installation."
-  Assert-PackageNode $burnXml "//*[local-name()='Variable' and @Id='$option' and @Type='numeric' and @Value='1' and @Persisted='no']" "EXE $option must start checked on each installation."
+  $defaultValue = if ($option -eq 'CreateDesktopShortcut') { '0' } else { '1' }
+  Assert-PackageNode $burnXml "//*[local-name()='Variable' and @Id='$option' and @Type='numeric' and @Value='$defaultValue' and @Persisted='no']" "EXE $option must default to $defaultValue on each installation."
   Assert-PackageNode $themeXml "$exeSuccess/*[local-name()='Checkbox' and @Name='$option' and @TabStop='yes' and @VisibleCondition='$exeInstall']" "EXE $option is not bound to a successful installation."
 }
 $finish = "$msiSuccess/*[local-name()='Control' and @Id='Finish']"

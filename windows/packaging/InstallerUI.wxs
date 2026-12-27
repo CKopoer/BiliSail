@@ -17,7 +17,6 @@
       <Property Id="BURNMSIREPAIR" Secure="yes" />
       <Property Id="BURNMSIUNINSTALL" Secure="yes" />
       <Property Id="BURNMSIMODIFY" Secure="yes" />
-      <Property Id="CreateDesktopShortcut" Value="1" />
       <Property Id="LaunchBiliSail" Value="1" />
 
       <DialogRef Id="CancelDlg" />
