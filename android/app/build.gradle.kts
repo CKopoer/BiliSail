@@ -79,6 +79,9 @@ android {
     sourceSets.getByName("main").res.srcDir(
         if (isDevelopmentBuild) "src/tvDevelopment/res" else "src/tvProduction/res",
     )
+    if (!isDevelopmentBuild && !usePreviewSigning) {
+        sourceSets.getByName("release").manifest.srcFile("src/directRelease/AndroidManifest.xml")
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

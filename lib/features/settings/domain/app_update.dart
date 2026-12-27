@@ -1,4 +1,7 @@
 import '../../../domain/request_cancellation.dart';
+import '../../../domain/update_package.dart';
+
+export '../../../domain/update_package.dart';
 
 final class AppUpdateLinks {
   static final repository = Uri.https('github.com', '/CKopoer/BiliSail');
@@ -89,11 +92,45 @@ final class AppRelease {
     required this.url,
     this.notes = '',
     this.prerelease = false,
+    this.assets = const [],
   });
   final AppVersion version;
   final Uri url;
   final String notes;
   final bool prerelease;
+  final List<UpdateAsset> assets;
+}
+
+const updateMirrors = ['https://ghproxy.net/', 'https://gh-proxy.com/'];
+
+/// Empty selects GitHub. Only HTTPS prefix proxies are supported.
+String? normalizeUpdateMirror(Object? value) {
+  if (value is! String) return null;
+  final input = value.trim();
+  if (input.isEmpty) return '';
+  if (input.length > 512 || RegExp(r'[\s\\?#@]').hasMatch(input)) return null;
+  final uri = Uri.tryParse(input);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      uri.port != 443 ||
+      !RegExp(r'^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$').hasMatch(uri.host) ||
+      uri.host.endsWith('.localhost') ||
+      uri.host.endsWith('.local') ||
+      !RegExp(r'^[/a-zA-Z0-9._~-]*$').hasMatch(uri.path)) {
+    return null;
+  }
+  return '${uri.toString().replaceFirst(RegExp(r'/+$'), '')}/';
+}
+
+abstract interface class UpdateFiles {
+  Future<String> download(
+    UpdateAsset asset,
+    String mirror,
+    RequestCancellation cancellation,
+    void Function(int bytes) onProgress,
+  );
+  Future<String?> open(UpdateAsset asset, String path, {required bool save});
 }
 
 abstract interface class AppUpdateRepository {

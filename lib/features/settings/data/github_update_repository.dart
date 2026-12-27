@@ -13,11 +13,13 @@ typedef ReleaseFetcher = Future<String> Function(
 final class GitHubUpdateRepository implements AppUpdateRepository {
   GitHubUpdateRepository({
     required this.versionLoader,
+    this.targetLoader,
     this.fetcher,
     this.timeout = const Duration(seconds: 12),
   });
 
   final Future<AppVersion> Function() versionLoader;
+  final Future<UpdateTarget?> Function()? targetLoader;
   final ReleaseFetcher? fetcher;
   final Duration timeout;
   final Set<HttpClient> _clients = {};
@@ -35,7 +37,13 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
     _checkCancellation(cancellation);
     final body = await (fetcher?.call(cancellation) ?? _fetch(cancellation));
     _checkCancellation(cancellation);
-    return parseReleases(body, includePrereleases: includePrereleases);
+    final target = await targetLoader?.call();
+    _checkCancellation(cancellation);
+    return parseReleases(
+      body,
+      includePrereleases: includePrereleases,
+      target: target,
+    );
   }
 
   void _checkCancellation(RequestCancellation cancellation) {
@@ -109,6 +117,7 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
   static AppRelease? parseReleases(
     String body, {
     bool includePrereleases = false,
+    UpdateTarget? target,
   }) {
     try {
       if (utf8.encode(body).length > maxResponseBytes) {
@@ -119,6 +128,8 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
         throw const FormatException();
       }
       AppRelease? newest;
+      var missingPackage = false;
+      AppVersion? invalidAsset;
       for (final item in decoded) {
         if (item is! Map<String, Object?> ||
             item['draft'] is! bool ||
@@ -154,7 +165,23 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
         final notes = item['body'];
         if (notes != null && notes is! String) throw const FormatException();
         final text = notes is String ? notes : '';
+        var assets = const <UpdateAsset>[];
+        if (target != null) {
+          try {
+            assets = _packages(item, tag, version, target);
+          } on FormatException {
+            if (invalidAsset == null || version.compareTo(invalidAsset) > 0) {
+              invalidAsset = version;
+            }
+            continue;
+          }
+          if (assets.isEmpty) {
+            missingPackage = true;
+            continue;
+          }
+        }
         final release = AppRelease(
+          assets: assets,
           version: version,
           prerelease: item['prerelease'] == true,
           url: url,
@@ -165,6 +192,16 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
         if (newest == null || version.compareTo(newest.version) > 0) {
           newest = release;
         }
+      }
+      if (invalidAsset != null &&
+          (newest == null || invalidAsset.compareTo(newest.version) >= 0)) {
+        throw const AppFailure(
+          AppFailureKind.protocol,
+          '安装包信息或校验值无效，请前往 GitHub 查看',
+        );
+      }
+      if (newest == null && missingPackage) {
+        throw const AppFailure(AppFailureKind.notFound, '暂无适用于当前安装方式的版本');
       }
       if (newest == null &&
           decoded.isNotEmpty &&
@@ -180,6 +217,59 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
     } on FormatException {
       throw const AppFailure(AppFailureKind.protocol, 'GitHub 更新信息格式异常');
     }
+  }
+
+  static List<UpdateAsset> _packages(
+    Map<String, Object?> item,
+    String tag,
+    AppVersion version,
+    UpdateTarget target,
+  ) {
+    final raw = item['assets'];
+    final releaseId = item['id'];
+    if (raw is! List<Object?> || releaseId is! int || releaseId <= 0) {
+      throw const FormatException();
+    }
+    final result = <UpdateAsset>[];
+    for (final format in target.formats) {
+      final name =
+          'BiliSail-${version.label}-${format.platform}-${target.arch}.${format.extension}';
+      final matches = raw.whereType<Map<String, Object?>>().where(
+        (a) => a['name'] == name,
+      );
+      if (matches.isEmpty) continue;
+      if (matches.length != 1) throw const FormatException();
+      final asset = matches.single;
+      final id = asset['id'];
+      final size = asset['size'];
+      final hash = asset['digest'];
+      final url =
+          'https://github.com/CKopoer/BiliSail/releases/download/${Uri.encodeComponent(tag)}/${Uri.encodeComponent(name)}';
+      if (id is! int ||
+          id <= 0 ||
+          size is! int ||
+          size <= 0 ||
+          size > 512 * 1024 * 1024 ||
+          asset['state'] != 'uploaded' ||
+          asset['browser_download_url'] != url ||
+          hash is! String ||
+          !RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(hash)) {
+        throw const FormatException();
+      }
+      result.add(
+        UpdateAsset(
+          id: id,
+          releaseId: releaseId,
+          name: name,
+          url: Uri.parse(url),
+          size: size,
+          digest: hash.substring(7),
+          format: format,
+          target: target,
+        ),
+      );
+    }
+    return List.unmodifiable(result);
   }
 
   void close() {

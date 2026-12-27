@@ -27,6 +27,7 @@ class MainActivity : AudioServiceActivity() {
     private var textInputSettings: TextInputSettingsHandler? = null
     private var pictureInPicture: PictureInPictureHandler? = null
     private var appRequestDevice: AppRequestDeviceHandler? = null
+    private var appUpdate: AppUpdateHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -85,6 +86,7 @@ class MainActivity : AudioServiceActivity() {
         appIcon = icons
         textInputSettings = TextInputSettingsHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         appRequestDevice = AppRequestDeviceHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        appUpdate = AppUpdateHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         downloadStorage = DownloadStorageHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         playerBattery = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/player_battery")
         playerBattery?.setMethodCallHandler { call, result ->
@@ -191,6 +193,8 @@ class MainActivity : AudioServiceActivity() {
         applicationExit = null
         appRequestDevice?.close()
         appRequestDevice = null
+        appUpdate?.close()
+        appUpdate = null
         surfaceBenchmarks?.close()
         surfaceBenchmarks = null
         pictureInPicture?.close()

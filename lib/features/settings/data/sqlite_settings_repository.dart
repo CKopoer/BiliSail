@@ -7,6 +7,7 @@ import '../../../domain/responsive_layout_settings.dart';
 
 import '../../../core/storage/app_database.dart';
 import '../domain/app_settings.dart';
+import '../domain/app_update.dart';
 import '../domain/shortcut_settings.dart';
 import '../domain/settings_repository.dart';
 
@@ -61,7 +62,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 92;
+  static const _snapshotVersion = 93;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 
@@ -244,6 +245,7 @@ class SqliteSettingsRepository
       cacheImages: boolean('cacheImages', true),
       recordSearchHistory: boolean('recordSearchHistory', true),
       checkPrereleaseUpdates: boolean('checkPrereleaseUpdates', false),
+      updateMirror: normalizeUpdateMirror(decoded['updateMirror']) ?? '',
       wheelDampingRatio: number('wheelDampingRatio', 1.3),
       wheelScrollAnimation:
           WheelScrollAnimation.values
@@ -582,6 +584,7 @@ class SqliteSettingsRepository
         'cacheImages': value.cacheImages,
         'recordSearchHistory': value.recordSearchHistory,
         'checkPrereleaseUpdates': value.checkPrereleaseUpdates,
+        'updateMirror': normalizeUpdateMirror(value.updateMirror) ?? '',
         'wheelDampingRatio': value.wheelDampingRatio,
         'wheelScrollAnimation': value.wheelScrollAnimation.name,
         'chromiumScrollCurve': value.chromiumScrollCurve.name,

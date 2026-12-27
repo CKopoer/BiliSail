@@ -36,6 +36,7 @@ import '../domain/app_update.dart';
 import '../domain/settings_category.dart';
 import 'app_icon_settings.dart';
 import 'app_update_host.dart';
+import 'update_download_panel.dart';
 import 'cdn_settings_tile.dart';
 import 'log_export_button.dart';
 import 'playback_cache_settings_tile.dart';
@@ -1790,6 +1791,7 @@ final class _AboutSettingsContent extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         const Text('每天首次打开应用时会自动检查更新，每个新版本（含构建号）仅自动提醒一次。'),
+        const UpdateDownloadPanel(),
         if (update.message case final message?) ...[
           const SizedBox(height: 8),
           Text(message),

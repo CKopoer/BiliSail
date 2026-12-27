@@ -155,6 +155,7 @@ void main() {
           systemFontFamily: 'Custom font',
           cacheImages: false,
           checkPrereleaseUpdates: true,
+          updateMirror: 'https://mirror.example/',
           wheelDampingRatio: .5,
           wheelScrollAnimation: WheelScrollAnimation.spring,
           chromiumScrollCurve: ChromiumScrollCurve.impulse,
@@ -252,6 +253,7 @@ void main() {
         expect(settings.wideTabAlignment, WideTabAlignment.left);
         expect(settings.responsiveLayout.playbackSidebarWidth, 380);
         expect(settings.checkPrereleaseUpdates, isFalse);
+        expect(settings.updateMirror, isEmpty);
         expect(settings.navigationMode, defaults.navigationMode);
         expect(settings.playbackTabLimit, 16);
         expect(

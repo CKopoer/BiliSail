@@ -40,6 +40,9 @@ import '../core/platform/audio_service_media_controls.dart';
 import '../core/platform/system_media_controls.dart';
 import '../core/platform/detached_playback_window.dart';
 import '../core/platform/file_access_service.dart';
+import '../core/platform/app_update_platform.dart';
+import '../features/settings/application/update_download_controller.dart';
+import '../features/settings/data/update_files.dart';
 import '../features/comments/application/comment_image_saver.dart';
 import '../features/comments/data/comment_image_file.dart';
 import '../features/comments/data/comment_image_picker.dart';
@@ -602,7 +605,10 @@ class AppDependencies {
       playbackLog,
       coreLog,
       images,
-      GitHubUpdateRepository(versionLoader: loadInstalledAppVersion),
+      GitHubUpdateRepository(
+        versionLoader: loadInstalledAppVersion,
+        targetLoader: const AppUpdatePlatform().target,
+      ),
       cardPreviews,
       settings,
       downloads,
@@ -681,6 +687,13 @@ class AppDependencies {
         castLifetimeTrackerProvider.overrideWithValue(requests.trackLifetime),
         playbackViewerRepositoryProvider.overrideWithValue(_playbackRepository),
         appUpdateRepositoryProvider.overrideWithValue(updates),
+        if (const AppUpdatePlatform().supported)
+          updateFilesProvider.overrideWithValue(
+            GitHubUpdateFiles(
+              cache: getApplicationCacheDirectory,
+              handoff: const AppUpdatePlatform().handoff,
+            ),
+          ),
         updateCheckStoreProvider.overrideWithValue(
           SqliteUpdateCheckStore(database),
         ),

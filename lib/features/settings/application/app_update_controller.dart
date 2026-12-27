@@ -6,6 +6,7 @@ import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../domain/app_update.dart';
 import 'settings_controller.dart';
+import 'update_download_controller.dart';
 
 final appUpdateRepositoryProvider = Provider<AppUpdateRepository>(
   (ref) =>
@@ -115,6 +116,9 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
         if (!ref.mounted || cancellation.isCancelled) return;
         final newer =
             release != null && release.version.compareTo(installed) > 0;
+        ref
+            .read(updateDownloadProvider.notifier)
+            .reconcile(newer ? release : null);
         var shouldPrompt = newer;
         if (newer && !_manualRequested) {
           final claimed = await ref
@@ -145,6 +149,10 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
           : const AppFailure(AppFailureKind.unknown, '检查更新失败，请稍后重试');
       final cancelled =
           cancellation.isCancelled || failure.kind == AppFailureKind.cancelled;
+      if (failure.kind == AppFailureKind.protocol ||
+          failure.kind == AppFailureKind.notFound) {
+        ref.read(updateDownloadProvider.notifier).reconcile(null);
+      }
       cancellation.cancel();
       state = AppUpdateState(
         message: _manualRequested && !cancelled ? failure.message : null,

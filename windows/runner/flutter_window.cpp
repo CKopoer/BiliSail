@@ -1,4 +1,5 @@
 #include "flutter_window.h"
+#include "app_update.h"
 
 #include <optional>
 
@@ -35,6 +36,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  app_update_channel_ =
+      RegisterAppUpdate(flutter_controller_->engine()->messenger());
   audio_passthrough_channel_ =
       RegisterAudioPassthrough(flutter_controller_->engine()->messenger());
   app_icon_channel_ = std::make_unique<AppIconChannel>(
@@ -103,6 +106,7 @@ void FlutterWindow::OnDestroy() {
   main_geometry_.Retire(0, 1);
   intercept_main_window_close_ = false;
   application_exit_channel_.reset();
+  app_update_channel_.reset();
   system_media_channel_.reset();
   image_picker_channel_.reset();
   hdr_video_channel_.reset();

@@ -21,6 +21,7 @@ export '../../../domain/video_continuation.dart';
 import '../../../domain/playback_network.dart';
 import '../../../domain/playback_progress_reporting.dart';
 import 'shortcut_settings.dart';
+import 'app_update.dart' show normalizeUpdateMirror;
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../domain/wheel_scroll_animation.dart';
@@ -196,6 +197,7 @@ final class AppSettings {
     this.cacheImages = true,
     this.recordSearchHistory = true,
     this.checkPrereleaseUpdates = false,
+    this.updateMirror = '',
     this.wheelDampingRatio = 1.3,
     this.wheelScrollAnimation = defaultWheelScrollAnimation,
     this.chromiumScrollCurve = ChromiumScrollCurve.easeInOut,
@@ -352,6 +354,7 @@ final class AppSettings {
        cacheImages = true,
        recordSearchHistory = true,
        checkPrereleaseUpdates = false,
+       updateMirror = '',
        wheelDampingRatio = 1.3,
        wheelScrollAnimation = defaultWheelScrollAnimation,
        chromiumScrollCurve = ChromiumScrollCurve.easeInOut,
@@ -462,6 +465,7 @@ final class AppSettings {
   final bool cacheImages;
   final bool recordSearchHistory;
   final bool checkPrereleaseUpdates;
+  final String updateMirror;
 
   /// Mouse-wheel spring damping ratio; 1 is critically damped.
   final double wheelDampingRatio;
@@ -641,6 +645,7 @@ final class AppSettings {
     bool? cacheImages,
     bool? recordSearchHistory,
     bool? checkPrereleaseUpdates,
+    String? updateMirror,
     double? wheelDampingRatio,
     WheelScrollAnimation? wheelScrollAnimation,
     ChromiumScrollCurve? chromiumScrollCurve,
@@ -764,6 +769,7 @@ final class AppSettings {
     recordSearchHistory: recordSearchHistory ?? this.recordSearchHistory,
     checkPrereleaseUpdates:
         checkPrereleaseUpdates ?? this.checkPrereleaseUpdates,
+    updateMirror: updateMirror ?? this.updateMirror,
     wheelDampingRatio: wheelDampingRatio ?? this.wheelDampingRatio,
     wheelScrollAnimation: wheelScrollAnimation ?? this.wheelScrollAnimation,
     chromiumScrollCurve: chromiumScrollCurve ?? this.chromiumScrollCurve,
@@ -988,6 +994,7 @@ final class AppSettings {
         value >= min && value <= maximumPlaybackCacheMiB ? value : fallback;
     final subtitleFamily = family(subtitleSystemFontFamily);
     return copyWith(
+      updateMirror: normalizeUpdateMirror(updateMirror) ?? '',
       tvSafeInsetPercent:
           tvSafeInsetPercent >= 0 && tvSafeInsetPercent <= maxTvSafeInsetPercent
           ? tvSafeInsetPercent

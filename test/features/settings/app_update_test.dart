@@ -11,6 +11,7 @@ import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/settings/application/app_update_controller.dart';
+import 'package:bilisail/features/settings/application/update_download_controller.dart';
 import 'package:bilisail/features/settings/data/github_update_repository.dart';
 import 'package:bilisail/features/settings/data/installed_app_version.dart';
 import 'package:bilisail/features/settings/data/sqlite_update_check_store.dart';
@@ -85,11 +86,13 @@ Widget _app(
   Brightness brightness = Brightness.light,
   DateTime? now,
   _SettingsRepository? settings,
+  UpdateFiles? files,
 }) {
   final navigatorKey = GlobalKey<NavigatorState>();
   return ProviderScope(
     overrides: [
       appUpdateRepositoryProvider.overrideWithValue(repository),
+      if (files != null) updateFilesProvider.overrideWithValue(files),
       updateCheckStoreProvider.overrideWithValue(store),
       updateClockProvider.overrideWithValue(() => now ?? DateTime(2026, 10, 6)),
       settingsRepositoryProvider.overrideWithValue(
@@ -117,6 +120,85 @@ Widget _app(
 }
 
 void main() {
+  testWidgets(
+    'switch source, continue after dismissing the prompt, explicitly install from About',
+    (tester) async {
+      final settings = _SettingsRepository();
+      final files = _UpdateFiles();
+      final repository = _UpdateRepository()..release = _downloadable();
+      final opened = <Uri>[];
+      await tester.pumpWidget(
+        _app(
+          repository,
+          _CheckStore(),
+          opened,
+          files: files,
+          settings: settings,
+          home: const Scaffold(
+            body: SettingsScreen(category: SettingsCategory.about),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(files.calls, 0);
+      await tester.tap(find.text('更新下载源').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'http://invalid.example');
+      await tester.tap(find.text('使用自定义镜像'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('请输入有效'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextField),
+        'https://proxy.example/base',
+      );
+      await tester.tap(find.text('使用自定义镜像'));
+      await tester.pumpAndSettle();
+      expect(settings.settings.updateMirror, 'https://proxy.example/base/');
+      await tester.tap(find.text('下载更新'));
+      await tester.pump();
+      expect(files.mirror, settings.settings.updateMirror);
+      expect(files.calls, 1);
+      await tester.tap(find.text('稍后再说'));
+      await tester.pumpAndSettle();
+      expect(files.token?.isCancelled, isFalse);
+      files.complete.complete('verified.apk');
+      await tester.pumpAndSettle();
+      expect(files.installs, 0);
+      await tester.ensureVisible(find.text('安装更新'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('安装更新'));
+      await tester.pumpAndSettle();
+      expect(files.installs, 1);
+      expect(opened, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'single transfer, cancellation and stale completions are isolated',
+    () async {
+      final files = _UpdateFiles();
+      final container = ProviderContainer(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(_SettingsRepository()),
+          updateFilesProvider.overrideWithValue(files),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      final controller = container.read(updateDownloadProvider.notifier);
+      final release = _downloadable();
+      final pending = controller.start(release, release.assets.first);
+      await controller.start(release, release.assets.first);
+      expect(files.calls, 1);
+      controller.reconcile(null);
+      expect(files.token?.isCancelled, isTrue);
+      files.complete.complete('old.apk');
+      await pending;
+      expect(container.read(updateDownloadProvider), isNull);
+    },
+  );
+
   testWidgets('startup update waits for setup and the active layout dialog', (
     tester,
   ) async {
@@ -1166,6 +1248,52 @@ ${'long-code-line-' * 20}
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+AppRelease _downloadable() => AppRelease(
+  version: _version('1.2.3+4'),
+  url: AppUpdateLinks.releases,
+  assets: [
+    UpdateAsset(
+      id: 1,
+      releaseId: 2,
+      name: 'app.apk',
+      url: Uri.https('github.com', '/app.apk'),
+      size: 100,
+      digest: 'test',
+      format: UpdateFormat.apk,
+      target: (arch: 'arm64', formats: [UpdateFormat.apk], saveOnly: false),
+    ),
+  ],
+);
+
+final class _UpdateFiles implements UpdateFiles {
+  final complete = Completer<String>();
+  int calls = 0, installs = 0;
+  String? mirror;
+  RequestCancellation? token;
+  @override
+  Future<String> download(
+    UpdateAsset asset,
+    String source,
+    RequestCancellation cancellation,
+    void Function(int) onProgress,
+  ) {
+    calls++;
+    mirror = source;
+    token = cancellation;
+    return complete.future;
+  }
+
+  @override
+  Future<String?> open(
+    UpdateAsset asset,
+    String path, {
+    required bool save,
+  }) async {
+    installs++;
+    return '已交给系统';
+  }
 }
 
 final class _UpdateRepository implements AppUpdateRepository {

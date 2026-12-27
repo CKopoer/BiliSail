@@ -12,6 +12,7 @@ add_executable(${BINARY_NAME} WIN32
   "hdr_video.cpp"
   "audio_passthrough.cpp"
   "app_icon.cpp"
+  "app_update.cpp"
   "shell_app_icon.cpp"
   "system_fonts.cpp"
   "image_export.cpp"
@@ -56,6 +57,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "dxgi.lib" "dcomp.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "advapi32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "msi.lib" "wintrust.lib" "crypt32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "gdi32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "dwrite.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "windowscodecs.lib" "shlwapi.lib" "shell32.lib")

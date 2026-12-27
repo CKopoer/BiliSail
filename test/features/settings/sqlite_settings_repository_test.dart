@@ -182,7 +182,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 92);
+          expect(saved['schemaVersion'], 93);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -477,7 +477,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 92);
+        expect(snapshot['schemaVersion'], 93);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -781,6 +781,37 @@ void main() {
       expect(database.schemaVersion, 4);
     },
   );
+  test(
+    'update mirrors use GitHub by default and round-trip HTTPS prefixes',
+    () async {
+      for (final mirror in [
+        null,
+        3,
+        'http://mirror.example',
+        'https://bad.example/?key=foo',
+      ]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 92,
+            'checkPrereleaseUpdates': true,
+            'updateMirror': ?mirror,
+          }),
+        );
+        final loaded = await repository.load();
+        expect(loaded.updateMirror, isEmpty);
+        expect(loaded.checkPrereleaseUpdates, isTrue);
+      }
+      await repository.save(
+        AppSettings(updateMirror: 'https://mirror.example/base'),
+      );
+      expect(
+        (await SqliteSettingsRepository(database).load()).updateMirror,
+        'https://mirror.example/base/',
+      );
+    },
+  );
+
   test('prerelease checks default off, preserve saved choices and migrate old snapshots', () async {
     expect(AppSettings().checkPrereleaseUpdates, isFalse);
     expect(const AppSettings.defaults().checkPrereleaseUpdates, isFalse);
@@ -1560,7 +1591,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 92);
+          expect(snapshot['schemaVersion'], 93);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1806,7 +1837,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 92);
+      expect(snapshot['schemaVersion'], 93);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1864,7 +1895,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 92,
+        'schemaVersion': 93,
         'font': 'douyinSans',
       });
 
