@@ -86,6 +86,9 @@ function buildPages(release, inspect) {
 if (require.main === module) {
   const [jsonPath, ipaPath] = process.argv.slice(2);
   const release = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+  const out = 'build/pages';
+  // A clean checkout has no build directory for the temporary IPA either.
+  fs.mkdirSync(out, { recursive: true });
   const { html, source } = buildPages(release, (ipa) => {
     const path = ipaPath ?? 'build/pages-release.ipa';
     if (!ipaPath) {
@@ -94,8 +97,6 @@ if (require.main === module) {
     }
     return JSON.parse(execFileSync('python', ['tool/pages-ipa.py', path, String(ipa.size), ipa.digest.slice(7)]));
   });
-  const out = 'build/pages';
-  fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(out + '/index.html', html);
   fs.writeFileSync(out + '/apps.json', JSON.stringify(source, null, 2) + '\n');
   for (const name of ['site.css', 'site.js', 'coast.svg']) fs.copyFileSync('site/' + name, out + '/' + name);
