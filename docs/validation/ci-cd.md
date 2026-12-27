@@ -2,7 +2,7 @@
 
 2026-11-12：已移除 fvp／MDK，当前仅使用 media_kit。历史文档中的双后端实现、SDK、命令及测试记录保留当时事实，不再作为现行入口；清理与设置兼容见[移除记录](fvp-removal-2026-11-12.md)。
 
-2026-12-12 更新。配置覆盖 Android ARM64／ARMv7、Windows x64／ARM64、macOS arm64／Intel x64、iOS arm64 和 Linux x64。iOS／Linux 的远端构建进展与设备未验项详见[接入记录](ios-linux.md)，Intel macOS 的新增配置与验证边界见下文。本地验证结果与远端、设备未测项分别记录。此流程交付预览构建，不表示各平台验收或 M5 正式发行完成。
+2026-12-27 更新。配置覆盖 Android ARM64／ARMv7、Windows x64／ARM64、macOS arm64／Intel x64、iOS arm64 和 Linux x64。iOS／Linux 的远端构建进展与设备未验项详见[接入记录](ios-linux.md)，Intel macOS 的新增配置与验证边界见下文。本地验证结果与远端、设备未测项分别记录。此流程交付预览构建，不表示各平台验收或 M5 正式发行完成。
 
 ## 入口与分工
 
@@ -63,6 +63,18 @@ Dart 3.13.5 内置的 [Pub 源码](https://github.com/dart-lang/pub/blob/ec276d1
 - Linux 的 `87209c93024` 在可能等待 GTK 提交的 EGL 呈帧前释放帧互斥锁，并添加 `ResizeWhilePresentIsBlocked` 回归用例，覆盖调整大小时光栅线程正阻塞于呈帧的情况。[Flutter #197353](https://github.com/flutter/flutter/pull/197353) 的发布说明列出相关的子表面死锁，此前跟踪重复调整窗口大小的 [Flutter #196663](https://github.com/flutter/flutter/issues/196663) 仍开放。[BiliSail #214](https://github.com/CKopoer/BiliSail/issues/214) 的报告者使用 3.50.2 重编译 BiliSail 后，连续调整六次窗口未再卡死。
 
 Windows x64 本地验证确认 SDK 频道、提交和 Dart 版本。格式、静态分析、打包脚本检查以及五份锁文件的严格和普通解析一致性检查均通过。Flutter SDK 将四份锁文件的传递测试依赖 `test_api` 固定到 0.7.14。全量检查按要求在根应用测试阶段停止，两个原生故障场景的本机复验仍待进行。
+
+## 2026-12-27：Android 双架构缓存与网络重试
+
+[CI #738 的 ARMv7 构建](https://github.com/CKopoer/BiliSail/actions/runs/52070953165/job/161006541634) 命中 [#731 的 ARM64 任务](https://github.com/CKopoer/BiliSail/actions/runs/52048163394/job/160933592856) 保存的 Gradle 缓存，仍向 Maven Central 查询 `io.flutter:armeabi_v7a_release`。六次构建尝试均收到 HTTP 429。同轮 ARM64 正常。日志无法确定限流涉及的出口 IP。
+
+- [Android 仓库配置](../../android/build.gradle.kts) 在 Google Maven 和 Maven Central 排除 `io.flutter`，由 Flutter 插件配置的引擎仓库解析。其他依赖仍可能遇到限流，保留 Android 30 秒、60 秒退避。
+- [CI](../../.github/workflows/ci.yml) 仍只保存一份 Gradle 依赖缓存。默认分支的写入任务构建成功且缓存未命中时，调用 [warmFlutterReleaseEngines](../../android/app/build.gradle.kts)，按 Flutter 声明的版本单独解析两种 ARM 引擎。无需编译另一份 APK。预热失败跳过此次依赖缓存保存，已通过校验的构建继续交付。Gradle 脚本参与缓存键计算，首次运行会生成新键。
+- [CocoaPods DNS 失败](https://github.com/CKopoer/BiliSail/actions/runs/49008900693/job/150744078542) 的 `Couldn't resolve host name` 纳入[下载重试](../../tool/build-dependency-command.ps1)。[上传失败](https://github.com/CKopoer/BiliSail/actions/runs/49064082841/job/150923008978) 由[组合 Action](../../.github/actions/upload-artifact/action.yml) 等待 15 秒后重试一次，取消后不再重试。二次失败仍报错。Release 使用成功上传的汇总 ZIP 的 ID 和 SHA-256 校验下载内容。重试范围不含签名和草稿创建。
+
+本地使用 Gradle 9.3.1 离线解析两个真实引擎 JAR，分别检查单架构 Release 依赖图，各自仅选中目标引擎。另用本地模拟仓库从空缓存预热，仅 Flutter 仓库收到请求，复制依赖缓存到新目录后两个模拟 JAR 均可离线解析。19 项下载重试、314 项构建计划、101 项 CI 与 Release 回归、actionlint 1.7.12 和 `tool/check.ps1 -SkipPub` 通过，Dart／Flutter 共 9,198 项通过、48 项按环境条件跳过。未构建 APK 或触发远端工作流。
+
+若临时故障持续到重试耗尽，确认日志后可在 Actions 选择 **Re-run failed jobs**。远端验收时核对首次写入的两个 JAR、后续两架构的缓存命中、实际上传和汇总包校验。
 
 ## 2026-12-03：Android Gradle 依赖下载限流
 

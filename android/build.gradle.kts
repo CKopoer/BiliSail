@@ -1,7 +1,9 @@
 allprojects {
     repositories {
-        google()
-        mavenCentral()
+        // Flutter's Gradle plugin adds the engine repository. A 429 from an
+        // unrelated repository can stop resolution before Gradle reaches it.
+        google { content { excludeGroup("io.flutter") } }
+        mavenCentral { content { excludeGroup("io.flutter") } }
     }
 }
 

@@ -119,3 +119,30 @@ test('Windows compiler installation follows validated mux restore and skips warm
   assert.doesNotMatch(workflow, /libarchive|setup-windows-native-tar/);
   assert.match(workflow, /-MsysRoot \$absentCompiler/);
 });
+
+test('artifact upload retries once unless cancelled and forwards the successful ZIP identity', () => {
+  const action = readFileSync('.github/actions/upload-artifact/action.yml', 'utf8');
+  const pins = [...action.matchAll(/uses: actions\/upload-artifact@([a-f0-9]{40})/g)];
+  assert.equal(pins.length, 2);
+  assert.equal(pins[0][1], pins[1][1]);
+  assert.match(action, /id: first\s+continue-on-error: true/);
+  const retry = action.split('- id: retry')[1];
+  assert.doesNotMatch(retry, /continue-on-error/);
+  assert.match(retry, /overwrite: true/);
+  const conditions = [...action.matchAll(/^\s+if: (.+)/gm)];
+  assert.equal(conditions.length, 2);
+  for (const [, condition] of conditions) {
+    const run = new Function('steps', 'cancelled', 'return ' + condition);
+    for (const outcome of ['success', 'failure', 'skipped', 'cancelled']) {
+      assert.equal(run({ first: { outcome } }, () => false), outcome === 'failure');
+      assert.equal(run({ first: { outcome } }, () => true), false);
+    }
+  }
+  for (const key of ['artifact-id', 'artifact-digest']) {
+    const value = action.split('  ' + key + ':')[1].match(/value: \$\{\{ (.+) \}\}/)[1];
+    const output = new Function('steps', 'return ' + value.replaceAll('.' + key, '["' + key + '"]'));
+    const first = { outputs: { [key]: 'original' } };
+    assert.equal(output({ first, retry: { outputs: {} } }), 'original');
+    assert.equal(output({ first, retry: { outputs: { [key]: 'new' } } }), 'new');
+  }
+});

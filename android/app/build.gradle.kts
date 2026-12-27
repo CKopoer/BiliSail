@@ -147,3 +147,17 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// The CI cache writer builds one APK. Resolve both engine JARs using the
+// Flutter plugin's pinned dependencies without building a second APK.
+tasks.register("warmFlutterReleaseEngines") {
+    val modules = setOf("arm64_v8a_release", "armeabi_v7a_release")
+    val engines = configurations["releaseApi"].dependencies.filter {
+        it.group == "io.flutter" && it.name in modules
+    }
+    val artifacts = configurations.detachedConfiguration(*engines.toTypedArray())
+    doLast {
+        check(engines.map { it.name }.toSet() == modules) { "Expected both Flutter ARM release engines" }
+        artifacts.resolve().forEach { logger.lifecycle("Cached ${it.name}") }
+    }
+}
+

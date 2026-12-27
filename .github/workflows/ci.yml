@@ -471,12 +471,11 @@ jobs:
           reserve-bytes: '100000000'
       - name: Upload build stage timings
         if: always() && steps.package.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-artifact
         with:
           name: BiliSail-${{ matrix.target }}-${{ needs.prepare.outputs.version }}-build-timings
           path: artifacts/${{ matrix.target }}/diagnostics/build-timings.json
           if-no-files-found: ignore
-          retention-days: 14
       # The build marks Pub ready only after strict resolution, before native
       # work. Preserve those downloads even if compilation or packaging fails.
       - name: Save platform Pub dependencies
@@ -488,8 +487,16 @@ jobs:
         with:
           key: ${{ steps.flutter.outputs.pub-key }}
           path: ${{ steps.flutter.outputs.pub-path }}
-      - name: Save Gradle dependencies
+      - name: Warm both Flutter ARM engines for the shared Gradle cache
+        id: engines
         if: needs.prepare.outputs.cache-write == 'true' && matrix.gradle_writer && steps.gradle.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: android
+        shell: bash
+        run: bash ./gradlew -Ptarget-platform=android-arm,android-arm64 :app:warmFlutterReleaseEngines
+      - name: Save Gradle dependencies
+        if: steps.engines.outcome == 'success'
         uses: ./.github/actions/save-ci-cache
         with:
           path: ~/.gradle/caches
@@ -511,24 +518,22 @@ jobs:
         run: ./tool/collect-build-diagnostics.ps1 -Destination artifacts/${{ matrix.target }}/diagnostics
       - name: Upload Windows build diagnostics
         if: failure() && startsWith(matrix.target, 'windows-')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-artifact
         with:
           name: BiliSail-${{ matrix.target }}-build-diagnostics
           path: artifacts/${{ matrix.target }}/diagnostics/
           if-no-files-found: warn
-          retention-days: 14
       - name: Upload packages and checksums
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-artifact
         with:
           name: BiliSail-${{ matrix.target }}-${{ needs.prepare.outputs.version }}-packages
           path: artifacts/${{ matrix.target }}/release/*
           if-no-files-found: error
-          retention-days: 14
           compression-level: 0
       - name: Upload macOS smoke results
         if: (failure() || cancelled()) && startsWith(matrix.target, 'macos-')
         timeout-minutes: 2
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-artifact
         with:
           name: BiliSail-${{ matrix.target }}-smoke-diagnostics
           path: |
@@ -536,7 +541,6 @@ jobs:
             artifacts/${{ matrix.target }}/validation/*.crash.json
             artifacts/${{ matrix.target }}/validation/*.sample.json
           if-no-files-found: warn
-          retention-days: 14
 
   native-mux:
     name: MP4 and MKV native regression

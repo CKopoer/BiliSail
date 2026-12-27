@@ -232,3 +232,25 @@ test('Gradle wrapper caches the pinned binary distribution with a verified check
   assert.match(properties, /^distributionSha256Sum=[a-f0-9]{64}\r?$/m);
   assert.doesNotMatch(properties, /-all\.zip/);
 });
+
+test('only a successful dual-engine warmup can populate the shared Gradle cache', () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const warm = /id: engines\r?\n\s+if: (.+)\r?\n([\s\S]*?)- name: Save Gradle dependencies\r?\n\s+if: (.+)/.exec(workflow);
+  assert.ok(warm);
+  assert.match(warm[2], /continue-on-error: true/);
+  assert.match(warm[2], /-Ptarget-platform=android-arm,android-arm64 :app:warmFlutterReleaseEngines/);
+  const enabled = new Function('needs', 'matrix', 'steps',
+    'return ' + warm[1].replace(/\.(cache-write|cache-hit)/g, '["$1"]'));
+  for (const write of ['true', 'false']) {
+    for (const writer of [true, false]) {
+      for (const hit of ['true', 'false', '']) {
+        assert.equal(enabled({ prepare: { outputs: { 'cache-write': write } } }, { gradle_writer: writer },
+          { gradle: { outputs: { 'cache-hit': hit } } }), write === 'true' && writer && hit !== 'true');
+      }
+    }
+  }
+  const save = new Function('steps', 'return ' + warm[3]);
+  for (const outcome of ['success', 'failure', 'skipped', 'cancelled']) {
+    assert.equal(save({ engines: { outcome } }), outcome === 'success');
+  }
+});

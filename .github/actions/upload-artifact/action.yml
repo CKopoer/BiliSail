@@ -1,0 +1,51 @@
+name: Upload build artifact
+description: Retry a failed upload once without repeating the build or release.
+inputs:
+  name:
+    description: Unique artifact name for this job.
+    required: true
+  path:
+    description: Files to upload.
+    required: true
+  if-no-files-found:
+    description: Missing file policy.
+    required: true
+  compression-level:
+    description: ZIP compression level.
+    default: '6'
+  overwrite:
+    description: Replace an existing artifact on the first attempt.
+    default: 'false'
+outputs:
+  artifact-id:
+    value: ${{ steps.retry.outputs.artifact-id || steps.first.outputs.artifact-id }}
+  artifact-digest:
+    value: ${{ steps.retry.outputs.artifact-digest || steps.first.outputs.artifact-digest }}
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+        compression-level: ${{ inputs.compression-level }}
+        retention-days: 14
+        overwrite: ${{ inputs.overwrite }}
+    - name: Wait before retrying the upload
+      if: steps.first.outcome == 'failure' && !cancelled()
+      shell: pwsh
+      run: Start-Sleep -Seconds 15
+    - id: retry
+      if: steps.first.outcome == 'failure' && !cancelled()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+        compression-level: ${{ inputs.compression-level }}
+        retention-days: 14
+        # The first attempt may have created the artifact before losing its response.
+        overwrite: true

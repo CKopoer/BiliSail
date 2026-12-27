@@ -17,10 +17,15 @@ Error resolving plugin [id: 'dev.flutter.flutter-plugin-loader', version: '1.0.0
    > Could not resolve all artifacts for configuration 'classpath'.
       > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.2.20/kotlin-gradle-plugins-bom-2.2.20.pom'. Received status code 429 from server: Too Many Requests
 '@
+$podDns = "CDN: trunk URL couldn't be downloaded: https://example.invalid/spec.json Response: Couldn't resolve host name, retries: 4"
 $cases = @(
   @{ Message = 'success'; Failures = 0; Attempts = 1; Rejected = $false },
   @{ Message = $gradleRateLimit; Failures = 1; Attempts = 2; Rejected = $false },
   @{ Message = $gradleRateLimit; Failures = 9; Attempts = 3; Rejected = $true },
+  @{ Message = $podDns; Failures = 1; Attempts = 2; Rejected = $false },
+  @{ Message = "Could not resolve host: example.invalid"; Failures = 1; Attempts = 2; Rejected = $false },
+  @{ Message = "$podDns`nError (Xcode): Code signing failed"; Failures = 9; Attempts = 1; Rejected = $true },
+  @{ Message = "CDN: trunk URL couldn't be downloaded: https://example.invalid/spec.json Response: 404"; Failures = 9; Attempts = 1; Rejected = $true },
   @{ Message = "Could not GET 'https://example.invalid/plugin.pom'. Received status code 503 from server: Service Unavailable"; Failures = 1; Attempts = 2; Rejected = $false },
   @{ Message = "Could not GET 'https://example.invalid/plugin.pom'. Received status code 403 from server: Forbidden"; Failures = 9; Attempts = 1; Rejected = $true },
   @{ Message = 'Server returned HTTP response code: 504 for URL: https://example.invalid/gradle.zip'; Failures = 1; Attempts = 2; Rejected = $false },
