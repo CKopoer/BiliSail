@@ -44,7 +44,7 @@ void main() {
       );
       final repository = GitHubUpdateRepository(
         versionLoader: loadInstalledAppVersion,
-        fetcher: (_) async => jsonEncode([
+        fetcher: (_, _) async => jsonEncode([
           {
             'tag_name': 'v999.0.0',
             'draft': false,

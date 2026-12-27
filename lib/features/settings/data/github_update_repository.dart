@@ -7,6 +7,7 @@ import '../../../domain/request_cancellation.dart';
 import '../domain/app_update.dart';
 
 typedef ReleaseFetcher = Future<String> Function(
+  Uri url,
   RequestCancellation cancellation,
 );
 
@@ -33,15 +34,18 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
   Future<AppRelease?> latestRelease(
     RequestCancellation cancellation, {
     bool includePrereleases = false,
+    String mirror = '',
   }) async {
     _checkCancellation(cancellation);
-    final body = await (fetcher?.call(cancellation) ?? _fetch(cancellation));
+    final url = AppUpdateLinks.viaMirror(AppUpdateLinks.releaseApi, mirror);
+    final body = await (fetcher ?? _fetch)(url, cancellation);
     _checkCancellation(cancellation);
     final target = await targetLoader?.call();
     _checkCancellation(cancellation);
     return parseReleases(
       body,
       includePrereleases: includePrereleases,
+      metadataMirror: mirror,
       target: target,
     );
   }
@@ -52,18 +56,14 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
     }
   }
 
-  Future<String> _fetch(RequestCancellation cancellation) async {
+  Future<String> _fetch(Uri url, RequestCancellation cancellation) async {
     // Dedicated public transport: no Bilibili Cookie, token, redirects or retry.
     final client = HttpClient()..connectionTimeout = timeout;
     _clients.add(client);
-    cancellation.onCancel(() => client.close(force: true));
+    final remove = cancellation.onCancel(() => client.close(force: true));
     try {
       return await (() async {
-        final request = await client.getUrl(
-          Uri.https('api.github.com', '/repos/CKopoer/BiliSail/releases', {
-            'per_page': '100',
-          }),
-        );
+        final request = await client.getUrl(url);
         _checkCancellation(cancellation);
         request.followRedirects = false;
         request.headers.set(
@@ -76,14 +76,17 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
         );
         request.headers.set('X-GitHub-Api-Version', '2026-03-10');
         final response = await request.close();
-        if (response.statusCode == 403 || response.statusCode == 429) {
-          throw const AppFailure(
-            AppFailureKind.rateLimited,
-            'GitHub 请求受限，请稍后重试',
+        final status = response.statusCode;
+        if (status != 200) {
+          final limited = status == 403 || status == 429;
+          throw AppFailure(
+            limited ? AppFailureKind.rateLimited : AppFailureKind.network,
+            url != AppUpdateLinks.releaseApi
+                ? '镜像无法获取版本信息（HTTP $status），请切换更新下载源'
+                : limited
+                ? 'GitHub 请求受限，请稍后重试'
+                : '无法获取 GitHub 更新信息',
           );
-        }
-        if (response.statusCode != 200) {
-          throw const AppFailure(AppFailureKind.network, '无法获取 GitHub 更新信息');
         }
         if (response.contentLength > maxResponseBytes) {
           throw const AppFailure(AppFailureKind.protocol, '更新信息超过容量限制');
@@ -109,6 +112,7 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
       _checkCancellation(cancellation);
       throw const AppFailure(AppFailureKind.network, '检查更新失败，请检查网络连接');
     } finally {
+      remove();
       client.close(force: true);
       _clients.remove(client);
     }
@@ -117,6 +121,7 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
   static AppRelease? parseReleases(
     String body, {
     bool includePrereleases = false,
+    String metadataMirror = '',
     UpdateTarget? target,
   }) {
     try {
@@ -181,6 +186,7 @@ final class GitHubUpdateRepository implements AppUpdateRepository {
           }
         }
         final release = AppRelease(
+          metadataMirror: metadataMirror,
           assets: assets,
           version: version,
           prerelease: item['prerelease'] == true,

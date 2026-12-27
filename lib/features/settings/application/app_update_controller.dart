@@ -52,6 +52,17 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
   @override
   AppUpdateState build() {
     ref.onDispose(() => _cancellation?.cancel());
+    ref.listen(
+      settingsControllerProvider.select((s) => s.value?.updateMirror),
+      (previous, next) {
+        if (previous == null || next == null || previous == next) return;
+        // A check from the old source must not join or overwrite a new one.
+        _cancellation?.cancel();
+        _cancellation = null;
+        _inFlight = null;
+        state = const AppUpdateState();
+      },
+    );
     return const AppUpdateState();
   }
 
@@ -77,6 +88,7 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
     );
     final operation = _run(automatic, cancellation);
     final future = operation.whenComplete(() {
+      if (!identical(_cancellation, cancellation)) return;
       _inFlight = null;
       _cancellation = null;
     });
@@ -94,8 +106,9 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
           final claimed = await ref
               .read(updateCheckStoreProvider)
               .claimStartupDay(day);
+          if (!ref.mounted || cancellation.isCancelled) return;
           if (!claimed && !_manualRequested) {
-            if (ref.mounted) state = const AppUpdateState();
+            state = const AppUpdateState();
             return;
           }
         }
@@ -112,6 +125,9 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
             .latestRelease(
               cancellation,
               includePrereleases: settings.checkPrereleaseUpdates,
+              mirror: ref.read(updateFilesProvider) == null
+                  ? ''
+                  : settings.updateMirror,
             );
         if (!ref.mounted || cancellation.isCancelled) return;
         final newer =
@@ -141,14 +157,13 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
         );
       })().timeout(const Duration(seconds: 20));
     } catch (error) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || cancellation.isCancelled) return;
       final failure = error is AppFailure
           ? error
           : error is TimeoutException
           ? const AppFailure(AppFailureKind.timeout, '检查更新超时，请稍后重试')
           : const AppFailure(AppFailureKind.unknown, '检查更新失败，请稍后重试');
-      final cancelled =
-          cancellation.isCancelled || failure.kind == AppFailureKind.cancelled;
+      final cancelled = failure.kind == AppFailureKind.cancelled;
       if (failure.kind == AppFailureKind.protocol ||
           failure.kind == AppFailureKind.notFound) {
         ref.read(updateDownloadProvider.notifier).reconcile(null);

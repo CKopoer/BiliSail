@@ -12,14 +12,6 @@ import '../domain/app_update.dart';
 const _invalidFile = AppFailure(AppFailureKind.protocol, '安装包校验失败，请切换下载源后重试');
 const _cancelled = AppFailure(AppFailureKind.cancelled, '下载已取消');
 
-Uri updateDownloadUrl(UpdateAsset asset, String source) {
-  final mirror = normalizeUpdateMirror(source);
-  if (mirror == null) {
-    throw const AppFailure(AppFailureKind.protocol, '更新镜像地址无效');
-  }
-  return Uri.parse('$mirror${asset.url}');
-}
-
 bool allowedUpdateRedirect(Uri from, Uri to) =>
     to.scheme == 'https' &&
     to.port == 443 &&
@@ -29,7 +21,7 @@ bool allowedUpdateRedirect(Uri from, Uri to) =>
         to.host == 'release-assets.githubusercontent.com' ||
         to.host == 'objects.githubusercontent.com');
 
-/// The GitHub API supplies the digest even when a third party serves the bytes.
+/// Keep the release digest pinned even if the download source changes.
 final class GitHubUpdateFiles implements UpdateFiles {
   GitHubUpdateFiles({required this.cache, required this.handoff, this.fetch});
 
@@ -99,7 +91,7 @@ final class GitHubUpdateFiles implements UpdateFiles {
     RequestCancellation cancellation,
     void Function(int bytes) onProgress,
   ) async {
-    final url = updateDownloadUrl(asset, mirror);
+    final url = AppUpdateLinks.viaMirror(asset.url, mirror);
     final root = await cache();
     final directory = Directory(p.join(root.path, 'app_updates'));
     if (await FileSystemEntity.isLink(directory.path)) throw _invalidFile;

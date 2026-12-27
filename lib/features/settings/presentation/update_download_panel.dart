@@ -56,6 +56,10 @@ class UpdateDownloadPanel extends ConsumerWidget {
           ),
         if (current != null) ...[
           if (release == null) Text('版本 ${current.version.label}'),
+          if (current.metadataMirror.isNotEmpty)
+            Text(
+              '版本信息和 SHA-256 由 ${Uri.parse(current.metadataMirror).host} 提供，请确认信任该镜像。',
+            ),
           if (task != null || current.assets.length == 1)
             Text((task?.asset ?? current.assets.first).label),
           if (current.assets.first.target.saveOnly)
@@ -192,7 +196,7 @@ class _SourceDialogState extends State<_SourceDialog> {
               ),
               const SizedBox(height: 12),
               const Text(
-                '镜像前缀后直接拼接完整 GitHub 下载地址。第三方镜像会收到文件请求，版本和校验值始终从 GitHub 获取。',
+                '检查更新和下载安装包都使用所选地址。镜像需支持 GitHub API 和文件下载，并会提供版本信息和校验值。请只使用可信镜像。',
               ),
             ],
           ),

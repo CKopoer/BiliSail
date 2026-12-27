@@ -239,7 +239,9 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
                 const SizedBox(height: 12),
               ],
               if (release.assets.isNotEmpty)
-                UpdateDownloadPanel(release: release),
+                UpdateDownloadPanel(release: release)
+              else if (release.metadataMirror.isNotEmpty)
+                Text('版本信息由 ${Uri.parse(release.metadataMirror).host} 提供。'),
               if (release.notes.trim().isEmpty)
                 const SelectableText('新版本已发布，可前往 Release 页面查看详情并下载。')
               else
@@ -259,8 +261,11 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
                   imageBuilder: (uri, title, alt) {
                     final url = release.url.resolveUri(uri);
                     final fallback = Text(alt ?? title ?? '图片加载失败');
-                    // Remote notes must not read local files or app assets.
-                    if (!isAllowedWebLink(url)) return fallback;
+                    // Do not let a mirror initiate extra network requests.
+                    if (release.metadataMirror.isNotEmpty ||
+                        !isAllowedWebLink(url)) {
+                      return fallback;
+                    }
                     return AppNetworkImage(
                       url: url.toString(),
                       fit: BoxFit.contain,

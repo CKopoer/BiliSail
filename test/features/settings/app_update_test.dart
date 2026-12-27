@@ -62,10 +62,12 @@ ProviderContainer _container(
   _CheckStore store, {
   DateTime? now,
   _SettingsRepository? settings,
+  UpdateFiles? files,
 }) {
   final container = ProviderContainer(
     overrides: [
       appUpdateRepositoryProvider.overrideWithValue(repository),
+      if (files != null) updateFilesProvider.overrideWithValue(files),
       settingsRepositoryProvider.overrideWithValue(
         settings ?? _SettingsRepository(),
       ),
@@ -143,6 +145,7 @@ void main() {
       expect(files.calls, 0);
       await tester.tap(find.text('更新下载源').last);
       await tester.pumpAndSettle();
+      expect(find.textContaining('镜像需支持 GitHub API'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'http://invalid.example');
       await tester.tap(find.text('使用自定义镜像'));
       await tester.pumpAndSettle();
@@ -505,12 +508,123 @@ void main() {
     expect(release?.notes.length, lessThan(12100));
     expect(release?.notes, contains('完整说明'));
   });
+  test('automatic and manual checks use the current download source', () async {
+    const api =
+        'https://api.github.com/repos/CKopoer/BiliSail/releases?per_page=100';
+    final urls = <Uri>[];
+    final repository = GitHubUpdateRepository(
+      versionLoader: () async => _version('0.1.0+1'),
+      fetcher: (url, _) async {
+        urls.add(url);
+        return jsonEncode([_jsonRelease('v0.2.0+2')]);
+      },
+    );
+    addTearDown(repository.close);
+    final settings = _SettingsRepository()
+      ..settings = AppSettings(updateMirror: updateMirrors.first);
+    final container = _container(
+      repository,
+      _CheckStore(),
+      settings: settings,
+      files: _UpdateFiles(),
+    );
+    final controller = container.read(appUpdateControllerProvider.notifier);
+    final preferences = container.read(settingsControllerProvider.notifier);
+    await controller.checkOnStartup();
+    expect(urls.single.toString(), '${updateMirrors.first}$api');
+    expect(
+      controller.takePendingRelease()?.metadataMirror,
+      updateMirrors.first,
+    );
+    for (final source in [
+      ...updateMirrors,
+      'https://proxy.example/base/',
+      '',
+    ]) {
+      await preferences.setUpdateMirror(source);
+      urls.clear();
+      await controller.checkManually();
+      expect(urls.single.toString(), '$source$api');
+      final release = controller.takePendingRelease();
+      expect(release?.metadataMirror, source);
+      expect(release?.url.host, 'github.com');
+    }
+    final directOnly = _container(
+      repository,
+      _CheckStore(),
+      settings: _SettingsRepository()
+        ..settings = AppSettings(updateMirror: updateMirrors.last),
+    );
+    await directOnly.read(appUpdateControllerProvider.notifier).checkManually();
+    expect(urls.last.toString(), api);
+  });
+  test(
+    'switching source cancels late results without clearing the new check',
+    () async {
+      final first = Completer<AppRelease?>();
+      final second = Completer<AppRelease?>();
+      final repository = _UpdateRepository()..pending = first;
+      final container = _container(
+        repository,
+        _CheckStore(),
+        files: _UpdateFiles(),
+      );
+      final controller = container.read(appUpdateControllerProvider.notifier);
+      final stale = controller.checkOnStartup();
+      await Future<void>.delayed(Duration.zero);
+      final previous = repository.cancellation;
+      await container
+          .read(settingsControllerProvider.notifier)
+          .setUpdateMirror(updateMirrors.first);
+      expect(previous?.isCancelled, isTrue);
+      repository.pending = second;
+      final active = controller.checkManually();
+      first.completeError(const AppFailure(AppFailureKind.network, '旧地址不可用'));
+      await stale;
+      expect(container.read(appUpdateControllerProvider).checking, isTrue);
+      expect(identical(active, controller.checkManually()), isTrue);
+      second.complete(_release('0.2.0+1'));
+      await active;
+      expect(controller.takePendingRelease()?.version.label, '0.2.0+1');
+      expect(repository.calls, 2);
+    },
+  );
+  test(
+    'mirror failures never retry directly or accept unsafe prefixes',
+    () async {
+      final urls = <Uri>[];
+      final repository = GitHubUpdateRepository(
+        versionLoader: () async => _version('0.1.0+1'),
+        fetcher: (url, _) async {
+          urls.add(url);
+          return '<html>unsupported</html>';
+        },
+      );
+      addTearDown(repository.close);
+      for (final source in [
+        'http://proxy.example/',
+        'https://proxy.example/',
+      ]) {
+        await expectLater(
+          repository.latestRelease(RequestCancellation(), mirror: source),
+          throwsA(
+            isA<AppFailure>().having(
+              (e) => e.kind,
+              'kind',
+              AppFailureKind.protocol,
+            ),
+          ),
+        );
+      }
+      expect(urls.single.host, 'proxy.example');
+    },
+  );
   test('cancelled repository reads do not return late success', () async {
     final result = Completer<String>();
     final cancellation = RequestCancellation();
     final repository = GitHubUpdateRepository(
       versionLoader: () async => _version('0.1.0+1'),
-      fetcher: (_) => result.future,
+      fetcher: (_, _) => result.future,
     );
     final read = repository.latestRelease(cancellation);
     final expectation = expectLater(
@@ -538,7 +652,7 @@ void main() {
           () async {
             final repository = GitHubUpdateRepository(
               versionLoader: () async => _version('0.1.0+1'),
-              fetcher: (_) async => jsonEncode([
+              fetcher: (_, _) async => jsonEncode([
                 _jsonRelease('v9.0.0', prerelease: true),
                 _jsonRelease('v8.0.0', draft: true),
                 if (hasFullRelease) _jsonRelease('v0.2.0+1'),
@@ -586,7 +700,7 @@ void main() {
       final settings = _SettingsRepository()..pending = pending;
       final repository = GitHubUpdateRepository(
         versionLoader: () async => _version('0.1.0+1'),
-        fetcher: (_) async => jsonEncode([
+        fetcher: (_, _) async => jsonEncode([
           _jsonRelease('v9.0.0', prerelease: true),
           _jsonRelease('v0.2.0'),
         ]),
@@ -647,7 +761,8 @@ void main() {
     () async {
       final repository = GitHubUpdateRepository(
         versionLoader: () async => _version('0.1.0+1'),
-        fetcher: (_) async => jsonEncode([_jsonRelease('v9.0.0', draft: true)]),
+        fetcher: (_, _) async =>
+            jsonEncode([_jsonRelease('v9.0.0', draft: true)]),
       );
       addTearDown(repository.close);
       final container = _container(
@@ -1135,6 +1250,24 @@ ${'long-code-line-' * 20}
     expect(find.byType(AppNetworkImage), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'mirrored notes show their source without loading remote images',
+    (tester) async {
+      final repository = _UpdateRepository()
+        ..release = AppRelease(
+          version: _version('0.2.0'),
+          url: AppUpdateLinks.releases,
+          metadataMirror: 'https://proxy.example/base/',
+          notes: '![远程图片](https://example.org/image.png)',
+        );
+      await tester.pumpWidget(_app(repository, _CheckStore(), []));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('proxy.example'), findsOneWidget);
+      expect(find.text('远程图片'), findsOneWidget);
+      expect(find.byType(AppNetworkImage), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final notes in ['', ' \n ']) {
     testWidgets('empty release notes retain the download hint: "$notes"', (
       tester,
@@ -1312,6 +1445,7 @@ final class _UpdateRepository implements AppUpdateRepository {
   Future<AppRelease?> latestRelease(
     RequestCancellation token, {
     bool includePrereleases = false,
+    String mirror = '',
   }) async {
     calls++;
     requestedPrereleases.add(includePrereleases);

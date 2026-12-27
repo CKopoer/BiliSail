@@ -116,9 +116,9 @@ void main() {
 
   final asset = parse([release('1.2.3+4')])!.assets.single;
   test('prefix only, preserve encoded plus and constrain redirects', () {
-    expect(updateDownloadUrl(asset, ''), asset.url);
+    expect(AppUpdateLinks.viaMirror(asset.url, ''), asset.url);
     for (final prefix in [...updateMirrors, 'https://mirror.example/proxy/']) {
-      final url = updateDownloadUrl(asset, prefix);
+      final url = AppUpdateLinks.viaMirror(asset.url, prefix);
       expect(
         url.toString(),
         '${prefix}https://github.com/CKopoer/BiliSail/releases/download/v1.2.3%2B4/BiliSail-1.2.3%2B4-android-arm64.apk',
