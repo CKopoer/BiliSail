@@ -18,6 +18,7 @@ import '../shared/ui/app_transitions.dart';
 import '../core/platform/desktop_window_chrome.dart';
 import '../core/platform/detached_playback_window.dart';
 import '../core/platform/window_service.dart';
+import '../core/platform/windows_media_controls.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/downloads/domain/download_models.dart';
 import '../features/downloads/presentation/download_dialog.dart';
@@ -126,6 +127,16 @@ class _BiliAppState extends ConsumerState<BiliApp> {
   @override
   void initState() {
     super.initState();
+    if (WindowsMediaControls.isSupported) {
+      // Wait for the saved preference before publishing even the first title.
+      ref.listenManual(
+        settingsControllerProvider.select((s) => s.value?.windowsMediaControls),
+        (_, enabled) => widget.dependencies.playback.setSystemMediaEnabled(
+          enabled ?? false,
+        ),
+        fireImmediately: true,
+      );
+    }
     // Restore the saved scale before showing a frame at the system default.
     final binding = WidgetsBinding.instance;
     binding.deferFirstFrame();

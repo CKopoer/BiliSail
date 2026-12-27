@@ -34,6 +34,7 @@ void main() {
         ),
       );
       addTearDown(manager.close);
+      manager.setSystemMediaEnabled(false);
       await tester.pumpWidget(MaterialApp(home: VideoSurface(engine: engine)));
       final session = manager.acquire('fixture');
       await manager.updateWorkspace(
@@ -78,9 +79,22 @@ void main() {
       }
 
       await tester.pump(const Duration(seconds: 1));
+      await command('Absent');
+      expect(session.snapshots.value.desiredPlaying, isTrue);
+      manager.setSystemMediaEnabled(true);
+      await tester.pump(const Duration(milliseconds: 600));
       expect(await command('Read'), contains('BiliSail system media fixture'));
       await command('Pause');
       await until(() => !session.snapshots.value.desiredPlaying);
+      manager.setSystemMediaEnabled(false);
+      await tester.pump(const Duration(milliseconds: 600));
+      await command('Absent');
+      expect(session.media, isNotNull);
+      expect(session.snapshots.value.desiredPlaying, isFalse);
+      manager.setSystemMediaEnabled(true);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(await command('Read'), contains('BiliSail system media fixture'));
+      expect(session.snapshots.value.desiredPlaying, isFalse);
       await command('Seek');
       await until(
         () =>

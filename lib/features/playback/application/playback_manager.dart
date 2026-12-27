@@ -35,6 +35,9 @@ final class PlaybackManager extends ChangeNotifier {
   Iterable<PlaybackSession> get sessions => _sessions.values;
   PlaybackSession? get selectedSession => _sessions[_selectedTabId];
   PlaybackSession? sessionFor(String tabId) => _sessions[tabId];
+
+  void setSystemMediaEnabled(bool enabled) => _systemMedia?.setEnabled(enabled);
+
   // A page can release its session while Flutter is unmounting widgets.
   // Deliver membership changes to the tab strip after that frame.
   final _sessionChanges = StreamController<void>.broadcast();

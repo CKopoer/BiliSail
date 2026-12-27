@@ -2,6 +2,20 @@
 
 日期：2026-10-30。
 
+## Windows 系统媒体控制开关（2026-12-28）
+
+[问题 #279](https://github.com/CKopoer/BiliSail/issues/279) 涉及多个播放器共用键盘或耳机媒体键的场景。Windows 可在「设置 → 播放与进度 → 开始播放」关闭「系统媒体控制（SMTC）」。新安装、旧版缺失字段、非法值和恢复默认均为开启。有效选择保存在 `preferences.v1` 的 `windowsMediaControls` 字段，快照版本升至 94，数据库表结构不变。
+
+[应用入口](../../lib/app/bili_app.dart)在 Windows 等待设置读取完成，保存成功后才应用更改。关闭时，[系统媒体控制器](../../lib/features/playback/application/playback_system_media_controller.dart)撤销已发布的目标，停止同步各标签的媒体信息。重新开启时按当前选中会话和播放状态发布，已暂停的视频仍暂停，旧命令无法作用于重新启用的会话。切换不重开播放器，也不修改应用内快捷键、后台播放或并发策略。
+
+[Windows 通道](../../lib/core/platform/windows_media_controls.dart)保留尚未完成的清理请求，快速重新开启时先清理再更新。[原生实现](../../windows/runner/system_media_controls.cpp)仅在首次更新时取得 SMTC 实例，清理时丢弃待处理命令、禁用控件并移除元数据。Windows 决定之后将媒体键交给哪个应用。
+
+其他平台维持现有行为。macOS 的「正在播放」及远程命令、Linux 的 MPRIS 都存在多播放器并用场景。如后续开放，需要分别验证命令解绑及 D-Bus 名称的注册和释放。Android 的媒体通知、前台服务和画中画共用媒体会话，iOS 已在前台隐藏播放信息并在后台提供系统控制。
+
+[设置回归](../../test/features/settings/windows_media_controls_test.dart)覆盖平台可见性、保存失败、重载及恢复默认。[会话回归](../../test/features/playback/playback_system_media_controller_test.dart)和[通道回归](../../test/core/platform/system_media_controls_test.dart)覆盖换源、迟到命令和快速开关。[Windows x64 Debug 集成测试](../../integration_test/windows_system_media_test.dart)使用本地 DASH 音视频，通过系统 API 确认关闭状态起播无测试条目、启用后可读、暂停后关闭移除条目、重新启用仍暂停，随后可以在同一引擎代次内定位、播放和停止。未验证实体键盘、蓝牙耳机、多播放器之间的按键分配或 Windows ARM64。
+
+本轮 `tool/check.ps1 -SkipPub` 通过。根应用和四个包共 9,223 项通过、34 项跳过，包含配置 Windows x64 封装库及 ffprobe 9.0.2 后的原生封装用例。另在独立 Windows 设置页使用内存偏好检查了宽屏浅色的默认开启状态和窄屏深色的关闭状态，热重载通过。未使用真实账号。
+
 ## 移动端通话与跨应用同时播放（2026-12-19）
 
 [问题 #250](https://github.com/CKopoer/BiliSail/issues/250) 中，来电暂停后手动点画中画播放键，系统仍可能拒绝音频焦点。旧流程在调用播放器之前就放弃了播放意图，直播暂停期间断流还会失去媒体控制目标。

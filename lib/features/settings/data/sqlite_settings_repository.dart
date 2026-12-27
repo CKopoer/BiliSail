@@ -62,7 +62,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 93;
+  static const _snapshotVersion = 94;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 
@@ -313,6 +313,7 @@ class SqliteSettingsRepository
       featuredAutoPlay: boolean('featuredAutoPlay', true),
       featuredAutoAdvance: boolean('featuredAutoAdvance', false),
       backgroundPlayback: boolean('backgroundPlayback', true),
+      windowsMediaControls: boolean('windowsMediaControls', true),
       mobileMiniPlayerMode:
           MobileMiniPlayerMode.values
               .where((mode) => mode.name == decoded['mobileMiniPlayerMode'])
@@ -609,6 +610,7 @@ class SqliteSettingsRepository
         'featuredAutoPlay': value.featuredAutoPlay,
         'featuredAutoAdvance': value.featuredAutoAdvance,
         'backgroundPlayback': value.backgroundPlayback,
+        'windowsMediaControls': value.windowsMediaControls,
         'mobileMiniPlayerMode': value.mobileMiniPlayerMode.name,
         'autoMiniPlayerOnBack': value.autoMiniPlayerOnBack,
         'allowAudioMixing': value.allowAudioMixing,

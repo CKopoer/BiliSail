@@ -329,6 +329,55 @@ void main() {
     expect(controls.state, isNull);
   });
 
+  test(
+    'disabling withdraws once and rejects commands across reactivation',
+    () async {
+      final session = await open('video');
+      final engine = engines.single;
+      final opens = engine.opens;
+      final oldPause = SystemMediaCommand(
+        controls.state!.id,
+        SystemMediaAction.pause,
+      );
+      controls.updates.clear();
+      manager.setSystemMediaEnabled(false);
+      manager.setSystemMediaEnabled(false);
+      await controls.onCommand!(oldPause);
+      engine.advance(const Duration(seconds: 5));
+      expect(controls.updates, [null]);
+      expect(session.snapshots.value.desiredPlaying, isTrue);
+
+      manager.setSystemMediaEnabled(true);
+      manager.setSystemMediaEnabled(true);
+      expect(controls.updates, hasLength(2));
+      expect(controls.state?.position, const Duration(seconds: 5));
+      await controls.onCommand!(oldPause);
+      expect(session.snapshots.value.desiredPlaying, isTrue);
+      await controls.command(SystemMediaAction.pause);
+      expect(session.snapshots.value.desiredPlaying, isFalse);
+      expect(engine.opens, opens);
+    },
+  );
+
+  test(
+    'disabled startup skips all sources and restores the current paused tab',
+    () async {
+      manager.setSystemMediaEnabled(false);
+      await open('one');
+      final second = await open('two');
+      await second.open(systemMediaVideo('new'), systemMediaPart, force: true);
+      await second.pause();
+      expect(controls.updates, isEmpty);
+      manager.setSystemMediaEnabled(true);
+      expect(controls.updates.single?.title, 'new');
+      expect(controls.state?.playing, isFalse);
+      manager.setSystemMediaEnabled(false);
+      await manager.stop();
+      manager.setSystemMediaEnabled(true);
+      expect(controls.state, isNull);
+    },
+  );
+
   test('selected media owns controls across normal pages', () async {
     final first = await open('one');
     await open('two');

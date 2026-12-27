@@ -20,7 +20,32 @@ final class PlaybackSystemMediaController {
   final _suppressed = <PlaybackSession, int>{};
   Object? _lastUpdate;
   String? _publishedId;
+  bool _enabled = true;
+  int _activation = 0;
   bool _closed = false;
+
+  void setEnabled(bool enabled) {
+    if (_closed || _enabled == enabled) return;
+    _enabled = enabled;
+    if (enabled) {
+      // Commands queued before disabling must not control the same source.
+      _activation++;
+      _sync();
+    } else {
+      _withdraw();
+    }
+  }
+
+  void _withdraw() {
+    _target = null;
+    _lastUpdate = null;
+    if (_publishedId == null) return;
+    _publishedId = null;
+    controls.publish(null);
+  }
+
+  String _idFor(PlaybackSession session) =>
+      '${identityHashCode(session)}:${session.sourceGeneration}:$_activation';
 
   void _sessionsChanged() {
     final sessions = manager.sessions.toSet();
@@ -54,22 +79,20 @@ final class PlaybackSystemMediaController {
                   session.snapshots.value.phase != PlaybackPhase.ended)));
 
   void _sync({bool force = false}) {
-    if (_closed) return;
+    if (_closed || !_enabled) return;
     final selected = manager.selectedSession;
     final target = _eligible(selected)
         ? selected
         : _eligible(_target)
         ? _target
         : manager.sessions.where(_eligible).lastOrNull;
-    _target = target;
     if (target == null) {
-      if (_publishedId != null) controls.publish(null);
-      _publishedId = null;
-      _lastUpdate = null;
+      _withdraw();
       return;
     }
+    _target = target;
     final snapshot = target.snapshots.value;
-    final id = '${identityHashCode(target)}:${target.sourceGeneration}';
+    final id = _idFor(target);
     final phase = target.isResolving
         ? SystemMediaPhase.loading
         : target.canResumeLive && target.error == null
@@ -140,10 +163,7 @@ final class PlaybackSystemMediaController {
     final target = _target;
     if (_closed || command.id != _publishedId || !_eligible(target)) return;
     final session = target!;
-    if (command.id !=
-        '${identityHashCode(session)}:${session.sourceGeneration}') {
-      return;
-    }
+    if (command.id != _idFor(session)) return;
     switch (command.action) {
       case SystemMediaAction.play:
         await session.play();

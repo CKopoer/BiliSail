@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/system_media_volume.dart';
+import '../../../core/platform/windows_media_controls.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
@@ -1214,6 +1215,13 @@ final class _SettingsCategoryPageState
         controller.setBackgroundPlayback,
         '允许移动端在后台继续播放；关闭后切到后台自动暂停，回到前台后需手动继续',
       ),
+      if (WindowsMediaControls.isSupported)
+        _toggle(
+          '系统媒体控制（SMTC）',
+          s.windowsMediaControls,
+          controller.setWindowsMediaControls,
+          '在 Windows 系统媒体面板显示播放信息，允许使用键盘和耳机的媒体键控制播放',
+        ),
       MobileMiniPlayerSettings(
         settings: s,
         onUpdate: (change) => _save(() => controller.update(change)),

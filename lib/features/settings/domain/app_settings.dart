@@ -213,6 +213,7 @@ final class AppSettings {
     this.featuredAutoPlay = true,
     this.featuredAutoAdvance = false,
     this.backgroundPlayback = true,
+    this.windowsMediaControls = true,
     this.mobileMiniPlayerMode = MobileMiniPlayerMode.inApp,
     this.autoMiniPlayerOnBack = false,
     this.allowAudioMixing = false,
@@ -368,6 +369,7 @@ final class AppSettings {
        featuredAutoPlay = true,
        featuredAutoAdvance = false,
        backgroundPlayback = true,
+       windowsMediaControls = true,
        autoMiniPlayerOnBack = false,
        allowAudioMixing = false,
        defaultShowComments = false,
@@ -495,6 +497,7 @@ final class AppSettings {
   final bool featuredAutoPlay;
   final bool featuredAutoAdvance;
   final bool backgroundPlayback;
+  final bool windowsMediaControls;
   final MobileMiniPlayerMode mobileMiniPlayerMode;
   final bool autoMiniPlayerOnBack;
   final bool allowAudioMixing;
@@ -660,6 +663,7 @@ final class AppSettings {
     bool? featuredAutoPlay,
     bool? featuredAutoAdvance,
     bool? backgroundPlayback,
+    bool? windowsMediaControls,
     MobileMiniPlayerMode? mobileMiniPlayerMode,
     bool? autoMiniPlayerOnBack,
     bool? allowAudioMixing,
@@ -789,6 +793,7 @@ final class AppSettings {
     featuredAutoPlay: featuredAutoPlay ?? this.featuredAutoPlay,
     featuredAutoAdvance: featuredAutoAdvance ?? this.featuredAutoAdvance,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    windowsMediaControls: windowsMediaControls ?? this.windowsMediaControls,
     mobileMiniPlayerMode: mobileMiniPlayerMode ?? this.mobileMiniPlayerMode,
     autoMiniPlayerOnBack: autoMiniPlayerOnBack ?? this.autoMiniPlayerOnBack,
     allowAudioMixing: allowAudioMixing ?? this.allowAudioMixing,

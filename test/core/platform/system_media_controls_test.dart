@@ -97,6 +97,32 @@ void main() {
     },
   );
 
+  test('Windows never coalesces a pending clear into a new update', () async {
+    const channel = MethodChannel('bilisail/test_system_media_toggle');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    final gate = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (calls.length == 1) await gate.future;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controls = WindowsMediaControls(channel: channel);
+    controls.publish(state());
+    controls.publish(null);
+    controls.publish(state());
+    controls.publish(state(playing: false));
+    gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(calls.map((c) => c.method), ['update', 'clear', 'update']);
+    expect((calls.last.arguments as Map)['playing'], isFalse);
+    controls.publish(null);
+    await controls.close();
+    expect(calls.map((c) => c.method), ['update', 'clear', 'update', 'clear']);
+  });
+
   test('Windows serializes native updates and clear; callback carries source identity', () async {
     const channel = MethodChannel('bilisail/test_system_media');
     final calls = <MethodCall>[];
