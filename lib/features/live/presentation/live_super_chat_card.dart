@@ -241,7 +241,7 @@ class _SuperChatCountdownState extends State<_SuperChatCountdown> {
     if (end == null) return null;
     final remaining = end.difference((widget.clock ?? DateTime.now)());
     return remaining <= Duration.zero
-        ? 0
+        ? null
         : (remaining.inMicroseconds + Duration.microsecondsPerSecond - 1) ~/
               Duration.microsecondsPerSecond;
   }
@@ -267,9 +267,9 @@ class _SuperChatCountdownState extends State<_SuperChatCountdown> {
   void _schedule() {
     _timer?.cancel();
     _timer = null;
-    if (!_enabled || (_seconds ?? 0) == 0) return;
+    if (!_enabled || _seconds == null) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if ((_seconds ?? 0) == 0) {
+      if (_seconds == null) {
         _timer?.cancel();
         _timer = null;
       }

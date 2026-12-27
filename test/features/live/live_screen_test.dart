@@ -26,6 +26,7 @@ import 'package:bilisail/features/live/presentation/live_chat_bubble.dart';
 import 'package:bilisail/features/live/presentation/live_player_danmaku.dart';
 import 'package:bilisail/features/live/presentation/live_room_header.dart';
 import 'package:bilisail/features/live/presentation/live_super_chat_card.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/shared/ui/playback_sidebar_toggle.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/shared/ui/smooth_scroll_behavior.dart';
@@ -35,6 +36,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/memory_settings_repository.dart';
 
 const room = LiveRoom(
   id: RoomId('12'),
@@ -1996,6 +1999,65 @@ void main() {
           .setActive(false);
     },
   );
+
+  testWidgets('retained SC stays readable until retention is safely disabled', (
+    tester,
+  ) async {
+    var now = DateTime.utc(2026, 10, 7);
+    final settings = MemorySettingsRepository();
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        settingsRepositoryProvider.overrideWithValue(settings),
+        liveRepositoryProvider.overrideWithValue(repository),
+        liveChatRepositoryProvider.overrideWithValue(realtime),
+        authRepositoryProvider.overrideWithValue(_AuthRepository()),
+        liveClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    repository.scMessages = [
+      LiveSuperChatMessage(
+        id: 'saved',
+        userName: '观众',
+        text: '保留这条留言',
+        price: 30,
+        expiresAt: now.add(const Duration(seconds: 3)),
+      ),
+    ];
+    await showPage(tester);
+    final player = tester.state(find.byType(_PlayerProbe));
+    final controller = container.read(settingsControllerProvider.notifier);
+    final bubble = find.byKey(const ValueKey('live-sc-chip-saved'));
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+    expect(find.text('3s'), findsNWidgets(2));
+    await controller.setKeepLiveSuperChats(true);
+    repository.scMessages = const [];
+    now = now.add(LiveController.chatRefreshInterval);
+    await tester.pump(LiveController.chatRefreshInterval);
+    await tester.pumpAndSettle();
+    expect(bubble, findsOneWidget);
+    expect(find.text('保留这条留言'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d+s$')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('live-tab-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('共 1 条 SC'), findsOneWidget);
+    settings.failWrites = true;
+    await expectLater(
+      controller.setKeepLiveSuperChats(false),
+      throwsStateError,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('保留这条留言').hitTestable(), findsOneWidget);
+    settings.failWrites = false;
+    await controller.resetToDefaults();
+    await tester.pumpAndSettle();
+    expect(find.text('暂无 SC'), findsOneWidget);
+    expect(settings.value.keepLiveSuperChats, isFalse);
+    expect(realtime.opens, 1);
+    expect(tester.state(find.byType(_PlayerProbe)), same(player));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('SC failure is visible in both tabs instead of an empty state', (
     tester,

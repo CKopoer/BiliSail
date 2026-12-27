@@ -13,6 +13,27 @@ void main() {
   late AppDatabase database;
   late SqliteSettingsRepository repository;
 
+  test('live SC retention defaults off and survives unrelated saves', () async {
+    expect(AppSettings().keepLiveSuperChats, isFalse);
+    expect((await repository.load()).keepLiveSuperChats, isFalse);
+    for (final field in <Object?>[null, 'true', 1, false, true]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 94,
+          'keepLiveSuperChats': ?field,
+          'danmakuEnabled': false,
+        }),
+      );
+      final loaded = await repository.load();
+      expect(loaded.keepLiveSuperChats, field == true);
+      await repository.save(loaded.copyWith(theme: AppThemePreference.dark));
+      final reloaded = await SqliteSettingsRepository(database).load();
+      expect(reloaded.keepLiveSuperChats, field == true);
+      expect(reloaded.danmakuEnabled, isFalse);
+    }
+  });
+
   test(
     'transition preference defaults on and survives unrelated saves',
     () async {
@@ -182,7 +203,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 94);
+          expect(saved['schemaVersion'], 95);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -477,7 +498,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 94);
+        expect(snapshot['schemaVersion'], 95);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1591,7 +1612,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 94);
+          expect(snapshot['schemaVersion'], 95);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1837,7 +1858,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 94);
+      expect(snapshot['schemaVersion'], 95);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1895,7 +1916,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 94,
+        'schemaVersion': 95,
         'font': 'douyinSans',
       });
 

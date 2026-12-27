@@ -63,6 +63,16 @@ final savedRecommendationsProvider = Provider<RecommendationSettings?>((ref) {
       ?.recommendations;
 });
 
+// Only prune retained messages once disabling retention has been saved.
+final savedKeepLiveSuperChatsProvider = Provider<bool>((ref) {
+  ref.watch(settingsControllerProvider);
+  return ref
+          .read(settingsControllerProvider.notifier)
+          ._persisted
+          ?.keepLiveSuperChats ??
+      false;
+});
+
 final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<void> _writeQueue = Future<void>.value();
   AppSettings? _persisted;
@@ -315,6 +325,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   );
   Future<void> setDanmakuEnabled(bool value) =>
       update((current) => current.copyWith(danmakuEnabled: value));
+  Future<void> setKeepLiveSuperChats(bool value) =>
+      update((current) => current.copyWith(keepLiveSuperChats: value));
   Future<void> setShowCollapsedProgress(bool value) =>
       update((current) => current.copyWith(showCollapsedProgress: value));
   Future<void> setQuickFavorite(bool value) =>

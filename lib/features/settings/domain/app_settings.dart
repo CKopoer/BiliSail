@@ -204,6 +204,7 @@ final class AppSettings {
     this.wheelScrollDistanceMultiplier = 1,
     this.wheelScrollDurationMultiplier = defaultWheelScrollDurationMultiplier,
     this.danmakuEnabled = true,
+    this.keepLiveSuperChats = false,
     this.danmakuShowVip = true,
     this.danmakuOpacity = 0.8,
     this._danmakuFontScale = 1.0,
@@ -362,6 +363,7 @@ final class AppSettings {
        wheelScrollDistanceMultiplier = 1,
        wheelScrollDurationMultiplier = defaultWheelScrollDurationMultiplier,
        danmakuEnabled = true,
+       keepLiveSuperChats = false,
        danmakuShowVip = true,
        danmakuOpacity = 0.8,
        danmakuSendStyle = (mode: 1, color: 0xffffff, colorful: false),
@@ -476,6 +478,7 @@ final class AppSettings {
   final double wheelScrollDistanceMultiplier;
   final double wheelScrollDurationMultiplier;
   final bool danmakuEnabled;
+  final bool keepLiveSuperChats;
   final bool danmakuShowVip;
   final double danmakuOpacity;
   final double _danmakuFontScale;
@@ -655,6 +658,7 @@ final class AppSettings {
     double? wheelScrollDistanceMultiplier,
     double? wheelScrollDurationMultiplier,
     bool? danmakuEnabled,
+    bool? keepLiveSuperChats,
     bool? danmakuShowVip,
     double? danmakuOpacity,
     double? danmakuFontScale,
@@ -782,6 +786,7 @@ final class AppSettings {
     wheelScrollDurationMultiplier:
         wheelScrollDurationMultiplier ?? this.wheelScrollDurationMultiplier,
     danmakuEnabled: danmakuEnabled ?? this.danmakuEnabled,
+    keepLiveSuperChats: keepLiveSuperChats ?? this.keepLiveSuperChats,
     danmakuShowVip: danmakuShowVip ?? this.danmakuShowVip,
     danmakuOpacity: danmakuOpacity ?? this.danmakuOpacity,
     danmakuFontScale: danmakuFontScale ?? _danmakuFontScale,

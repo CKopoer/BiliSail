@@ -875,6 +875,14 @@ final class _SettingsCategoryPageState
         await controller.update(change);
       },
     ),
+    SettingsGroup('直播间', [
+      _toggle(
+        '长期保留 SC（醒目留言）',
+        s.keepLiveSuperChats,
+        controller.setKeepLiveSuperChats,
+        '本次观看期间，SC 到期后仍可查看，最多保留最近 100 条。已撤回的留言会移除。',
+      ),
+    ]),
   ];
 
   List<Widget> _appearance(AppSettings s, SettingsController controller) {

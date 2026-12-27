@@ -11,6 +11,31 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/desktop_windowing.dart';
 
 void main() {
+  testWidgets('live SC retention can be enabled in danmaku settings', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SettingsScreen(category: SettingsCategory.danmaku),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.widgetWithText(SwitchListTile, '长期保留 SC（醒目留言）');
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(repository.value.keepLiveSuperChats, isTrue);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+  });
+
   for (final inPlayer in [false, true]) {
     testWidgets(
       'style, filtering, offset and density save through both entrances (player: $inPlayer)',

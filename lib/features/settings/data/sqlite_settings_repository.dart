@@ -62,7 +62,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 94;
+  static const _snapshotVersion = 95;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 
@@ -292,6 +292,7 @@ class SqliteSettingsRepository
               .firstOrNull ??
           AppIconPreference.bilisail,
       danmakuEnabled: boolean('danmakuEnabled', true),
+      keepLiveSuperChats: boolean('keepLiveSuperChats', false),
       danmakuShowVip: boolean('danmakuShowVip', true),
       danmakuOpacity: number('danmakuOpacity', 0.8),
       danmakuSendStyle: (
@@ -599,6 +600,7 @@ class SqliteSettingsRepository
         'systemFontFamily': value.systemFontFamily,
         'danmakuSystemFontFamily': value.danmakuSystemFontFamily,
         'danmakuEnabled': value.danmakuEnabled,
+        'keepLiveSuperChats': value.keepLiveSuperChats,
         'danmakuOpacity': value.danmakuOpacity,
         'danmakuSendMode': value.danmakuSendStyle.mode,
         'danmakuSendColor': value.danmakuSendStyle.color,
