@@ -295,7 +295,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
     return PlayerControlRegion(interaction: desktop, child: child);
   }
 
-  Widget _controlsLayer() {
+  Widget _controlsLayer(ValueListenable<PlaybackSnapshot> progress) {
     final controls = Stack(
       children: [
         const Positioned.fill(
@@ -322,7 +322,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
           left: 4,
           right: widget.window.hasMiniPlayerResizeHandle ? 28 : 4,
           bottom: 0,
-          child: _controlRegion(_transportBar()),
+          child: _controlRegion(_transportBar(progress)),
         ),
         if (widget.window.hasMiniPlayerResizeHandle)
           Positioned(
@@ -389,8 +389,10 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
     ],
   );
 
-  Widget _transportBar() => PlaybackSnapshotBuilder(
-    snapshots: widget.session.snapshots,
+  Widget _transportBar(
+    ValueListenable<PlaybackSnapshot> progress,
+  ) => PlaybackSnapshotBuilder(
+    snapshots: progress,
     select: (s) =>
         (s.phase, s.desiredPlaying, s.position.inSeconds, s.duration.inSeconds),
     builder: (context, snapshot) => Row(
@@ -445,7 +447,9 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
                                 double.infinity,
                               ),
                             ),
-                    onChanged: snapshot.duration > Duration.zero
+                    onChanged:
+                        snapshot.duration > Duration.zero &&
+                            identical(progress, widget.session.snapshots)
                         ? (v) {
                             if (_desktop == null) _showFloatingControls();
                             setState(() => _seekPosition = v);
@@ -499,6 +503,9 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final desktop = _desktop;
     final featured = FeaturedPictureScope.maybeOf(context);
+    final progress = featured == null
+        ? widget.session.snapshots
+        : featuredDisplaySnapshots(widget.session);
     final content = Stack(
       fit: StackFit.expand,
       children: [
@@ -514,7 +521,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
         ),
         ?featured?.preview,
         PlaybackSnapshotBuilder(
-          snapshots: widget.session.snapshots,
+          snapshots: progress,
           select: (s) => (s.phase, s.isBuffering, s.isSeeking),
           builder: (context, snapshot) =>
               snapshot.isBuffering ||
@@ -539,7 +546,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
             onTap: desktop.onSurfaceTap,
             onPanStart: (_) => widget.window.startDraggingPlaybackWindow(),
           ),
-        if (!widget.systemPip) Positioned.fill(child: _controlsLayer()),
+        if (!widget.systemPip) Positioned.fill(child: _controlsLayer(progress)),
         Positioned(
           left: 4,
           right: 4,

@@ -65,6 +65,7 @@ class CardFakeEngine extends Fake implements PlayerEngine, VideoOutputSource {
       PlaybackSnapshot(
         phase: PlaybackPhase.opening,
         generation: generation,
+        rate: options.rate,
         desiredPlaying: options.play,
         volume: options.volume,
       ),

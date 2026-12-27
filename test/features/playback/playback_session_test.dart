@@ -535,6 +535,168 @@ void main() {
     );
   }
 
+  group('featured foreground priority', () {
+    final owner = Object(), panel = Object();
+    final a = _detail('11'), b = _detail('22');
+    final next = (b.summary.id, '22');
+    late PlaybackSession session;
+    late _FakeEngine primary;
+    late List<_FakeEngine> spares;
+    late Duration now;
+    Completer<void>? openGate;
+
+    setUp(() async {
+      now = Duration.zero;
+      openGate = null;
+      spares = [];
+      primary = _FakeEngine(openBufferAhead: Duration.zero);
+      final repo = _FakeRepository(autoResolve: true);
+      session = PlaybackSession(
+        engine: primary,
+        repository: repo,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        startupNow: () => now,
+        featuredStandby: FeaturedPreparedEngine(
+          createEngine: () {
+            final spare = _FakeEngine()..nextOpen = openGate;
+            spares.add(spare);
+            return spare;
+          },
+        ),
+        resolveFeatured: repo.resolve,
+      );
+      addTearDown(session.close);
+      session.configureSettings(AppSettings(defaultPlaybackRate: 3));
+      session.attach(panel);
+      session.setFeaturedNeighbor(owner, (a.summary.id, '11'), next);
+      await session.activate(panel, a, a.parts.single, featured: true);
+      await _flush();
+    });
+
+    Future<void> sample(
+      int elapsed,
+      int position,
+      int buffered, {
+      bool buffering = false,
+      bool seeking = false,
+    }) async {
+      now = Duration(milliseconds: elapsed);
+      primary.emit(
+        primary.currentSnapshot.copyWith(
+          position: Duration(milliseconds: position),
+          buffered: Duration(milliseconds: buffered),
+          isBuffering: buffering,
+          isSeeking: seeking,
+        ),
+      );
+      await _flush();
+    }
+
+    test(
+      'a growing reserve starts early at 3x without altering the foreground',
+      () async {
+        await sample(300, 900, 12000);
+        expect(spares, isEmpty);
+        await sample(500, 1500, 13000);
+        expect(spares.single.openOptions.single.rate, 3);
+        expect(spares.single.currentSnapshot.volume, 0);
+        expect(primary.currentSnapshot.phase, PlaybackPhase.playing);
+        expect(primary.pauseCount, 0);
+        expect(primary.seekTargets, isEmpty);
+        expect(primary.sources, hasLength(1));
+      },
+    );
+
+    test(
+      'low, slow, seeking or buffering foreground keeps its normal reserve',
+      () async {
+        await sample(500, 1500, 10000);
+        expect(spares, isEmpty);
+        await sample(600, 1800, 13000, seeking: true);
+        await sample(700, 2100, 13000);
+        await sample(1200, 3600, 14500);
+        expect(spares, isEmpty);
+        await sample(1400, 4200, 20200, buffering: true);
+        expect(spares, isEmpty);
+        await sample(1500, 4500, 19500);
+        expect(spares, hasLength(1));
+        await sample(2000, 5000, 5000, buffering: true);
+        expect(spares.single.disposed, isFalse);
+      },
+    );
+
+    test(
+      'underrun releases a pending standby and retries only after recovery',
+      () async {
+        final gate = openGate = Completer<void>();
+        await sample(500, 1500, 13000);
+        expect(spares.single.sources, hasLength(1));
+        await sample(1000, 3000, 3000, buffering: true);
+        expect(spares.single.disposed, isTrue);
+        gate.complete();
+        openGate = null;
+        await sample(1500, 4500, 8000);
+        expect(spares, hasLength(1));
+        await sample(2000, 6000, 21000);
+        expect(spares, hasLength(2));
+        expect(primary.sources, hasLength(1));
+        expect(primary.pauseCount, 0);
+      },
+    );
+
+    test('slow standby rate changes never block foreground commands', () async {
+      await sample(500, 1500, 18000);
+      final spare = spares.single;
+      final gate = spare.nextRate = Completer<void>();
+      await session.setRate(2);
+      await session.setRate(1.5);
+      expect(primary.currentSnapshot.rate, 1.5);
+      expect(primary.pauseCount, 0);
+      expect(spare.rateCalls, [2]);
+      session.setFeaturedNeighbor(owner, next, null);
+      final handoff = session.activate(
+        panel,
+        b,
+        b.parts.single,
+        featured: true,
+      );
+      await _flush();
+      expect(session.engine, same(primary));
+      gate.complete();
+      await handoff;
+      expect(session.engine, same(spare));
+      expect(spare.rateCalls, [2, 1.5]);
+      expect(spare.openOptions, hasLength(1));
+      expect(session.snapshots.value.rate, 1.5);
+    });
+
+    for (final opening in [false, true]) {
+      test(
+        'speed changes preserve the standby and temporary holds stay local (opening=$opening)',
+        () async {
+          if (opening) openGate = Completer<void>();
+          await sample(500, 1500, 18000);
+          final spare = spares.single;
+          await session.beginTemporaryRate(4);
+          await session.endTemporaryRate();
+          expect(spare.rateCalls, isEmpty);
+          await session.setRate(2);
+          openGate?.complete();
+          await _flush();
+          expect(spare.currentSnapshot.rate, 2);
+          expect(spare.currentSnapshot.volume, 0);
+          session.setFeaturedNeighbor(owner, next, null);
+          await session.activate(panel, b, b.parts.single, featured: true);
+          expect(session.engine, same(spare));
+          expect(spare.openOptions, hasLength(1));
+          expect(spare.seekTargets, isEmpty);
+          expect(session.snapshots.value.rate, 2);
+        },
+      );
+    }
+  });
+
   group('featured route recovery', () {
     final owner = Object();
     final a = _detail('11'), b = _detail('22');

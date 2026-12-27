@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../../domain/media_cdn.dart';
 import '../../../domain/request_cancellation.dart';
 import '../domain/featured_playback_limits.dart';
+import 'media_command_pump.dart';
 
 final class FeaturedEnginePlan {
   const FeaturedEnginePlan({
@@ -57,6 +58,33 @@ final class FeaturedPreparedEngine {
       if (!identical(entry.owner, owner)) continue;
       entry.visible = entry.key == key;
       entry.preview?.show(entry.visible && _freshSource(entry.source));
+    }
+  }
+
+  /// Only a permanent speed change should retune a speculative player. Never
+  /// wait for this operation on the foreground player's command queue.
+  void updateRate(Object key, double rate, {required Object owner}) {
+    final entry = _candidate;
+    if (entry == null || entry.key != key || !identical(entry.owner, owner)) {
+      return;
+    }
+    entry.pendingRate = rate;
+    if (entry.preview != null) unawaited(_applyRate(entry, rate));
+  }
+
+  Future<void> _applyRate(_Preparation entry, double rate) async {
+    try {
+      await entry.rates.submit(() async {
+        final engine = entry.engine;
+        if (engine != null &&
+            !entry.finished &&
+            engine.currentSnapshot.rate != rate) {
+          await engine.setRate(rate);
+        }
+      });
+    } on Object {
+      // A rejected control must not invalidate the active player.
+      _discard(entry);
     }
   }
 
@@ -138,6 +166,10 @@ final class FeaturedPreparedEngine {
           startPosition: options.startPosition,
           onFailure: () => _discard(entry),
         );
+        if (entry.pendingRate case final rate?
+            when identical(entry, _candidate)) {
+          unawaited(_applyRate(entry, rate));
+        }
         entry.ready.complete();
         _notifyPreviewChange();
         entry.preview?.show(entry.visible && _freshSource(entry.source));
@@ -258,7 +290,7 @@ final class FeaturedPreparedEngine {
         ? handoffTimeout
         : actualOptions.openTimeout;
     cancellation.onCancel(() => _discard(entry));
-    return _take(entry, keepPreviewPlaying).timeout(
+    return _take(entry, keepPreviewPlaying, actualOptions.rate).timeout(
       timeout,
       onTimeout: () {
         _discard(entry);
@@ -270,6 +302,7 @@ final class FeaturedPreparedEngine {
   Future<PlayerEngine?> _take(
     _Preparation entry,
     bool keepPreviewPlaying,
+    double rate,
   ) async {
     await entry.ready.future;
     final engine = entry.engine;
@@ -282,8 +315,15 @@ final class FeaturedPreparedEngine {
       return null;
     }
     if (entry.finished) return null;
+    // A speed change can race open, preview playback or adoption. Serialize
+    // the final value with speculative changes inside the handoff deadline.
+    if (entry.pendingRate != null || engine.currentSnapshot.rate != rate) {
+      await _applyRate(entry, rate);
+      if (entry.finished) return null;
+    }
     final snapshot = engine.currentSnapshot;
     if (snapshot.volume != 0 ||
+        snapshot.rate != rate ||
         (!keepPreviewPlaying && snapshot.desiredPlaying) ||
         !_readyPhase(snapshot.phase)) {
       _discard(entry);
@@ -293,6 +333,20 @@ final class FeaturedPreparedEngine {
     entry.engine = null;
     _discard(entry);
     return engine;
+  }
+
+  /// Yield bandwidth to the foreground without dropping a ready decoder,
+  /// a visible swipe, or an engine already being claimed.
+  bool cancelPending({required Object owner}) {
+    final entry = _candidate;
+    if (entry == null ||
+        !identical(entry.owner, owner) ||
+        entry.visible ||
+        entry.ready.isCompleted) {
+      return false;
+    }
+    _discard(entry);
+    return true;
   }
 
   Future<void> clear({Object? owner, Object? exceptKey}) {
@@ -350,6 +404,8 @@ final class _Preparation {
   final Object key;
   final Object? owner;
   final cancellation = RequestCancellation();
+  final rates = MediaCommandPump();
+  double? pendingRate;
   final ready = Completer<void>();
   final relinquished = Completer<void>();
   late final Timer expiration;
@@ -492,7 +548,6 @@ bool _sameSource(ResolvedMediaSource prepared, ResolvedMediaSource actual) =>
 bool _sameOptions(OpenOptions prepared, OpenOptions actual) =>
     !actual.retainPresentation &&
     prepared.startPosition == actual.startPosition &&
-    prepared.rate == actual.rate &&
     prepared.audioGainDb == actual.audioGainDb &&
     prepared.videoDecoding == actual.videoDecoding &&
     prepared.androidVideoOutput == actual.androidVideoOutput &&

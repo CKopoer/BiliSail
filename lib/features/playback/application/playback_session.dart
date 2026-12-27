@@ -245,6 +245,7 @@ class PlaybackSession extends ChangeNotifier {
   ({(VideoId, String) clip, PlayerEngine engine})? _featuredClaimed;
   bool _featuredWaitingForPanel = false;
   bool _featuredWaitingForBuffer = false;
+  ({Duration time, PlaybackSnapshot snapshot})? _featuredBufferSample;
   Future<void>? _retiringEngine;
   final CardPreviewPlayback? cardPreviews;
   Timer? _recoveryTimer;
@@ -485,6 +486,7 @@ class PlaybackSession extends ChangeNotifier {
   void _networkChanged() {
     if (_closing || _disposed) return;
     if (_featuredOwner != null) {
+      _featuredBufferSample = null;
       unawaited(featuredStandby?.clear(owner: this));
       _discardFeaturedPaused();
       _discardFeaturedClaimed();
@@ -1340,6 +1342,7 @@ class PlaybackSession extends ChangeNotifier {
     );
     _featuredPlaying = null;
     _featuredWaitingForBuffer = false;
+    _featuredBufferSample = null;
     final generation = ++_generation;
     _manualAudioRevision = manualPlay ? _audioIntentRevision : null;
     _audioUnavailable = false;
@@ -2262,7 +2265,16 @@ class PlaybackSession extends ChangeNotifier {
     snapshots.value = value;
     if (!_resolving && media != null) _observeMobilePlayback(value);
     if (_featuredWaitingForBuffer && _canStartFeaturedPreparation(value)) {
-      _prepareFeaturedNeighbor();
+      _prepareFeaturedNeighbor(bufferReady: true);
+    } else if (_featuredPlaying case (final clip, _)
+        when value.isBuffering &&
+            !previous.isBuffering &&
+            !value.isSeeking &&
+            _featuredSwipePreview == null &&
+            _isFeaturedCurrent(clip) &&
+            featuredStandby?.cancelPending(owner: this) == true) {
+      _featuredBufferSample = null;
+      _featuredWaitingForBuffer = true;
     }
     if (previous.duration != value.duration && value.duration > Duration.zero) {
       unawaited(ensureHighEnergy());
@@ -3482,6 +3494,7 @@ class PlaybackSession extends ChangeNotifier {
       _prepareFeaturedNeighbor();
     } else {
       _featuredWaitingForBuffer = false;
+      _featuredBufferSample = null;
       _cancelFeaturedComments();
       unawaited(featuredStandby?.clear(owner: this));
       _featuredSwipePreview = null;
@@ -3754,6 +3767,7 @@ class PlaybackSession extends ChangeNotifier {
           memoryRevision != null &&
           engine.currentSnapshot.rate == target) {
         _rateMemory.remember(target, revision: memoryRevision);
+        _syncFeaturedRate();
         _rateTarget = null;
       }
     });
@@ -3810,6 +3824,7 @@ class PlaybackSession extends ChangeNotifier {
           await _setEngineRate(rate);
           if (_disposed || _closing || generation != _generation) return;
           _rateMemory.remember(rate, revision: memoryRevision);
+          _syncFeaturedRate();
         } on PlayerFailure {
           if (generation == _generation) {
             _rateCommands.discardPending();

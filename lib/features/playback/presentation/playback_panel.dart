@@ -3005,6 +3005,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                 ),
                 builder: (context, snapshot) {
                   final sourceGeneration = session.sourceGeneration;
+                  final progress = featured == null
+                      ? session.snapshots
+                      : featuredDisplaySnapshots(session);
                   final settings = widget.settings.value;
                   final reserveHighEnergy =
                       featured != null && settings.highEnergyProgressEnabled;
@@ -3111,7 +3114,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                     builder: (context, width) {
                       final layout = _controlsLayout(
                         context,
-                        snapshot,
+                        progress.value,
                         width - 20,
                         hasInfoToggle: infoToggle != null,
                         hasOverlayToggle: overlayToggle != null,
@@ -3504,7 +3507,28 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                   ],
                                 ),
                               ),
-                            if (session.error == null)
+                            if (session.error == null &&
+                                !identical(progress, session.snapshots))
+                              PlaybackSnapshotBuilder(
+                                snapshots: progress,
+                                select: (s) =>
+                                    (s.phase, s.desiredPlaying, s.isBuffering),
+                                builder: (_, incoming) =>
+                                    PlayerLoadingIndicator(
+                                      key: ValueKey(sourceGeneration),
+                                      deferPreparation: true,
+                                      preparing:
+                                          incoming.phase ==
+                                          PlaybackPhase.opening,
+                                      recovering: session.isRecovering,
+                                      buffering:
+                                          incoming.desiredPlaying &&
+                                          (incoming.isBuffering ||
+                                              incoming.phase ==
+                                                  PlaybackPhase.buffering),
+                                    ),
+                              )
+                            else if (session.error == null)
                               PlayerLoadingIndicator(
                                 deferPreparation: featured != null,
                                 key: ValueKey((
@@ -3512,8 +3536,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                   snapshot.generation,
                                 )),
                                 preparing:
-                                    session.isResolving ||
-                                    snapshot.phase == PlaybackPhase.opening,
+                                    snapshot.phase == PlaybackPhase.opening ||
+                                    (session.isResolving &&
+                                        (featured == null ||
+                                            snapshot.phase !=
+                                                PlaybackPhase.playing)),
                                 recovering: session.isRecovering,
                                 buffering:
                                     snapshot.desiredPlaying &&
@@ -3534,86 +3561,92 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                             if (!locked &&
                                 !controls &&
                                 settings.showCollapsedProgress &&
-                                !session.isLive &&
-                                snapshot.duration.inMilliseconds > 0)
+                                !session.isLive)
                               PlaybackSnapshotBuilder(
-                                snapshots: session.snapshots,
+                                snapshots: progress,
                                 select: (snapshot) => (
                                   snapshot._displayedProgressPosition,
                                   snapshot.duration,
                                   snapshot.buffered,
                                 ),
-                                builder: (context, snapshot) => Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: bottomInset,
-                                  child: RepaintBoundary(
-                                    child: IgnorePointer(
-                                      child: CustomPaint(
-                                        foregroundPainter:
-                                            ChapterBoundaryPainter(
-                                              chapters: session.chapters,
-                                              duration: snapshot.duration,
-                                              textDirection: Directionality.of(
-                                                context,
+                                builder: (context, snapshot) {
+                                  if (snapshot.duration.inMilliseconds <= 0) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: bottomInset,
+                                    child: RepaintBoundary(
+                                      child: IgnorePointer(
+                                        child: CustomPaint(
+                                          foregroundPainter:
+                                              ChapterBoundaryPainter(
+                                                chapters: session.chapters,
+                                                duration: snapshot.duration,
+                                                textDirection:
+                                                    Directionality.of(context),
                                               ),
-                                            ),
-                                        child: SizedBox(
-                                          height: 2,
-                                          child: Stack(
-                                            fit: StackFit.expand,
-                                            children: [
-                                              LinearProgressIndicator(
-                                                key: const ValueKey(
-                                                  'player-collapsed-buffer',
+                                          child: SizedBox(
+                                            height: 2,
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                LinearProgressIndicator(
+                                                  key: const ValueKey(
+                                                    'player-collapsed-buffer',
+                                                  ),
+                                                  minHeight: 2,
+                                                  borderRadius:
+                                                      BorderRadius.zero,
+                                                  value:
+                                                      (snapshot
+                                                                  .buffered
+                                                                  .inMilliseconds /
+                                                              snapshot
+                                                                  .duration
+                                                                  .inMilliseconds)
+                                                          .clamp(0, 1),
+                                                  color: Colors.white38,
+                                                  backgroundColor:
+                                                      Colors.white24,
                                                 ),
-                                                minHeight: 2,
-                                                borderRadius: BorderRadius.zero,
-                                                value:
-                                                    (snapshot
-                                                                .buffered
-                                                                .inMilliseconds /
-                                                            snapshot
-                                                                .duration
-                                                                .inMilliseconds)
-                                                        .clamp(0, 1),
-                                                color: Colors.white38,
-                                                backgroundColor: Colors.white24,
-                                              ),
-                                              ValueListenableBuilder<Duration?>(
-                                                valueListenable:
-                                                    _swipeSeekPreview,
-                                                builder: (context, preview, _) =>
-                                                    LinearProgressIndicator(
-                                                      key: const ValueKey(
-                                                        'player-collapsed-progress',
+                                                ValueListenableBuilder<
+                                                  Duration?
+                                                >(
+                                                  valueListenable:
+                                                      _swipeSeekPreview,
+                                                  builder: (context, preview, _) =>
+                                                      LinearProgressIndicator(
+                                                        key: const ValueKey(
+                                                          'player-collapsed-progress',
+                                                        ),
+                                                        minHeight: 2,
+                                                        borderRadius:
+                                                            BorderRadius.zero,
+                                                        value:
+                                                            ((preview ??
+                                                                            snapshot._displayedProgressPosition)
+                                                                        .inMilliseconds /
+                                                                    snapshot
+                                                                        .duration
+                                                                        .inMilliseconds)
+                                                                .clamp(0, 1),
+                                                        color: const Color(
+                                                          0xffdf6589,
+                                                        ),
+                                                        backgroundColor:
+                                                            Colors.transparent,
                                                       ),
-                                                      minHeight: 2,
-                                                      borderRadius:
-                                                          BorderRadius.zero,
-                                                      value:
-                                                          ((preview ??
-                                                                          snapshot
-                                                                              ._displayedProgressPosition)
-                                                                      .inMilliseconds /
-                                                                  snapshot
-                                                                      .duration
-                                                                      .inMilliseconds)
-                                                              .clamp(0, 1),
-                                                      color: const Color(
-                                                        0xffdf6589,
-                                                      ),
-                                                      backgroundColor:
-                                                          Colors.transparent,
-                                                    ),
-                                              ),
-                                            ],
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
+                                  );
+                                },
                               ),
                             Positioned.fill(
                               bottom: bottomInset,
@@ -3823,7 +3856,8 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                                       height:
                                                           PlaybackTimelineBar.heightFor(
                                                             width: width,
-                                                            duration: snapshot
+                                                            duration: progress
+                                                                .value
                                                                 .duration,
                                                             chapters: session
                                                                 .chapters,
@@ -3835,8 +3869,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                                         enabled:
                                                             controls ||
                                                             featured == null,
-                                                        snapshots:
-                                                            session.snapshots,
+                                                        snapshots: progress,
                                                         select: (snapshot) => (
                                                           snapshot
                                                               ._displayedProgressPosition,
@@ -3915,6 +3948,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                                         horizontal: 10,
                                                       ),
                                                   child: _ControlBar(
+                                                    progress: progress,
                                                     menuCapture: mobile
                                                         ? _menuCapture
                                                         : null,
@@ -4175,6 +4209,7 @@ class _ControlBar extends StatelessWidget {
   final VoidCallback? Function()? menuCapture;
   const _ControlBar({
     this.menuCapture,
+    required this.progress,
     required this.trackTime,
     required this.layout,
     required this.composerKey,
@@ -4198,6 +4233,7 @@ class _ControlBar extends StatelessWidget {
   });
 
   final PlaybackSession session;
+  final ValueListenable<PlaybackSnapshot> progress;
   final bool trackTime;
   final AppSettings settings;
   final PlaybackSnapshot snapshot;
@@ -4233,7 +4269,7 @@ class _ControlBar extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         child: PlaybackSnapshotBuilder(
           enabled: trackTime,
-          snapshots: session.snapshots,
+          snapshots: progress,
           select: (snapshot) => (
             snapshot._displayedProgressPosition.inSeconds,
             snapshot.duration.inSeconds,

@@ -1,10 +1,94 @@
+import 'dart:async';
+
 import 'package:bili_player/bili_player.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/video.dart';
 import '../../../shared/ui/app_network_image.dart';
 import '../../../shared/ui/featured_paging_scope.dart';
 import '../application/playback_session.dart';
+
+/// Use the selected picture's clock only for display. Commands, reporting and
+/// danmaku stay on the foreground session until it takes ownership.
+ValueListenable<PlaybackSnapshot> featuredDisplaySnapshots(
+  PlaybackSession session,
+) {
+  final handoff = session.featuredHandoff;
+  if (handoff == null) return session.snapshots;
+  return _IncomingSnapshots(session, handoff.preview);
+}
+
+class _IncomingSnapshots extends ChangeNotifier
+    implements ValueListenable<PlaybackSnapshot> {
+  _IncomingSnapshots(this.session, this._preview);
+
+  final PlaybackSession session;
+  PlayerEngine? _preview;
+  StreamSubscription<PlaybackSnapshot>? _subscription;
+  ValueListenable<bool>? get _frameReady => switch (_preview) {
+    VideoOutputSource(videoOutput: VideoFrameReadiness output) =>
+      output.frameReady,
+    _ => null,
+  };
+
+  @override
+  PlaybackSnapshot get value {
+    final snapshot = _preview?.currentSnapshot;
+    if (snapshot == null ||
+        snapshot.phase == PlaybackPhase.idle ||
+        snapshot.phase == PlaybackPhase.disposed ||
+        snapshot.phase == PlaybackPhase.failed) {
+      return const PlaybackSnapshot(
+        phase: PlaybackPhase.opening,
+        generation: 0,
+      );
+    }
+    return _frameReady?.value == false
+        ? snapshot.copyWith(phase: PlaybackPhase.opening)
+        : snapshot;
+  }
+
+  void _listen() {
+    final preview = _preview;
+    if (preview == null) return;
+    _frameReady?.addListener(notifyListeners);
+    _subscription = preview.snapshots.listen((_) => notifyListeners());
+  }
+
+  void _detach() {
+    _frameReady?.removeListener(notifyListeners);
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+  }
+
+  void _refresh() {
+    final next = session.featuredHandoff?.preview;
+    if (identical(_preview, next)) return;
+    _detach();
+    _preview = next;
+    _listen();
+    notifyListeners();
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (!hasListeners) {
+      session.featuredStandby?.previewChanges.addListener(_refresh);
+      _listen();
+    }
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      session.featuredStandby?.previewChanges.removeListener(_refresh);
+      _detach();
+    }
+  }
+}
 
 /// Move the prepared texture to the player without detaching its native output.
 final class _FeaturedSurfaceKey extends GlobalObjectKey {

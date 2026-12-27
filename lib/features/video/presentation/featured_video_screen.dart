@@ -1,7 +1,11 @@
 import 'dart:async';
 
 import 'package:bili_player/bili_player.dart'
-    show VideoCompositionScope, VideoSurface;
+    show
+        VideoCompositionScope,
+        VideoFrameReadiness,
+        VideoOutputSource,
+        VideoSurface;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -146,7 +150,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
         feed.at(index + _direction) ?? feed.at(index - _direction);
     _preparingSession?.setFeaturedNeighbor(this, (
       selected.id,
-      selected.previewCid,
+      _previewClip(selected)?.$2,
     ), _previewClip(candidate));
   }
 
@@ -600,7 +604,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
           // An interrupted scroll must not strand the viewport between clips.
           pages.jumpToPage(feed.selected);
         } else if (index == feed.selected) {
-          _clearSwipePreview();
+          // The mini player commits before synchronizing the hidden PageView.
+          // Its jump also emits a scroll end. Only rewind a cancelled swipe.
+          _clearSwipePreview(keepSelected: true);
         } else {
           _settle(index, fromTouchDrag: fromTouchDrag);
         }
@@ -995,7 +1001,28 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     required bool failed,
   }) {
     if (detail == null && !failed) {
-      return const Center(child: CircularProgressIndicator());
+      const loading = Center(child: CircularProgressIndicator());
+      final session = _preparingSession;
+      final changes = session?.featuredStandby?.previewChanges;
+      if (session == null || changes == null) return loading;
+      // An inline swipe can land before the detail request. The muted video
+      // is already underneath this placeholder if its first frame is ready.
+      return ListenableBuilder(
+        listenable: changes,
+        builder: (_, _) {
+          final preview = session.featuredPreview(item.id, item.previewCid);
+          if (preview case VideoOutputSource(
+            videoOutput: VideoFrameReadiness output,
+          )) {
+            return ValueListenableBuilder(
+              valueListenable: output.frameReady,
+              builder: (_, ready, _) =>
+                  ready ? const SizedBox.shrink() : loading,
+            );
+          }
+          return loading;
+        },
+      );
     }
     if (detail == null || part == null) {
       final error = StateView.error(

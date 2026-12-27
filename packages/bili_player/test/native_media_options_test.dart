@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bili_player/src/native_media_options.dart';
+import 'package:bili_player/src/player_contract.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -39,6 +40,35 @@ void main() {
     expect(live.containsKey('demuxer-hysteresis-secs'), false);
     expect(live['demuxer-max-bytes'], '16777216');
     expect(live['demuxer-max-back-bytes'], '0');
+  });
+  test(
+    'standby and promotion use the latest rate without changing byte limits',
+    () {
+      final cache = NativeStandbyCache(
+        const OpenOptions(rate: 2, preload: true),
+      );
+      expect(cache.retune(2), isEmpty);
+      expect(cache.retune(3), {
+        'cache-secs': '15.000',
+        'demuxer-hysteresis-secs': '10.000',
+      });
+      expect(cache.retune(3), isEmpty);
+      expect(cache.foreground, {
+        'cache-secs': '48.000',
+        'demuxer-hysteresis-secs': '32.000',
+      });
+    },
+  );
+  test('an explicit standby window stays in media time', () {
+    final cache = NativeStandbyCache(
+      const OpenOptions(
+        rate: 2,
+        preload: true,
+        maxBufferAhead: Duration(seconds: 9),
+      ),
+    );
+    expect(cache.retune(3), isEmpty);
+    expect(cache.foreground['cache-secs'], '9.000');
   });
   test('card previews use the native default rebuffer threshold', () {
     final preview = nativeCacheOptions(

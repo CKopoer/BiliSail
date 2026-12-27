@@ -115,7 +115,6 @@ void main() {
           _dash(),
           const OpenOptions(startPosition: Duration(seconds: 1)),
         ),
-        ('rate', _dash(), const OpenOptions(rate: 2)),
         (
           'decoder',
           _dash(),
@@ -181,6 +180,42 @@ void main() {
         releasing.complete();
         await standby.clear();
         expect(engine.disposals, 1);
+      },
+    );
+  }
+
+  for (final fail in [false, true]) {
+    test(
+      'rate-only adoption retunes a muted standby and fails closed on error (fail=$fail)',
+      () async {
+        final spare = _RateEngine(fail: fail);
+        standby = FeaturedPreparedEngine(createEngine: () => spare);
+        standby.prepare(
+          'next',
+          (_) async => FeaturedEnginePlan(
+            source: _dash(),
+            options: const OpenOptions(rate: 2),
+          ),
+        );
+        await _turn();
+        final result = await standby.take(
+          'next',
+          _dash(),
+          const OpenOptions(rate: 3),
+          RequestCancellation(),
+        );
+        expect(spare.opens, 1);
+        expect(spare.seeks, 0);
+        if (fail) {
+          expect(result, isNull);
+          await standby.clear();
+          expect(spare.disposals, 1);
+        } else {
+          expect(result, same(spare));
+          expect(spare.currentSnapshot.rate, 3);
+          expect(spare.currentSnapshot.volume, 0);
+          await spare.dispose();
+        }
       },
     );
   }
@@ -402,6 +437,17 @@ void main() {
 }
 
 Future<void> _turn() => Future<void>.delayed(Duration.zero);
+
+class _RateEngine extends CardFakeEngine {
+  _RateEngine({required this.fail});
+  final bool fail;
+
+  @override
+  Future<void> setRate(double rate) async {
+    if (fail) throw StateError('rate rejected');
+    publish(snapshot.copyWith(rate: rate));
+  }
+}
 
 DashPairSource _dash({
   String videoQuery = 'original',

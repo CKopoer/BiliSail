@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../playback_cache_limits.dart';
+import 'player_contract.dart';
 
 /// The pinned backend takes User-Agent and Referer separately from header fields.
 ({String? userAgent, String? referer, Map<String, String> fields})
@@ -62,6 +63,27 @@ Map<String, String> nativeCacheWindowOptions(Duration window, double rate) {
     'cache-secs': seconds.toStringAsFixed(3),
     'demuxer-hysteresis-secs': (seconds / 1.5).toStringAsFixed(3),
   };
+}
+
+/// A muted standby limits readahead until its first presentation. Only the
+/// default window is in wall-clock time. Explicit durations are media time.
+final class NativeStandbyCache {
+  NativeStandbyCache(OpenOptions options)
+    : _foreground = options.maxBufferAhead,
+      _rate = options.requestedBufferAhead == null ? options.rate : null;
+
+  static const window = Duration(seconds: 5);
+  final Duration _foreground;
+  double? _rate;
+
+  Map<String, String> retune(double rate) {
+    if (_rate == null || _rate == rate) return const {};
+    _rate = rate;
+    return nativeCacheWindowOptions(window, rate);
+  }
+
+  Map<String, String> get foreground =>
+      nativeCacheWindowOptions(_foreground, _rate ?? 1);
 }
 
 Map<String, String> nativeCacheByteOptions(

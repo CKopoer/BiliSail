@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:bili_player/bili_player.dart' show PlaybackPhase, VideoSurface;
+import 'package:bili_player/bili_player.dart'
+    show PlaybackPhase, PlaybackPresentationControl, VideoSurface;
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/workspace_root_page.dart';
 import 'package:bilisail/core/platform/window_service.dart'
@@ -22,6 +23,7 @@ import 'package:bilisail/features/playback/application/playback_manager.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
 import 'package:bilisail/features/playback/presentation/mini_player.dart';
 import 'package:bilisail/features/playback/presentation/playback_panel.dart';
+import 'package:bilisail/features/playback/presentation/playback_timeline_bar.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:bilisail/features/video/application/featured_video_preparation.dart';
@@ -343,14 +345,6 @@ void main() {
     testWidgets(
       '$mode slides two prepared pictures before handing off the active surface',
       (tester) async {
-        // Engine retirement can finish without scheduling another Flutter frame.
-        Future<void> drainEngines() async {
-          for (var i = 0; i < 7; i++) {
-            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-            await tester.pump(const Duration(milliseconds: 16));
-          }
-        }
-
         final engine = _PlaybackEngine();
         final window = _FeaturedWindow(tester);
         final manager = PlaybackManager(
@@ -365,7 +359,11 @@ void main() {
           manager: manager,
         );
         engine.publish(
-          engine.snapshot.copyWith(buffered: const Duration(seconds: 6)),
+          engine.snapshot.copyWith(
+            position: const Duration(seconds: 7),
+            duration: const Duration(seconds: 35),
+            buffered: const Duration(seconds: 15),
+          ),
         );
         await tester.pumpAndSettle();
         final prepared = session.featuredStandby?.preview((
@@ -429,6 +427,16 @@ void main() {
         expect(session.engine, same(engine));
         expect(session.part?.cid, '1');
         final pause = engine.pauseBarrier = Completer<void>();
+        addTearDown(() {
+          if (!pause.isCompleted) pause.complete();
+        });
+        final incoming = prepared as _PlaybackEngine;
+        incoming.publish(
+          incoming.snapshot.copyWith(
+            position: const Duration(milliseconds: 333),
+            buffered: const Duration(seconds: 8),
+          ),
+        );
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
         await tester.pump(const Duration(milliseconds: 180));
         for (var i = 0; i < 4; i++) {
@@ -446,10 +454,64 @@ void main() {
         if (mode == 'fullscreen') {
           expect(find.text('片段 2').hitTestable(), findsOneWidget);
         }
+        // Hold the outgoing engine past the loading grace period. The incoming
+        // picture, progress, and buffer move together before it owns playback.
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(session.snapshots.value.position, const Duration(seconds: 7));
+        expect(
+          incoming.seeks,
+          0,
+          reason: 'Landing must not rewind the muted preview',
+        );
+        expect(find.text('正在准备音视频…'), findsNothing);
+        if (mode == 'mini') {
+          await tester.tapAt(frame.center);
+          await tester.pump();
+          final slider = tester.widget<Slider>(find.byType(Slider));
+          expect(slider.max, 20000);
+          expect(slider.value, 333);
+        } else {
+          final bar = tester.widget<PlaybackTimelineBar>(
+            find.byType(PlaybackTimelineBar),
+          );
+          expect(bar.position, const Duration(milliseconds: 333));
+          expect(bar.duration, const Duration(seconds: 20));
+          expect(bar.buffered, const Duration(seconds: 8));
+          expect(find.text('00:07 / 00:35'), findsNothing);
+          expect(find.text('00:00 / 00:20'), findsOneWidget);
+          double? fraction(String key) => tester
+              .widget<LinearProgressIndicator>(
+                find.byKey(ValueKey('player-collapsed-$key')),
+              )
+              .value;
+          expect(fraction('progress'), closeTo(333 / 20000, .0001));
+          expect(fraction('buffer'), .4);
+          incoming.advance(const Duration(seconds: 2));
+          await tester.pump();
+          expect(fraction('progress'), .1);
+          incoming.publish(
+            incoming.snapshot.copyWith(
+              isBuffering: true,
+              phase: PlaybackPhase.buffering,
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(find.text('播放缓冲中…'), findsOneWidget);
+          incoming.publish(
+            incoming.snapshot.copyWith(
+              isBuffering: false,
+              phase: PlaybackPhase.playing,
+            ),
+          );
+        }
         pause.complete();
         engine.pauseBarrier = null;
         await tester.pumpAndSettle();
         expect(session.engine, same(prepared));
+        expect(incoming.seeks, 0);
+        expect(incoming.opens, 1);
+        expect(find.text('播放缓冲中…'), findsNothing);
         expect(session.part?.cid, '2');
         expect(active, findsOneWidget);
         expect(tester.state(active), same(forward));
@@ -465,7 +527,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
         expect(session.part?.cid, '2');
-        await drainEngines();
+        await _drainEngines(tester);
         (session.engine as _PlaybackEngine).complete();
         final automatic = await checkMotion(1, '3');
         expect(session.part?.cid, '2');
@@ -481,7 +543,7 @@ void main() {
           final feedback = overlay.feedback;
           expect(feedback?.item.id, session.detail?.summary.id);
           feedback?.onRejected();
-          await drainEngines();
+          await _drainEngines(tester);
           await tester.pumpAndSettle();
           expect(session.part?.cid, '4');
           expect(session.isResolving, isFalse);
@@ -493,7 +555,7 @@ void main() {
           current.publish(
             current.snapshot.copyWith(buffered: const Duration(seconds: 6)),
           );
-          await drainEngines();
+          await _drainEngines(tester);
           expect(
             session.featuredPreview(const VideoId('BV1234567894'), '4'),
             isNotNull,
@@ -521,7 +583,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
         final closing = session.close();
-        await drainEngines();
+        await _drainEngines(tester);
         await closing;
         await manager.close();
       },
@@ -556,6 +618,100 @@ void main() {
         expect(session.part?.cid, '2');
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
+  for (final delayDetails in [false, true]) {
+    testWidgets(
+      'featured progress follows readiness during handoff (delayDetails=$delayDetails)',
+      (tester) async {
+        final videos = _Videos();
+        final gate = Completer<void>();
+        final next = _PlaybackEngine();
+        if (delayDetails) {
+          videos.delayedDetail = gate;
+        } else {
+          next.opening = gate;
+        }
+        final presentation = next.presentationBarrier = Completer<void>();
+        final manager = PlaybackManager(
+          createSession: (_) => throw UnimplementedError(),
+        );
+        final engine = _PlaybackEngine();
+        final settings = ValueNotifier(
+          const AppSettings.defaults().copyWith(
+            playerControlsMode: PlayerControlsMode.dynamic,
+          ),
+        );
+        addTearDown(settings.dispose);
+        final session = await _pumpPlayer(
+          tester,
+          videos,
+          engine,
+          _FeaturedWindow(tester),
+          manager: manager,
+          createStandby: () => next,
+          settings: settings,
+          seeded: true,
+        );
+        engine.publish(
+          engine.snapshot.copyWith(
+            position: const Duration(seconds: 7),
+            duration: const Duration(seconds: 35),
+            buffered: const Duration(seconds: 15),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 240));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('00:07 / 00:35'), findsNothing);
+        if (delayDetails) {
+          expect(next.currentSnapshot.desiredPlaying, isTrue);
+          expect(find.byType(CircularProgressIndicator), findsNothing);
+        } else {
+          expect(find.text('正在准备音视频…'), findsOneWidget);
+          expect(
+            tester
+                .widget<PlaybackTimelineBar>(find.byType(PlaybackTimelineBar))
+                .duration,
+            Duration.zero,
+          );
+        }
+        gate.complete();
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(session.isResolving, isTrue);
+        expect(session.engine, same(engine));
+        next.advance(const Duration(seconds: 2));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('00:02 / 00:20'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        final unmute = next.volumeBarrier = Completer<void>();
+        presentation.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(session.isResolving, isTrue);
+        expect(session.engine, same(next));
+        expect(find.text('正在准备音视频…'), findsNothing);
+        unmute.complete();
+        await tester.pumpAndSettle();
+        expect(session.engine, same(next));
+        expect(next.opens, 1);
+        expect(next.seeks, 0);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        final closing = session.close();
+        await _drainEngines(tester);
+        await closing;
+        await manager.close();
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
@@ -1900,6 +2056,14 @@ class _FeaturedWindow extends FakePlaybackWindowService {
   }
 }
 
+// Engine retirement can finish without scheduling another Flutter frame.
+Future<void> _drainEngines(WidgetTester tester) async {
+  for (var i = 0; i < 7; i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+}
+
 Future<PlaybackSession> _pumpPlayer(
   WidgetTester tester,
   _Videos videos,
@@ -1908,6 +2072,7 @@ Future<PlaybackSession> _pumpPlayer(
   bool seeded = false,
   void Function(VideoId, String?, Duration?)? onOpenDetails,
   PlaybackManager? manager,
+  _PlaybackEngine Function()? createStandby,
   ValueNotifier<AppSettings>? settings,
 }) async {
   _size(tester, 1200);
@@ -1917,7 +2082,9 @@ Future<PlaybackSession> _pumpPlayer(
     repository: repository,
     featuredStandby: manager == null
         ? null
-        : FeaturedPreparedEngine(createEngine: _PlaybackEngine.new),
+        : FeaturedPreparedEngine(
+            createEngine: createStandby ?? _PlaybackEngine.new,
+          ),
     resolveFeatured: manager == null ? null : repository.resolve,
     progress: SystemMediaFixtureProgress(),
     accountScope: () => 'guest',
@@ -1972,8 +2139,16 @@ Future<PlaybackSession> _pumpPlayer(
   return session;
 }
 
-class _PlaybackEngine extends CardFakeEngine {
+class _PlaybackEngine extends CardFakeEngine
+    implements PlaybackPresentationControl {
   Completer<void>? pauseBarrier;
+  Completer<void>? presentationBarrier;
+  Completer<void>? volumeBarrier;
+  @override
+  Future<void> confirmPreparedPresentation(Duration timeout) async {
+    await presentationBarrier?.future;
+  }
+
   void complete() => publish(
     snapshot.copyWith(
       phase: PlaybackPhase.ended,
@@ -1982,8 +2157,10 @@ class _PlaybackEngine extends CardFakeEngine {
     ),
   );
   @override
-  Future<void> setVolume(double volume) async =>
-      publish(snapshot.copyWith(volume: volume));
+  Future<void> setVolume(double volume) async {
+    if (volumeBarrier case final gate?) await gate.future;
+    publish(snapshot.copyWith(volume: volume));
+  }
 
   @override
   Future<void> play() async => publish(

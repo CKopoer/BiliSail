@@ -90,7 +90,7 @@ final class MediaKitBackend
   bool _deferOutput = false;
   bool _muted = false;
   bool? _liveCache;
-  Map<String, String>? _foregroundCacheWindow;
+  NativeStandbyCache? _standbyCache;
   int _generation = 0;
   int _seekRevision = 0;
   NativeReadinessStage? _readinessStage;
@@ -606,17 +606,14 @@ final class MediaKitBackend
     final windowRate = options.requestedBufferAhead == null
         ? options.rate
         : 1.0;
-    const standbyWindow = Duration(seconds: 5);
     final limitStandby =
         options.preload &&
         !plan.audioOnly &&
         !options.play &&
         _liveCache == false &&
         window != null &&
-        window > standbyWindow;
-    _foregroundCacheWindow = limitStandby
-        ? nativeCacheWindowOptions(window, windowRate)
-        : null;
+        window > NativeStandbyCache.window;
+    _standbyCache = limitStandby ? NativeStandbyCache(options) : null;
     final fileOptions = {
       if (appleJoc != null) 'audio-spdif': appleJoc.option,
       // The native guard reads the selected track's profile before its first
@@ -634,7 +631,7 @@ final class MediaKitBackend
       else
         ...nativeCacheOptions(
           live: plan.live,
-          window: limitStandby ? standbyWindow : window,
+          window: limitStandby ? NativeStandbyCache.window : window,
           rate: windowRate,
           preview: source is DashVideoSource,
           limits: options.cacheLimits,
@@ -981,11 +978,15 @@ final class MediaKitBackend
     operation.check();
     // The first visible preview or foreground handoff can now use the full
     // readahead window on the same demuxer, including its buffered packets.
-    if (_foregroundCacheWindow case final options?) {
-      for (final entry in options.entries) {
-        _player!.setProperty('file-local-options/${entry.key}', entry.value);
-      }
-      _foregroundCacheWindow = null;
+    if (_standbyCache case final cache?) {
+      _applyCacheWindow(cache.foreground);
+      _standbyCache = null;
+    }
+  }
+
+  void _applyCacheWindow(Map<String, String> options) {
+    for (final entry in options.entries) {
+      _player!.setProperty('file-local-options/${entry.key}', entry.value);
     }
   }
 
@@ -1334,6 +1335,9 @@ final class MediaKitBackend
 
   @override
   Future<void> setRate(double rate) async {
+    if (_standbyCache case final cache?) {
+      _applyCacheWindow(cache.retune(rate));
+    }
     final apple = _appleJocOutput;
     if (apple != null) {
       apple.rate = rate;
