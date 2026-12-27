@@ -3,15 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="哔帆 BiliSail 是开源的跨平台 Bilibili 第三方客户端。预览界面，下载 Windows、Android、macOS、iOS 和 Linux 正式版，或订阅 iOS 软件源。">
-  <meta property="og:title" content="哔帆 BiliSail · 跨平台 Bilibili 第三方客户端">
-  <meta property="og:description" content="在电脑、平板、手机和电视上浏览与播放。查看界面、下载正式版和添加 iOS 软件源。">
+  {{verification}}
+  <meta name="description" content="{{description}}">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
   <meta property="og:url" content="{{home}}">
   <meta property="og:image" content="{{home}}desktop-home.jpg">
   <link rel="canonical" href="{{home}}">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="site.css">
-  <title>哔帆 BiliSail · 跨平台 Bilibili 第三方客户端</title>
+  <title>{{title}}</title>
+  <script type="application/ld+json">{{software}}</script>
   <script defer src="site.js"></script>
 </head>
 <body id="top">
@@ -39,15 +43,15 @@
         <div class="intro">
           <a class="version" href="{{release}}"><i></i> 正式版 {{tag}} <svg><use href="#next"/></svg></a>
           <h1 id="title">哔帆 <span>BiliSail</span></h1>
-          <p>专注观看体验的跨平台 Bilibili 第三方客户端。<br>从手机到桌面，随时接着看。</p>
+          <p>免费开源的跨平台 B 站第三方客户端。<br>从手机到桌面，随时接着看。</p>
           <div class="actions">
             <a class="btn primary" href="#downloads"><svg><use href="#down"/></svg>下载哔帆</a>
             <a class="btn preview" href="desktop-playback.jpg" data-preview="1"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg>界面预览</a>
           </div>
         </div>
         <div class="devices">
-          <a href="desktop-home.jpg" data-preview="0" class="desktop"><img src="preview-desktop-home.jpg" alt="查看桌面首页大图" width="1280" height="688" fetchpriority="high"></a>
-          <a href="android-playback.jpg" data-preview="2" class="phone"><img src="preview-android-playback.jpg" alt="查看手机播放页大图" width="360" height="800"></a>
+          <a href="desktop-home.jpg" data-preview="0" class="desktop"><img src="preview-desktop-home.jpg" alt="查看哔帆桌面端首页与推荐视频网格大图" width="1280" height="688" fetchpriority="high"></a>
+          <a href="android-playback.jpg" data-preview="2" class="phone"><img src="preview-android-playback.jpg" alt="查看哔帆 Android 播放页与合集选集大图" width="360" height="800"></a>
         </div>
       </div>
     </section>
@@ -91,7 +95,7 @@
           </section>
           <section id="android">
             <h3>Android 手机、平板与电视</h3>
-            <p>优先选择 arm64，只有 32 位 ARM 设备请选择 ARMv7。电视建议使用 Android 9 或更高版本，可在「设置 → 外观 → 界面模式」切换。</p>
+            <p>优先选择 arm64，只有 32 位 ARM 设备请选择 ARMv7。电视建议使用 Android 9 或更高版本，可在「设置 → 外观与显示 → 界面模式」切换。</p>
             <div class="row">{{file android-arm64.apk|arm64 APK}}{{file android-armv7.apk|ARMv7 APK}}</div>
           </section>
           <section id="macos">
@@ -121,7 +125,11 @@
     <section id="faq" class="wrap faq">
       <div><h2>常见问题</h2><a href="https://github.com/CKopoer/BiliSail/issues">反馈问题 <svg><use href="#arrow"/></svg></a></div>
       <div>
-        <details><summary>哔帆是哔哩哔哩官方客户端吗？</summary><p>哔帆是用 Flutter 和 Dart 开发的开源第三方客户端，与哔哩哔哩官方无隶属关系。视频、影视、直播与课程等内容来自哔哩哔哩。</p></details>
+        <details><summary>哔帆是哔哩哔哩官方客户端吗？</summary><p>哔帆（BiliSail）是用 Flutter 和 Dart 开发的开源 B 站第三方客户端，与哔哩哔哩（Bilibili）官方无隶属关系。视频、影视、直播与课程等内容来自哔哩哔哩。</p></details>
+        <details><summary>怎么用独立窗口播放 B 站视频？</summary><p>在 Windows 或 macOS 上，打开「设置 → 导航与布局 → 页面导航模式」，选择「双标签页」，即可在独立窗口播放视频，同时在主窗口继续浏览。macOS 切换后需要重启哔帆。想保留多个视频页面，可以选择「多标签页」。</p></details>
+        <details><summary>离线播放时还能看弹幕和字幕吗？</summary><p>可以。在哔帆下载中心的「已完成」中播放视频，就能离线加载随视频保存的弹幕和字幕。单独打开 MP4 或 MKV 文件时，哔帆保存的弹幕不会随视频显示。</p></details>
+        <details><summary>Android TV 需要单独下载电视版吗？</summary><p>手机、平板和电视共用同一套 <a href="#android">Android 安装包</a>。电视模式支持用遥控器选片、切换剧集和调整播放进度。建议使用 Android 9 或更高版本，部分老款电视和盒子的兼容性仍待验证。</p></details>
+        <details><summary>Linux 版哔帆怎么安装？</summary><p>在 <a href="#linux">Linux 下载区</a>选择 x64 安装包。Ubuntu、Debian 用户可以安装 DEB，已配置 Flatpak 的系统可以使用 Flatpak 包，也可以给 AppImage 添加执行权限后运行。具体命令和依赖见 <a href="https://github.com/CKopoer/BiliSail/blob/master/docs/validation/ios-linux.md#linux">Linux 安装说明</a>。</p></details>
         <details><summary>如何登录并接着看之前的视频？</summary><p>支持扫码、密码或短信登录。登录同一账号后可查看云端观看历史，也可以使用本地续播记录。</p></details>
         <details><summary>如何更新到最新版本？</summary><p>在「设置 → 关于」检查更新，或在<a href="#downloads">下载中心</a>选择对应平台与安装格式。iPhone 和 iPad 请使用原有签名工具或容器<a href="#ios">安装新版 IPA</a>，续签本身不会更新版本。</p></details>
         <details><summary>iOS 软件源打不开怎么办？</summary><p>请先安装并配置 <a href="https://docs.sidestore.io/zh/">SideStore</a> 或 <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>。如果浏览器没有唤起工具，可手动添加<a href="apps.json">软件源地址</a>或下载 IPA 导入。发布页也保留了原始安装包。</p></details>

@@ -316,7 +316,11 @@ Windows ARM64 使用 `windows-11-arm` runner。Flutter stable 从源码签出后
 
 ### 项目主页与 iOS 软件源
 
-[项目主页](https://ckopoer.github.io/BiliSail/) 和 [apps.json](https://ckopoer.github.io/BiliSail/apps.json) 由同一份 GitHub Pages 产物发布。仓库的 Pages 来源选择 GitHub Actions。[部署工作流](../../.github/workflows/pages.yml) 在主页相关文件推送到 master、Release 公开或变更、手动运行时重新读取最新正式版。构建与部署权限分开，发布目录仅含静态页面、样式、脚本、图标、截图、插画和软件源。安装包始终下载自 GitHub Release。
+[项目主页](https://ckopoer.github.io/BiliSail/)、[站点地图](https://ckopoer.github.io/BiliSail/sitemap.xml)和 [apps.json](https://ckopoer.github.io/BiliSail/apps.json) 由同一份 GitHub Pages 产物发布。仓库的 Pages 来源选择 GitHub Actions。[部署工作流](../../.github/workflows/pages.yml) 在主页相关文件推送到 master、Release 公开或变更、手动运行时重新读取最新正式版。构建与部署权限分开，安装包始终下载自 GitHub Release。
+
+站点地图只列出有独立正文的规范网址。当前各平台共用主页，下载区锚点和 iOS 软件源不单独列入。主页的 `SoftwareApplication` 结构化数据使用同一正式版的完整版本号和实际安装包地址，不把证书列为应用下载。
+
+如需在 Google Search Console 或 Bing Webmaster Tools 验证网站，请添加网址前缀 `https://ckopoer.github.io/BiliSail/`，选择 HTML 标记验证。在[仓库 Actions 变量](https://github.com/CKopoer/BiliSail/settings/variables/actions)中将对应标记的 `content` 值保存为 `GOOGLE_SITE_VERIFICATION` 或 `BING_SITE_VERIFICATION`。仅填写公开验证值，不填整段标签或登录凭据。手动运行[主页部署](https://github.com/CKopoer/BiliSail/actions/workflows/pages.yml)，上线后返回站长工具完成验证并提交 `https://ckopoer.github.io/BiliSail/sitemap.xml`。保留变量供后续部署使用，未配置时不输出对应标记。
 
 [页面生成器](../../tool/build-pages.cjs) 与 README 共享附件匹配逻辑。页面模板放在 [site](../../site/index.html)。没有对应附件时显示暂未提供，缺少 IPA 时保留订阅地址、返回空的 `apps` 列表并撤下安装链接。若 IPA 已发布，[检查脚本](../../tool/pages-ipa.py) 在读取包内 Info.plist 前验证大小与 SHA-256，再由生成器比对 Bundle ID、版本及构建号。校验失败时部署中止，线上保留上一次成功的站点。当前 IPA 采用临时签名，没有额外签名权限，隐私说明取自包内。新增扩展或改变签名方式时应复核 `appPermissions`。
 

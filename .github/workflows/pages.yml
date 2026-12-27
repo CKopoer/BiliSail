@@ -46,6 +46,9 @@ jobs:
               || echo "::warning::ImageMagick unavailable, using original screenshots"
           fi
       - name: Build site and verify IPA
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: node tool/build-pages.cjs "$RUNNER_TEMP/release.json"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

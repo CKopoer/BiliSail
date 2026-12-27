@@ -22,6 +22,48 @@ const info = {
   minOSVersion: '15.0', privacy: { NSPhotoLibraryUsageDescription: '选择图片' },
 };
 
+function readSoftware(html) {
+  const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(match, 'Expected software JSON-LD');
+  return JSON.parse(match[1]);
+}
+
+test('metadata and sitemap describe the canonical site and the same stable downloads', () => {
+  const home = 'https://ckopoer.github.io/BiliSail/';
+  const cert = {
+    ...ipa, name: ipa.name.replace('ios-arm64-unsigned.ipa', 'windows-x64.cer'),
+    browser_download_url: ipa.browser_download_url.replace('ios-arm64-unsigned.ipa', 'windows-x64.cer'),
+  };
+  const { html, sitemap } = buildPages({ ...release, assets: [ipa, cert] }, () => info);
+  const app = readSoftware(html);
+  assert.equal(app['@type'], 'SoftwareApplication');
+  assert.equal(app.softwareVersion, '1.3.4+7');
+  assert.equal(app.releaseNotes, release.html_url);
+  assert.equal(app.url, home);
+  assert.equal(app.offers.price, 0);
+  assert.deepEqual(app.downloadUrl, [ipa.browser_download_url]);
+  assert.ok(html.includes(`href="${cert.browser_download_url}"`));
+  assert.ok(html.includes(`<link rel="canonical" href="${home}">`));
+  assert.ok(html.includes(`<meta name="description" content="${app.description}">`));
+  assert.match(html, /<title>[^<]*哔帆 BiliSail[^<]*B 站第三方客户端<\/title>/);
+  assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]), [home]);
+});
+
+test('site verification tags are optional and accept only public codes', () => {
+  const empty = { ...release, assets: [] };
+  const { html } = buildPages(empty);
+  assert.doesNotMatch(html, /google-site-verification|msvalidate\.01/);
+  assert.deepEqual(readSoftware(html).downloadUrl, []);
+  const verified = buildPages(empty, undefined, {
+    GOOGLE_SITE_VERIFICATION: ' google_test-1 ', BING_SITE_VERIFICATION: 'AB0123',
+  }).html.split('</head>')[0];
+  assert.ok(verified.includes('<meta name="google-site-verification" content="google_test-1">'));
+  assert.ok(verified.includes('<meta name="msvalidate.01" content="AB0123">'));
+  assert.throws(() => buildPages(empty, undefined, {
+    GOOGLE_SITE_VERIFICATION: '"><script>alert(1)</script>',
+  }), /content value/);
+});
+
 test('one stable URL for README, site and both clients, including build-only updates', () => {
   const { html, source } = buildPages(release, () => info);
   assert.equal(source.sourceURL, 'https://ckopoer.github.io/BiliSail/apps.json');
@@ -54,6 +96,7 @@ test('incomplete releases never reuse an older IPA or publish an install link', 
   ] };
   const { html, source } = buildPages(partial);
   assert.deepEqual(source.apps, []);
+  assert.deepEqual(readSoftware(html).downloadUrl, [partial.assets[2].browser_download_url]);
   assert.match(html, /android-arm64\.apk/);
   assert.doesNotMatch(html, /:\/\/install\?|\.ipa"/);
   assert.match(html, /未签名 IPA · 暂未提供/);
