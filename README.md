@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://ckopoer.github.io/BiliSail/">项目主页</a> ·
   <a href="#下载与安装">下载与安装</a> ·
   <a href="docs/README.md">项目文档</a> ·
   <a href="https://github.com/CKopoer/BiliSail/issues">问题反馈</a> ·
@@ -53,7 +54,7 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供原生
 
 ## 下载与安装
 
-[最新正式版](https://github.com/CKopoer/BiliSail/releases/latest) · [全部版本（含预发布）](https://github.com/CKopoer/BiliSail/releases)
+[按设备选择安装包](https://ckopoer.github.io/BiliSail/#downloads) · [最新正式版](https://github.com/CKopoer/BiliSail/releases/latest) · [全部版本（含预发布）](https://github.com/CKopoer/BiliSail/releases)
 
 <!-- release-downloads:start -->
 下载版本：[v1.3.4+7](https://github.com/CKopoer/BiliSail/releases/tag/v1.3.4%2B7)。
@@ -74,6 +75,16 @@ BiliSail（哔帆）支持视频、影视、直播和课程播放，提供原生
 - **Windows**　EXE、MSI、MSIX 任选其一。使用测试签名的安装包时，请按[安装说明](docs/validation/ci-cd.md#windows-msix-签名与安装)核对并信任随包提供的证书。
 - **macOS 与 iOS**　Mac 请按芯片选择相应的 DMG，详见 [macOS 安装说明](docs/validation/ci-cd.md#macos-dmg-安装)。iPhone 和 iPad 的 IPA 需自行签名。
 - **Linux**　各格式的安装命令和运行依赖见 [Linux 安装说明](docs/validation/ios-linux.md#linux)。
+
+### iOS 软件源
+
+在 iPhone 或 iPad 上用 Safari 打开[安装与更新](https://ckopoer.github.io/BiliSail/#ios)，可通过 SideStore 或 LiveContainer 添加哔帆官方软件源，也可直接安装最新版。手动添加时请复制下面的地址。
+
+```text
+https://ckopoer.github.io/BiliSail/apps.json
+```
+
+只变更构建号时，SideStore 可能不提示更新，可从上面的页面安装新版。LiveContainer 更新时请选择替换原应用，沿用原数据容器。
 
 ## 参与贡献
 

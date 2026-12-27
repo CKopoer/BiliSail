@@ -1,0 +1,92 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { buildPages } = require('./build-pages.cjs');
+
+const base = 'https://github.com/CKopoer/BiliSail/releases';
+const ipa = {
+  state: 'uploaded', size: 12345678, name: 'BiliSail-1.3.4+7-ios-arm64-unsigned.ipa',
+  browser_download_url: base + '/download/v1.3.4%2B7/BiliSail-1.3.4%2B7-ios-arm64-unsigned.ipa',
+  digest: 'sha256:' + 'a'.repeat(64),
+};
+const release = {
+  tag_name: 'v1.3.4+7', html_url: base + '/tag/v1.3.4%2B7', published_at: '2026-12-27T07:27:33Z',
+  assets: [ipa], body: '<script>alert(1)</script>',
+};
+const info = {
+  bundleIdentifier: 'dev.bilisail.bilisail', version: '1.3.4', buildVersion: '7',
+  minOSVersion: '15.0', privacy: { NSPhotoLibraryUsageDescription: '选择图片' },
+};
+
+test('one stable URL for README, site and both clients, including build-only updates', () => {
+  const { html, source } = buildPages(release, () => info);
+  assert.equal(source.sourceURL, 'https://ckopoer.github.io/BiliSail/apps.json');
+  assert.ok(fs.readFileSync('README.md', 'utf8').includes(source.sourceURL));
+  assert.equal(source.apps.length, 1);
+  const app = source.apps[0];
+  assert.equal(app.bundleIdentifier, info.bundleIdentifier);
+  assert.deepEqual(app.appPermissions.privacy, info.privacy);
+  assert.deepEqual(app.versions, [{
+    version: '1.3.4', buildVersion: '7', buildNumber: '7', marketingVersion: '1.3.4+7',
+    minOSVersion: '15.0', date: release.published_at, size: ipa.size, sha256: 'a'.repeat(64),
+    localizedDescription: release.body, downloadURL: ipa.browser_download_url,
+  }]);
+  assert.ok(!html.includes(release.body));
+  for (const scheme of ['sidestore', 'livecontainer']) {
+    for (const [action, expected] of [['source', source.sourceURL], ['install', ipa.browser_download_url]]) {
+      const prefix = scheme + '://' + action + '?url=';
+      const href = html.split('href="' + prefix)[1].split('"')[0];
+      assert.equal(new URL(prefix + href).searchParams.get('url'), expected);
+    }
+  }
+  assert.ok(!html.includes('{{'));
+});
+
+test('incomplete releases never reuse an older IPA or publish an install link', () => {
+  const partial = { ...release, assets: [
+    { ...ipa, state: 'starter' }, { ...ipa, name: ipa.name.replace('+7', '+2') },
+    { ...ipa, name: ipa.name.replace('ios-arm64-unsigned.ipa', 'android-arm64.apk'),
+      browser_download_url: ipa.browser_download_url.replace('ios-arm64-unsigned.ipa', 'android-arm64.apk') },
+  ] };
+  const { html, source } = buildPages(partial);
+  assert.deepEqual(source.apps, []);
+  assert.match(html, /android-arm64\.apk/);
+  assert.doesNotMatch(html, /:\/\/install\?|\.ipa"/);
+  assert.match(html, /未签名 IPA · 暂未提供/);
+});
+
+test('rejects mismatched release, IPA identity and malformed metadata', () => {
+  for (const override of [{ draft: true }, { prerelease: true }, { html_url: release.html_url.replace('CKopoer', 'Other') },
+    { assets: [{ ...ipa, digest: 'sha256:invalid' }] },
+    { assets: [{ ...ipa, browser_download_url: ipa.browser_download_url + '?x=1' }] }]) {
+    assert.throws(() => buildPages({ ...release, ...override }, () => info));
+  }
+  for (const override of [{ bundleIdentifier: 'other' }, { buildVersion: '2' }, { version: '1.3.4+7' }]) {
+    assert.throws(() => buildPages(release, () => ({ ...info, ...override })));
+  }
+});
+
+test('reads a binary plist only after verifying the release length and digest', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bilisail-pages-'));
+  const file = path.join(temp, 'sample.ipa');
+  t.after(() => { fs.rmSync(file, { force: true }); fs.rmdirSync(temp); });
+  execFileSync('python', ['-c', `
+import sys, plistlib, zipfile
+info = dict(CFBundleIdentifier="dev.bilisail.bilisail", CFBundleShortVersionString="1.3.4",
+            CFBundleVersion="7", MinimumOSVersion="15.0", NSPhotoLibraryUsageDescription="选择图片")
+with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+    archive.writestr("Payload/Runner.app/Info.plist", plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+`, file]);
+  const data = fs.readFileSync(file);
+  const hash = createHash('sha256').update(data).digest('hex');
+  const inspect = (size, digest) => spawnSync('python', ['tool/pages-ipa.py', file, String(size), digest], { encoding: 'utf8' });
+  const result = inspect(data.length, hash);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), info);
+  assert.match(inspect(data.length + 1, hash).stderr, /length mismatch/);
+  assert.match(inspect(data.length, '0'.repeat(64)).stderr, /SHA-256 mismatch/);
+});

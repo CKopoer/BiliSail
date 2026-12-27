@@ -18,19 +18,34 @@ const downloadGroups = [
   ['Linux x64', [['Flatpak', 'linux-x64.flatpak'], ['AppImage', 'linux-x64.AppImage'], ['DEB', 'linux-x64.deb']]],
 ];
 
-function updateReadmeDownloads(readme, release) {
+// Both the README and Pages use the exact uploaded files of the same stable release.
+function releaseDownloads(release) {
   const version = /^v?(\d+\.\d+\.\d+\+\d+)$/.exec(release.tag_name)?.[1];
   if (!version || release.draft || release.prerelease) {
     throw new Error('Expected a published stable release with an x.y.z+N version.');
   }
-  const releaseUrl = new URL(release.html_url);
-  if (releaseUrl.protocol !== 'https:' || releaseUrl.hostname !== 'github.com' ||
-      !releaseUrl.pathname.endsWith(`/releases/tag/${encodeURIComponent(release.tag_name)}`)) {
+  const tag = encodeURIComponent(release.tag_name);
+  const base = 'https://github.com/CKopoer/BiliSail/releases';
+  if (release.html_url !== `${base}/tag/${tag}`) {
     throw new Error('Invalid GitHub release URL.');
   }
-  const assets = new Map(release.assets
-    .filter((asset) => asset.state === 'uploaded')
-    .map((asset) => [asset.name, asset]));
+  const assets = new Map();
+  for (const [, downloads] of downloadGroups) {
+    for (const [, suffix] of downloads) {
+      const name = `BiliSail-${version}-${suffix}`;
+      const asset = release.assets.find((item) => item.state === 'uploaded' && item.name === name);
+      if (!asset) continue;
+      if (asset.browser_download_url !== `${base}/download/${tag}/${encodeURIComponent(name)}`) {
+        throw new Error(`Invalid download URL for ${name}.`);
+      }
+      assets.set(suffix, asset);
+    }
+  }
+  return { version, assets };
+}
+
+function updateReadmeDownloads(readme, release) {
+  const { assets } = releaseDownloads(release);
   const start = readme.indexOf(startMarker);
   const end = readme.indexOf(endMarker);
   if (start < 0 || end < start || readme.indexOf(startMarker, start + 1) >= 0 ||
@@ -53,22 +68,15 @@ function updateReadmeDownloads(readme, release) {
       throw new Error(`Expected one download row for ${platform}.`);
     }
     const links = downloads.map(([label, suffix]) => {
-      const name = `BiliSail-${version}-${suffix}`;
-      const asset = assets.get(name);
+      const asset = assets.get(suffix);
       if (!asset) return `${label}：暂未提供`;
-      const url = new URL(asset.browser_download_url);
-      const expectedPath = releaseUrl.pathname.replace('/releases/tag/', '/releases/download/') +
-        `/${encodeURIComponent(name)}`;
-      if (url.origin !== releaseUrl.origin || url.pathname !== expectedPath || url.search || url.hash) {
-        throw new Error(`Invalid download URL for ${name}.`);
-      }
-      return `[${label}](${url.href})`;
+      return `[${label}](${asset.browser_download_url})`;
     });
     return [platform, links.join(' / ')];
   });
   const updated = lines.map((line) => {
     if (line.startsWith('下载版本：')) {
-      return `下载版本：[${release.tag_name}](${releaseUrl.href})。`;
+      return `下载版本：[${release.tag_name}](${release.html_url})。`;
     }
     const replacement = replacements.find(([platform]) => line.startsWith(`| ${platform} |`));
     if (!replacement) return line;
@@ -111,4 +119,4 @@ async function syncReadmeDownloads({ github, context, core }) {
   }
 }
 
-module.exports = { updateReadmeDownloads, syncReadmeDownloads };
+module.exports = { releaseDownloads, updateReadmeDownloads, syncReadmeDownloads };

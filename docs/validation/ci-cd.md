@@ -302,6 +302,24 @@ Windows ARM64 使用 `windows-11-arm` runner。Flutter stable 从源码签出后
 
 2026-10-31 附件筛选验证：`node --test tool/test-release-ci-reuse.cjs` 的 54 项测试通过，新增回归直接执行工作流的 PowerShell 草稿步骤并模拟 `gh`，核对六个目标的完整附件集合及原始 Actions 文件保留。Release／CI 工作流通过 actionlint，本文件 38 条本地链接和 `git diff --check` 通过。`tool/check.ps1 -SkipPub` 的打包边界、格式、静态分析及 4645 项离线测试通过；13 项 Windows symlink 用例因权限跳过，10 项 mux 原生用例因未配置 `BILI_MUX_LIBRARY` 跳过，不计作原生覆盖。日志保存在 `build/release-asset-selection-check.log`；本轮未运行远端 Release 或创建实际草稿。
 
+### 项目主页与 iOS 软件源
+
+[项目主页](https://ckopoer.github.io/BiliSail/) 和 [apps.json](https://ckopoer.github.io/BiliSail/apps.json) 由同一份 GitHub Pages 产物发布。仓库的 Pages 来源选择 GitHub Actions。[部署工作流](../../.github/workflows/pages.yml) 在主页相关文件推送到 master、Release 公开或变更、手动运行时重新读取最新正式版。构建与部署权限分开，发布目录仅含静态页面、样式、脚本、图标、截图、插画和软件源。安装包始终下载自 GitHub Release。
+
+[页面生成器](../../tool/build-pages.cjs) 与 README 共享附件匹配逻辑。页面模板放在 [site](../../site/index.html)。没有对应附件时显示暂未提供，缺少 IPA 时保留订阅地址、返回空的 `apps` 列表并撤下安装链接。若 IPA 已发布，[检查脚本](../../tool/pages-ipa.py) 在读取包内 Info.plist 前验证大小与 SHA-256，再由生成器比对 Bundle ID、版本及构建号。校验失败时部署中止，线上保留上一次成功的站点。当前 IPA 采用临时签名，没有额外签名权限，隐私说明取自包内。新增扩展或改变签名方式时应复核 `appPermissions`。
+
+软件源使用 [AltStore 格式](https://faq.altstore.io/developers/make-a-source)，仅列本次正式版。版本名和构建号分开写入 `version`、`buildVersion`，同时提供 LiveContainer 读取的 `buildNumber`。SideStore 可能不提示仅构建号不同的更新，因此保留直装入口。页面使用 `sidestore://source`、`livecontainer://source` 添加源，使用各自的 `install` 打开新版 IPA。将完整 HTTPS 地址编码为单个 `url` 参数，包括附件 URL 中原已编码的加号。
+
+本地预览需 Node.js、Python 3、curl 和 GitHub CLI。在仓库根目录使用 PowerShell 7 执行以下命令。若本地已有对应的正式 IPA，可把文件路径作为生成命令的第二个参数，仍会校验摘要和长度。
+
+```powershell
+node --test tool/test-readme-downloads.cjs tool/test-pages.cjs
+New-Item -ItemType Directory -Force build | Out-Null
+gh api repos/CKopoer/BiliSail/releases/latest | Set-Content -Encoding utf8 build/pages-release.json
+node tool/build-pages.cjs build/pages-release.json
+python -m http.server 8080 --bind 127.0.0.1 --directory build/pages
+```
+
 ### README 下载链接自动更新
 
 [下载链接工作流](../../.github/workflows/readme-downloads.yml) 在 Release 公开发布、转为正式版、编辑或删除后，以及手动运行时，读取 GitHub `releases/latest` 对应正式版及其附件，按现有 `BiliSail-<version>-<target>.<extension>` 命名匹配安装包。iOS 保留 `-unsigned.ipa`，Windows 同时识别 EXE／MSI／MSIX 和 CER，macOS 分别识别 arm64／x64。Release 文件名和附件不变，也不额外复制安装包。

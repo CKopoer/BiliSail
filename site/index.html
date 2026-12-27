@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="哔帆 BiliSail 是开源的跨平台 Bilibili 第三方客户端。预览界面，下载 Windows、Android、macOS、iOS 和 Linux 正式版，或订阅 iOS 软件源。">
+  <meta property="og:title" content="哔帆 BiliSail · 跨平台 Bilibili 第三方客户端">
+  <meta property="og:description" content="在电脑、平板、手机和电视上浏览与播放。查看界面、下载正式版和添加 iOS 软件源。">
+  <meta property="og:url" content="{{home}}">
+  <meta property="og:image" content="{{home}}desktop-home.jpg">
+  <link rel="canonical" href="{{home}}">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="site.css">
+  <title>哔帆 BiliSail · 跨平台 Bilibili 第三方客户端</title>
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect width="13" height="13" x="8" y="8" rx="3"/><path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="sail" viewBox="0 0 24 24"><path d="M4 14 14 2v12zm13-7 4 7h-4zm-15 10h20l-4 4H6z" fill="currentColor" stroke-width="1"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="icon.png" alt="" width="40" height="40">BiliSail</a>
+      <nav aria-label="主要导航">
+        <a href="#features">功能亮点</a><a href="#downloads">下载中心</a><a href="#ios">iOS 软件源</a><a href="#faq">常见问题</a>
+      </nav>
+      <a class="github" href="https://github.com/CKopoer/BiliSail">GitHub <svg><use href="#arrow"/></svg></a>
+      <button type="button" class="menu" aria-expanded="false" aria-label="导航菜单"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <div class="wrap lead">
+        <div class="intro">
+          <a class="version" href="{{release}}"><i></i> 正式版 {{tag}} <svg><use href="#next"/></svg></a>
+          <h1 id="title">哔帆 <span>BiliSail</span></h1>
+          <p>专注观看体验的跨平台 Bilibili 第三方客户端。<br>从手机到桌面，随时接着看。</p>
+          <div class="actions">
+            <a class="btn primary" href="#downloads"><svg><use href="#down"/></svg>下载哔帆</a>
+            <a class="btn preview" href="desktop-playback.jpg" data-preview="1"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg>界面预览</a>
+          </div>
+        </div>
+        <div class="devices">
+          <a href="desktop-home.jpg" data-preview="0" class="desktop"><img src="desktop-home.jpg" alt="查看桌面首页大图" width="1920" height="1032" fetchpriority="high"></a>
+          <a href="android-playback.jpg" data-preview="2" class="phone"><img src="android-playback.jpg" alt="查看手机播放页大图" width="1080" height="2400"></a>
+        </div>
+      </div>
+    </section>
+    <section id="features" class="wrap features" aria-label="功能亮点">
+      <article>
+        <svg viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="21" rx="5"/><path d="m13 11 8 4.5-8 4.5z" fill="currentColor"/></svg>
+        <h2>沉浸播放</h2><p>调整清晰度、倍速和弹幕样式。收藏夹、稍后再看都能连续播放。</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32"><rect x="3" y="4" width="21" height="16" rx="3"/><rect x="10" y="11" width="19" height="17" rx="3" fill="var(--paper)"/><path d="M11 17h17"/></svg>
+        <h2>多标签浏览</h2><p>单、双、多标签自由切换。在 Windows 和 macOS 上可用独立窗口边看边逛。</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32"><path d="M16 4v16m-7-7 7 7 7-7M4 20v4q0 4 4 4h16q4 0 4-4v-4"/></svg>
+        <h2>离线也能看</h2><p>批量下载分 P 或剧集，支持断点续传。离线播放也能加载已保存的字幕和弹幕。</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32"><path d="M4 15V8q0-3 3-3h18q3 0 3 3v15q0 3-3 3h-8M4 20a6 6 0 0 1 6 6M4 15a11 11 0 0 1 11 11"/><circle cx="4.5" cy="25.5" r="1.2" fill="currentColor"/></svg>
+        <h2>大屏观看</h2><p>用 Android TV 遥控器选片，或通过 DLNA 投到同一网络的电视。iOS 暂不支持投屏。</p>
+      </article>
+    </section>
+    <section class="downloads" id="downloads" aria-labelledby="downloads-title">
+      <div class="wrap">
+        <div class="section-heading">
+          <div><h2 id="downloads-title">下载哔帆</h2><p>正式版 {{tag}} <span>·</span> <time datetime="{{date}}">{{date}}</time></p></div>
+          <a href="{{release}}">查看更新日志 <svg><use href="#arrow"/></svg></a>
+        </div>
+        <div class="platforms" aria-label="选择下载平台">
+          <a href="#windows"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M2 4.5 10.5 3v8H2zm10-1.7L22 1v10H12zM2 12.6h8.5v8.2L2 19.4zm10 0h10V23l-10-1.9z"/></svg>Windows</a>
+          <a href="#android"><svg viewBox="0 0 24 24"><path d="M2 17a10 10 0 0 1 20 0ZM5 4l2.4 4M19 4l-2.4 4"/><path d="M8 13h.2m7.6 0h.2" stroke-width="2.8"/></svg>Android</a>
+          <a href="#macos"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>macOS</a>
+          <a href="#ios"><svg viewBox="0 0 24 24"><rect x="5" y="1.5" width="14" height="21" rx="3"/><path d="M10 19h4"/></svg>iOS</a>
+          <a href="#linux"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="m6 8 4 4-4 4m7 0h5"/></svg>Linux</a>
+        </div>
+        <div class="packages">
+          <section id="windows">
+            <h3>Windows</h3>
+            <p>大多数 Intel 和 AMD 电脑选择 x64。使用测试签名安装包前，请按<a href="https://github.com/CKopoer/BiliSail/blob/master/docs/validation/ci-cd.md#windows-msix-签名与安装">安装说明</a>核对证书。</p>
+            <div class="row"><b>x64</b>{{file windows-x64.exe|EXE}}{{file windows-x64.msi|MSI}}{{file windows-x64.msix|MSIX}}{{file windows-x64.cer|证书}}</div>
+            <div class="row"><b>ARM64</b>{{file windows-arm64.exe|EXE}}{{file windows-arm64.msi|MSI}}{{file windows-arm64.msix|MSIX}}{{file windows-arm64.cer|证书}}</div>
+          </section>
+          <section id="android">
+            <h3>Android 手机、平板与电视</h3>
+            <p>优先选择 arm64，只有 32 位 ARM 设备请选择 ARMv7。电视建议使用 Android 9 或更高版本，可在「设置 → 外观 → 界面模式」切换。</p>
+            <div class="row">{{file android-arm64.apk|arm64 APK}}{{file android-armv7.apk|ARMv7 APK}}</div>
+          </section>
+          <section id="macos">
+            <h3>macOS</h3>
+            <p>在苹果菜单的「关于本机」查看芯片类型。安装或首次启动遇到问题，请参阅 <a href="https://github.com/CKopoer/BiliSail/blob/master/docs/validation/ci-cd.md#macos-dmg-安装">macOS 安装说明</a>。</p>
+            <div class="row">{{file macos-arm64.dmg|Apple Silicon DMG}}{{file macos-x64.dmg|Intel DMG}}</div>
+          </section>
+          <section id="ios">
+            <h3>iPhone 与 iPad</h3>
+            <p>未签名 IPA 需要自行签名。用 Safari 打开本页可唤起已安装的工具，添加软件源或安装对应版本。</p>
+            <div class="row">{{file ios-arm64-unsigned.ipa|未签名 IPA}}{{#ipa}}<button data-copy="{{ipaURL}}"><svg><use href="#copy"/></svg>复制 IPA 链接</button>{{/ipa}}</div>
+            <h4>哔帆官方软件源</h4>
+            <div class="source"><code>{{feed}}</code><button data-copy="{{feed}}"><svg><use href="#copy"/></svg>复制地址</button></div>
+            <div class="row"><b>SideStore</b><a href="sidestore://source?url={{sourceURL}}">添加软件源</a>{{#ipa}}<a href="sidestore://install?url={{installURL}}">安装 / 更新</a>{{/ipa}}</div>
+            <div class="row"><b>LiveContainer</b><a href="livecontainer://source?url={{sourceURL}}">添加软件源</a>{{#ipa}}<a href="livecontainer://install?url={{installURL}}">安装 / 更新</a>{{/ipa}}</div>
+            <p>也可将地址粘贴到工具的「软件源」中。只变更构建号时，SideStore 可能不提示更新。LiveContainer 用户请先退出容器内的哔帆，安装时选择替换已有应用，以沿用原数据容器。</p>
+          </section>
+          <section id="linux">
+            <h3>Linux x64</h3>
+            <p>选择适合发行版的安装包。安装命令、依赖和权限配置请参阅 <a href="https://github.com/CKopoer/BiliSail/blob/master/docs/validation/ios-linux.md#linux">Linux 安装说明</a>。</p>
+            <div class="row">{{file linux-x64.flatpak|Flatpak}}{{file linux-x64.AppImage|AppImage}}{{file linux-x64.deb|DEB}}</div>
+          </section>
+        </div>
+        <a class="archive" href="https://github.com/CKopoer/BiliSail/releases">全部版本与预发布 <svg><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+    <section id="faq" class="wrap faq">
+      <div><h2>常见问题</h2><a href="https://github.com/CKopoer/BiliSail/issues">反馈问题 <svg><use href="#arrow"/></svg></a></div>
+      <div>
+        <details><summary>哔帆是哔哩哔哩官方客户端吗？</summary><p>哔帆是用 Flutter 和 Dart 开发的开源第三方客户端，与哔哩哔哩官方无隶属关系。视频、影视、直播与课程等内容来自哔哩哔哩。</p></details>
+        <details><summary>如何登录并接着看之前的视频？</summary><p>支持扫码、密码或短信登录。登录同一账号后可查看云端观看历史，也可以使用本地续播记录。</p></details>
+        <details><summary>如何更新到最新版本？</summary><p>在「设置 → 关于」检查更新，或在<a href="#downloads">下载中心</a>选择对应平台与安装格式。iPhone 和 iPad 请使用原有签名工具或容器<a href="#ios">安装新版 IPA</a>，续签本身不会更新版本。</p></details>
+        <details><summary>iOS 软件源打不开怎么办？</summary><p>请先安装并配置 <a href="https://docs.sidestore.io/zh/">SideStore</a> 或 <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>。如果浏览器没有唤起工具，可手动添加<a href="apps.json">软件源地址</a>或下载 IPA 导入。发布页也保留了原始安装包。</p></details>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap">
+    <a class="brand" href="#top"><svg><use href="#sail"/></svg> BiliSail</a>
+    <a href="https://github.com/CKopoer/BiliSail">GitHub</a>
+    <a href="https://github.com/CKopoer/BiliSail/blob/master/docs/README.md">项目文档</a>
+    <a href="https://github.com/CKopoer/BiliSail/blob/master/LICENSE">GPL-3.0-only</a>
+    <a href="https://github.com/CKopoer/BiliSail/blob/master/THIRD_PARTY_NOTICES.md">第三方说明</a>
+  </div></footer>
+  <dialog aria-label="界面预览">
+    <div class="viewer"><img alt=""><button aria-label="关闭预览"><svg><use href="#close"/></svg></button></div>
+    <div class="controls"><button aria-label="上一张"><svg><use href="#next"/></svg></button><span aria-live="polite"></span><button aria-label="下一张"><svg><use href="#next"/></svg></button></div>
+  </dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>

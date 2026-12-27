@@ -1,0 +1,202 @@
+:root {
+  --ink: #172f49;
+  --text: #486177;
+  --pink: #d52b5d;
+  --blue: #086eab;
+  --paper: #fff;
+  --mist: #f2f8fc;
+  --line: #dce8ef;
+  --active: #e4f5ff;
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  scroll-padding-top: 24px;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p { margin: 0 }
+a { color: var(--blue); text-decoration: none }
+a:hover { text-decoration: underline; text-underline-offset: 4px }
+a, button { -webkit-tap-highlight-color: transparent }
+button, input { font: inherit; color: inherit }
+button { cursor: pointer; border: 0; padding: 0; background: none }
+:focus-visible { outline: 3px solid #2681c2; outline-offset: 4px }
+svg { width: 1.22em; height: 1.22em; vertical-align: -.23em; flex: none }
+svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+.symbols { position: absolute; height: 0; width: 0 }
+.wrap { width: min(1160px, 88%); margin-inline: auto }
+header { position: absolute; inset: 0 0 auto; z-index: 2; color: #19354f }
+.bar, .brand, .github, nav, .actions, .version, .btn, .section-heading, .platforms, .platforms a, .row, .source, .file, .row button, .source button, footer .wrap, .controls { display: flex; align-items: center }
+.bar { height: 88px; gap: 44px }
+.brand { gap: 10px; font: 800 24px/1.1 "Segoe UI", sans-serif; letter-spacing: -.8px; color: inherit }
+.brand:hover, .btn:hover, .github:hover, .version:hover, .file:hover, .platforms a:hover { text-decoration: none }
+nav { gap: clamp(22px, 2.7vw, 44px); margin-left: auto }
+nav a, .github { color: inherit; font-size: 15px; font-weight: 600 }
+nav a:hover { color: var(--pink); text-decoration: none }
+.github { gap: 6px; padding: 7px 16px; border-radius: 50px; border: 1px solid #204d6b42 }
+.github svg, .section-heading svg, .faq svg, .archive svg, .version svg { width: 16px; height: 16px; vertical-align: -.13em }
+.github:hover { background: #ffffff80 }
+.menu { display: none }
+.hero { background: #e4f7ff url(coast.svg) center bottom / 100% 100% no-repeat; color: #172f49 }
+.lead { display: grid; grid-template-columns: 41% 59%; align-items: center; height: clamp(640px, 49vw, 790px); padding: 32px 0 78px }
+.version { font-size: 14px; font-weight: 600; color: #336582; gap: 8px; width: fit-content; border: 1px solid #fff; border-radius: 40px; padding: 4px 11px 4px 14px; background: #ffffffb8 }
+.version i { display: block; width: 7px; height: 7px; border-radius: 100%; background: #26ae91; box-shadow: 0 0 0 3px #d9f7ee }
+.version:hover { background: #fff }
+.version svg { width: 13px }
+h1 { font-size: clamp(50px, 5.15vw, 74px); letter-spacing: -.055em; line-height: 1.2; margin: 20px 0 16px; font-weight: 850 }
+h1 span { font-family: "Segoe UI", sans-serif; color: #ee517f; font-weight: 800; letter-spacing: -.05em }
+.intro p { font-weight: 500; font-size: clamp(16px, 1.33vw, 19px); color: #3a566e; line-height: 1.9; text-wrap: balance }
+.actions { margin-top: 33px; gap: 16px }
+.btn { justify-content: center; gap: 9px; height: 52px; border-radius: 16px; padding-inline: 25px; font-size: 17px; font-weight: 650 }
+.primary { background: #e73669; color: #fff; box-shadow: 0 8px 21px #e9366940 }
+.preview { color: #25425e; border: 1px solid #cbdee9; background: #fffffff0 }
+.btn:hover { transform: translateY(-3px) }
+.primary:hover { background: #d82d5f }
+.preview:hover { background: #fff; border-color: #80bedc }
+.devices { position: relative; margin: 4% 0 0 2% }
+.devices a { display: block; overflow: hidden; box-shadow: 0 30px 56px -22px #1e527e69, 0 3px 8px #33628121; cursor: zoom-in }
+.devices img { display: block; width: 100%; height: auto }
+.desktop { width: 92%; border-radius: 16px; border: 5px solid #fff; background: #fff; transform: perspective(1500px) rotateY(-7deg) rotateZ(-1deg) }
+.phone { position: absolute; width: 21.4%; right: -1%; bottom: -9%; border: clamp(3px, .38vw, 6px) solid #1a2432; background: #1a2432; border-radius: 14% / 6.7%; transform: rotate(3deg); outline: 1px solid #94a1b1 }
+.phone img { border-radius: 11% / 5.3% }
+.desktop:hover { transform: perspective(1500px) rotateY(-4deg) translateY(-5px) }
+.phone:hover { transform: rotate(1deg) translateY(-5px) }
+.features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4.4%; padding: 44px 0 78px }
+article svg { color: #eb547d; width: 34px; height: 34px; margin-bottom: 14px }
+article:nth-child(2) svg { color: #188fca }
+article:nth-child(3) svg { color: #0f9b89 }
+article:nth-child(4) svg { color: #8064ca }
+article h2 { font-size: 21px; margin-bottom: 7px; letter-spacing: .02em }
+article p, .downloads p, details p { font-size: 15px; color: var(--text); line-height: 1.85 }
+.downloads { background: var(--mist); padding: 74px 0 66px; scroll-margin-top: -24px }
+.downloads .wrap, .faq { max-width: 1010px }
+.downloads h2, .faq h2 { font-size: clamp(28px, 3vw, 36px); letter-spacing: -.035em; line-height: 1.3; margin-bottom: 8px }
+.section-heading { justify-content: space-between; gap: 16px }
+.section-heading p span { margin-inline: 6px }
+.platforms { gap: 6px; margin: 30px 0 18px }
+.platforms a { gap: 10px; justify-content: center; flex: 1; border-radius: 13px; font-weight: 600; padding: 13px 4px; color: var(--text) }
+.platforms a:hover { background: var(--active) }
+.platforms a[aria-current] { color: #fff; background: #244665 }
+.packages section { border-radius: 20px; background: var(--paper); padding: 30px 36px; box-shadow: 0 8px 38px #23406509; border: 1px solid var(--line) }
+.packages section + section { margin-top: 12px }
+.packages h3 { font-size: 22px; margin-bottom: 6px }
+.packages p { margin: 6px 0 18px }
+.packages p:last-child { margin: 20px 0 0 }
+.row { gap: 12px; flex-wrap: wrap; padding-block: 7px }
+.row b { min-width: 70px; font-size: 15px }
+.file, .missing, .row button, .source button, #ios .row a { gap: 9px; background: var(--mist); padding: 10px 14px; color: var(--blue); border-radius: 10px; font-weight: 600; font-size: 15px; white-space: nowrap }
+.file small { color: var(--text); font-weight: 400 }
+.file:hover, .row button:hover, #ios .row a:hover { background: var(--active); text-decoration: none }
+.missing { color: var(--text); font-weight: 400 }
+#ios h4 { border-top: 1px solid var(--line); margin: 19px 0 0; padding-top: 22px }
+#ios .row b { min-width: 118px }
+.source { background: var(--mist); border-radius: 12px; padding: 4px 6px 4px 14px; margin-block: 12px }
+.source code { min-width: 0; flex: 1; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: anywhere; user-select: all }
+.source button { background: var(--blue); color: var(--paper) }
+.source button:hover { opacity: .9 }
+.archive { display: inline-block; font-size: 15px; margin-top: 20px }
+.faq { display: grid; grid-template-columns: 32% 1fr; padding: 86px 0 }
+.faq h2 { margin: 12px 0 17px }
+details { border-bottom: 1px solid var(--line); padding: 20px 0 }
+summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 17px; gap: 12px; list-style: none }
+summary::-webkit-details-marker { display: none }
+summary::after { content: '+'; font: 24px/1 sans-serif; color: var(--text) }
+details[open] summary::after { content: '−' }
+details p { padding: 10px 22px 0 0 }
+footer { border-top: 1px solid var(--line) }
+footer .wrap { flex-wrap: wrap; gap: 14px 28px; padding: 32px 0; color: var(--text) }
+footer .brand { margin-right: auto; font-size: 20px; gap: 5px }
+footer .brand svg { color: #eb557f }
+footer a { color: inherit; font-size: 14px }
+dialog { padding: 0; overflow: visible; background: none; border: 0; color: white; max-width: 94vw; max-height: 95vh }
+dialog::backdrop { background: #071829e8 }
+html:has(dialog[open]) { overflow: hidden }
+.viewer { position: relative }
+.viewer img { display: block; max-width: min(94vw, 1500px); max-height: 78vh; max-height: 78dvh; border-radius: 10px; margin: auto }
+dialog button { width: 44px; height: 44px; background: #112842cf; color: #fff; border-radius: 50%; border: 1px solid #fff6 }
+dialog button:hover { background: #304a66 }
+.viewer button { position: absolute; top: 9px; right: 9px }
+.controls { justify-content: center; gap: 18px; margin-top: 18px; font-size: 14px }
+.controls button:first-child { transform: rotate(180deg) }
+#notice:not(:empty) { position: fixed; bottom: 7%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: #142c44; color: #fff; border-radius: 30px; box-shadow: 0 4px 22px #0002 }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+  .btn, .devices a, .file, .platforms a { transition: transform .25s, background-color .2s }
+}
+@media (max-width: 1050px) {
+  .wrap { width: 90% }
+  .lead { grid-template-columns: 44% 56% }
+  .actions { gap: 10px }
+  .btn { padding-inline: 19px }
+  .features { grid-template-columns: 1fr 1fr; gap: 32px 8% }
+  .intro p { text-wrap: initial; max-width: 97% }
+}
+@media (max-width: 820px) {
+  .bar { height: 68px; gap: 15px }
+  .brand { font-size: 21px; gap: 6px }
+  .brand img { width: 34px; height: 34px }
+  .github { margin-left: auto; padding: 5px 11px; font-size: 14px }
+  .menu { display: block; width: 36px; height: 40px; font-size: 21px }
+  nav { display: none; position: absolute; top: 62px; right: 5%; border-radius: 16px; background: white; padding: 10px 6px; box-shadow: 0 14px 52px #16365630 }
+  nav.open { display: grid; gap: 0 }
+  nav a { padding: 11px 26px }
+  .hero { background: linear-gradient(#e7f8ff 40%, transparent 55%), url(coast.svg) 36% bottom / 186% 81% no-repeat }
+  .lead { display: flex; flex-direction: column; justify-content: flex-start; padding: 103px 0 170px; height: auto }
+  .intro { text-align: center }
+  .intro p { margin: auto; max-width: none }
+  .version { margin: auto; font-size: 13px }
+  h1 { font-size: clamp(44px, 9vw, 60px); margin: 13px 0 10px }
+  .actions { justify-content: center; margin-top: 20px }
+  .btn { font-size: 16px; height: 46px; border-radius: 14px }
+  .devices { width: min(94%, 490px); margin: 44px 0 0 }
+  .desktop { border: 3px solid white; border-radius: 10px }
+  .features { padding: 30px 0 44px }
+  .downloads { padding: 48px 0 }
+  .faq { display: block; padding: 48px 0 }
+  .faq h2 { margin: 0 }
+  .faq > div:first-child { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px }
+  .packages section { padding: 22px }
+  .row { gap: 9px }
+  .row b { width: 100% }
+}
+@media (max-width: 580px) {
+  .intro p { font-size: 15px }
+  .features { gap: 28px 6% }
+  article h2 { font-size: 18px }
+  article p { font-size: 14px; line-height: 1.75 }
+  article svg { margin-bottom: 10px; width: 29px; height: 29px }
+  .section-heading { flex-wrap: wrap; gap: 3px }
+  .section-heading a, .archive, .faq > div > a { font-size: 14px }
+  .platforms { margin: 18px -3px 12px; gap: 2px }
+  .platforms a { flex-direction: column; font-size: clamp(11px, 3.1vw, 14px); padding: 9px 2px; gap: 5px }
+  .platforms svg { width: 21px; height: 21px }
+  .packages h3 { font-size: 19px }
+  .packages section { padding: 18px }
+  .file, .missing, .row button, .source button, #ios .row a { padding: 10px; font-size: 14px; gap: 5px }
+  .row .file { width: 100%; justify-content: space-between }
+  .row .file small { margin-left: auto }
+  .source { display: block; padding: 10px }
+  .source code { display: block; font-size: 14px; margin-bottom: 10px }
+  .source button { width: 100%; justify-content: center }
+  summary { font-size: 16px }
+  footer .brand { width: 100% }
+  footer .wrap { gap: 14px 16px }
+}
+@media (max-width: 370px) {
+  .btn { padding-inline: 12px; font-size: 15px }
+  .intro p { font-size: 14px }
+  .features { grid-template-columns: 1fr }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #f3f8ff; --paper: #122438; --text: #c1d4e5; --mist: #0c1d2e; --active: #214567; --blue: #88d6ff; --line: #324962 }
+  .hero { position: relative; background: #122438; isolation: isolate; color: #fff }
+  .hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent 60%, #122438), url(coast.svg) center bottom / 100% 100% no-repeat; opacity: .19 }
+  header, .intro p { color: #f2f9ff }
+  h1 span, nav a:hover { color: #ff83a7 }
+  .github { border-color: #ffffff60 }
+  .github:hover { background: #ffffff18 }
+  nav.open { background: var(--paper) }
+  .version, .version:hover { background: #1c3a52; border-color: #a1c4df66; color: #d5f1ff }
+  .version i { box-shadow: none }
+  .platforms a[aria-current] { background: #236b97 }
+  article svg { filter: brightness(1.4) }
+}
