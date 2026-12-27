@@ -16,6 +16,7 @@ class BottomNavigationScrollRegion extends StatefulWidget {
     required this.keyboardOpen,
     required this.frameBuilder,
     required this.child,
+    this.pinned = false,
     this.manualToggle = false,
     this.featuredSidebarNavigation,
   });
@@ -31,6 +32,7 @@ class BottomNavigationScrollRegion extends StatefulWidget {
   )
   frameBuilder;
   final Widget child;
+  final bool pinned;
   final bool manualToggle;
   final FeaturedNavigation? featuredSidebarNavigation;
 
@@ -58,6 +60,7 @@ class _BottomNavigationScrollRegionState
       _active &&
       widget.navigation != null &&
       !widget.keyboardOpen &&
+      !widget.pinned &&
       !widget.manualToggle;
 
   @override
@@ -71,6 +74,7 @@ class _BottomNavigationScrollRegionState
   void didUpdateWidget(BottomNavigationScrollRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.destination != oldWidget.destination ||
+        widget.pinned != oldWidget.pinned ||
         widget.navigation == null ||
         (widget.keyboardOpen && !widget.manualToggle)) {
       _reset();

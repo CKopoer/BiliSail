@@ -423,6 +423,9 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         final back = detail ? _directory : widget.onExit;
         return PageBackHandler(
           enabled: back != null,
+          // Collapsing the bar can consume the directory's entire scroll range,
+          // leaving no reverse drag to bring the bar back.
+          pinBottomNavigation: index,
           onBack: () {
             back?.call();
             return back != null;

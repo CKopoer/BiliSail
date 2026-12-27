@@ -11,6 +11,8 @@ final class PageBackController extends ChangeNotifier {
   bool get canGoBack => _handlers.any((handler) => handler.enabled);
   bool get hidesBottomNavigation =>
       _handlers.any((handler) => handler.hidesBottomNavigation);
+  bool get pinsBottomNavigation =>
+      _handlers.any((handler) => handler.pinsBottomNavigation);
 
   bool goBack() {
     for (final handler in _handlers.reversed.toList()) {
@@ -70,14 +72,18 @@ final class PageBackHandler extends StatefulWidget {
     required this.enabled,
     required this.onBack,
     this.hideBottomNavigation = false,
+    this.pinBottomNavigation = false,
     required this.child,
-  });
+  }) : assert(!hideBottomNavigation || !pinBottomNavigation);
 
   final bool enabled;
   final bool Function() onBack;
 
   /// Lets an enabled detail view take the space normally used by the bottom bar.
   final bool hideBottomNavigation;
+
+  /// Keep a visible page's viewport stable even when it has no local Back step.
+  final bool pinBottomNavigation;
   final Widget child;
 
   @override
@@ -93,6 +99,8 @@ final class _PageBackHandlerState extends State<PageBackHandler> {
   bool get enabled => mounted && _active && widget.enabled;
   bool get hidesBottomNavigation =>
       mounted && _visible && widget.enabled && widget.hideBottomNavigation;
+  bool get pinsBottomNavigation =>
+      mounted && _visible && widget.pinBottomNavigation;
 
   @override
   void didChangeDependencies() {
@@ -114,7 +122,8 @@ final class _PageBackHandlerState extends State<PageBackHandler> {
   void didUpdateWidget(PageBackHandler oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled != widget.enabled ||
-        oldWidget.hideBottomNavigation != widget.hideBottomNavigation) {
+        oldWidget.hideBottomNavigation != widget.hideBottomNavigation ||
+        oldWidget.pinBottomNavigation != widget.pinBottomNavigation) {
       _controller?._changed();
     }
   }

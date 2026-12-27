@@ -1481,6 +1481,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 navigationHeight: _bottomNavigationHeight,
                 // Scaffold removes the keyboard insets from its body's MediaQuery.
                 keyboardOpen: View.of(context).viewInsets.bottom > 0,
+                pinned: _pageBack[tab.id]?.pinsBottomNavigation ?? false,
                 manualToggle: tab.isFeatured,
                 featuredSidebarNavigation:
                     sidebarLayout && (tab.isFeatured || tab.isStory)

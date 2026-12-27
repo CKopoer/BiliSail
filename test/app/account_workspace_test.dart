@@ -788,6 +788,106 @@ void main() {
     }
   }
 
+  testWidgets(
+    'the settings directory stays scrollable when it barely exceeds the viewport',
+    (tester) async {
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+        top: 32,
+        bottom: 24,
+      );
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      await mount(tester, width: 390, mode: WorkspaceNavigationMode.singlePage);
+      await tester.tap(find.byKey(const ValueKey('account-open-settings')));
+      await tester.pumpAndSettle();
+      final directory = find.byKey(
+        const PageStorageKey('settings-index-false'),
+      );
+      final bar = find.byKey(const ValueKey('workspace-bottom-navigation'));
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: directory, matching: find.byType(Scrollable)),
+          )
+          .position;
+      // Leave less overflow than the bottom bar, regardless of font metrics.
+      tester.view.physicalSize = Size(
+        390,
+        tester.view.physicalSize.height + position.maxScrollExtent - 32,
+      );
+      await tester.pumpAndSettle();
+      expect(position.maxScrollExtent, closeTo(32, .1));
+      final viewport = position.viewportDimension;
+
+      final platform = Theme.of(tester.element(directory)).platform;
+      Future<void> scroll(double dy) async {
+        if (platform == TargetPlatform.android ||
+            platform == TargetPlatform.iOS) {
+          await tester.drag(directory, Offset(0, -dy));
+        } else {
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(directory),
+              scrollDelta: Offset(0, dy),
+            ),
+          );
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await scroll(100);
+      expect(position.pixels, closeTo(32, .1));
+      expect(position.viewportDimension, viewport);
+      expect(bar.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-category-about')).hitTestable(),
+        findsOneWidget,
+      );
+      await scroll(-100);
+      expect(position.pixels, closeTo(0, .1));
+      expect(bar.hitTestable(), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
+    'only the single-column settings directory pins bottom navigation',
+    (tester) async {
+      await mount(tester, width: 390, initialLocation: '/settings');
+      final bar = find.byKey(const ValueKey('workspace-bottom-navigation'));
+      final directory = find.byKey(
+        const PageStorageKey('settings-index-false'),
+      );
+      expect(find.byType(BackButton), findsNothing);
+      await tester.drag(directory, const Offset(0, -140));
+      await tester.pumpAndSettle();
+      expect(bar.hitTestable(), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('settings-category-playback')),
+      );
+      await tester.pumpAndSettle();
+      final detail = find.byKey(const PageStorageKey('settings-playback'));
+      await tester.drag(detail, const Offset(0, -140));
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(directory.hitTestable(), findsOneWidget);
+      expect(bar.hitTestable(), findsOneWidget);
+      await tester.drag(directory, const Offset(0, -140));
+      await tester.pumpAndSettle();
+      expect(bar.hitTestable(), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets(
       'settings keeps a single return action across resizing in ${mode.name}',
