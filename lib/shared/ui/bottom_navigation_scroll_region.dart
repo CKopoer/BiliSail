@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,6 +8,7 @@ import '../../core/presentation/input_scope.dart';
 import '../../core/presentation/motion_preferences.dart';
 import '../../core/presentation/workspace_activity.dart';
 import 'featured_navigation_scope.dart';
+import 'smooth_scroll_behavior.dart';
 
 class BottomNavigationScrollRegion extends StatefulWidget {
   const BottomNavigationScrollRegion({
@@ -16,7 +19,6 @@ class BottomNavigationScrollRegion extends StatefulWidget {
     required this.keyboardOpen,
     required this.frameBuilder,
     required this.child,
-    this.pinned = false,
     this.manualToggle = false,
     this.featuredSidebarNavigation,
   });
@@ -32,7 +34,6 @@ class BottomNavigationScrollRegion extends StatefulWidget {
   )
   frameBuilder;
   final Widget child;
-  final bool pinned;
   final bool manualToggle;
   final FeaturedNavigation? featuredSidebarNavigation;
 
@@ -53,6 +54,8 @@ class _BottomNavigationScrollRegionState
   double _dragTravel = 0;
   double _wheelTravel = 0;
   Duration? _lastWheelInput;
+  double? _pendingWheel;
+  WeakReference<BuildContext>? _collapsedBy;
 
   bool get _usesFeaturedNavigation =>
       widget.navigation != null && widget.manualToggle;
@@ -60,7 +63,6 @@ class _BottomNavigationScrollRegionState
       _active &&
       widget.navigation != null &&
       !widget.keyboardOpen &&
-      !widget.pinned &&
       !widget.manualToggle;
 
   @override
@@ -74,7 +76,6 @@ class _BottomNavigationScrollRegionState
   void didUpdateWidget(BottomNavigationScrollRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.destination != oldWidget.destination ||
-        widget.pinned != oldWidget.pinned ||
         widget.navigation == null ||
         (widget.keyboardOpen && !widget.manualToggle)) {
       _reset();
@@ -87,28 +88,65 @@ class _BottomNavigationScrollRegionState
     _dragTravel = 0;
     _wheelTravel = 0;
     _lastWheelInput = null;
+    _pendingWheel = null;
+    _collapsedBy = null;
   }
 
-  bool _onScroll(ScrollNotification notification) {
-    if (!_reactsToScrolling || notification.metrics.axis != Axis.vertical) {
-      return false;
-    }
-    if (notification is ScrollStartNotification) {
-      if (notification.dragDetails != null) _dragTravel = 0;
-    } else {
-      final dy = switch (notification) {
-        ScrollUpdateNotification(:final dragDetails) => dragDetails?.delta.dy,
-        OverscrollNotification(:final dragDetails) => dragDetails?.delta.dy,
-        _ => null,
-      };
-      if (dy != null && dy.isFinite && dy != 0) {
-        _dragTravel = _accumulate(_dragTravel, -dy);
-      }
+  bool _onNotification(Notification notification, double reservedHeight) {
+    if (!_reactsToScrolling) return false;
+    switch (notification) {
+      case ScrollMetricsNotification(:final metrics, :final context):
+        // Resizing or deleting items can also remove the last reverse drag.
+        // Ignore unrelated scrollables, including retained tabs.
+        if (identical(_collapsedBy?.target, context) &&
+            metrics.maxScrollExtent <= metrics.minScrollExtent) {
+          _requestVisibility(true);
+        }
+      case ScrollStartNotification(:final metrics, :final dragDetails):
+        if (metrics.axis == Axis.vertical && dragDetails != null) {
+          _dragTravel = 0;
+        }
+      case ScrollUpdateNotification(
+        :final metrics,
+        :final context,
+        :final dragDetails,
+      ):
+      case OverscrollNotification(
+        :final metrics,
+        :final context,
+        :final dragDetails,
+      ):
+        if (metrics.axis != Axis.vertical) return false;
+        if (dragDetails != null) {
+          final delta = -dragDetails.delta.dy;
+          if (delta.isFinite && delta != 0) {
+            _dragTravel = _accumulate(
+              _dragTravel,
+              delta,
+              source: context,
+              canHide: _canHide(metrics, reservedHeight),
+            );
+          }
+        } else if (_pendingWheel != null) {
+          _resolveWheel(metrics, context, reservedHeight);
+        }
+      case SmoothWheelNotification(:final position):
+        _resolveWheel(
+          position,
+          position.context.notificationContext,
+          reservedHeight,
+        );
     }
     return false;
   }
 
+  // Compare the whole range, even if the gesture has already reached the end.
+  bool _canHide(ScrollMetrics metrics, double reservedHeight) =>
+      metrics.axis == Axis.vertical &&
+      metrics.maxScrollExtent - metrics.minScrollExtent > reservedHeight;
+
   void _onPointerSignal(PointerSignalEvent event) {
+    _pendingWheel = null;
     if (!_reactsToScrolling ||
         event is! PointerScrollEvent ||
         (event.kind != PointerDeviceKind.mouse &&
@@ -132,21 +170,51 @@ class _BottomNavigationScrollRegionState
       _wheelTravel = 0;
     }
     _lastWheelInput = event.timeStamp;
-    _wheelTravel = _accumulate(_wheelTravel, delta.dy);
+    if (delta.dy < 0) {
+      // At the top edge no scrollable needs to accept the reveal gesture.
+      _wheelTravel = _accumulate(_wheelTravel, delta.dy);
+      return;
+    }
+    // The pointer signal resolver runs synchronously after hit testing.
+    // Native scrolling emits an update, smooth scrolling names its target.
+    // An unclaimed signal must not hide the bar on a later unrelated scroll.
+    _pendingWheel = delta.dy;
+    scheduleMicrotask(() => _pendingWheel = null);
   }
 
-  double _accumulate(double previous, double delta) {
+  void _resolveWheel(
+    ScrollMetrics metrics,
+    BuildContext? source,
+    double reservedHeight,
+  ) {
+    final wheel = _pendingWheel;
+    if (wheel == null) return;
+    _pendingWheel = null;
+    _wheelTravel = _accumulate(
+      _wheelTravel,
+      wheel,
+      source: source,
+      canHide: _canHide(metrics, reservedHeight),
+    );
+  }
+
+  double _accumulate(
+    double previous,
+    double delta, {
+    BuildContext? source,
+    bool canHide = false,
+  }) {
+    if (delta > 0 && !canHide) return 0;
     final travel = previous.sign == delta.sign ? previous + delta : delta;
     if (travel.abs() < _minimumTravel) return travel;
-    final visible = travel < 0;
-    if ((_pendingVisibility ?? _visible) != visible) {
-      _pendingVisibility = visible;
-      _scheduleVisibility();
-    }
+    _requestVisibility(travel < 0, source: source);
     return 0;
   }
 
-  void _scheduleVisibility() {
+  void _requestVisibility(bool visible, {BuildContext? source}) {
+    if ((_pendingVisibility ?? _visible) == visible) return;
+    _collapsedBy = visible || source == null ? null : WeakReference(source);
+    _pendingVisibility = visible;
     if (_updateScheduled) return;
     _updateScheduled = true;
     // Apply scroll notifications after layout and let pointer signals resolve.
@@ -174,9 +242,19 @@ class _BottomNavigationScrollRegionState
 
   @override
   Widget build(BuildContext context) {
+    return widget.frameBuilder(
+      context,
+      Builder(builder: _body),
+      _usesFeaturedNavigation && !_visible,
+    );
+  }
+
+  Widget _body(BuildContext context) {
     final navigation = widget.navigation;
     final showBar = navigation != null && _visible && !widget.keyboardOpen;
-    final body = Stack(
+    final reservedHeight =
+        widget.navigationHeight + MediaQuery.paddingOf(context).bottom;
+    return Stack(
       fit: StackFit.expand,
       children: [
         // Resize the viewport once per toggle. Only the bar moves on animation ticks.
@@ -199,8 +277,9 @@ class _BottomNavigationScrollRegionState
                           : _showFeaturedNavigation,
                     )
                   : widget.featuredSidebarNavigation,
-              child: NotificationListener<ScrollNotification>(
-                onNotification: _onScroll,
+              child: NotificationListener<Notification>(
+                onNotification: (notification) =>
+                    _onNotification(notification, reservedHeight),
                 child: Listener(
                   onPointerSignal: _onPointerSignal,
                   child: widget.child,
@@ -221,11 +300,6 @@ class _BottomNavigationScrollRegionState
             ),
           ),
       ],
-    );
-    return widget.frameBuilder(
-      context,
-      body,
-      _usesFeaturedNavigation && !_visible,
     );
   }
 

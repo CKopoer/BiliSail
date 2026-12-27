@@ -856,23 +856,26 @@ void main() {
   );
 
   testWidgets(
-    'only the single-column settings directory pins bottom navigation',
+    'a long settings directory and its details both allow bar collapse',
     (tester) async {
       await mount(tester, width: 390, initialLocation: '/settings');
       final bar = find.byKey(const ValueKey('workspace-bottom-navigation'));
       final directory = find.byKey(
         const PageStorageKey('settings-index-false'),
       );
+      tester.view.physicalSize = const Size(390, 640);
+      await tester.pumpAndSettle();
       expect(find.byType(BackButton), findsNothing);
       await tester.drag(directory, const Offset(0, -140));
       await tester.pumpAndSettle();
-      expect(bar.hitTestable(), findsOneWidget);
+      expect(bar, findsNothing);
 
       await tester.tap(
         find.byKey(const ValueKey('settings-category-playback')),
       );
       await tester.pumpAndSettle();
       final detail = find.byKey(const PageStorageKey('settings-playback'));
+      expect(bar.hitTestable(), findsOneWidget);
       await tester.drag(detail, const Offset(0, -140));
       await tester.pumpAndSettle();
       expect(bar, findsNothing);
@@ -883,7 +886,7 @@ void main() {
       expect(bar.hitTestable(), findsOneWidget);
       await tester.drag(directory, const Offset(0, -140));
       await tester.pumpAndSettle();
-      expect(bar.hitTestable(), findsOneWidget);
+      expect(bar, findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

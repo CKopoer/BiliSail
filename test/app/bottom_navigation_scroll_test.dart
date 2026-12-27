@@ -16,6 +16,87 @@ const _sidebarKey = ValueKey('workspace-side-navigation');
 const _listKey = ValueKey('scroll-test-list');
 
 void main() {
+  for (final kind in [
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+  ]) {
+    testWidgets(
+      'only lists that can still scroll after collapse hide the bar ($kind)',
+      (tester) async {
+        _size(tester);
+        final scroll = ScrollController();
+        final contentHeight = ValueNotifier(0.0);
+        addTearDown(scroll.dispose);
+        addTearDown(contentHeight.dispose);
+        await _pumpShell(
+          tester,
+          '/me',
+          body: (_) => SingleChildScrollView(
+            key: _listKey,
+            controller: scroll,
+            child: ValueListenableBuilder(
+              valueListenable: contentHeight,
+              builder: (_, height, _) =>
+                  SizedBox(width: double.infinity, height: height),
+            ),
+          ),
+        );
+        final viewport = scroll.position.viewportDimension;
+        final list = find.byKey(_listKey);
+        final bar = find.byKey(_barKey);
+        final barHeight = tester.getSize(bar).height;
+        Future<void> move(double delta) async {
+          if (kind == PointerDeviceKind.touch) {
+            await tester.drag(list, Offset(0, -delta));
+          } else {
+            await tester.sendEventToBinding(
+              PointerScrollEvent(
+                kind: kind,
+                position: tester.getCenter(list),
+                scrollDelta: Offset(0, delta),
+              ),
+            );
+          }
+          await tester.pumpAndSettle();
+        }
+
+        for (final extra in {0.0, 32.0, 52.0, barHeight}) {
+          contentHeight.value = viewport + extra;
+          await tester.pumpAndSettle();
+          expect(scroll.position.maxScrollExtent, extra);
+          await move(150);
+          expect(bar.hitTestable(), findsOneWidget, reason: 'overflow $extra');
+          expect(scroll.offset, closeTo(extra, .1));
+          await move(-150);
+          expect(scroll.offset, closeTo(0, .1));
+        }
+        contentHeight.value = viewport + barHeight + 1;
+        await tester.pumpAndSettle();
+        await move(100);
+        expect(bar, findsNothing);
+        expect(scroll.position.maxScrollExtent, 1);
+        await move(-100);
+        expect(bar.hitTestable(), findsOneWidget);
+
+        contentHeight.value = viewport + barHeight + 160;
+        await tester.pumpAndSettle();
+        await move(100);
+        expect(bar, findsNothing);
+        contentHeight.value = viewport + 32;
+        await tester.pumpAndSettle();
+        expect(bar.hitTestable(), findsOneWidget);
+        expect(scroll.position.maxScrollExtent, 32);
+      },
+      variant: kind == PointerDeviceKind.touch
+          ? const TargetPlatformVariant({
+              TargetPlatform.android,
+              TargetPlatform.iOS,
+            })
+          : TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
   for (final location in ['/', '/?channel=dynamic', '/me']) {
     testWidgets(
       'vertical scrolling hides and restores the bar at $location',
@@ -71,6 +152,43 @@ void main() {
       }),
     );
   }
+
+  testWidgets(
+    'wheel events use the receiving list and accumulate during smooth scrolling',
+    (tester) async {
+      _size(tester);
+      const shortKey = ValueKey('short-list');
+      await _pumpShell(
+        tester,
+        '/me',
+        body: (_) => Row(
+          children: [
+            Expanded(child: _list(null)),
+            const Expanded(
+              child: SingleChildScrollView(
+                key: shortKey,
+                child: SizedBox(width: double.infinity, height: 750),
+              ),
+            ),
+          ],
+        ),
+      );
+      final bar = find.byKey(_barKey);
+      await _wheel(tester, find.byKey(shortKey), const Offset(0, 100));
+      expect(bar.hitTestable(), findsOneWidget);
+
+      final list = find.byKey(_listKey);
+      for (var i = 0; i < 3; i++) {
+        await _wheel(tester, list, const Offset(0, 10), settle: false);
+      }
+      await tester.pumpAndSettle();
+      // Only the short sibling lost its scroll range during the resize.
+      expect(bar, findsNothing);
+      await _wheel(tester, list, const Offset(0, -100));
+      expect(bar.hitTestable(), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 
   testWidgets('keyboard, routes, and sidebar changes restore navigation', (
     tester,

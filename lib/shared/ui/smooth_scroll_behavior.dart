@@ -15,6 +15,14 @@ import '../../domain/wheel_scroll_animation.dart';
 import 'scroll_collapsing_header.dart';
 import 'scrollable_wheel_listener.dart';
 
+/// The winning scrollable is known before the first animation tick. A wheel
+/// event can also retarget an existing animation without starting a new one.
+final class SmoothWheelNotification extends Notification {
+  const SmoothWheelNotification(this.position);
+
+  final ScrollPosition position;
+}
+
 /// Keeps local ScrollConfiguration overrides on the same wheel preference.
 final class SmoothScrollScope extends InheritedWidget {
   const SmoothScrollScope({
@@ -290,6 +298,7 @@ final class _SmoothWheelScrollState extends State<_SmoothWheelScroll> {
         return;
       }
       if (_enabled) {
+        SmoothWheelNotification(position).dispatch(context);
         _scrollBy(position, delta, event.timeStamp);
       } else {
         position.pointerScroll(delta);
