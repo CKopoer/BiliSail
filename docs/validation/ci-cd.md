@@ -310,7 +310,7 @@ Windows ARM64 使用 `windows-11-arm` runner。Flutter stable 从源码签出后
 
 软件源使用 [AltStore 格式](https://faq.altstore.io/developers/make-a-source)，仅列本次正式版。版本名和构建号分开写入 `version`、`buildVersion`，同时提供 LiveContainer 读取的 `buildNumber`。SideStore 可能不提示仅构建号不同的更新，因此保留直装入口。页面使用 `sidestore://source`、`livecontainer://source` 添加源，使用各自的 `install` 打开新版 IPA。将完整 HTTPS 地址编码为单个 `url` 参数，包括附件 URL 中原已编码的加号。
 
-本地预览需 Node.js、Python 3、curl 和 GitHub CLI。在仓库根目录使用 PowerShell 7 执行以下命令。若本地已有对应的正式 IPA，可把文件路径作为生成命令的第二个参数，仍会校验摘要和长度。
+本地预览需 Node.js、Python 3、curl 和 GitHub CLI。构建时可选用 ImageMagick 生成首屏缩略图，未安装时沿用原图。点击预览始终显示原图。在仓库根目录使用 PowerShell 7 执行以下命令。若本地已有对应的正式 IPA，可把文件路径作为生成命令的第二个参数，仍会校验摘要和长度。
 
 ```powershell
 node --test tool/test-readme-downloads.cjs tool/test-pages.cjs

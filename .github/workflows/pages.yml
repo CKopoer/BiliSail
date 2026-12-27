@@ -6,7 +6,7 @@ on:
     paths:
       - 'site/**'
       - 'docs/screenshots/**'
-      - 'assets/branding/app_icon.png'
+      - 'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png'
       - 'tool/build-pages.cjs'
       - 'tool/pages-ipa.py'
       - 'tool/test-pages.cjs'
@@ -39,6 +39,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+      - name: Prepare optional thumbnail tool
+        run: |
+          if ! command -v convert >/dev/null; then
+            sudo apt-get -qq update && sudo apt-get -y --no-install-recommends install imagemagick \
+              || echo "::warning::ImageMagick unavailable, using original screenshots"
+          fi
       - name: Build site and verify IPA
         run: node tool/build-pages.cjs "$RUNNER_TEMP/release.json"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

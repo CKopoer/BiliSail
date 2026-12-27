@@ -40,7 +40,7 @@
     <use xlink:href="#gull" transform="translate(630 176) rotate(-15)"/>
     <use xlink:href="#gull" transform="translate(697 128) scale(.64) rotate(13)"/>
     <use xlink:href="#gull" transform="translate(584 149) scale(.46)"/>
-    <use xlink:href="#gull" transform="translate(119 362) scale(.49) rotate(-18)"/>
+    <use xlink:href="#gull" transform="translate(42 362) scale(.49) rotate(-18)"/>
   </g>
   <path fill="#cfe5ef" d="M0 462 70 490 95 488Q148 517 215 531L237 523Q308 553 403 560T563 572L817 556 991 545 1297 533 1498 474 1550 489 1600 455V605H0Z"/>
   <path fill="#a0d6e7" d="M0 472Q54 476 140 534L229 545 303 568 458 580H1600V604H0Z"/>

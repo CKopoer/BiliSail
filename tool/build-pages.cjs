@@ -100,10 +100,21 @@ if (require.main === module) {
   fs.writeFileSync(out + '/index.html', html);
   fs.writeFileSync(out + '/apps.json', JSON.stringify(source, null, 2) + '\n');
   for (const name of ['site.css', 'site.js', 'coast.svg']) fs.copyFileSync('site/' + name, out + '/' + name);
-  for (const name of ['desktop-home.jpg', 'desktop-playback.jpg', 'android-playback.jpg']) {
-    fs.copyFileSync('docs/screenshots/' + name, out + '/' + name);
+  for (const [name, width] of [['desktop-home.jpg', 1280], ['desktop-playback.jpg', 0], ['android-playback.jpg', 360]]) {
+    const original = 'docs/screenshots/' + name;
+    fs.copyFileSync(original, out + '/' + name);
+    if (!width) continue;
+    const preview = out + '/preview-' + name;
+    try {
+      // Ubuntu's ImageMagick 6 exposes convert. Windows' convert.exe is unrelated.
+      execFileSync(process.platform === 'linux' ? 'convert' : 'magick',
+        [original, '-thumbnail', width + 'x>', '-strip', '-quality', '84', preview]);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      fs.copyFileSync(original, preview);
+    }
   }
-  fs.copyFileSync('assets/branding/app_icon.png', out + '/icon.png');
+  fs.copyFileSync('macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png', out + '/icon.png');
   console.log('Built ' + release.tag_name + ' with ' + source.apps.length + ' iOS app(s).');
 }
 module.exports = { buildPages };
