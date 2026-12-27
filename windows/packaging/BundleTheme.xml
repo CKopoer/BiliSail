@@ -70,16 +70,21 @@
       </Button>
     </Page>
     <Page Name="Success">
+      <!-- BOOTSTRAPPER_ACTION values in WiX 6.0.2 include unsafe uninstall (3). -->
       <Label X="252" Y="40" Width="436" Height="44" FontId="1" DisablePrefix="yes">
         <Text>一切就绪</Text>
-        <Text Condition="WixBundleAction = 3">已卸载哔帆</Text>
-        <Text Condition="WixBundleAction = 7">修复已完成</Text>
+        <Text Condition="WixBundleAction = 3 OR WixBundleAction = 4">已卸载哔帆</Text>
+        <Text Condition="WixBundleAction = 8">修复已完成</Text>
       </Label>
       <Label X="254" Y="112" Width="430" Height="72" FontId="0" DisablePrefix="yes">
         <Text>安装程序已完成更改。&#10;可以从开始菜单打开 BiliSail 哔帆。</Text>
-        <Text Condition="WixBundleAction = 3">哔帆程序已从这台电脑移除。&#10;感谢相伴，期待再次启航。</Text>
+        <Text Condition="WixBundleAction = 3 OR WixBundleAction = 4">哔帆程序已从这台电脑移除。&#10;感谢相伴，期待再次启航。</Text>
         <Text Condition="WixBundleAction = 2">已创建完整的本地安装副本。</Text>
       </Label>
+      <Checkbox Name="CreateDesktopShortcut" X="254" Y="204" Width="430" Height="30" TabStop="yes" FontId="0"
+                VisibleCondition="WixBundleAction = 6 AND NOT WixStdBARestartRequired">创建桌面快捷方式(&amp;D)</Checkbox>
+      <Checkbox Name="LaunchBiliSail" X="254" Y="244" Width="430" Height="30" TabStop="yes" FontId="0"
+                VisibleCondition="WixBundleAction = 6 AND NOT WixStdBARestartRequired">打开 BiliSail 哔帆(&amp;O)</Checkbox>
       <Label X="254" Y="242" Width="430" Height="72" FontId="2" DisablePrefix="yes" VisibleCondition="WixStdBARestartRequired">需要重启电脑以完成更改。&#10;请先保存工作，再点击“重启”。</Label>
       <Button Name="SuccessRestartButton" X="474" Y="420" Width="116" Height="36" TabStop="yes" FontId="0" HideWhenDisabled="yes">重启(&amp;R)</Button>
       <Button Name="SuccessCloseButton" X="602" Y="420" Width="86" Height="36" TabStop="yes" FontId="0">

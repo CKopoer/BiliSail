@@ -53,3 +53,16 @@ EXE 进度页的 `OverallProgressPackageText` 原先复用透明的侧栏字体�
 独立 MSI 的文件夹选择器更新了 `INSTALLFOLDER`，但当前页面的 `PathEdit` 仍保留旧文本。现在“浏览”确认并通过 `SetTargetPath` 校验后，向导切换到共用同一份定义的另一页，重新初始化路径框。再次浏览可切回第一页，取消浏览则留在当前页。两页均可直接编辑路径并进入同一确认页。参见 [Windows Installer 的 SetTargetPath 事件](https://learn.microsoft.com/en-us/windows/win32/msi/settargetpath-controlevent)和 [NewDialog 事件](https://learn.microsoft.com/en-us/windows/win32/msi/newdialog-controlevent)。
 
 WiX 6.0.2 的 x64／ARM64 源码预处理、目录控件及事件顺序检查通过，新增目录刷新断言能拒绝旧定义。安装器版本、发布目录边界及 PowerShell 语法检查通过。本轮未构建安装包或运行实机测试。
+
+## 2026-12-27 MSI 与 EXE 完成页
+
+两个安装器的成功页默认勾选「创建桌面快捷方式」和「打开 BiliSail 哔帆」，点击「完成」时分别执行。独立 MSI 在退出对话框中调用即时操作，Burn 的内嵌 MSI 不重复处理。EXE 按 WiX 6.0.2 的 `BOOTSTRAPPER_ACTION` 区分安装、修复和卸载，要求重启时保留原有重启提示。MSIX 的安装流程保持原样。
+
+[原生操作](../../windows/packaging/native/install_actions.cpp)在当前用户桌面创建 `BiliSail.lnk`，目标和工作目录均取自本次安装。已有同名文件不会被覆盖，创建失败会提示用户，仍可继续打开应用。卸载完成后按目标、描述和参数核对快捷方式，跳过升级中的旧版卸载和其他用户的桌面。
+
+Windows x64 本机使用 WiX 6.0.2 和 MSVC Release 编译，复用已有 `1.3.4+0` Windows 载荷，通过[安装包检查](../../tool/test-windows-installer-packages.ps1)核对编译后的默认值、显示条件、完成事件顺序与卸载条件。另用[生命周期脚本](../../tool/test-windows-installer-lifecycle.ps1)的隔离方式建立临时用户范围测试包，替换产品身份、注册表和开始菜单目录，把快捷方式输出重定向至临时目录，用记录启动次数及工作目录的程序代替客户端。
+
+- 实际操作 MSI／EXE 窗口，分别验证全选、全不选及两种单选，八种组合均符合预期。点击完成前无动作，目标及工作目录支持中文和空格。直接从 MSI 窗口系统菜单关闭时跳过两项。
+- 两种包的静默安装、交互修复及卸载均未触发完成选项。卸载清理匹配的快捷方式，MSI 原目录升级保留已有快捷方式，EXE 遇到同名测试文件时提示并继续启动，卸载也保留该文件。
+- 直接向 MSI 测试窗口投递 `WM_CLOSE` 时，窗口消失后测试进程未退出。清理隔离测试实例后，改用系统菜单的 `WM_SYSCOMMAND / SC_CLOSE` 复测，进程返回 0 且没有执行两项操作。
+- x64 安装包检查 89 项通过。`tool/check.ps1 -SkipPub` 通过，Dart／Flutter 9,182 项通过，48 项按环境条件跳过。ARM64 仅将 WiX 源码编译到 `.wixlib`，未构建该平台的原生辅助库或安装包。本轮未安装正式客户端，未验证管理员范围安装、跨用户卸载、重启、ARM64 设备及正式签名。

@@ -4,6 +4,8 @@
 
 - [InstallerUI.wxs](InstallerUI.wxs)：MSI 的目录、确认、维护、进度与三种退出页面；[品牌文字](InstallerBrand.wxi) 与[侧栏背景](InstallerBackground.wxi) 为共用片段。原生 MSI 位图不能覆盖输入框／按钮区域；背景只占左侧 152 个对话框单位，保留右侧原生控件与系统配色。新对话框统一使用 `BiliSail` 前缀，避免链接到 WiX 的同名标准对话框。
 - [BundleTheme.xml](BundleTheme.xml) 与[中文资源](Bundle.zh-CN.wxl)：Burn 的安装、目录选项、进度、维护、完成、失败与帮助页面，passive 模式共用进度页。保留 WiX 识别的页面／控件名称，以连接原生安装状态、进度、取消确认和日志入口。
+- EXE 和独立 MSI 安装成功后，默认勾选「创建桌面快捷方式」和「打开 BiliSail 哔帆」。点击「完成」时由[原生辅助库](native/install_actions.cpp)按本次选择执行。EXE 读取已提交给 MSI 的目录，独立 MSI 读取 `INSTALLFOLDER`。静默安装、修复、卸载和创建本地安装副本都不会触发这两个动作。MSIX 仍使用系统安装界面。
+- 快捷方式位于当前用户桌面，保留已有同名文件。卸载成功后仅清理当前用户桌面上目标、描述及空参数均匹配的 `BiliSail.lnk`。升级移除旧版本时跳过清理，取消勾选也不会删除已有快捷方式。
 - [图稿生成](../../tool/windows-installer-artwork.ps1)：仅使用现有 [app_icon.png](../../assets/branding/app_icon.png) 与几何渐变生成侧栏、MSI 背景和辅助对话框横幅，不绘制文字、不下载资源。系统字体随窗口缩放；图稿为双倍分辨率，生成在安装包旁的 `installer-artwork/`，不提交二进制输出。
 - [打包入口](../../tool/windows-installers.ps1) 自动生成图稿，将 UI 源文件与 MS-RL 许可放入应用的 `data/licenses/wix/installer-ui/`，再构建安装包。首次安装目录、64 位注册表恢复、MSI secure 属性、升级身份与签名顺序沿用既有实现。
 - MSI 界面以 `zh-CN` 编译，文本代码页为 936；产品 `Language=1033` 保留旧值，使此前的英文安装器也能识别新版本并执行原有升级／降级规则。不要仅为界面翻译改变产品语言身份。

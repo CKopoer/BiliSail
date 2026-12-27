@@ -7,10 +7,13 @@
 #include <BootstrapperApplicationTypes.h>
 #include <BAFunctions.h>
 
+#include "install_actions.h"
+
 #include <filesystem>
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace {
@@ -99,31 +102,64 @@ std::wstring WindowText(HWND window) {
   return text;
 }
 
-struct PickerState { HWND folder_edit = nullptr; };
+struct BundleState {
+  ComPtr<IBootstrapperEngine> engine;
+  HWND folder_edit = nullptr;
+  HWND shortcut = nullptr;
+  HWND launch = nullptr;
+  bool finished = false;
+};
 // WiX's destroy ABI has no context parameter; this owns the one BA instance.
-std::unique_ptr<PickerState> picker_state;
+std::unique_ptr<BundleState> bundle_state;
+
+bool Checked(HWND control) {
+  return IsWindowVisible(control) &&
+         SendMessageW(control, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+void FinishBundle(HWND owner, BundleState& state) {
+  if (state.finished) return;
+  state.finished = true;
+  const install_actions::Options options{Checked(state.shortcut),
+                                         Checked(state.launch)};
+  if (!options.desktop_shortcut && !options.launch) return;
+  // The edit control may still contain an abandoned draft. Use the same
+  // formatted variable that Burn passed to MSI.
+  wchar_t folder[32768]{};
+  SIZE_T length = ARRAYSIZE(folder);
+  const auto result = state.engine->FormatString(L"[InstallFolder]", folder, &length);
+  const ComApartment apartment;
+  install_actions::Finish(owner, SUCCEEDED(result) ? folder : L"", options);
+}
 
 HRESULT WINAPI OnBAFunction(BA_FUNCTIONS_MESSAGE message, const LPVOID arguments,
                            LPVOID results, LPVOID context) noexcept {
   try {
     if (!context || !arguments || !results) return E_INVALIDARG;
-    auto& state = *static_cast<PickerState*>(context);
+    auto& state = *static_cast<BundleState*>(context);
     if (message == BA_FUNCTIONS_MESSAGE_ONTHEMELOADED) return S_OK;
     if (message == BA_FUNCTIONS_MESSAGE_ONTHEMECONTROLLOADED) {
       const auto& loaded = *static_cast<const BA_FUNCTIONS_ONTHEMECONTROLLOADED_ARGS*>(arguments);
-      if (loaded.wzName && std::wstring(loaded.wzName) == L"InstallFolder") {
-        state.folder_edit = loaded.hWnd;
-      }
+      if (!loaded.wzName) return S_OK;
+      const std::wstring_view name(loaded.wzName);
+      if (name == L"InstallFolder") state.folder_edit = loaded.hWnd;
+      if (name == L"CreateDesktopShortcut") state.shortcut = loaded.hWnd;
+      if (name == L"LaunchBiliSail") state.launch = loaded.hWnd;
       return S_OK;
     }
     if (message != BA_FUNCTIONS_MESSAGE_ONTHEMECONTROLWMCOMMAND) return E_NOTIMPL;
     const auto& command = *static_cast<const BA_FUNCTIONS_ONTHEMECONTROLWMCOMMAND_ARGS*>(arguments);
-    if (!command.wzName || std::wstring(command.wzName) != L"BiliSailBrowseButton" ||
-        HIWORD(command.wParam) != BN_CLICKED) return E_NOTIMPL;
+    if (!command.wzName || HIWORD(command.wParam) != BN_CLICKED) return E_NOTIMPL;
+    const std::wstring_view name(command.wzName);
+    const auto owner = GetAncestor(command.hWnd, GA_ROOT);
+    if (name == L"SuccessCloseButton") {
+      FinishBundle(owner, state);
+      return S_OK;  // Leave the theme's CloseWindowAction in charge of closing.
+    }
+    if (name != L"BiliSailBrowseButton") return E_NOTIMPL;
     auto& handled = *static_cast<BA_FUNCTIONS_ONTHEMECONTROLWMCOMMAND_RESULTS*>(results);
     handled.fProcessed = TRUE;
     handled.lResult = 0;
-    const auto owner = GetAncestor(command.hWnd, GA_ROOT);
     if (!IsWindow(state.folder_edit)) { ShowPickerError(owner); return S_OK; }
     std::wstring selected;
     const auto result = ChooseFolder(owner, WindowText(state.folder_edit), selected);
@@ -157,18 +193,41 @@ extern "C" __declspec(dllexport) HRESULT WINAPI BAFunctionsCreate(
     const BA_FUNCTIONS_CREATE_ARGS* arguments,
     BA_FUNCTIONS_CREATE_RESULTS* results) noexcept {
   if (!arguments || !results || arguments->cbSize < sizeof(*arguments) ||
-      results->cbSize < sizeof(*results) || picker_state) return E_INVALIDARG;
+      results->cbSize < sizeof(*results) || !arguments->pEngine ||
+      bundle_state) return E_INVALIDARG;
   try {
-    picker_state = std::make_unique<PickerState>();
+    bundle_state = std::make_unique<BundleState>();
+    bundle_state->engine = arguments->pEngine;
     results->pfnBAFunctionsProc = OnBAFunction;
-    results->pvBAFunctionsProcContext = picker_state.get();
+    results->pvBAFunctionsProcContext = bundle_state.get();
     return S_OK;
   } catch (const std::bad_alloc&) { return E_OUTOFMEMORY; }
 }
 
 extern "C" __declspec(dllexport) void WINAPI BAFunctionsDestroy(
     const BA_FUNCTIONS_DESTROY_ARGS*, BA_FUNCTIONS_DESTROY_RESULTS*) noexcept {
-  picker_state.reset();
+  bundle_state.reset();
+}
+
+extern "C" __declspec(dllexport) UINT WINAPI FinishInstall(
+    MSIHANDLE install) noexcept {
+  try {
+    const ComApartment apartment;
+    install_actions::Finish(
+        GetActiveWindow(), MsiProperty(install, L"INSTALLFOLDER"),
+        {MsiProperty(install, L"CreateDesktopShortcut") == L"1",
+         MsiProperty(install, L"LaunchBiliSail") == L"1"});
+    return ERROR_SUCCESS;
+  } catch (const std::bad_alloc&) { return ERROR_OUTOFMEMORY; }
+}
+
+extern "C" __declspec(dllexport) UINT WINAPI RemoveDesktopShortcut(
+    MSIHANDLE install) noexcept {
+  try {
+    const ComApartment apartment;
+    install_actions::RemoveShortcut(MsiProperty(install, L"INSTALLFOLDER"));
+    return ERROR_SUCCESS;
+  } catch (const std::bad_alloc&) { return ERROR_OUTOFMEMORY; }
 }
 
 extern "C" __declspec(dllexport) UINT WINAPI ChooseInstallFolder(

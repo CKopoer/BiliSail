@@ -66,11 +66,30 @@ foreach ($mode in @('Repair', 'Remove')) {
 foreach ($exit in @('success', 'error', 'cancel')) {
   Assert-PackageNode $msiXml "//*[local-name()='InstallUISequence']/*[local-name()='Show' and @OnExit='$exit' and starts-with(@Dialog, 'BiliSail')]" "MSI $exit exit page is missing."
 }
+$msiSuccess = "//*[local-name()='Dialog' and @Id='BiliSailExitDialog']"
+$msiInstall = 'NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT ReplacedInUseFiles'
+$exeSuccess = "//*[local-name()='Page' and @Name='Success']"
+$exeInstall = 'WixBundleAction = 6 AND NOT WixStdBARestartRequired'
+foreach ($option in @('CreateDesktopShortcut', 'LaunchBiliSail')) {
+  Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='$option' and @Value='1']" "MSI $option is not checked by default."
+  Assert-PackageNode $msiXml "$msiSuccess/*[local-name()='Control' and @Type='CheckBox' and @Property='$option' and @CheckBoxValue='1' and @Hidden='yes' and @ShowCondition='$msiInstall']" "MSI $option is not bound to a successful installation."
+  Assert-PackageNode $burnXml "//*[local-name()='Variable' and @Id='$option' and @Type='numeric' and @Value='1' and @Persisted='no']" "EXE $option must start checked on each installation."
+  Assert-PackageNode $themeXml "$exeSuccess/*[local-name()='Checkbox' and @Name='$option' and @TabStop='yes' and @VisibleCondition='$exeInstall']" "EXE $option is not bound to a successful installation."
+}
+$finish = "$msiSuccess/*[local-name()='Control' and @Id='Finish']"
+Assert-PackageNode $msiXml "$finish/*[local-name()='Publish' and @Event='DoAction' and @Value='BiliSailFinishInstall' and @Condition='$msiInstall AND (CreateDesktopShortcut OR LaunchBiliSail)']/following-sibling::*[local-name()='Publish' and @Event='EndDialog' and @Value='Return']" 'MSI must apply the selected options before closing.'
+Assert-PackageNode $msiXml "$msiSuccess/*[local-name()='Control' and @Cancel='yes' and not(*[@Event='DoAction'])]/*[local-name()='Publish' and @Event='EndDialog' and @Value='Return']" 'Closing MSI without Finish must skip both actions.'
+Assert-PackageNode $msiXml "//*[local-name()='CustomAction' and @Id='BiliSailFinishInstall' and @BinaryRef='BsInstallerUI' and @DllEntry='FinishInstall' and @Return='ignore']" 'MSI finish handler is missing or can fail the installation.'
+Assert-PackageNode $msiXml "//*[local-name()='Package' and not(.//*[local-name()='Custom' and @Action='BiliSailFinishInstall'])]" 'MSI must never schedule finish options during a silent install.'
+$uninstall = 'REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE'
+Assert-PackageNode $msiXml "//*[local-name()='CustomAction' and @Id='BiliSailRemoveDesktopShortcut' and @BinaryRef='BsInstallerUI' and @DllEntry='RemoveDesktopShortcut' and @Return='ignore']" 'MSI desktop shortcut cleanup is missing or can fail removal.'
+Assert-PackageNode $msiXml "//*[local-name()='InstallExecuteSequence']/*[local-name()='Custom' and @Action='BiliSailRemoveDesktopShortcut' and @After='InstallFinalize' and @Condition='$uninstall']" 'Desktop cleanup must only run after successful removal outside upgrades.'
+Assert-PackageNode $themeXml "$exeSuccess/*[local-name()='Button' and @Name='SuccessCloseButton']/*[local-name()='CloseWindowAction']" 'EXE finish must close after processing the selected actions.'
 # MSI paints bitmap controls over native buttons/edits even if they appear
 # behind text. Check the compiled rectangles to prevent an invisible installer.
 foreach ($dialog in $msiXml.SelectNodes("//*[local-name()='Dialog' and starts-with(@Id, 'BiliSail')]")) {
   foreach ($bitmap in $dialog.SelectNodes("*[local-name()='Control' and @Type='Bitmap']")) {
-    foreach ($control in $dialog.SelectNodes("*[local-name()='Control' and (@Type='PushButton' or @Type='PathEdit' or @Type='ProgressBar')]")) {
+    foreach ($control in $dialog.SelectNodes("*[local-name()='Control' and (@Type='PushButton' or @Type='PathEdit' or @Type='ProgressBar' or @Type='CheckBox')]")) {
       if ([int]$bitmap.X -lt ([int]$control.X + [int]$control.Width) -and
           ([int]$bitmap.X + [int]$bitmap.Width) -gt [int]$control.X -and
           [int]$bitmap.Y -lt ([int]$control.Y + [int]$control.Height) -and
