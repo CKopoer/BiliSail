@@ -243,21 +243,21 @@ final class RecommendationSettings {
 /// scroll frames. Literal terms avoid unbounded user-defined regex execution.
 final class RecommendationFilter {
   RecommendationFilter(this.settings)
-    : _titles = _lowercase(settings.titleKeywords),
-      _uploaders = _lowercase(settings.uploaderKeywords),
-      _categories = _lowercase(settings.categoryKeywords);
+    : _titles = _index(settings.titleKeywords),
+      _uploaders = _index(settings.uploaderKeywords),
+      _categories = _index(settings.categoryKeywords);
 
   final RecommendationSettings settings;
-  final List<String> _titles, _uploaders, _categories;
+  final _KeywordIndex? _titles, _uploaders, _categories;
 
-  static List<String> _lowercase(List<String> words) =>
-      words.map((word) => word.toLowerCase()).toList();
+  static _KeywordIndex? _index(List<String> words) =>
+      words.isEmpty ? null : _KeywordIndex(words);
 
   bool enabledFor(RecommendationSurface surface) =>
       (surface != RecommendationSurface.related || settings.filterRelated) &&
-      (_titles.isNotEmpty ||
-          _uploaders.isNotEmpty ||
-          _categories.isNotEmpty ||
+      (_titles != null ||
+          _uploaders != null ||
+          _categories != null ||
           settings.minimumLikeRatio > 0 ||
           settings.minimumPlayCount > 0 ||
           surface != RecommendationSurface.discovery &&
@@ -289,20 +289,50 @@ final class RecommendationFilter {
         video.duration.inSeconds < settings.minimumDurationSeconds) {
       return false;
     }
-    if (_titles.isNotEmpty) {
-      final title = video.title.toLowerCase();
-      if (_titles.any(title.contains)) return false;
-    }
+    if (_titles?.matches(video.title) == true) return false;
     // Non-video cards can use the author line for a navigation label.
-    if (_uploaders.isNotEmpty && video.recommendationCard?.isVideo != false) {
-      final name = video.author.toLowerCase();
-      if (_uploaders.any(name.contains)) return false;
+    if (_uploaders != null &&
+        video.recommendationCard?.isVideo != false &&
+        _uploaders.matches(video.author)) {
+      return false;
     }
     final category = video.categoryName ?? fallbackCategoryName;
-    if (_categories.isNotEmpty && category != null) {
-      final name = category.toLowerCase();
-      if (_categories.any(name.contains)) return false;
+    return category == null || _categories?.matches(category) != true;
+  }
+}
+
+/// Scan every UTF-16 offset to preserve overlapping and literal matches.
+final class _KeywordIndex {
+  _KeywordIndex(List<String> words) {
+    for (final word in words) {
+      final term = word.toLowerCase();
+      if (term.length == 1) {
+        _singles.add(term.codeUnitAt(0));
+      } else {
+        (_byPrefix[_prefix(term, 0)] ??= []).add(term);
+      }
     }
-    return true;
+  }
+
+  final _singles = <int>{};
+  final _byPrefix = <int, List<String>>{};
+
+  static int _prefix(String text, int offset) =>
+      (text.codeUnitAt(offset) << 16) | text.codeUnitAt(offset + 1);
+
+  bool matches(String value) {
+    final text = value.toLowerCase();
+    for (var i = 0; i < text.length; i++) {
+      if (_singles.isNotEmpty && _singles.contains(text.codeUnitAt(i))) {
+        return true;
+      }
+      if (_byPrefix.isEmpty || i + 1 == text.length) continue;
+      final candidates = _byPrefix[_prefix(text, i)];
+      if (candidates == null) continue;
+      for (final term in candidates) {
+        if (text.startsWith(term, i)) return true;
+      }
+    }
+    return false;
   }
 }

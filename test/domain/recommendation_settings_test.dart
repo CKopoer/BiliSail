@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,6 +170,77 @@ void main() {
       );
     },
   );
+
+  test('keyword matches include trailing units and overlapping prefixes', () {
+    final filter = RecommendationFilter(
+      RecommendationSettings(
+        titleKeywords: ['看看视频', '猫', 'aab', 'ABcd', 'AB剧场', '🎬幕后', '📷'],
+      ),
+    );
+    bool allows(String title) =>
+        filter.allows(_video(title: title), RecommendationSurface.recommended);
+    for (final title in ['猫', '看看猫', 'aaab', 'aAbCd', 'ab剧场', '🎬幕后', '新📷']) {
+      expect(allows(title), isFalse, reason: title);
+    }
+    for (final title in ['', '看', '看看视', 'ab', 'ab剧', '🎬幕前', '新📸']) {
+      expect(allows(title), isTrue, reason: title);
+    }
+  });
+
+  test('indexed filtering agrees with lowercase literal substring search', () {
+    final random = Random(73);
+    const parts = [
+      '看',
+      '猫',
+      '人',
+      'A',
+      'a',
+      'b',
+      'B',
+      'ß',
+      'Σ',
+      '😀',
+      '📷',
+      '.',
+      '*',
+    ];
+    String sample(int length) => List.generate(
+      length,
+      (_) => parts[random.nextInt(parts.length)],
+    ).join();
+    List<String> words() =>
+        List.generate(12, (_) => sample(1 + random.nextInt(6)));
+    bool matches(List<String> words, String text) {
+      final lower = text.toLowerCase();
+      return words.any((word) => lower.contains(word.toLowerCase()));
+    }
+
+    for (var batch = 0; batch < 50; batch++) {
+      final settings = RecommendationSettings(
+        titleKeywords: words(),
+        uploaderKeywords: words(),
+        categoryKeywords: words(),
+      );
+      final filter = RecommendationFilter(settings);
+      for (var i = 0; i < 80; i++) {
+        final title = sample(random.nextInt(24));
+        final author = sample(random.nextInt(10));
+        final category = sample(random.nextInt(5));
+        final expected =
+            !matches(settings.titleKeywords, title) &&
+            !matches(settings.uploaderKeywords, author) &&
+            !matches(settings.categoryKeywords, category);
+        expect(
+          filter.allows(
+            _video(title: title, author: author, category: category),
+            RecommendationSurface.recommended,
+          ),
+          expected,
+          reason: 'batch $batch, sample $i: $title / $author / $category',
+        );
+      }
+    }
+  });
 
   test('related opt-out leaves all results intact', () {
     final filter = RecommendationFilter(
