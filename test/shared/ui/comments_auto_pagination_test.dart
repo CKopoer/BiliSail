@@ -251,12 +251,13 @@ void main() {
       expect(find.text('最早'), findsNothing);
       await controller.openReplies(container.read(provider).items.first);
       await tester.pumpAndSettle();
-      expect(container.read(provider).activeSort, CommentSort.hot);
+      expect(container.read(provider).activeSort, CommentSort.earliest);
       expect(find.text('最新'), findsNothing);
       await _bottom(tester);
       await tester.pumpAndSettle();
       expect(repo.replyPages, [1, 2]);
-      await tapSort('最早', CommentSort.earliest);
+      await tapSort('最早', CommentSort.latest);
+      expect(find.text('最早'), findsNothing);
       expect(container.read(provider).replyItems, hasLength(20));
       expect(
         tester.widget<ListView>(find.byType(ListView)).controller!.offset,
@@ -264,12 +265,11 @@ void main() {
       );
       await _bottom(tester);
       await tester.pumpAndSettle();
-      await tapSort('最早', CommentSort.latest);
-      expect(find.text('最早'), findsNothing);
       await tapSort('最新', CommentSort.earliest);
       await tapSort('最早', CommentSort.latest);
       await tapSort('最热', CommentSort.hot);
       expect(find.text('最早'), findsOneWidget);
+      await tapSort('最早', CommentSort.earliest);
       expect(repo.replyPages, [1, 2, 1, 2, 1, 1, 1, 1]);
       expect(repo.pages, [1]);
       controller.closeReplies();

@@ -359,17 +359,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           container.read(commentsProviderFor(_target)).replySort,
-          CommentSort.earliest,
+          CommentSort.latest,
         );
         expect(replies.offset, 0);
         expect(_height(tester), 390 * 9 / 16);
         replies.jumpTo(200);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('最早'));
+        await tester.tap(find.text('最新'));
         await tester.pumpAndSettle();
         expect(
           container.read(commentsProviderFor(_target)).replySort,
-          CommentSort.latest,
+          CommentSort.earliest,
         );
         expect(replies.offset, 0);
         expect(_height(tester), 390 * 9 / 16);

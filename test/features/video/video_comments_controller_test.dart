@@ -634,15 +634,16 @@ void main() {
     },
   );
   test(
-    'replies default to hot and switching sort cancels only reply pages',
+    'replies default to earliest and switching sort cancels only reply pages',
     () async {
       repo.nextCursor = 'main';
       await controller.load(sort: CommentSort.latest);
       final main = state().items;
-      repo.replyNextCursor = 'hot-offset';
       await controller.openReplies(root);
-      expect(state().activeSort, CommentSort.hot);
+      expect(state().activeSort, CommentSort.earliest);
       expect(state().sort, CommentSort.latest);
+      repo.replyNextCursor = 'hot-offset';
+      await controller.sortReplies(CommentSort.hot);
       controller.target(child);
       final pending = Completer<CommentPage>();
       repo.replyPending = pending;
@@ -672,6 +673,7 @@ void main() {
       expect(state().replyItems.map((entry) => entry.id), ['31', '11']);
       expect(state().replyCursor, isNull);
       expect(repo.replyReads, [
+        (CommentSort.earliest, 1, null),
         (CommentSort.hot, 1, null),
         (CommentSort.hot, 2, 'hot-offset'),
         (CommentSort.latest, 1, null),
@@ -679,16 +681,15 @@ void main() {
       ]);
       controller.closeReplies();
       await controller.openReplies(root);
-      expect(repo.replyReads.last, (CommentSort.hot, 1, null));
+      expect(repo.replyReads.last, (CommentSort.earliest, 1, null));
     },
   );
 
   test(
     'switching time order discards an in-flight page and its cursor',
     () async {
-      await controller.openReplies(root);
       repo.replyNextCursor = '2';
-      await controller.toggleReplyTimeSort();
+      await controller.openReplies(root);
       final pending = Completer<CommentPage>();
       repo.replyPending = pending;
       final oldRead = controller.loadReplies();
@@ -707,7 +708,6 @@ void main() {
       expect(state().replyCursor, '3');
       await controller.toggleReplyTimeSort();
       expect(repo.replyReads, [
-        (CommentSort.hot, 1, null),
         (CommentSort.earliest, 1, null),
         (CommentSort.earliest, 2, '2'),
         (CommentSort.latest, 1, null),
@@ -719,8 +719,9 @@ void main() {
   test(
     'retry keeps the sorted reply cursor and switching clears failures',
     () async {
-      repo.replyNextCursor = 'next';
       await controller.openReplies(root);
+      repo.replyNextCursor = 'next';
+      await controller.sortReplies(CommentSort.hot);
       final pending = Completer<CommentPage>();
       repo.replyPending = pending;
       final failed = controller.loadReplies();
@@ -732,6 +733,7 @@ void main() {
       repo.replyPending = null;
       await controller.loadReplies();
       expect(repo.replyReads, [
+        (CommentSort.earliest, 1, null),
         (CommentSort.hot, 1, null),
         (CommentSort.hot, 2, 'next'),
         (CommentSort.hot, 2, 'next'),
@@ -745,9 +747,8 @@ void main() {
   test(
     'earliest only appends a sent reply when the last page is loaded',
     () async {
-      await controller.openReplies(root);
       repo.replyNextCursor = '2';
-      await controller.toggleReplyTimeSort();
+      await controller.openReplies(root);
       expect(await controller.send('新回复'), isTrue);
       expect(state().openRoot?.replyCount, 4);
       expect(state().replyItems, [child]);
@@ -767,7 +768,6 @@ void main() {
 
   test('earliest appends a new reply to a complete thread', () async {
     await controller.openReplies(root);
-    await controller.toggleReplyTimeSort();
     expect(await controller.send('新回复'), isTrue);
     expect(state().replyItems.map((entry) => entry.message), ['回复', '新回复']);
   });
@@ -1333,9 +1333,6 @@ void main() {
     expect(find.text('回复 @乙'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '保留这条回复');
     await tester.pump();
-    expect(state().replySort, CommentSort.hot);
-    await tester.tap(find.text('最早'));
-    await tester.pumpAndSettle();
     expect(state().replySort, CommentSort.earliest);
     await tester.tap(find.text('最早'));
     await tester.pumpAndSettle();
@@ -1389,8 +1386,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('最热').hitTestable(), findsOneWidget);
     expect(find.text('最早').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('最早'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('最早'));
     await tester.pumpAndSettle();
     expect(find.text('最新').hitTestable(), findsOneWidget);

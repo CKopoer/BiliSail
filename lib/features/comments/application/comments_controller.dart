@@ -421,7 +421,7 @@ class CommentsController extends Notifier<CommentsState> {
   }
 
   Future<void> openReplies(CommentEntry root) =>
-      _startReplies(root, CommentSort.hot, clearTarget: true);
+      _startReplies(root, CommentSort.earliest, clearTarget: true);
 
   Future<void> toggleReplyTimeSort() => sortReplies(
     state.replySort == CommentSort.earliest
