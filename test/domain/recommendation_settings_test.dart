@@ -238,7 +238,38 @@ void main() {
     expect(() => settings.uploaderKeywords.clear(), throwsUnsupportedError);
   });
 
-  test('malformed snapshots fall back by field; keyword collections are bounded and immutable', () {
+  test('each keyword list filters up to its own limit after reload', () {
+    final words = List.generate(1001, (i) => 'word[${i + 1}]');
+    final settings = const RecommendationSettings.defaults().copyWith(
+      titleKeywords: words,
+      uploaderKeywords: words,
+      categoryKeywords: words,
+    );
+    expect(settings.titleKeywords, words.take(256));
+    expect(settings.uploaderKeywords, words.take(1000));
+    expect(settings.categoryKeywords, words.take(256));
+
+    final restored = RecommendationSettings.fromJson({
+      'titleKeywords': words,
+      'uploaderKeywords': words,
+      'categoryKeywords': words,
+    });
+    expect(restored.toJson(), settings.toJson());
+    final filter = RecommendationFilter(restored);
+    bool allows(VideoSummary video) =>
+        filter.allows(video, RecommendationSurface.recommended);
+    expect(allows(_video(title: 'word[256]')), isFalse);
+    expect(allows(_video(author: 'word[1000]')), isFalse);
+    expect(allows(_video(category: 'word[256]')), isFalse);
+    expect(
+      allows(
+        _video(title: 'word[257]', author: 'word[1001]', category: 'word[257]'),
+      ),
+      isTrue,
+    );
+  });
+
+  test('invalid fields fall back and keyword lists are immutable', () {
     for (final value in [
       null,
       'invalid',
@@ -260,7 +291,7 @@ void main() {
     final settings = RecommendationSettings(titleKeywords: input);
     input.clear();
     expect(settings.titleKeywords.first, 'trim');
-    expect(settings.titleKeywords.length, lessThanOrEqualTo(32));
+    expect(settings.titleKeywords, hasLength(81));
     expect(settings.titleKeywords.any((word) => word.length > 64), isFalse);
     expect(() => settings.titleKeywords.clear(), throwsUnsupportedError);
     expect(

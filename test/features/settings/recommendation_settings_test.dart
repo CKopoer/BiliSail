@@ -235,9 +235,9 @@ void main() {
         minimumLikeRatio: 3,
         minimumDurationSeconds: 90,
         minimumPlayCount: 500,
-        titleKeywords: ['spam'],
-        uploaderKeywords: ['Studio', '测试频道'],
-        categoryKeywords: ['游戏'],
+        titleKeywords: List.generate(256, (i) => '标题$i'),
+        uploaderKeywords: List.generate(1000, (i) => '频道$i'),
+        categoryKeywords: List.generate(256, (i) => '分区$i'),
         exemptFollowed: false,
         filterRelated: false,
       );
@@ -386,7 +386,7 @@ void main() {
           failSave ? isEmpty : equals(['Studio', '测试频道']),
         );
         expect(
-          find.text('Studio、测试频道'),
+          find.text('共 2 个 · Studio、测试频道'),
           failSave ? findsNothing : findsOneWidget,
         );
         expect(repository.value.recommendations.titleKeywords, isEmpty);
@@ -420,6 +420,68 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final (label, key, limit) in [
+    ('标题关键词过滤', 'titleKeywords', 256),
+    ('UP 主名称关键词过滤', 'uploaderKeywords', 1000),
+    ('分区关键词过滤', 'categoryKeywords', 256),
+  ]) {
+    testWidgets('$key enforces its limit and previews only the first terms', (
+      tester,
+    ) async {
+      final repository = _Settings();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SettingsScreen(category: SettingsCategory.recommendation),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final editor = find.widgetWithText(ListTile, label);
+      final field = find.byKey(const ValueKey('recommendation-keywords'));
+      final save = find.widgetWithText(FilledButton, '保存');
+      final words = List.generate(limit, (i) => '测试关键词第${i + 1}条');
+      final text = words.join('\n');
+      await tester.ensureVisible(editor);
+      await tester.pumpAndSettle();
+      await tester.tap(editor);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('最多 $limit 个'), findsOneWidget);
+      await tester.enterText(field, '$text\n超出上限');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('最多设置 $limit 个关键词'), findsOneWidget);
+      expect(repository.value.recommendations.toJson()[key], isEmpty);
+
+      await tester.enterText(field, text);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repository.value.recommendations.toJson()[key], words);
+      final summary = tester.widget<Text>(
+        find.text('共 $limit 个 · 测试关键词第1条、测试关键词第2条、测试关键词第3条…'),
+      );
+      expect(summary.maxLines, 2);
+      expect(summary.overflow, TextOverflow.ellipsis);
+
+      await tester.ensureVisible(editor);
+      await tester.pumpAndSettle();
+      await tester.tap(editor);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        text,
+      );
+      await tester.enterText(field, '');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repository.value.recommendations.toJson()[key], isEmpty);
+      expect(find.textContaining('共 $limit 个'), findsNothing);
+    });
   }
 
   testWidgets(

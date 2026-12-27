@@ -44,7 +44,10 @@ final class RecommendationSettings {
            ? minimumPlayCount
            : 0,
        titleKeywords = _keywords(titleKeywords),
-       uploaderKeywords = _keywords(uploaderKeywords),
+       uploaderKeywords = _keywords(
+         uploaderKeywords,
+         maximum: maximumUploaderKeywords,
+       ),
        categoryKeywords = _keywords(categoryKeywords);
 
   const RecommendationSettings.defaults({
@@ -73,7 +76,8 @@ final class RecommendationSettings {
   static const likeRatios = [0, 1, 2, 3, 4];
   static const durations = [0, 30, 60, 90, 120];
   static const playCounts = [0, 50, 100, 500, 1000];
-  static const maximumKeywords = 32;
+  static const maximumKeywords = 256;
+  static const maximumUploaderKeywords = 1000;
   static const maximumKeywordLength = 64;
   static const maximumLikeRatio = 100;
   static const maximumDurationSeconds = 604800;
@@ -99,9 +103,12 @@ final class RecommendationSettings {
     filterRelated,
   );
 
-  static List<String> _keywords(List<String> input) => List.unmodifiable(
+  static List<String> _keywords(
+    List<String> input, {
+    int maximum = maximumKeywords,
+  }) => List.unmodifiable(
     input
-        .take(maximumKeywords)
+        .take(maximum)
         .map((word) => word.trim())
         .where(
           (word) =>
@@ -122,11 +129,9 @@ final class RecommendationSettings {
     bool flag(String key, bool fallback) =>
         value[key] is bool ? value[key] as bool : fallback;
     int number(String key) => value[key] is int ? value[key] as int : 0;
-    List<String> words(String key) => value[key] is List
-        ? (value[key] as List)
-              .take(maximumKeywords)
-              .whereType<String>()
-              .toList()
+    List<String> words(String key, {int maximum = maximumKeywords}) =>
+        value[key] is List
+        ? (value[key] as List).take(maximum).whereType<String>().toList()
         : const [];
     return RecommendationSettings(
       source:
@@ -158,7 +163,10 @@ final class RecommendationSettings {
       minimumDurationSeconds: number('minimumDurationSeconds'),
       minimumPlayCount: number('minimumPlayCount'),
       titleKeywords: words('titleKeywords'),
-      uploaderKeywords: words('uploaderKeywords'),
+      uploaderKeywords: words(
+        'uploaderKeywords',
+        maximum: maximumUploaderKeywords,
+      ),
       categoryKeywords: words('categoryKeywords'),
       exemptFollowed: flag('exemptFollowed', true),
       filterRelated: flag('filterRelated', true),

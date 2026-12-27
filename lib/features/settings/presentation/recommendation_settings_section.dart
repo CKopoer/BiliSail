@@ -29,6 +29,8 @@ final class RecommendationSettingsSection extends StatefulWidget {
 
 final class _RecommendationSettingsSectionState
     extends State<RecommendationSettingsSection> {
+  static const _keywordPreviewCount = 3;
+
   Future<void> _save(
     RecommendationSettings Function(RecommendationSettings) change,
   ) async {
@@ -100,16 +102,25 @@ final class _RecommendationSettingsSectionState
     List<String> words,
     RecommendationSettings Function(RecommendationSettings, List<String>)
     change, {
+    int maximum = RecommendationSettings.maximumKeywords,
     String emptyText = '未设置',
   }) => ListTile(
     contentPadding: EdgeInsets.zero,
     title: Text('$label过滤'),
-    subtitle: Text(words.isEmpty ? emptyText : words.join('、')),
+    subtitle: words.isEmpty
+        ? Text(emptyText)
+        : Text(
+            '共 ${words.length} 个 · ${words.take(_keywordPreviewCount).join('、')}'
+            '${words.length > _keywordPreviewCount ? '…' : ''}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
     trailing: const Icon(Icons.chevron_right),
     onTap: () async {
       final result = await showAppDialog<List<String>>(
         context: context,
-        builder: (_) => _KeywordDialog(label: label, words: words),
+        builder: (_) =>
+            _KeywordDialog(label: label, words: words, maximum: maximum),
       );
       if (!mounted || result == null) return;
       await _save((current) => change(current, result));
@@ -238,6 +249,7 @@ final class _RecommendationSettingsSectionState
             'UP 主名称关键词',
             s.uploaderKeywords,
             (current, words) => current.copyWith(uploaderKeywords: words),
+            maximum: RecommendationSettings.maximumUploaderKeywords,
             emptyText: '黑名单为空。UP 主名称包含任一关键词时隐藏视频。',
           ),
           _keywordFilter(
@@ -368,14 +380,20 @@ final class _NumberDialogState extends State<_NumberDialog> {
 }
 
 final class _KeywordDialog extends StatefulWidget {
-  const _KeywordDialog({required this.label, required this.words});
+  const _KeywordDialog({
+    required this.label,
+    required this.words,
+    required this.maximum,
+  });
   final String label;
   final List<String> words;
+  final int maximum;
   @override
   State<_KeywordDialog> createState() => _KeywordDialogState();
 }
 
 final class _KeywordDialogState extends State<_KeywordDialog> {
+  static const _wordLength = RecommendationSettings.maximumKeywordLength;
   final _form = GlobalKey<FormState>();
   late final _controller = TextEditingController(text: widget.words.join('\n'));
   List<String> _words(String text) => text
@@ -406,23 +424,20 @@ final class _KeywordDialogState extends State<_KeywordDialog> {
           autofocus: true,
           minLines: 4,
           maxLines: 8,
-          maxLength:
-              RecommendationSettings.maximumKeywords *
-              (RecommendationSettings.maximumKeywordLength + 1),
-          decoration: const InputDecoration(
-            helperText: '每行一个普通文本关键词，最多 32 个\n每个最多 64 字符；清空后关闭此项过滤',
+          maxLength: widget.maximum * (_wordLength + 1),
+          decoration: InputDecoration(
+            helperText:
+                '每行一个普通文本关键词，最多 ${widget.maximum} 个\n'
+                '每个最多 $_wordLength 字符，清空后关闭此项过滤',
             helperMaxLines: 3,
           ),
           validator: (text) {
             final words = _words(text ?? '');
-            if (words.length > RecommendationSettings.maximumKeywords) {
-              return '最多设置 32 个关键词';
+            if (words.length > widget.maximum) {
+              return '最多设置 ${widget.maximum} 个关键词';
             }
-            if (words.any(
-              (word) =>
-                  word.length > RecommendationSettings.maximumKeywordLength,
-            )) {
-              return '每个关键词最多 64 字符';
+            if (words.any((word) => word.length > _wordLength)) {
+              return '每个关键词最多 $_wordLength 字符';
             }
             return null;
           },
