@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/widgets.dart';
 
 import 'television_grid_focus.dart';
@@ -175,11 +176,17 @@ class _FocusPainter extends CustomPainter {
     : super(repaint: Listenable.merge([owner._repaint, owner._tint]));
   final _OutlineState owner;
 
+  // Fractional interface scaling can introduce rounding error when the
+  // full-screen picture's bounds are converted to global coordinates and back.
+  bool _isViewportSized(Rect rect, Size size) =>
+      (rect.width - size.width).abs() <= precisionErrorTolerance &&
+      (rect.height - size.height).abs() <= precisionErrorTolerance;
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = owner._painted = owner._rect();
     if (rect == null ||
-        rect.size == size ||
+        _isViewportSized(rect, size) ||
         !(Offset.zero & size).overlaps(rect)) {
       return;
     }
