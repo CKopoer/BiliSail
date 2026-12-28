@@ -17,6 +17,7 @@ import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/television_playback_layout.dart';
 
 import '../../../shared/ui/playback_page_commands.dart';
+import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
@@ -283,19 +284,25 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     }
     final video = loaded ?? (transitioning ? _lastVideo : null);
     if (video == null) {
-      return detail.when(
-        loading: () => const StateView.loading(message: '正在加载视频详情…'),
-        error: (error, _) => StateView.error(
-          message: _failure(error, '视频详情加载失败'),
-          onAction: () => ref.invalidate(videoDetailProvider(widget.id)),
+      return PlaybackNavigation.placeholder(
+        context,
+        detail.when(
+          loading: () => const StateView.loading(message: '正在加载视频详情…'),
+          error: (error, _) => StateView.error(
+            message: _failure(error, '视频详情加载失败'),
+            onAction: () => ref.invalidate(videoDetailProvider(widget.id)),
+          ),
+          data: (_) => const StateView.empty(message: '视频详情不可用'),
         ),
-        data: (_) => const StateView.empty(message: '视频详情不可用'),
       );
     }
     if (video.parts.isEmpty) {
-      return const StateView.empty(
-        message: '这个视频没有可播放的分 P',
-        icon: Icons.videocam_off_outlined,
+      return PlaybackNavigation.placeholder(
+        context,
+        const StateView.empty(
+          message: '这个视频没有可播放的分 P',
+          icon: Icons.videocam_off_outlined,
+        ),
       );
     }
     final selected =
@@ -757,10 +764,13 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
           },
         ),
         if (transitioning)
-          const Positioned.fill(
-            child: ColoredBox(
-              color: Color(0xB8000000),
-              child: StateView.loading(message: '正在加载下一个视频…'),
+          Positioned.fill(
+            child: PlaybackNavigation.placeholder(
+              context,
+              const ColoredBox(
+                color: Color(0xB8000000),
+                child: StateView.loading(message: '正在加载下一个视频…'),
+              ),
             ),
           ),
       ],

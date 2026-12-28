@@ -31,6 +31,7 @@ import 'package:bilisail/features/video/application/watch_later_queue_registry.d
 import 'package:bilisail/features/video/domain/watch_later_queue.dart';
 import 'package:bilisail/features/video/presentation/watch_later_queue_panel.dart';
 import 'package:bilisail/shared/ui/playback_info_tabs.dart';
+import 'package:bilisail/shared/ui/playback_navigation.dart';
 
 import 'dart:async';
 import 'dart:ui' show ViewFocusDirection, ViewFocusEvent, ViewFocusState;
@@ -1832,6 +1833,9 @@ void main() {
         }
         final detached = requestDetached && DetachedPlaybackWindow.isSupported;
         if (platform == TargetPlatform.macOS) expect(detached, isTrue);
+        final playerNavigation = platform == TargetPlatform.macOS && detached;
+        var browserActivations = 0;
+        final windowCalls = <String>[];
         final engines = <CardFakeEngine>[];
         final manager = PlaybackManager(
           createSession: (sleepTimer) {
@@ -1856,7 +1860,10 @@ void main() {
         final windows = FakeDetachedWindowFactory(tester.view);
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           const MethodChannel('bilisail/desktop_window'),
-          (_) async => null,
+          (call) async {
+            windowCalls.add(call.method);
+            return null;
+          },
         );
         addTearDown(
           () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1875,6 +1882,7 @@ void main() {
           ),
         );
         final router = createBiliRouter(
+          onActivateBrowser: () => browserActivations++,
           playbackWindowBuilder: !detached
               ? null
               : (
@@ -1913,7 +1921,17 @@ void main() {
             builder: (context, ref, _) {
               scopes.add(ProviderScope.containerOf(context));
               sessions.add(ref.watch(playbackSessionProvider));
-              return Text('playing ${detail.summary.id.value}/${part.cid}');
+              final navigation = PlaybackNavigation.maybeOf(context)!;
+              return Column(
+                children: [
+                  if (navigation.replacesWindowButtons)
+                    PlaybackNavigationButtons(
+                      onBack: navigation.onBack,
+                      onHome: navigation.onHome,
+                    ),
+                  Text('playing ${detail.summary.id.value}/${part.cid}'),
+                ],
+              );
             },
           ),
         );
@@ -1943,6 +1961,24 @@ void main() {
         final session = sessions.last;
         final scope = scopes.last;
         final videoState = tester.state(find.byType(VideoScreen));
+        final back = find.byKey(const ValueKey('player-back'));
+        final home = find.byKey(const ValueKey('player-home'));
+        expect(back, playerNavigation ? findsOneWidget : findsNothing);
+        expect(home, playerNavigation ? findsOneWidget : findsNothing);
+        if (playerNavigation) {
+          expect(windowCalls, isNot(contains('setBackButton')));
+          expect(
+            find.byKey(const ValueKey('playback-window-caption')),
+            findsNothing,
+          );
+          final activations = browserActivations;
+          await tester.tap(home);
+          await tester.pumpAndSettle();
+          expect(browserActivations, activations + 1);
+          expect(tester.state(find.byType(VideoScreen)), same(videoState));
+          expect(sessions.last, same(session));
+          expect(windows.lastWindow!.disposed, isFalse);
+        }
         await tester.tap(find.text('评论'));
         await tester.pumpAndSettle();
         expect(
@@ -1983,7 +2019,9 @@ void main() {
           expect(sessions.last, same(session));
           expect(scopes.last, same(scope));
         }
-        if (detached) {
+        if (playerNavigation) {
+          await tester.tap(back);
+        } else if (detached) {
           await sendNativeWindowBack(tester, windows.lastWindow!.viewId);
         } else if (platform == TargetPlatform.android) {
           await tester.binding.handlePopRoute();
@@ -2005,14 +2043,22 @@ void main() {
           ]) {
             await controller.setNavigationMode(mode);
             await tester.pumpAndSettle();
+            expect(
+              home,
+              playerNavigation && mode == WorkspaceNavigationMode.dualTabs
+                  ? findsOneWidget
+                  : findsNothing,
+            );
             expect(sessions.last, same(session));
             expect(scopes.last, same(scope));
             expect(engines, hasLength(1));
           }
           expect(windows.creationCount, 2);
         }
-        if (detached) {
-          // Once the previous media visit was consumed, native Back closes
+        if (playerNavigation) {
+          await tester.tap(back);
+        } else if (detached) {
+          // Once the previous media visit was consumed, Back closes
           // the playback slot and releases its sole scoped session.
           await sendNativeWindowBack(tester, windows.lastWindow!.viewId);
         } else if (platform == TargetPlatform.android) {

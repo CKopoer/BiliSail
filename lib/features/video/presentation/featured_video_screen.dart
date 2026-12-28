@@ -679,6 +679,10 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     );
   }
 
+  bool get _windowNavigation =>
+      feed.seed != null &&
+      PlaybackNavigation.maybeOf(context)?.replacesWindowButtons == true;
+
   Widget _viewer(VideoSummary? current, AsyncValue<VideoDetail>? detail) {
     final navigation = FeaturedNavigationScope.maybeOf(context);
     final restoreBottomNavigation =
@@ -694,9 +698,15 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             : null);
     final wide = _wide;
     final openPanel = _fullScreen ? null : panel;
+    final windowNavigation = _windowNavigation;
     final needsNavigationFallback =
         current == null ||
-        _partFor(current, detail?.value, seed: false) == null;
+        _partFor(
+              current,
+              detail?.value,
+              seed: windowNavigation && feed.isSeed(current),
+            ) ==
+            null;
     return PageBackHandler(
       enabled: active && !_fullScreen && (panel != null || backAction != null),
       onBack: () {
@@ -765,6 +775,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                 ),
               ),
             ),
+          if (windowNavigation && needsNavigationFallback)
+            ?PlaybackNavigation.placeholderButtons(context),
           if (restoreBottomNavigation != null && needsNavigationFallback) ...[
             PositionedDirectional(
               end: 8,
@@ -1094,8 +1106,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
           showVideoOverlays: _showVideoOverlays,
           onToggleVideoOverlays: _toggleVideoOverlays,
           showWorkspaceNavigation:
-              feed.seed != null &&
-              WindowSizePolicy.isMobile(Theme.of(context).platform),
+              _windowNavigation ||
+              (feed.seed != null &&
+                  WindowSizePolicy.isMobile(Theme.of(context).platform)),
           onOpenDetails: screen.onOpenDetails == null
               ? null
               : () => _openDetails(item.id, part.cid, seed: seed),

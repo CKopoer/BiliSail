@@ -5096,6 +5096,144 @@ void main() {
   );
 
   testWidgets(
+    'macOS playback window keeps navigation while loading and after failed detail',
+    (tester) async {
+      final pending = Completer<VideoDetail>();
+      final id = _detail.summary.id;
+      var backs = 0, homes = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            videoDetailProvider(id).overrideWith(
+              (_) => pending.isCompleted ? _detail : pending.future,
+            ),
+            relatedVideosProvider(id).overrideWith((_) => const []),
+            videoTagsProvider(id).overrideWith((_) => const []),
+          ],
+          child: InputTestApp(
+            home: Scaffold(
+              body: PlaybackNavigation(
+                replacesWindowButtons: true,
+                onBack: () => backs++,
+                onHome: () => homes++,
+                child: VideoScreen(
+                  id: id,
+                  playerBuilder: (_, _, _) => const Text('ready'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final back = find.byKey(const ValueKey('player-back'));
+      final home = find.byKey(const ValueKey('player-home'));
+      expect(find.text('正在加载视频详情…'), findsOneWidget);
+      await tester.tap(home);
+      expect(homes, 1);
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('视频详情加载失败'), findsOneWidget);
+      await tester.tap(back);
+      expect(backs, 1);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('ready'), findsOneWidget);
+      expect(back, findsNothing);
+      expect(home, findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  for (final casting in [false, true]) {
+    testWidgets(
+      'macOS playback window waits for fullscreen exit before Home (casting=$casting)',
+      (tester) async {
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        addTearDown(session.close);
+        final exit = Completer<void>();
+        final window = _DelayedWindow(exitGate: exit)..gate.complete();
+        final devices = FakeCastDevices()..found = [castDevice('a')];
+        var backs = 0, homes = 0;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackSessionProvider.overrideWithValue(session),
+              settingsRepositoryProvider.overrideWithValue(_Settings()),
+              castMediaRepositoryProvider.overrideWithValue(FakeCastMedia()),
+              castDeviceRepositoryFactoryProvider.overrideWithValue(
+                () => devices,
+              ),
+            ],
+            child: InputTestApp(
+              home: Scaffold(
+                body: PlaybackNavigation(
+                  replacesWindowButtons: true,
+                  onBack: () => backs++,
+                  onHome: () => homes++,
+                  child: PlaybackPanel(
+                    detail: _detail,
+                    part: _part,
+                    settings: AppSettings(
+                      playerControlsMode: PlayerControlsMode.click,
+                    ),
+                    onToggleComments: () {},
+                    window: window,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        final back = find.byKey(const ValueKey('player-back')).hitTestable();
+        final home = find.byKey(const ValueKey('player-home')).hitTestable();
+        expect(back, findsNothing);
+        expect(home, findsNothing);
+        await _showControls(tester);
+        final opens = engine.opens;
+        if (casting) {
+          await tester.tap(findMaterialTooltip('投屏'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('客厅电视 a'));
+          await tester.pumpAndSettle();
+          expect(session.isCastingRemotely, isTrue);
+        }
+        final fullscreen = findMaterialTooltip(casting ? '全屏' : '全屏（F）');
+        expect(tester.getCenter(back).dx, lessThan(tester.getCenter(home).dx));
+        await tester.tap(back);
+        await tester.pump();
+        expect(backs, 1);
+        await tester.tap(fullscreen);
+        await _pumpFrames(tester);
+        expect(window.fullScreen, isTrue);
+        await tester.tap(home);
+        await _pumpFrames(tester);
+        expect(window.exitCalls, 1);
+        expect(homes, 0);
+        exit.complete();
+        await _pumpFrames(tester);
+        expect(window.fullScreen, isFalse);
+        expect(homes, 1);
+        await tester.tap(fullscreen);
+        await _pumpFrames(tester);
+        await tester.tap(back);
+        await _pumpFrames(tester);
+        expect(window.fullScreen, isFalse);
+        expect(backs, 1);
+        expect(homes, 1);
+        expect(engine.opens, opens);
+        expect(engine.maxSurfaces, 1);
+        expect(session.isCastingRemotely, casting);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  }
+
+  testWidgets(
     'Android small window retains top navigation and fullscreen actions',
     (tester) async {
       tester.view.devicePixelRatio = 1;

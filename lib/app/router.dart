@@ -77,6 +77,7 @@ import '../features/live/application/live_controller.dart';
 import '../features/live/presentation/live_screen.dart';
 import '../features/live/domain/live_room.dart';
 import '../shared/ui/state_view.dart';
+import '../shared/ui/playback_navigation.dart';
 import '../shared/ui/workspace_link.dart';
 import 'shell.dart';
 import 'workspace_tabs.dart';
@@ -565,7 +566,7 @@ final class _WorkspacePage extends ConsumerWidget {
             : feedRepositoryProvider,
       );
       if (repo is! FeaturedFeedRepository) {
-        return const StateView.empty(message: '精选服务暂不可用');
+        return _unavailablePlayback(context, '精选服务暂不可用');
       }
       final source = featuredSourceForPlatform(
         settings.featuredSource,
@@ -594,7 +595,7 @@ final class _WorkspacePage extends ConsumerWidget {
           origin.path == '/video/${location.pathSegments.last}';
       if (isStory) {
         final id = VideoId(location.pathSegments.last);
-        if (!id.isValid) return const StateView.empty(message: '视频地址无效');
+        if (!id.isValid) return _unavailablePlayback(context, '视频地址无效');
         recommendation = ref
             .read(recommendationPlaybackRegistryProvider)
             .resolve(
@@ -1043,7 +1044,7 @@ final class _WorkspacePage extends ConsumerWidget {
                       ),
                       () =>
                           offlinePlayerBuilder?.call(context, task) ??
-                          const StateView.empty(message: '离线播放服务未配置'),
+                          _unavailablePlayback(context, '离线播放服务未配置'),
                     ),
                     onBackToDownloads: () => context.go('/downloads'),
                     coverProvider: downloadCoverProvider,
@@ -1054,7 +1055,7 @@ final class _WorkspacePage extends ConsumerWidget {
                   final prefix = tab.isCourse ? '/course' : '/pgc';
                   final id = uri.pathSegments.last;
                   if (!RegExp(r'^[1-9][0-9]*$').hasMatch(id)) {
-                    return StateView.empty(message: '$kind地址无效');
+                    return _unavailablePlayback(context, '$kind地址无效');
                   }
                   return PgcScreen(
                     key: PageStorageKey('$prefix-${tab.id}'),
@@ -1085,7 +1086,7 @@ final class _WorkspacePage extends ConsumerWidget {
                                 season,
                                 episode,
                               ) ??
-                              StateView.empty(message: '$kind播放服务未配置'),
+                              _unavailablePlayback(context, '$kind播放服务未配置'),
                         ),
                     commentsBuilder: pgcCommentsBuilder,
                     onDownload: tab.isCourse || onDownloadSeason == null
@@ -1134,7 +1135,7 @@ final class _WorkspacePage extends ConsumerWidget {
                       room?.title ?? '',
                       () =>
                           livePlayerBuilder?.call(context, id, room) ??
-                          const StateView.empty(message: '直播播放服务未配置'),
+                          _unavailablePlayback(context, '直播播放服务未配置'),
                     ),
                     onOpenUser: (user) =>
                         context.openWorkspaceLink('/user/${user.value}'),
@@ -1348,7 +1349,7 @@ final class _WorkspacePage extends ConsumerWidget {
                             }
                           },
                         )
-                      : const StateView.empty(message: '视频地址无效');
+                      : _unavailablePlayback(context, '视频地址无效');
                 }
                 return const StateView.empty(message: '找不到这个页面');
             }
@@ -1358,6 +1359,9 @@ final class _WorkspacePage extends ConsumerWidget {
     );
   }
 }
+
+Widget _unavailablePlayback(BuildContext context, String message) =>
+    PlaybackNavigation.placeholder(context, StateView.empty(message: message));
 
 Widget _workspacePlayer(
   BuildContext context,

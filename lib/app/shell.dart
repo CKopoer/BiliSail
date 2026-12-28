@@ -2077,6 +2077,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final outgoing = back?.matches(back.source, view) ?? false;
     final current = active && selected;
     final key = _viewKey(view);
+    final detached = _desktopDual && tab.id == _workspace.playbackId;
     return Offstage(
       key: ValueKey(('workspace-view', key)),
       offstage: !current && !incoming,
@@ -2132,9 +2133,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                           coordinator: _mobileMiniPlayer,
                                         )
                                       : null,
-                                  onBack:
-                                      _desktopDual &&
-                                          tab.id == _workspace.playbackId
+                                  onBack: detached
                                       ? _playbackWindowBack
                                       : _usesGestureBack(view)
                                       ? _gestureBack
@@ -2146,6 +2145,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                         backwards: backwards,
                                       ),
                                   showInPlayer: _playerShowsNavigation,
+                                  replacesWindowButtons:
+                                      detached &&
+                                      playbackWindowUsesPlayerNavigation(
+                                        Theme.of(context).platform,
+                                      ),
                                   child: RetainedPageLayout(
                                     visible: WorkspaceActivity.isVisible(
                                       context,

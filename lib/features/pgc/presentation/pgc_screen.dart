@@ -22,6 +22,7 @@ import '../../../shared/ui/television_playback_layout.dart';
 import '../../playback/application/playback_session.dart';
 import '../../playback/domain/casting.dart';
 import '../../../shared/ui/playback_page_commands.dart';
+import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/episode_list.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
 import '../../../shared/ui/playback_split_layout.dart';
@@ -250,20 +251,23 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
     }
     final tab = _tab ?? 0;
     if (_locator.seasonId == null && _locator.episodeId == null) {
-      return StateView.empty(
-        message: widget.course ? '缺少课程或课时编号' : '缺少剧集或作品编号',
+      return PlaybackNavigation.placeholder(
+        context,
+        StateView.empty(message: widget.course ? '缺少课程或课时编号' : '缺少剧集或作品编号'),
       );
     }
     final state = ref.watch(pgcControllerProvider(_locator));
     final season = state.season;
     if (season == null) {
-      if (state.loading) {
-        return StateView.loading(message: '正在加载$_kind详情…');
-      }
-      return StateView.error(
-        message: state.message ?? '$_kind详情暂时无法加载',
-        onAction: () =>
-            ref.read(pgcControllerProvider(_locator).notifier).load(),
+      return PlaybackNavigation.placeholder(
+        context,
+        state.loading
+            ? StateView.loading(message: '正在加载$_kind详情…')
+            : StateView.error(
+                message: state.message ?? '$_kind详情暂时无法加载',
+                onAction: () =>
+                    ref.read(pgcControllerProvider(_locator).notifier).load(),
+              ),
       );
     }
     widget.onTitleAvailable?.call(season.title);

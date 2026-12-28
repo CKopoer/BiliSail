@@ -1254,13 +1254,25 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         child: child,
         builder: (context, controller, local) => controller == null || !_active
             ? local!
-            : CastingPlayerView(
-                controller: controller,
-                seekSeconds: widget.settings.shortcuts.seekSeconds,
-                pageCommands: _pageCommands,
-                fullScreen: fullScreen,
-                onDevices: () => unawaited(_openCasting(context)),
-                onFullScreen: fullScreen ? _exitFullScreen : _enterFullScreen,
+            : ValueListenableBuilder(
+                valueListenable: _navigation,
+                builder: (context, navigation, _) => CastingPlayerView(
+                  controller: controller,
+                  seekSeconds: widget.settings.shortcuts.seekSeconds,
+                  pageCommands: _pageCommands,
+                  fullScreen: fullScreen,
+                  onDevices: () => unawaited(_openCasting(context)),
+                  onFullScreen: fullScreen ? _exitFullScreen : _enterFullScreen,
+                  windowNavigation:
+                      navigation != null && navigation.replacesWindowButtons
+                      ? PlaybackNavigationButtons(
+                          onBack: fullScreen
+                              ? _exitFullScreen
+                              : () => _navigateFromPlayer(navigation.onBack),
+                          onHome: () => _navigateFromPlayer(navigation.onHome),
+                        )
+                      : null,
+                ),
               ),
       );
 
@@ -2019,6 +2031,31 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   void _navigateFromPlayer(VoidCallback action) {
     _shortcuts.cancel();
     _dismissMiniPlayer();
+    final navigation = _navigation.value;
+    if (_fullScreen &&
+        navigation != null &&
+        navigation.replacesWindowButtons &&
+        action == navigation.onHome) {
+      // Activating another AppKit tab during the native fullscreen transition
+      // can change which window receives the exit. Wait for its owner first.
+      if (_fullScreenRequest == null) return;
+      final window = widget.window;
+      final generation = _session.sourceGeneration;
+      _dismissFullScreen();
+      unawaited(
+        _windowState.commands.then((_) {
+          if (mounted &&
+              _active &&
+              widget.window == window &&
+              _fullScreenRequest == null &&
+              _session.sourceGeneration == generation &&
+              _navigation.value?.replacesWindowButtons == true) {
+            action();
+          }
+        }),
+      );
+      return;
+    }
     _dismissFullScreen();
     action();
   }

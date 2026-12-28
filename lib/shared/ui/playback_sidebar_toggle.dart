@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_transitions.dart';
+import 'playback_navigation.dart';
 
 import '../../core/presentation/page_back_scope.dart';
 
@@ -152,6 +153,7 @@ class PlaybackInfoPlaceholder extends StatelessWidget {
     fit: StackFit.expand,
     children: [
       child,
+      ?PlaybackNavigation.placeholderButtons(context),
       const Align(
         alignment: Alignment.bottomRight,
         child: SafeArea(

@@ -1866,19 +1866,21 @@ void main() {
     );
   }
 
-  for (final (seeded, hasReturn) in [
-    (false, false),
-    (true, false),
-    (true, true),
+  for (final (seeded, hasReturn, detached) in [
+    (false, false, false),
+    (true, false, false),
+    (true, true, false),
+    (true, true, true),
   ]) {
     testWidgets(
-      'featured player navigation (seeded: $seeded, return: $hasReturn)',
+      'featured player navigation (seeded: $seeded, return: $hasReturn, detached: $detached)',
       (tester) async {
         _size(tester, 390);
         final showWorkspaceNavigation =
             seeded &&
             (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS);
+                defaultTargetPlatform == TargetPlatform.iOS ||
+                detached);
         final videos = _Videos();
         final back = PageBackController();
         addTearDown(back.dispose);
@@ -1915,6 +1917,7 @@ void main() {
                     onBack: () => backs++,
                     onHome: () => homes++,
                     showInPlayer: !showWorkspaceNavigation,
+                    replacesWindowButtons: detached,
                     child: _screen(
                       videos,
                       seeded: seeded,
@@ -1997,13 +2000,15 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.iOS,
-        TargetPlatform.linux,
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-      }),
+      variant: detached
+          ? TargetPlatformVariant.only(TargetPlatform.macOS)
+          : TargetPlatformVariant({
+              TargetPlatform.android,
+              TargetPlatform.iOS,
+              TargetPlatform.linux,
+              TargetPlatform.macOS,
+              TargetPlatform.windows,
+            }),
     );
   }
 }

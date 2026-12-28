@@ -11,6 +11,7 @@ import '../core/presentation/input_scope.dart';
 import '../core/presentation/window_orientation_host.dart';
 import '../features/settings/domain/shortcut_settings.dart';
 import '../shared/ui/app_notice.dart';
+import '../shared/ui/playback_navigation.dart';
 import '../shared/ui/responsive_layout_scope.dart';
 import '../domain/responsive_layout_settings.dart';
 import '../domain/wheel_scroll_animation.dart';
@@ -70,10 +71,17 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
   Timer? _captionTimer;
   Timer? _themeTimer;
 
+  bool get _playerNavigation =>
+      playbackWindowUsesPlayerNavigation(widget.theme.platform);
+
   void _scheduleWindowTheme() {
     _themeTimer?.cancel();
     final window = _window;
-    if (window == null || !window.hasCustomPlaybackTitleBar) return;
+    if (_playerNavigation ||
+        window == null ||
+        !window.hasCustomPlaybackTitleBar) {
+      return;
+    }
     // DWM may pump native messages; update outside the Flutter frame stack.
     _themeTimer = Timer(Duration.zero, () {
       _themeTimer = null;
@@ -150,7 +158,7 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
     if (window != null) window.onMiniPlayerClose = widget.onClose;
     _scheduleWindowTheme();
     if (previous != null) _unbindBack(previous);
-    if (window == null) return;
+    if (window == null || _playerNavigation) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !identical(_window, window)) return;
       _captionTimer = Timer(Duration.zero, () {
@@ -273,7 +281,9 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
         body: SafeArea(
           child: Column(
             children: [
-              if (window != null && window.hasCustomPlaybackTitleBar)
+              if (!_playerNavigation &&
+                  window != null &&
+                  window.hasCustomPlaybackTitleBar)
                 PlaybackWindowChrome(
                   title: widget.title,
                   window: window,

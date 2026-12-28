@@ -25,6 +25,7 @@ class CastingPlayerView extends StatefulWidget {
     required this.fullScreen,
     required this.onFullScreen,
     required this.onDevices,
+    this.windowNavigation,
     this.seekSeconds = 3,
   });
   final CastingController controller;
@@ -32,6 +33,7 @@ class CastingPlayerView extends StatefulWidget {
   final bool fullScreen;
   final int seekSeconds;
   final VoidCallback onFullScreen, onDevices;
+  final Widget? windowNavigation;
 
   @override
   State<CastingPlayerView> createState() => _CastingPlayerViewState();
@@ -184,7 +186,9 @@ class _CastingPlayerViewState extends State<CastingPlayerView> {
     final scope = TelevisionPlaybackScope.maybeOf(context);
     return Row(
       children: [
-        if (nav case PlaybackNavigation(showInPlayer: true, :final onBack)
+        if (widget.windowNavigation case final buttons?)
+          buttons
+        else if (nav case PlaybackNavigation(showInPlayer: true, :final onBack)
             when !widget.fullScreen)
           PlaybackBackButton(onPressed: onBack),
         Expanded(
