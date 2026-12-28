@@ -62,7 +62,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 95;
+  static const _snapshotVersion = 96;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 

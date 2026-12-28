@@ -158,9 +158,10 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final television = TelevisionScope.active(context);
+      final theme = Theme.of(context);
       final useSearchPage = _useSearchPage =
           television ||
-          WindowSizePolicy.isMobile(Theme.of(context).platform) ||
+          WindowSizePolicy.isMobile(theme.platform) ||
           (!widget.integrated &&
               constraints.maxWidth < WindowSizePolicy.expandedWidth);
       if (useSearchPage && _open) {
@@ -190,9 +191,9 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       final pill = widget.integrated
           ? OutlineInputBorder(
               borderRadius: BorderRadius.circular(20),
-              borderSide: BorderSide(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
+              borderSide:
+                  theme.inputDecorationTheme.enabledBorder?.borderSide ??
+                  BorderSide(color: theme.colorScheme.outlineVariant),
             )
           : null;
       final tools = Row(
@@ -238,15 +239,13 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                                     ? searchButton
                                     : null,
                                 fillColor: widget.integrated
-                                    ? Theme.of(context).colorScheme.surface
+                                    ? theme.colorScheme.surface
                                     : null,
                                 filled: widget.integrated ? true : null,
                                 enabledBorder: pill,
                                 focusedBorder: pill?.copyWith(
                                   borderSide: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
+                                    color: theme.colorScheme.primary,
                                   ),
                                 ),
                                 isDense: true,

@@ -100,14 +100,15 @@ void main() {
     expectStyle(Brightness.dark);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  for (final (size, dark) in [
-    (const Size(390, 844), false),
-    (const Size(390, 844), true),
-    (const Size(900, 600), false),
-    (const Size(900, 600), true),
+  for (final (size, name, theme) in [
+    for (final size in const [Size(390, 844), Size(900, 600)]) ...[
+      (size, 'light', BiliTheme.light()),
+      (size, 'dark', BiliTheme.dark()),
+      (size, 'pure black', BiliTheme.dark(pureBlack: true)),
+    ],
   ]) {
     testWidgets(
-      'Android gesture inset matches the bottom bar or wide workspace at $size, dark=$dark',
+      'Android gesture inset matches the bottom bar or wide workspace at $size, $name',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = size;
@@ -116,7 +117,6 @@ void main() {
         tester.view.viewPadding = const FakeViewPadding(bottom: 24);
         addTearDown(tester.view.reset);
         addTearDown(tester.view.display.resetSize);
-        final theme = dark ? BiliTheme.dark() : BiliTheme.light();
         final boundary = GlobalKey();
         await tester.pumpWidget(
           RepaintBoundary(
@@ -169,6 +169,13 @@ void main() {
         }
 
         final bottom = size.height.toInt() - 1;
+        if (name == 'pure black') {
+          expect(pixel(1, bottom), Colors.black);
+          final center = tester.getCenter(
+            find.byKey(const ValueKey('content')),
+          );
+          expect(pixel(center.dx.floor(), center.dy.floor()), Colors.black);
+        }
         expect(
           pixel(1, bottom),
           size.width < 600

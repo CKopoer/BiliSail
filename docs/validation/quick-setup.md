@@ -23,6 +23,8 @@
 | 弹幕字幕 | 对照显示区域、不透明度、字号、重复合并、颜色和字幕背景 |
 | 片段跳过 | 在示例时间轴尝试手动、自动或关闭空降助手。官方片头片尾独立设置 |
 
+「外观布局」与设置页共用[主题选项](../../lib/features/settings/presentation/settings_theme_picker.dart)。默认「跟随系统」在系统深色时使用普通深色。单独选择「深色（纯黑）」后，窗口和内容区使用纯黑背景，卡片和弹层保留中性灰层次。两种深色之间切换时预览立即更新，确认保存前不影响应用主题。升级沿用已有选择，恢复默认时回到「跟随系统」。
+
 「播放习惯」始终显示[连续播放顺序](continuous-playback.md)。可以先调整来源、顺序和是否允许跳出播放列表，播放模式仍默认「播完暂停」。选中「连续播放」后，预览用一个有两段分 P 的视频对比两种打开方式。只保留「分 P → 视频列表」时，从列表打开会在 P2 结束后播放列表下一条，直接打开则在 P2 结束后停止。所有调整都在确认保存后生效。
 
 普通界面的「视频卡片列数阈值」复用[完整设置编辑器](../../lib/features/settings/presentation/video_grid_breakpoint_editor.dart)。选择 2–12 列后，示例宽度定位到该列当前阈值。拖动阈值或精确输入时示例宽度保持不变，也可单独拖动示例宽度查看换列。按默认字号，选 2 列，示例宽度 286，阈值改为 320 后预览变成 1 列。选择「应用到预览」只更新草稿。
@@ -36,6 +38,8 @@
 - 有改动时跳过需要确认放弃。异常退出、保存失败后点「本次先进入」都不写完成记录，下次冷启动仍会提示。读取失败时保留原记录。写入失败可留在汇总页重试。
 
 ## 验证
+
+[主题选择器测试](../../test/features/settings/settings_theme_picker_test.dart)覆盖配色、输入框边界和四列、两列、单列布局。[快速设置测试](../../test/features/settings/quick_setup_test.dart)覆盖同一系统亮度下的深色切换与确认保存。[Android 工作区测试](../../test/core/presentation/android_system_ui_test.dart)采样内容区和手势区的像素，[独立播放窗测试](../../test/app/workspace_playback_window_test.dart)核对 Windows 标题栏通道收到的背景色。原生窗口边缘和实际屏幕观感需另行验收。
 
 执行 `flutter test --no-pub test/features/settings/quick_setup_test.dart test/features/settings/app_update_test.dart test/features/settings/television_settings_test.dart test/features/settings/responsive_layout_settings_controls_test.dart test/features/settings/playback_mode_test.dart test/shared/ui/video_continuation_setting_test.dart`。覆盖启动与重新打开、系统返回、旧设置保留、事务回滚与重试、窄屏与电视、连续播放顺序与跳出列表预览、阈值预览及更新弹窗顺序。
 

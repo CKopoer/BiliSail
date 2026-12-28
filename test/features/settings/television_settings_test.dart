@@ -1,6 +1,7 @@
 import 'package:bilisail/core/presentation/television_scope.dart';
 import 'package:bilisail/features/settings/application/app_update_controller.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
+import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/app_update.dart';
 import 'package:bilisail/features/settings/domain/settings_category.dart';
 import 'package:bilisail/features/settings/presentation/settings_screen.dart';
@@ -64,6 +65,30 @@ bool _selected(WidgetTester tester, SettingsCategory category) =>
     true;
 
 void main() {
+  testWidgets('TV remote can select pure black from the theme row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = await _open(tester);
+    await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    for (var i = 0; i < 3; i++) {
+      await pressRemote(tester, LogicalKeyboardKey.arrowDown);
+    }
+    for (var i = 0; i < 3; i++) {
+      await pressRemote(tester, LogicalKeyboardKey.arrowRight);
+    }
+    expect(repo.value.theme, AppThemePreference.system);
+    await pressRemote(tester);
+    expect(repo.value.theme, AppThemePreference.darkAmoled);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '深色（纯黑）'))
+          .selected,
+      isTrue,
+    );
+  });
+
   testWidgets('TV Right from a new category moves into its first action', (
     tester,
   ) async {

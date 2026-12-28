@@ -2701,6 +2701,13 @@ void main() {
     await tester.tap(darkChoice);
     await tester.pumpAndSettle();
     expect(repository.settings.theme, AppThemePreference.dark);
+    final amoled = find.widgetWithText(ChoiceChip, '深色（纯黑）');
+    await tester.ensureVisible(amoled);
+    await tester.pumpAndSettle();
+    await tester.tap(amoled);
+    await tester.pumpAndSettle();
+    expect(repository.settings.theme, AppThemePreference.darkAmoled);
+    expect(tester.widget<ChoiceChip>(amoled).selected, isTrue);
     expect(tester.takeException(), isNull);
   });
   testWidgets('failed save rolls back visible preference and shows feedback', (
@@ -2717,10 +2724,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final dark = find.widgetWithText(ChoiceChip, '深色');
-    await tester.ensureVisible(dark);
+    final amoled = find.widgetWithText(ChoiceChip, '深色（纯黑）');
+    await tester.ensureVisible(amoled);
     await tester.pumpAndSettle();
-    await tester.tap(dark);
+    await tester.tap(amoled);
     await tester.pumpAndSettle();
     expect(repository.settings.theme, AppThemePreference.system);
     expect(

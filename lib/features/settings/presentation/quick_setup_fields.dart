@@ -20,12 +20,6 @@ const setupSources = {
   RecommendationSource.desktop: '桌面端 / PC',
 };
 
-const setupThemes = {
-  AppThemePreference.system: '跟随系统',
-  AppThemePreference.light: '浅色',
-  AppThemePreference.dark: '深色',
-};
-
 const setupTabs = {
   WorkspaceNavigationMode.singlePage: '单标签页',
   WorkspaceNavigationMode.dualTabs: '双标签页',
@@ -224,7 +218,7 @@ class QuickSetupFields extends StatelessWidget {
           (a) => a.theme,
           v,
           (a, x) => a.copyWith(theme: x),
-          (x) => setupThemes[x] ?? '',
+          (x) => SettingsThemePicker.labels[x] ?? '',
         ),
       ),
       if (!tv)

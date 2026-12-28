@@ -26,6 +26,35 @@ void main() {
   final heading = _key('workspace-page-heading');
 
   testWidgets(
+    'integrated search keeps the themed border when switching dark palettes',
+    (tester) async {
+      for (final pureBlack in [false, true, false]) {
+        final theme = BiliTheme.dark(pureBlack: pureBlack);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const BiliAppShell(location: '/', child: SizedBox.expand()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final decoration = tester.widget<TextField>(search).decoration;
+        expect(decoration?.fillColor, theme.colorScheme.surface);
+        expect(
+          decoration?.enabledBorder?.borderSide.color,
+          pureBlack
+              ? const Color(0xFF707070)
+              : theme.colorScheme.outlineVariant,
+        );
+        expect(
+          decoration?.focusedBorder?.borderSide.color,
+          theme.colorScheme.primary,
+        );
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'wide tabs follow the leading controls by default and titles stay centered',
     (tester) async {
       tester.view.devicePixelRatio = 1;

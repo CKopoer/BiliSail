@@ -15,6 +15,7 @@ import '../domain/settings_repository.dart';
 import 'quick_setup_draft.dart';
 import 'quick_setup_fields.dart';
 import 'quick_setup_preview.dart';
+import 'settings_theme_picker.dart';
 
 Future<void> showQuickSetup(BuildContext context) => showAppDialog<void>(
   context: context,
@@ -61,7 +62,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
       _confirming = false;
   bool _previewOpen = true;
   ThemeData? _theme;
-  (Brightness, String?)? _appearance;
+  (AppThemePreference, String?)? _appearance;
   bool get _startup => widget.entry != null;
   bool get _last => _step == QuickSetupStep.skip;
 
@@ -305,7 +306,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
     final grid = s.responsiveLayout.videoGridMinWidths;
     return switch (step) {
       QuickSetupStep.appearance =>
-        '${setupThemes[s.theme]} · ${setupTabs[s.navigationMode]} · ${grid == null ? '默认列数' : '自定义列数'}',
+        '${SettingsThemePicker.labels[s.theme]} · ${setupTabs[s.navigationMode]} · ${grid == null ? '默认列数' : '自定义列数'}',
       QuickSetupStep.home =>
         '${setupSources[s.recommendations.source]} · ${s.recommendations.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${s.recommendations.reportInteractions ? '开启' : '关闭'}',
       QuickSetupStep.playback =>
@@ -594,16 +595,22 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final s = _draft.value;
-    final brightness = switch (s.theme) {
-      AppThemePreference.system => MediaQuery.platformBrightnessOf(context),
-      AppThemePreference.light => Brightness.light,
-      AppThemePreference.dark => Brightness.dark,
+    final appearance = switch (s.theme) {
+      AppThemePreference.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark
+            ? AppThemePreference.dark
+            : AppThemePreference.light,
+      final selected => selected,
     };
-    if (_appearance != (brightness, s.fontFamily)) {
-      _appearance = (brightness, s.fontFamily);
-      _theme = brightness == Brightness.light
+    if (_appearance != (appearance, s.fontFamily)) {
+      _appearance = (appearance, s.fontFamily);
+      _theme = appearance == AppThemePreference.light
           ? BiliTheme.light(font: s.font, systemFontFamily: s.systemFontFamily)
-          : BiliTheme.dark(font: s.font, systemFontFamily: s.systemFontFamily);
+          : BiliTheme.dark(
+              pureBlack: appearance == AppThemePreference.darkAmoled,
+              font: s.font,
+              systemFontFamily: s.systemFontFamily,
+            );
     }
     final theme = _theme ?? Theme.of(context);
     return PopScope(

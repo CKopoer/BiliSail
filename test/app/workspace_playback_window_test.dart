@@ -7,6 +7,7 @@ import 'package:bilisail/app/workspace_playback_window.dart';
 import 'package:bilisail/core/input/shortcut_dispatcher.dart';
 import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/domain/responsive_layout_settings.dart';
+import 'package:bilisail/shared/ui/bili_theme.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,6 +160,12 @@ void main() {
     await tester.pumpWidget(build(dark));
     await tester.pumpAndSettle();
     expect(themes, isEmpty);
+    await tester.pumpWidget(build(BiliTheme.dark(pureBlack: true)));
+    await tester.pumpAndSettle();
+    expect(themes, [
+      {'viewId': 52, 'dark': true, 'backgroundColor': 0},
+    ]);
+    themes.clear();
     await tester.pumpWidget(
       build(
         ThemeData.light().copyWith(

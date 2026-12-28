@@ -933,11 +933,12 @@ final class _SettingsCategoryPageState
       if (tv) television,
       SettingsGroup('应用主题', [
         if (tv)
-          _choices('应用主题', s.theme, const {
-            AppThemePreference.system: '跟随系统',
-            AppThemePreference.light: '浅色',
-            AppThemePreference.dark: '深色',
-          }, controller.setTheme),
+          _choices(
+            '应用主题',
+            s.theme,
+            SettingsThemePicker.labels,
+            controller.setTheme,
+          ),
 
         if (!tv)
           SettingsThemePicker(

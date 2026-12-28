@@ -677,13 +677,15 @@ class _BiliAppState extends ConsumerState<BiliApp> {
           systemFontFamily: settings.systemFontFamily,
         ),
         darkTheme: BiliTheme.dark(
+          pureBlack: settings.theme == AppThemePreference.darkAmoled,
           font: settings.font,
           systemFontFamily: settings.systemFontFamily,
         ),
         themeMode: switch (settings.theme) {
           AppThemePreference.system => ThemeMode.system,
           AppThemePreference.light => ThemeMode.light,
-          AppThemePreference.dark => ThemeMode.dark,
+          AppThemePreference.dark ||
+          AppThemePreference.darkAmoled => ThemeMode.dark,
         },
         routerConfig: _router,
       ),

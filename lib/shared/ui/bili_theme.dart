@@ -6,23 +6,63 @@ abstract final class BiliTheme {
   static const accent = Color(0xFFD94B68);
   static const canvas = Colors.white;
   static const ink = Color(0xFF18191C);
+  static const darkAccent = Color(0xFFEF8399);
+  static const amoledInputBorder = Color(0xFF707070);
+
+  static const lightSurfaces = (
+    scaffold: Color(0xFFEDF3F9),
+    surface: canvas,
+    panel: Color(0xFFF2F6FA),
+    high: Color(0xFFEAF1F7),
+    highest: Color(0xFFE3EDF5),
+    border: Color(0xFFE1E9F1),
+  );
+  static const darkSurfaces = (
+    scaffold: Color(0xFF141D27),
+    surface: Color(0xFF1C2530),
+    panel: Color(0xFF232F3D),
+    high: Color(0xFF2C3948),
+    highest: Color(0xFF334252),
+    border: Color(0xFF384657),
+  );
+  static const amoledSurfaces = (
+    scaffold: Colors.black,
+    surface: Colors.black,
+    panel: Color(0xFF0A0A0A),
+    high: Color(0xFF141414),
+    highest: Color(0xFF1E1E1E),
+    border: Color(0xFF262626),
+  );
 
   static ThemeData light({
     AppFontPreference font = AppSettings.defaultFont,
     String systemFontFamily = '',
   }) => _build(Brightness.light, font, systemFontFamily);
   static ThemeData dark({
+    bool pureBlack = false,
     AppFontPreference font = AppSettings.defaultFont,
     String systemFontFamily = '',
-  }) => _build(Brightness.dark, font, systemFontFamily);
+  }) => _build(Brightness.dark, font, systemFontFamily, pureBlack: pureBlack);
 
   static ThemeData _build(
     Brightness brightness,
     AppFontPreference font,
-    String systemFontFamily,
-  ) {
+    String systemFontFamily, {
+    bool pureBlack = false,
+  }) {
     final dark = brightness == Brightness.dark;
-    final surface = dark ? const Color(0xFF1C2530) : canvas;
+    final (
+      :scaffold,
+      :surface,
+      :panel,
+      :high,
+      :highest,
+      :border,
+    ) = switch (brightness) {
+      Brightness.light => lightSurfaces,
+      Brightness.dark => pureBlack ? amoledSurfaces : darkSurfaces,
+    };
+    final inputBorder = pureBlack ? amoledInputBorder : border;
     final foreground = dark ? const Color(0xFFE7E9EB) : ink;
     final muted = dark ? const Color(0xFFACB8C7) : const Color(0xFF66778A);
     final secondaryText = dark
@@ -31,9 +71,7 @@ abstract final class BiliTheme {
     final tertiaryText = dark
         ? const Color(0xFF757A81)
         : const Color(0xFF9499A0);
-    final panel = dark ? const Color(0xFF232F3D) : const Color(0xFFF2F6FA);
-    final border = dark ? const Color(0xFF384657) : const Color(0xFFE1E9F1);
-    final primary = dark ? const Color(0xFFEF8399) : accent;
+    final primary = dark ? darkAccent : accent;
     final scheme =
         ColorScheme.fromSeed(
           seedColor: accent,
@@ -52,12 +90,8 @@ abstract final class BiliTheme {
           surfaceContainerLowest: surface,
           surfaceContainerLow: panel,
           surfaceContainer: panel,
-          surfaceContainerHigh: dark
-              ? const Color(0xFF2C3948)
-              : const Color(0xFFEAF1F7),
-          surfaceContainerHighest: dark
-              ? const Color(0xFF334252)
-              : const Color(0xFFE3EDF5),
+          surfaceContainerHigh: high,
+          surfaceContainerHighest: highest,
           outline: muted,
           outlineVariant: border,
         );
@@ -69,9 +103,7 @@ abstract final class BiliTheme {
       fontFamilyFallback: font == AppFontPreference.douyinSans
           ? const ['HarmonyOS Sans']
           : null,
-      scaffoldBackgroundColor: dark
-          ? const Color(0xFF141D27)
-          : const Color(0xFFEDF3F9),
+      scaffoldBackgroundColor: scaffold,
       dividerColor: border,
       hoverColor: primary.withValues(alpha: 0.045),
       focusColor: primary.withValues(alpha: 0.1),
@@ -132,11 +164,11 @@ abstract final class BiliTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: border),
+          borderSide: BorderSide(color: inputBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: border),
+          borderSide: BorderSide(color: inputBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),

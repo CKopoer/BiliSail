@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/ui/bili_theme.dart';
 import '../domain/app_settings.dart';
 
 class SettingsThemePicker extends StatelessWidget {
@@ -8,6 +9,14 @@ class SettingsThemePicker extends StatelessWidget {
     required this.value,
     required this.onChanged,
   });
+
+  static const labels = {
+    AppThemePreference.system: '跟随系统',
+    AppThemePreference.light: '浅色',
+    AppThemePreference.dark: '深色',
+    AppThemePreference.darkAmoled: '深色（纯黑）',
+  };
+
   final AppThemePreference value;
   final ValueChanged<AppThemePreference> onChanged;
   @override
@@ -16,13 +25,14 @@ class SettingsThemePicker extends StatelessWidget {
     final colors = theme.colorScheme;
     return LayoutBuilder(
       builder: (context, bounds) {
-        final stacked =
-            bounds.maxWidth <
-            222 * MediaQuery.textScalerOf(context).scale(13) / 13;
         final gap = bounds.maxWidth < 420 ? 8.0 : 14.0;
-        final width = stacked
-            ? bounds.maxWidth
-            : (bounds.maxWidth - 2 * gap) / 3;
+        // Leave room for the longest label and the chip's horizontal padding.
+        final minWidth = 6 * MediaQuery.textScalerOf(context).scale(13) + 28;
+        final columns = const [4, 2, 1].firstWhere(
+          (n) => n == 1 || bounds.maxWidth >= n * minWidth + (n - 1) * gap,
+        );
+        final stacked = columns == 1;
+        final width = (bounds.maxWidth - (columns - 1) * gap) / columns;
         final height = bounds.maxWidth < 420 ? 54.0 : 74.0;
         Widget option(AppThemePreference mode, String label) {
           final selected = value == mode;
@@ -65,6 +75,7 @@ class SettingsThemePicker extends StatelessWidget {
                         preview,
                         const SizedBox(width: 12),
                         Expanded(child: caption),
+                        const SizedBox(width: 22),
                       ],
                     )
                   else
@@ -101,9 +112,8 @@ class SettingsThemePicker extends StatelessWidget {
             spacing: gap,
             runSpacing: gap,
             children: [
-              option(AppThemePreference.system, '跟随系统'),
-              option(AppThemePreference.light, '浅色'),
-              option(AppThemePreference.dark, '深色'),
+              for (final entry in labels.entries)
+                option(entry.key, entry.value),
             ],
           ),
         );
@@ -119,10 +129,31 @@ class _ThemePreview extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    void panel(bool dark) {
-      final surface = dark ? const Color(0xff2b394c) : Colors.white;
-      final line = dark ? const Color(0xff516379) : const Color(0xffd5dfeb);
-      final accent = dark ? const Color(0xffef8399) : const Color(0xffd94b68);
+    void panel(AppThemePreference appearance) {
+      // Boost the small details so they stay visible at thumbnail size.
+      final (background, surface, line, cover, accent) = switch (appearance) {
+        AppThemePreference.darkAmoled => (
+          BiliTheme.amoledSurfaces.scaffold,
+          BiliTheme.amoledSurfaces.high,
+          BiliTheme.amoledInputBorder,
+          BiliTheme.amoledSurfaces.border,
+          BiliTheme.darkAccent,
+        ),
+        AppThemePreference.dark => (
+          BiliTheme.darkSurfaces.scaffold,
+          const Color(0xFF2B394C),
+          const Color(0xFF516379),
+          const Color(0xFF485C76),
+          BiliTheme.darkAccent,
+        ),
+        AppThemePreference.system || AppThemePreference.light => (
+          BiliTheme.lightSurfaces.scaffold,
+          BiliTheme.lightSurfaces.surface,
+          const Color(0xFFD5DFEB),
+          const Color(0xFFC2CFDF),
+          BiliTheme.accent,
+        ),
+      };
       void rect(double x, double y, double width, double height, Color color) {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
@@ -133,13 +164,7 @@ class _ThemePreview extends CustomPainter {
         );
       }
 
-      rect(
-        0,
-        0,
-        1,
-        1,
-        dark ? const Color(0xff141d27) : const Color(0xffedf3f9),
-      );
+      rect(0, 0, 1, 1, background);
       rect(0, 0, .15, 1, surface);
       rect(.17, 0, .83, .23, surface);
       for (var i = 0; i < 4; i++) {
@@ -147,18 +172,12 @@ class _ThemePreview extends CustomPainter {
       }
       for (var i = 0; i < 3; i++) {
         rect(.23 + i * .18, .09, .12, .06, i == 0 ? accent : line);
-        rect(
-          .22 + i * .255,
-          .34,
-          .215,
-          .4,
-          dark ? const Color(0xff485c76) : const Color(0xffc2cfdf),
-        );
+        rect(.22 + i * .255, .34, .215, .4, cover);
         rect(.22 + i * .255, .82, .17, .06, line);
       }
     }
 
-    panel(mode == AppThemePreference.dark);
+    panel(mode);
     if (mode == AppThemePreference.system) {
       canvas.save();
       canvas.clipPath(
@@ -169,7 +188,7 @@ class _ThemePreview extends CustomPainter {
           ..lineTo(w * .4, h)
           ..close(),
       );
-      panel(true);
+      panel(AppThemePreference.dark);
       canvas.restore();
     }
   }
