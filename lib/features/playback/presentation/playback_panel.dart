@@ -3133,6 +3133,18 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                         hasOverlayToggle: overlayToggle != null,
                       );
                       final smallWindow = layout.compact && !widget.fullScreen;
+                      Widget restorePicture() => ValueListenableBuilder(
+                        valueListenable: widget.picture,
+                        builder: (context, value, _) =>
+                            value == PlayerPictureController.identity
+                            ? const SizedBox.shrink()
+                            : FilledButton.tonal(
+                                key: const ValueKey('player-restore-picture'),
+                                onPressed: widget.picture.reset,
+                                child: const Text('还原画面'),
+                              ),
+                      );
+
                       Widget header([
                         _HeaderConstraints? space,
                       ]) => _PlaybackViewers(
@@ -3385,28 +3397,13 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                 ),
                               ),
                             ),
-                            Positioned(
-                              bottom: smallWindow ? 56 : 96,
-                              left: 0,
-                              right: 0,
-                              child: ValueListenableBuilder(
-                                valueListenable: widget.picture,
-                                builder: (context, value, _) =>
-                                    controls &&
-                                        value !=
-                                            PlayerPictureController.identity
-                                    ? Center(
-                                        child: FilledButton.tonal(
-                                          key: const ValueKey(
-                                            'player-restore-picture',
-                                          ),
-                                          onPressed: widget.picture.reset,
-                                          child: const Text('还原画面'),
-                                        ),
-                                      )
-                                    : const SizedBox.shrink(),
+                            if (controls && featured == null)
+                              Positioned(
+                                bottom: smallWindow ? 56 : 96,
+                                left: 0,
+                                right: 0,
+                                child: Center(child: restorePicture()),
                               ),
-                            ),
                             if (rateFeedback != null && !rateInHeader)
                               Positioned(
                                 left: insets.left + 16,
@@ -4020,6 +4017,12 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                         child: videoOverlay,
                                       ),
                                     ),
+                                  // Paint and hit-test above the featured cards.
+                                  if (controls && featured != null)
+                                    LayoutId(
+                                      id: _BottomPlayerSlot.restorePicture,
+                                      child: restorePicture(),
+                                    ),
                                 ],
                               ),
                             ),
@@ -4070,6 +4073,7 @@ enum _BottomPlayerSlot {
   subtitleMessage,
   sponsor,
   featuredOverlay,
+  restorePicture,
 }
 
 // Progress, subtitle layout and control fades change independently of video.
@@ -4154,6 +4158,19 @@ class _BottomPlayerLayout extends MultiChildLayoutDelegate {
         featuredOverlayConstraints(size, controlsHeight),
       );
       positionChild(_BottomPlayerSlot.featuredOverlay, Offset.zero);
+    }
+    if (hasChild(_BottomPlayerSlot.restorePicture)) {
+      final button = layoutChild(
+        _BottomPlayerSlot.restorePicture,
+        BoxConstraints.loose(size),
+      );
+      positionChild(
+        _BottomPlayerSlot.restorePicture,
+        Offset(
+          (size.width - button.width) / 2,
+          math.max(0, size.height - controlsHeight - 8 - button.height),
+        ),
+      );
     }
     // The setting measures from the player edge. Lift only when needed to
     // clear the actual bar, including wrapped time and the expanded editor.

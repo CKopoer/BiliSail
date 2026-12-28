@@ -44,6 +44,7 @@ import 'package:bilisail/shared/ui/featured_paging_scope.dart';
 import 'package:bilisail/shared/ui/measured_list_view.dart';
 import 'package:bilisail/shared/ui/playback_navigation.dart';
 import 'package:bilisail/shared/ui/playback_page_commands.dart';
+import 'package:bilisail/shared/ui/player_picture.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -170,6 +171,56 @@ void main() {
   }
 
   for (final seeded in [false, true]) {
+    testWidgets(
+      '${seeded ? 'Story' : 'featured'} restores a pinched picture above the action bar',
+      (tester) async {
+        final session = await _pumpPlayer(
+          tester,
+          _Videos(),
+          _PlaybackEngine(),
+          _FeaturedWindow(tester),
+          seeded: seeded,
+        );
+        // The horizontal action bar overlaps the restore button in a short view.
+        tester.view.physicalSize = Size(seeded ? 390 : 520, 320);
+        await tester.pumpAndSettle();
+        final surface = find.byKey(const ValueKey('player-surface-tap-target'));
+        final center = tester.getCenter(surface);
+        final left = await tester.startGesture(center - const Offset(40, 0));
+        final right = await tester.startGesture(center + const Offset(40, 0));
+        await left.moveBy(const Offset(-20, 0));
+        await right.moveBy(const Offset(20, 0));
+        await left.up();
+        await right.up();
+        await tester.pumpAndSettle();
+        final picture = tester
+            .widget<PlayerPicture>(find.byType(PlayerPicture))
+            .controller;
+        expect(picture.value.scale, greaterThan(1));
+
+        await tester.tap(surface);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        final restore = find.byKey(const ValueKey('player-restore-picture'));
+        final actions = tester.getRect(find.byType(FeaturedVideoActions));
+        expect(actions.contains(tester.getCenter(restore)), isTrue);
+        final controls = find.byKey(const ValueKey('player-controls'));
+        expect(
+          tester.getBottomLeft(restore).dy,
+          lessThan(tester.getTopLeft(controls).dy),
+        );
+        expect(restore.hitTestable(), findsOneWidget);
+        await tester.tap(restore);
+        await tester.pumpAndSettle();
+        expect(picture.value, PlayerPictureController.identity);
+        expect(restore, findsNothing);
+        expect(session.part?.cid, '1');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
     testWidgets(
       'fullscreen ${seeded ? 'Story' : 'featured'} keeps actions and panels on the selected clip',
       (tester) async {
