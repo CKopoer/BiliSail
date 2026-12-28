@@ -7,6 +7,7 @@ import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/motion_preferences.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../domain/responsive_layout_settings.dart';
+import '../../../shared/ui/bili_theme.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
 import '../domain/app_settings.dart';
@@ -114,7 +115,7 @@ class _PreviewFrame extends StatelessWidget {
       children: [
         Material(
           key: const ValueKey('quick-preview-frame'),
-          color: theme.colorScheme.surface,
+          color: BiliTheme.workspaceSurface(theme),
           elevation: 2,
           shadowColor: Colors.black26,
           clipBehavior: Clip.antiAlias,

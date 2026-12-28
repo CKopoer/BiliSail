@@ -557,7 +557,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
           padding: EdgeInsets.symmetric(horizontal: side, vertical: vertical),
           child: Material(
             key: const ValueKey('quick-setup-panel'),
-            color: theme.colorScheme.surface,
+            color: BiliTheme.workspaceSurface(theme),
             shape: wide
                 ? RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),

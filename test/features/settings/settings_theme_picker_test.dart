@@ -17,7 +17,7 @@ void main() {
     expect(scheme.primaryContainer, dark.colorScheme.primaryContainer);
     expect(black.scaffoldBackgroundColor, Colors.black);
     expect(scheme.surface, Colors.black);
-    expect(scheme.surfaceContainerLowest, Colors.black);
+    expect(scheme.surfaceContainerLowest, const Color(0xFF080808));
     expect(black.appBarTheme.backgroundColor, Colors.black);
     expect(black.navigationBarTheme.backgroundColor, Colors.black);
     expect(black.navigationRailTheme.backgroundColor, Colors.black);

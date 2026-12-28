@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/window_size_policy.dart';
 import '../../features/settings/domain/app_settings.dart';
 
 abstract final class BiliTheme {
@@ -8,6 +9,7 @@ abstract final class BiliTheme {
   static const ink = Color(0xFF18191C);
   static const darkAccent = Color(0xFFEF8399);
   static const amoledInputBorder = Color(0xFF707070);
+  static const amoledWorkspace = Color(0xFF080808);
 
   static const lightSurfaces = (
     scaffold: Color(0xFFEDF3F9),
@@ -33,6 +35,12 @@ abstract final class BiliTheme {
     highest: Color(0xFF1E1E1E),
     border: Color(0xFF262626),
   );
+
+  // The desktop content panel sits one shade above the black window frame.
+  static Color workspaceSurface(ThemeData theme) =>
+      WindowSizePolicy.isMobile(theme.platform)
+      ? theme.colorScheme.surface
+      : theme.colorScheme.surfaceContainerLowest;
 
   static ThemeData light({
     AppFontPreference font = AppSettings.defaultFont,
@@ -87,7 +95,7 @@ abstract final class BiliTheme {
           surface: surface,
           onSurface: foreground,
           onSurfaceVariant: secondaryText,
-          surfaceContainerLowest: surface,
+          surfaceContainerLowest: pureBlack ? amoledWorkspace : surface,
           surfaceContainerLow: panel,
           surfaceContainer: panel,
           surfaceContainerHigh: high,

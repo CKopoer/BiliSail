@@ -496,33 +496,45 @@ void main() {
     expect(repo.writes, 0);
   });
 
-  testWidgets('quick setup previews both dark palettes before saving', (
-    tester,
-  ) async {
-    tester.binding.platformDispatcher.platformBrightnessTestValue =
-        Brightness.dark;
-    addTearDown(
-      tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
-    );
-    final repo = _Repository();
-    await _show(tester, repo);
-    for (final label in ['跟随系统', '深色（纯黑）', '深色', '深色（纯黑）']) {
-      await _tap(tester, find.widgetWithText(ChoiceChip, label));
-      final theme = Theme.of(tester.element(find.text('界面主题')));
-      expect(theme.brightness, Brightness.dark);
-      expect(
-        theme.scaffoldBackgroundColor,
-        label == '深色（纯黑）' ? Colors.black : const Color(0xFF141D27),
+  testWidgets(
+    'quick setup previews both dark palettes before saving',
+    (tester) async {
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.dark;
+      addTearDown(
+        tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
       );
-      expect(repo.writes, 0);
-    }
-    await _tap(tester, _key('quick-review'));
-    expect(find.textContaining('跟随系统 → 深色（纯黑）'), findsOneWidget);
-    expect(repo.settings.theme, AppThemePreference.system);
-    await _tap(tester, _key('quick-next'));
-    expect(repo.settings.theme, AppThemePreference.darkAmoled);
-    expect(repo.writes, 1);
-  });
+      final repo = _Repository();
+      await _show(tester, repo);
+      for (final label in ['跟随系统', '深色（纯黑）', '深色', '深色（纯黑）']) {
+        await _tap(tester, find.widgetWithText(ChoiceChip, label));
+        final theme = Theme.of(tester.element(find.text('界面主题')));
+        expect(theme.brightness, Brightness.dark);
+        expect(
+          theme.scaffoldBackgroundColor,
+          label == '深色（纯黑）' ? Colors.black : const Color(0xFF141D27),
+        );
+        final content =
+            label == '深色（纯黑）' && theme.platform == TargetPlatform.windows
+            ? const Color(0xFF080808)
+            : theme.colorScheme.surface;
+        for (final key in ['quick-setup-panel', 'quick-preview-frame']) {
+          expect(tester.widget<Material>(_key(key)).color, content);
+        }
+        expect(repo.writes, 0);
+      }
+      await _tap(tester, _key('quick-review'));
+      expect(find.textContaining('跟随系统 → 深色（纯黑）'), findsOneWidget);
+      expect(repo.settings.theme, AppThemePreference.system);
+      await _tap(tester, _key('quick-next'));
+      expect(repo.settings.theme, AppThemePreference.darkAmoled);
+      expect(repo.writes, 1);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('rotation keeps theme preview and step without applying early', (
     tester,

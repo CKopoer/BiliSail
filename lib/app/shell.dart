@@ -42,6 +42,7 @@ import '../features/settings/domain/settings_category.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../shared/ui/smooth_scroll_behavior.dart';
 import '../shared/ui/bili_icons.dart';
+import '../shared/ui/bili_theme.dart';
 import '../shared/ui/bottom_navigation_scroll_region.dart';
 import '../shared/ui/shortcut_hint.dart';
 import '../shared/ui/app_notice.dart';
@@ -1418,7 +1419,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
               final navigationTools = tools.isEmpty
                   ? null
                   : Row(mainAxisSize: MainAxisSize.min, children: tools);
-              final colors = Theme.of(context).colorScheme;
+              final theme = Theme.of(context);
               final header = [
                 if (_multipleTabs)
                   _tabStrip(
@@ -1555,7 +1556,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                               ? BorderRadius.zero
                               : BorderRadius.circular(18),
                           child: ColoredBox(
-                            color: colors.surface,
+                            color: BiliTheme.workspaceSurface(theme),
                             // Switching a retained root restores dense image
                             // lists. Keep that content stationary while the
                             // bottom bar animates its selected destination.

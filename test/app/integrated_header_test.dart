@@ -26,6 +26,38 @@ void main() {
   final heading = _key('workspace-page-heading');
 
   testWidgets(
+    'desktop pure black lifts the content panel above the black frame',
+    (tester) async {
+      for (final theme in [
+        BiliTheme.light(),
+        BiliTheme.dark(pureBlack: true),
+        BiliTheme.dark(),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const BiliAppShell(location: '/', child: SizedBox.expand()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final clip = tester.widget<ClipRRect>(_key('workspace-content-clip'));
+        final content = clip.child as ColoredBox;
+        expect(
+          content.color,
+          theme.scaffoldBackgroundColor == Colors.black
+              ? const Color(0xFF080808)
+              : theme.colorScheme.surface,
+        );
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
     'integrated search keeps the themed border when switching dark palettes',
     (tester) async {
       for (final pureBlack in [false, true, false]) {
