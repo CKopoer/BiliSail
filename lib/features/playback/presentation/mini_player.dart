@@ -8,10 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/platform/window_service.dart';
 import '../../../core/presentation/television_playback_scope.dart';
 import '../../../core/presentation/television_scope.dart';
+import '../../../shared/ui/bili_icons.dart';
 import '../../settings/domain/app_settings.dart';
 import '../application/playback_session.dart';
 import 'featured_player_viewport.dart';
 import 'player_controls_interaction.dart';
+import 'player_danmaku_overlay.dart';
 import 'playback_snapshot_builder.dart';
 import 'playback_audio_notice.dart';
 
@@ -197,8 +199,8 @@ class MiniPlayerActions extends InheritedWidget {
       window != oldWidget.window;
 }
 
-/// Compact controls deliberately omit comments, menus and content navigation.
-/// The page retains the session; only its video surface changes presentation.
+/// The page retains the playback session. Desktop mini windows also reuse
+/// its danmaku settings and the live room's overlay.
 class MiniPlayer extends StatefulWidget {
   const MiniPlayer({
     super.key,
@@ -206,14 +208,18 @@ class MiniPlayer extends StatefulWidget {
     required this.window,
     required this.settings,
     required this.controlsVisible,
+    required this.onToggleComments,
     required this.onRestore,
     required this.onClose,
+    this.danmakuOverlayBuilder,
     this.systemPip = false,
   });
   final PlaybackSession session;
   final WindowService window;
   final ValueListenable<AppSettings> settings;
   final ValueNotifier<bool> controlsVisible;
+  final VoidCallback onToggleComments;
+  final WidgetBuilder? danmakuOverlayBuilder;
   final VoidCallback onRestore;
   final VoidCallback onClose;
   final bool systemPip;
@@ -293,6 +299,35 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
     final desktop = _desktop;
     if (desktop == null) return child;
     return PlayerControlRegion(interaction: desktop, child: child);
+  }
+
+  Widget _danmakuLayer() {
+    final overlay = ValueListenableBuilder<AppSettings>(
+      valueListenable: widget.settings,
+      builder: (context, settings, _) => PlaybackSnapshotBuilder(
+        snapshots: widget.session.snapshots,
+        select: (snapshot) => snapshot.phase,
+        builder: (context, snapshot) => PlayerDanmakuOverlay(
+          session: widget.session,
+          settings: settings,
+          phase: snapshot.phase,
+          overlayBuilder: widget.danmakuOverlayBuilder,
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final scale = math
+            .min(size.width / 640, size.height / 360)
+            .clamp(.5, 1.0);
+        // Lay out the full canvas in logical coordinates. Resizing then keeps
+        // active comments and cached glyphs without changing the user's style.
+        return FittedBox(
+          child: SizedBox.fromSize(size: size / scale, child: overlay),
+        );
+      },
+    );
   }
 
   Widget _controlsLayer(ValueListenable<PlaybackSnapshot> progress) {
@@ -475,6 +510,16 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
                   ),
                 ),
         ),
+        if (_desktop != null)
+          ValueListenableBuilder<AppSettings>(
+            valueListenable: widget.settings,
+            builder: (context, settings, _) => _button(
+              settings.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
+              BiliIcons.danmaku,
+              widget.onToggleComments,
+              selected: settings.danmakuEnabled,
+            ),
+          ),
       ],
     ),
   );
@@ -520,6 +565,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
           ),
         ),
         ?featured?.preview,
+        if (desktop != null && featured?.preview == null) _danmakuLayer(),
         PlaybackSnapshotBuilder(
           snapshots: progress,
           select: (s) => (s.phase, s.isBuffering, s.isSeeking),

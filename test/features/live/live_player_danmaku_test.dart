@@ -159,7 +159,7 @@ void main() {
   }
 
   testWidgets(
-    'live fullscreen round trips preserve arrivals and drawing state',
+    'live fullscreen and mini player preserve arrivals and drawing state',
     (tester) async {
       final engine = _Engine();
       final session = PlaybackSession(
@@ -223,6 +223,33 @@ void main() {
         expect(window.fullScreen, isFalse);
         expectPreserved();
       }
+
+      window.onMiniPlayerRequested?.call();
+      await pumpFrames(tester);
+      expect(window.miniPlayer.value, isTrue);
+      tester.view.physicalSize =
+          const Size(400, 225) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+      await pumpFrames(tester);
+      expect(
+        tester.getSize(find.byType(LiveDanmakuOverlay)),
+        const Size(640, 360),
+      );
+      expectPreserved();
+      realtime.events.add(const [
+        LiveChatReceived(
+          LiveChatMessage(userName: '丁', text: 'mini', id: 'mini'),
+        ),
+      ]);
+      await pumpFrames(tester);
+      expect(drawing(tester).frame().last.event.text, 'mini');
+      tester.view.resetPhysicalSize();
+      await tester.tap(findMaterialTooltip('还原播放页'));
+      await pumpFrames(tester);
+      expect(drawing(tester), same(original));
+      expect(original.frame().last.event.text, 'mini');
+      expect(realtime.rooms, [canonical]);
+      expect(engine.opens, 1);
 
       await showPlayer(tester, session, window, active: false);
       expect(original.frame(), isEmpty);
@@ -609,6 +636,11 @@ final class _Auth implements AuthRepository {
 final class _Window extends WindowService {
   bool fullScreen = false;
   Completer<void>? transition;
+  @override
+  bool get hasDesktopWindow => true;
+  @override
+  Future<void> setMiniPlayer(bool enabled) async => miniPlayer.value = enabled;
+
   @override
   Future<void> setFullScreen(
     bool value, {

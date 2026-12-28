@@ -5,7 +5,6 @@ import '../../../shared/ui/recommendation_playback_scope.dart';
 import '../../../domain/recommendation_playback_context.dart';
 import '../../../domain/playback_network.dart';
 
-import 'package:bili_danmaku/bili_danmaku.dart';
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -54,6 +53,7 @@ import '../domain/playback_repository.dart';
 import '../domain/content_playback.dart';
 import 'player_settings_dialog.dart';
 import 'player_danmaku_dialog.dart';
+import 'player_danmaku_overlay.dart';
 import 'player_more_dialog.dart';
 import 'mobile_player_controls.dart';
 import '../application/player_screenshot.dart';
@@ -1400,12 +1400,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                             widget.danmakuComposerBuilder == null
                             ? null
                             : (context) => _buildDanmakuComposer(context),
-                        danmakuOverlayBuilder:
-                            widget.danmakuOverlayBuilder == null
-                            ? null
-                            : (context) =>
-                                  widget.danmakuOverlayBuilder?.call(context) ??
-                                  const SizedBox.shrink(),
+                        danmakuOverlayBuilder: _externalDanmakuBuilder,
                         pageCommands: _pageCommands,
                         navigation: _navigation,
                         onNavigate: _navigateFromPlayer,
@@ -1708,6 +1703,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
               window: widget.window,
               controlsVisible: _controlsVisible,
               settings: _settings,
+              onToggleComments: () => widget.onToggleComments(),
+              danmakuOverlayBuilder: _externalDanmakuBuilder,
               systemPip: _systemPip,
               onRestore: () => unawaited(_exitMiniPlayer()),
               onClose: () {
@@ -1984,6 +1981,14 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             ),
     ),
   );
+
+  // Overlay entries can outlive the widget configuration that opened them.
+  WidgetBuilder? get _externalDanmakuBuilder =>
+      widget.danmakuOverlayBuilder == null
+      ? null
+      : (context) =>
+            widget.danmakuOverlayBuilder?.call(context) ??
+            const SizedBox.shrink();
 
   Widget _buildDanmakuComposer(BuildContext context) {
     final generation = _session.sourceGeneration;
@@ -2882,35 +2887,6 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     return _cachedControlsLayout = _ControlsLayout(inputs);
   }
 
-  Widget _buildDanmakuOverlay(AppSettings settings) {
-    final session = widget.session;
-    final overlay = Opacity(
-      opacity: settings.danmakuOpacity,
-      child: switch (widget.danmakuOverlayBuilder) {
-        final builder? => Builder(builder: builder),
-        null when session.isLive => const SizedBox.shrink(),
-        null => DanmakuOverlay(
-          controller: session.danmaku,
-          // Control fades must not move bottom comments or remove active lanes.
-          bottomInset: 48,
-        ),
-      },
-    );
-    final output = switch (session.engine) {
-      VideoOutputSource source => source.videoOutput,
-      _ => null,
-    };
-    if (output case VideoFrameReadiness readiness) {
-      return ValueListenableBuilder<bool>(
-        valueListenable: readiness.frameReady,
-        child: overlay,
-        builder: (context, ready, child) =>
-            ready ? child ?? const SizedBox.shrink() : const SizedBox.shrink(),
-      );
-    }
-    return overlay;
-  }
-
   Widget _buildPlayer(BuildContext context) {
     final session = widget.session;
     final featured = FeaturedPagingScope.maybeOf(context);
@@ -3196,16 +3172,13 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                 ),
                               ),
                             ?featuredPicture?.preview,
-                            if (widget.active &&
-                                settings.danmakuEnabled &&
-                                !session.isResolving &&
-                                session.media != null &&
-                                session.error == null &&
-                                snapshot.phase != PlaybackPhase.idle &&
-                                snapshot.phase != PlaybackPhase.opening &&
-                                snapshot.phase != PlaybackPhase.failed &&
-                                snapshot.phase != PlaybackPhase.disposed)
-                              _buildDanmakuOverlay(settings),
+                            if (widget.active)
+                              PlayerDanmakuOverlay(
+                                session: session,
+                                settings: settings,
+                                phase: snapshot.phase,
+                                overlayBuilder: widget.danmakuOverlayBuilder,
+                              ),
                             Positioned.fill(
                               child: RepaintBoundary(
                                 child: PlayerPictureControls(

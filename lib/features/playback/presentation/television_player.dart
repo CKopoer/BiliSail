@@ -441,18 +441,15 @@ class _TelevisionPlayerState extends State<_TelevisionPlayer>
                         ),
                 ),
               ),
-            if (!audio &&
-                settings.danmakuEnabled &&
-                !session.isResolving &&
-                session.media != null &&
-                status == null &&
-                state.phase != PlaybackPhase.idle &&
-                state.phase != PlaybackPhase.opening &&
-                state.phase != PlaybackPhase.failed &&
-                state.phase != PlaybackPhase.disposed)
+            if (!audio)
               Padding(
                 padding: EdgeInsets.only(bottom: bottom),
-                child: owner._buildDanmakuOverlay(settings),
+                child: PlayerDanmakuOverlay(
+                  session: session,
+                  settings: settings,
+                  phase: state.phase,
+                  overlayBuilder: view.danmakuOverlayBuilder,
+                ),
               ),
             if (status == null)
               PlayerLoadingIndicator(

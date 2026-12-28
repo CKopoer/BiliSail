@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bili_danmaku/bili_danmaku.dart' show DanmakuOverlay;
 import 'package:bili_player/bili_player.dart'
     show PlaybackPhase, PlaybackPresentationControl, VideoSurface;
 import 'package:bilisail/app/shell.dart';
@@ -88,6 +89,12 @@ void main() {
           expect(
             find.byType(MiniPlayer),
             mode == 'mini' ? findsOneWidget : findsNothing,
+          );
+          expect(
+            tester
+                .widget<DanmakuOverlay>(find.byType(DanmakuOverlay))
+                .controller,
+            same(session.danmaku),
           );
           expect(
             find.byKey(const ValueKey('fake-card-video-surface')),
