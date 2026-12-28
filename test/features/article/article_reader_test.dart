@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilisail/app/interface_scale.dart';
 import 'package:bilisail/app/router.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/bilibili_webview.dart';
@@ -42,6 +43,7 @@ import 'package:bilisail/shared/ui/dynamic_post_interactions.dart';
 import 'package:bilisail/shared/ui/image_viewer.dart';
 import 'package:bilisail/shared/ui/post_author_header.dart';
 import 'package:bilisail/shared/ui/post_card_surface.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,6 +51,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/dynamic_fakes.dart';
 import '../../support/input_test_app.dart';
 import '../../support/material_tooltip_finder.dart';
+import '../../support/text_selection.dart';
 
 const _column = ArticleAddress(ArticleKind.column, '789');
 const _commentTarget = CommentTarget('789', CommentTargetType.article);
@@ -692,6 +695,96 @@ void main() {
     },
   );
 
+  for (final scale in [
+    InterfaceScalePreference.percent90,
+    InterfaceScalePreference.percent100,
+    InterfaceScalePreference.percent110,
+    InterfaceScalePreference.percent150,
+  ]) {
+    testWidgets(
+      'mouse copies the paragraph under the cursor after scrolling at ${scale.percent}%',
+      (tester) async {
+        await _scrollIntoArticle(tester, scale);
+        const target = '正文第 180 段';
+        expect(find.text(target).hitTestable(), findsOneWidget);
+        expect(await selectAndCopyText(tester, find.text(target)), target);
+      },
+    );
+  }
+
+  testWidgets(
+    'reverse drag selects only the digits under the pointer on a scaled line',
+    (tester) async {
+      await _scrollIntoArticle(tester, InterfaceScalePreference.percent125);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text('正文第 180 段'),
+          matching: find.byType(RichText),
+        ),
+      );
+      final digits = paragraph
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 4, extentOffset: 7),
+          )
+          .single
+          .toRect();
+      final mouse = await tester.startGesture(
+        paragraph.localToGlobal(digits.centerRight - const Offset(1, 0)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveTo(
+        paragraph.localToGlobal(digits.centerLeft + const Offset(1, 0)),
+      );
+      await mouse.up();
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+      expect(_selectedArticleText(tester), '180');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(_selectedArticleText(tester), ' 180');
+    },
+  );
+
+  testWidgets(
+    'scaled selection stays anchored across paragraphs and edge scrolling',
+    (tester) async {
+      final position = await _scrollIntoArticle(
+        tester,
+        InterfaceScalePreference.percent125,
+      );
+      final reader = find.byKey(const PageStorageKey('article-reading'));
+      final before = position.pixels;
+      final first = find.text('正文第 180 段');
+      final mouse = await tester.startGesture(
+        tester.getTopLeft(first) + const Offset(1, 12),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveTo(tester.getCenter(find.text('正文第 182 段')));
+      await tester.pumpAndSettle();
+      const selected = '正文第 180 段正文第 181 段正文第 182 段';
+      expect(_selectedArticleText(tester), selected);
+      expect(position.pixels, before);
+
+      await mouse.moveTo(tester.getBottomLeft(reader) + const Offset(220, 20));
+      for (var i = 0; i < 70; i++) {
+        await tester.pump(const Duration(milliseconds: 35));
+      }
+      expect(position.pixels, greaterThan(before + position.viewportDimension));
+      await mouse.moveTo(tester.getCenter(find.text('正文第 199 段')));
+      await tester.pumpAndSettle();
+      await mouse.up();
+      await mouse.removePointer();
+      final expected = _longArticle().blocks
+          .sublist(180, 200)
+          .expand((block) => block.text)
+          .map((run) => run.text)
+          .join();
+      expect(_selectedArticleText(tester), expected);
+    },
+  );
+
   testWidgets(
     'mouse thumb keeps a stable mapping across short and long article blocks',
     (tester) async {
@@ -1295,6 +1388,36 @@ ScrollbarPainter _scrollbarPainter(WidgetTester tester, Finder scrollbar) =>
         .whereType<ScrollbarPainter>()
         .single;
 
+String? _selectedArticleText(WidgetTester tester) {
+  final containers = find.descendant(
+    of: find.byKey(const PageStorageKey('article-reading')),
+    matching: find.byType(SelectionContainer),
+  );
+  return tester
+      .widget<SelectionContainer>(containers.first)
+      .delegate
+      ?.getSelectedContent()
+      ?.plainText;
+}
+
+Future<ScrollPosition> _scrollIntoArticle(
+  WidgetTester tester,
+  InterfaceScalePreference scale,
+) async {
+  await _mountReader(
+    tester,
+    comments: DynamicCommentsFake(),
+    document: _longArticle(),
+    settings: _WritableSettings()
+      .._saved = _settings.copyWith(interfaceScale: scale),
+  );
+  final reader = find.byKey(const PageStorageKey('article-reading'));
+  final position = tester.widget<CustomScrollView>(reader).controller!.position;
+  position.jumpTo(position.maxScrollExtent * .75);
+  await tester.pumpAndSettle();
+  return position;
+}
+
 Future<void> _mountReader(
   WidgetTester tester, {
   required CommentsRepository comments,
@@ -1317,12 +1440,14 @@ Future<void> _mountReader(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final auth = DynamicAuthFake(signedIn: false);
   addTearDown(auth.stream.close);
-  final reader = ArticleScreen(
-    address: address,
-    onOpenUser: onOpenUser ?? (_) {},
-    onOpenLink: (_) {},
-    onOpenWeb: onOpenWeb ?? (_) {},
-    onLogin: onLogin ?? () {},
+  final reader = InterfaceScale(
+    child: ArticleScreen(
+      address: address,
+      onOpenUser: onOpenUser ?? (_) {},
+      onOpenLink: (_) {},
+      onOpenWeb: onOpenWeb ?? (_) {},
+      onLogin: onLogin ?? () {},
+    ),
   );
   await tester.pumpWidget(
     ProviderScope(

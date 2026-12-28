@@ -22,6 +22,7 @@ import '../../settings/application/settings_controller.dart';
 import '../domain/article_document.dart';
 import 'article_action_bar.dart';
 import 'article_page_frame.dart';
+import 'article_scroll_view.dart';
 
 class ArticleReaderLayout extends ConsumerStatefulWidget {
   const ArticleReaderLayout({
@@ -415,18 +416,15 @@ class _ArticleReaderLayoutState extends ConsumerState<ArticleReaderLayout> {
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
                   .copyWith(scrollbars: false),
-              child: SelectionArea(
-                child: CustomScrollView(
-                  key: const PageStorageKey('article-reading'),
-                  controller: _reading,
-                  primary: false,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(side, 12, side, bottom + 12),
-                      sliver: widget.sliver,
-                    ),
-                  ],
-                ),
+              child: ArticleScrollView(
+                key: const PageStorageKey('article-reading'),
+                controller: _reading,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(side, 12, side, bottom + 12),
+                    sliver: widget.sliver,
+                  ),
+                ],
               ),
             ),
           ),
