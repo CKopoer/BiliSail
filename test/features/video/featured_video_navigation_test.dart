@@ -250,6 +250,64 @@ void main() {
     );
   }
 
+  for (final (key, title, switchKey) in [
+    (LogicalKeyboardKey.keyX, '视频信息', LogicalKeyboardKey.keyC),
+    (LogicalKeyboardKey.keyC, '评论', LogicalKeyboardKey.keyW),
+  ]) {
+    testWidgets(
+      'featured panel shortcut toggles $title without leaving fullscreen',
+      (tester) async {
+        final window = _FeaturedWindow(tester);
+        final settings = ValueNotifier(
+          const AppSettings.defaults().copyWith(
+            shortcuts: const ShortcutSettings.defaults()
+                .withKeys(ShortcutAction.nextPart, ['M'])
+                .withKeys(ShortcutAction.toggleVideoDescription, ['X']),
+          ),
+        );
+        addTearDown(settings.dispose);
+        final session = await _pumpPlayer(
+          tester,
+          _Videos(withPanelContent: true),
+          _PlaybackEngine(),
+          window,
+          settings: settings,
+        );
+        final panel = find.byKey(const ValueKey('featured-info-panel'));
+        final heading = find.descendant(of: panel, matching: find.text(title));
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        await press(LogicalKeyboardKey.keyF);
+        expect(panel, findsNothing);
+        await press(key);
+        expect(window.changes, ['fullscreen']);
+        expect(heading, findsOneWidget);
+        await press(key);
+        expect(panel, findsNothing);
+        await press(key);
+        await press(switchKey);
+        expect(heading, findsNothing);
+        expect(panel, findsOneWidget);
+        await press(LogicalKeyboardKey.escape);
+        expect(panel, findsNothing);
+        expect(window.changes, ['fullscreen']);
+        await press(LogicalKeyboardKey.escape);
+        expect(window.changes, ['fullscreen', 'restore']);
+        await press(key);
+        expect(heading, findsOneWidget);
+        await press(key);
+        expect(panel, findsNothing);
+        expect(session.part?.cid, '1');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
   testWidgets(
     'narrow fullscreen closes the featured bottom panel before exiting',
     (tester) async {
@@ -2114,6 +2172,7 @@ Future<PlaybackSession> _pumpPlayer(
         playbackSessionProvider.overrideWithValue(session),
       ],
       child: InputTestApp(
+        shortcuts: values.value.shortcuts,
         builder: AppNoticeHost.builder,
         home: Scaffold(
           body: _screen(

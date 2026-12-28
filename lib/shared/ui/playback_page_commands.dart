@@ -56,9 +56,13 @@ class PlaybackPageCommands extends StatelessWidget {
     this.castingEpisodes,
     this.toggleDescription,
     this.toggleComments,
+    this.panelsInFullScreen = false,
   });
   final VoidCallback previousPart, nextPart, toggleInfo;
   final VoidCallback? toggleDescription, toggleComments;
+
+  /// True while the fullscreen route itself hosts the page's panels.
+  final bool panelsInFullScreen;
   final Widget child;
   final bool hasPrevious, hasNext;
   final FutureOr<void> Function()? onCompleted, onLoopCompleted;
@@ -83,7 +87,8 @@ class PlaybackPageCommands extends StatelessWidget {
       ])
         command: (stroke) {
           if (stroke.phase != InputPhase.down) return CommandOutcome.noOp;
-          if (command != ShortcutAction.previousPart &&
+          if (!panelsInFullScreen &&
+              command != ShortcutAction.previousPart &&
               command != ShortcutAction.nextPart) {
             InputScope.of<Object>(context)?.dispatcher.beforeNavigation();
           }
