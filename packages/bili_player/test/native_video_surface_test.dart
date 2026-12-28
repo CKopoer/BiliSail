@@ -3,6 +3,63 @@ import 'package:bili_player/src/native_video_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('Android live GPU surface', () {
+    late String surface;
+    late List<String> writes;
+
+    setUp(() {
+      surface = '720x1280';
+      writes = [];
+    });
+
+    void sync(VideoDimensions? size, {String? driver = 'gpu'}) {
+      syncAndroidLiveSurfaceSize(
+        size,
+        driver: driver,
+        read: (name) {
+          expect(name, 'android-surface-size');
+          return surface;
+        },
+        write: (name, value) {
+          expect(name, 'android-surface-size');
+          writes.add(value);
+          surface = value;
+        },
+      );
+    }
+
+    const portrait = VideoDimensions(720, 1280);
+    const landscape = VideoDimensions(1280, 720);
+
+    test('follows a mixed stream and restores the original aspect', () {
+      sync(portrait);
+      expect(writes, isEmpty);
+      sync(landscape);
+      sync(landscape);
+      sync(portrait);
+      expect(writes, ['1280x720', '720x1280']);
+    });
+
+    test('joining during a mix also follows the return to portrait', () {
+      surface = '1280x720';
+      sync(landscape);
+      sync(portrait);
+      sync(const VideoDimensions(1080, 1920));
+      expect(writes, ['720x1280', '1080x1920']);
+    });
+
+    test('ignores placeholders and outputs with a different size owner', () {
+      sync(null);
+      sync(const VideoDimensions(1, 1));
+      sync(const VideoDimensions(0, 720));
+      sync(const VideoDimensions(1280, 16385));
+      for (final driver in [null, 'mediacodec_embed', 'gpu-next', 'libmpv']) {
+        sync(landscape, driver: driver);
+      }
+      expect(writes, isEmpty);
+    });
+  });
+
   Map<String, String> metadata() => {
     'track-list/count': '3',
     'track-list/0/type': 'audio',

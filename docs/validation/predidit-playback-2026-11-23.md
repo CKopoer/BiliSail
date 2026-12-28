@@ -52,3 +52,11 @@ Android 在 `renderedTexture` 和 `directTexture` 两种输出模式下各运行
 以 SHA-256 核对 Predidit 0.6.8 macOS 归档及 `1.3.0+9` Intel DMG。归档的 libmpv x86_64 切片导出渲染和弱客户端符号。DMG 中的 Native Assets 清单包含 `macos_x64` 的 19 个 media_kit 条目，主程序、播放器和相关 framework 共 35 个 Mach-O 均含 x86_64，`@rpath` 引用的 framework 均已打包。[预览版安装包](https://github.com/CKopoer/BiliSail/releases/tag/v1.3.0%2B9)
 
 Apple 受控回归模拟硬件纹理初始化失败，验证软件纹理收到渲染任务、通知首帧并正常释放。对 macOS Swift 渲染器使用真实 mpv C 头文件做类型检查，并用图形 API 替身复验初始化失败后的资源释放及失败帧后的恢复。Windows 格式、静态分析、打包边界检查和四个独立包的 1,510 项测试通过，播放器另有 7 项按环境条件跳过。根应用共 6,013 项通过，评论页 `video_comments_controller_test.dart` 两项查找不到预期控件而失败，另有 14 项跳过。真实 Intel macOS 构建和播放仍待验证。可在 Intel Mac 运行[原生播放回归](../../integration_test/native_video_readiness_test.dart)，再用普通在线 DASH 验证 HTTPS、音频与画面。
+
+## Android 直播中途切换画幅（2026-12-28）
+
+主播开始或结束 PK 时，合流可能在同一路直播里改变画幅。当前锁定的 [AndroidVideoController](https://github.com/CKopoer/media-kit/blob/679e6c07ae560a1cafde48f1a671de99b29d3891/media_kit_video/lib/src/video_controller/android_video_controller/real.dart#L48-L129) 会调整纹理尺寸，但复用 Surface 时 `wid` 不变，监听器不会同步 mpv 的 `android-surface-size`。[mpv 的 Android 输出](https://github.com/mpv-player/mpv/blob/c3ac7f39514c7f45bc38a18e66887240539ee33c/video/out/android_common.c#L84-L102) 优先使用这项显式尺寸。
+
+[视频输出层](../../packages/bili_player/lib/src/media_kit_video_output.dart) 在确认直播使用 Android `gpu` 输出时核对一次，之后跟随解码器报告的显示宽高。仅在尺寸不匹配时更新 mpv，保留原直播连接、Surface 和播放意图。点播、解码直出、HDR、`gpu-next` 和实验性视口缩放沿用各自的处理。
+
+[尺寸回归测试](../../packages/bili_player/test/native_video_surface_test.dart) 覆盖横竖屏往返、合流期间进房、重复和无效尺寸。在 Windows 的 Flutter 测试环境中模拟固定 Surface 句柄和 mpv 属性，输入 720×1280 → 1280×720 → 720×1280。修复前第二阶段仍使用 720×1280，修复后三个阶段的纹理和 mpv 尺寸一致。反向切换、同画幅变分辨率和快速连续切换也已核对。Android 真机仍需分别从 PK 前和 PK 中进房，观察切换时的人物比例、黑边和音频连续性。

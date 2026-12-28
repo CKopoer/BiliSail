@@ -479,7 +479,10 @@ final class MediaKitBackend
     _lastOptions = options;
     final watch = Stopwatch()..start();
     final openBudget = operation.remaining;
-    _videoOutput.resetSource(preview: source is DashVideoSource);
+    _videoOutput.resetSource(
+      preview: source is DashVideoSource,
+      live: plan.live,
+    );
     _videoOutput.advanceGeneration(generation);
     final mediaTrack = await _mediaLeases.open(video);
     final audioTrack = audio == null ? null : await _mediaLeases.open(audio);

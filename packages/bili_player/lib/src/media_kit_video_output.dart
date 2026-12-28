@@ -261,6 +261,7 @@ final class MediaKitVideoOutput
   bool _autoSwitchSystemHdr = false;
   bool _presenting = false;
   bool _preview = false;
+  bool _androidLive = false;
   int? _viewId;
 
   bool get hasNativeSurface => _hdr.value?.verified == true;
@@ -841,7 +842,31 @@ final class MediaKitVideoOutput
     _videoDimensions = dimensions;
     _updateExport();
     _updateDecodedSize();
+    _syncAndroidLiveSurface();
     _updateViewportCap();
+  }
+
+  void _syncAndroidLiveSurface() {
+    final player = _player;
+    if (!_androidLive ||
+        player == null ||
+        limitAndroidOutputToViewport ||
+        _androidGpuNext ||
+        _hdrSource ||
+        _disposed) {
+      return;
+    }
+    try {
+      syncAndroidLiveSurfaceSize(
+        _videoDimensions,
+        driver: _androidDriver,
+        read: player.getProperty,
+        write: player.setProperty,
+      );
+    } on StateError {
+      // A rejected resize must not interrupt playback or trigger a reconnect.
+      debugPrint('Android live video surface resize failed.');
+    }
   }
 
   void _updateDecodedSize() {
@@ -898,17 +923,21 @@ final class MediaKitVideoOutput
   }) {
     _appleTextureMapped = appleTextureMapped;
     _androidDriver = androidDriver;
+    // The decoded size may already have changed during startup.
+    _syncAndroidLiveSurface();
     _updateExport();
     final frame = _sourceFrame;
     if (frame != null && !frame.isCompleted) frame.complete();
     if (usesPresentationFeedback && hasNativeSurface) _refreshReadiness?.call();
   }
 
-  void resetSource({bool preview = false}) {
+  void resetSource({bool preview = false, bool live = false}) {
     _windowsHdr?.release();
     _windowsHdr = null;
     _presenting = false;
     _preview = preview;
+    _androidLive = Platform.isAndroid && live;
+    _androidDriver = null;
     _appleTextureMapped = false;
     _hdrDolby = false;
     _hdrSource = false;

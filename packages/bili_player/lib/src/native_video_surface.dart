@@ -1,5 +1,27 @@
 import 'player_contract.dart';
 
+/// media_kit resizes the SurfaceTexture on videoParams changes, but only
+/// updates mpv's output geometry when the Surface handle changes. A live mix
+/// can change aspect on the same handle. Resize in place without rebinding it.
+void syncAndroidLiveSurfaceSize(
+  VideoDimensions? size, {
+  required String? driver,
+  required String Function(String) read,
+  required void Function(String, String) write,
+}) {
+  if (driver != 'gpu' ||
+      size == null ||
+      size.width <= 1 ||
+      size.height <= 1 ||
+      size.width > 16384 ||
+      size.height > 16384) {
+    return;
+  }
+  const property = 'android-surface-size';
+  final target = '${size.width}x${size.height}';
+  if (read(property) != target) write(property, target);
+}
+
 /// Initial Surface size before decoding. Decoded video parameters remain the
 /// authority afterwards; container dimensions are only a bounded startup hint.
 VideoDimensions? nativeVideoSurfaceDimensions(String Function(String) read) {
