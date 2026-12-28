@@ -506,28 +506,27 @@ void main() {
       );
       final repo = _Repository();
       await _show(tester, repo);
-      for (final label in ['跟随系统', '深色（纯黑）', '深色', '深色（纯黑）']) {
+      for (final label in ['跟随系统', '中性深灰', '深色', '中性深灰']) {
         await _tap(tester, find.widgetWithText(ChoiceChip, label));
         final theme = Theme.of(tester.element(find.text('界面主题')));
         expect(theme.brightness, Brightness.dark);
         expect(
           theme.scaffoldBackgroundColor,
-          label == '深色（纯黑）' ? Colors.black : const Color(0xFF141D27),
+          label == '中性深灰' ? const Color(0xFF141414) : const Color(0xFF141D27),
         );
-        final content =
-            label == '深色（纯黑）' && theme.platform == TargetPlatform.windows
-            ? const Color(0xFF080808)
-            : theme.colorScheme.surface;
+        final content = label == '中性深灰'
+            ? const Color(0xFF1C1C1C)
+            : const Color(0xFF1C2530);
         for (final key in ['quick-setup-panel', 'quick-preview-frame']) {
           expect(tester.widget<Material>(_key(key)).color, content);
         }
         expect(repo.writes, 0);
       }
       await _tap(tester, _key('quick-review'));
-      expect(find.textContaining('跟随系统 → 深色（纯黑）'), findsOneWidget);
+      expect(find.textContaining('跟随系统 → 中性深灰'), findsOneWidget);
       expect(repo.settings.theme, AppThemePreference.system);
       await _tap(tester, _key('quick-next'));
-      expect(repo.settings.theme, AppThemePreference.darkAmoled);
+      expect(repo.settings.theme, AppThemePreference.darkNeutral);
       expect(repo.writes, 1);
     },
     variant: TargetPlatformVariant({

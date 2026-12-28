@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'bili_theme.dart';
 import 'video_card_menu_sheet.dart';
 
 /// Compact overflow action for a card.
@@ -107,7 +108,7 @@ Future<T?> showCardMenu<T>(
     context: context,
     positionBuilder: (_, _) => anchor.attached ? position() : initialPosition,
     constraints: const BoxConstraints(minWidth: 156, maxWidth: 240),
-    color: Theme.of(context).colorScheme.surface,
+    color: BiliSurfaces.of(context).popup,
     surfaceTintColor: Colors.transparent,
     elevation: 3,
     shape: RoundedRectangleBorder(

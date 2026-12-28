@@ -104,7 +104,7 @@ void main() {
     for (final size in const [Size(390, 844), Size(900, 600)]) ...[
       (size, 'light', BiliTheme.light()),
       (size, 'dark', BiliTheme.dark()),
-      (size, 'pure black', BiliTheme.dark(pureBlack: true)),
+      (size, 'neutral gray', BiliTheme.dark(neutral: true)),
     ],
   ]) {
     testWidgets(
@@ -169,17 +169,15 @@ void main() {
         }
 
         final bottom = size.height.toInt() - 1;
-        if (name == 'pure black') {
-          expect(pixel(1, bottom), Colors.black);
-          final center = tester.getCenter(
-            find.byKey(const ValueKey('content')),
-          );
-          expect(pixel(center.dx.floor(), center.dy.floor()), Colors.black);
-        }
+        final center = tester.getCenter(find.byKey(const ValueKey('content')));
+        expect(
+          pixel(center.dx.floor(), center.dy.floor()),
+          theme.colorScheme.surface,
+        );
         expect(
           pixel(1, bottom),
           size.width < 600
-              ? theme.colorScheme.surface
+              ? theme.navigationBarTheme.backgroundColor
               : theme.scaffoldBackgroundColor,
         );
         expect(pixel(1, bottom), pixel(1, bottom - 24));

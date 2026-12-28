@@ -160,10 +160,10 @@ void main() {
     await tester.pumpWidget(build(dark));
     await tester.pumpAndSettle();
     expect(themes, isEmpty);
-    await tester.pumpWidget(build(BiliTheme.dark(pureBlack: true)));
+    await tester.pumpWidget(build(BiliTheme.dark(neutral: true)));
     await tester.pumpAndSettle();
     expect(themes, [
-      {'viewId': 52, 'dark': true, 'backgroundColor': 0},
+      {'viewId': 52, 'dark': true, 'backgroundColor': 0x141414},
     ]);
     themes.clear();
     await tester.pumpWidget(

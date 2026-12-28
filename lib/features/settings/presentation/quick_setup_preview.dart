@@ -115,7 +115,7 @@ class _PreviewFrame extends StatelessWidget {
       children: [
         Material(
           key: const ValueKey('quick-preview-frame'),
-          color: BiliTheme.workspaceSurface(theme),
+          color: theme.colorScheme.surface,
           elevation: 2,
           shadowColor: Colors.black26,
           clipBehavior: Clip.antiAlias,
@@ -329,7 +329,7 @@ class _FeedPreview extends StatelessWidget {
                 if (tabs != WorkspaceNavigationMode.singlePage && !floating)
                   Container(
                     width: double.infinity,
-                    color: colors.surfaceContainerLow,
+                    color: BiliSurfaces.of(context).tabStrip,
                     padding: const EdgeInsets.all(8),
                     child: Text(
                       tabs == WorkspaceNavigationMode.dualTabs
@@ -342,9 +342,14 @@ class _FeedPreview extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (rail)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(7, 8, 3, 4),
-                        child: Column(children: navigation),
+                      ColoredBox(
+                        color:
+                            theme.navigationRailTheme.backgroundColor ??
+                            colors.surface,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(7, 8, 3, 4),
+                          child: Column(children: navigation),
+                        ),
                       ),
                     Expanded(
                       child: Padding(
@@ -434,9 +439,14 @@ class _FeedPreview extends StatelessWidget {
                 ),
                 if (!side) ...[
                   const Divider(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: navigation,
+                  ColoredBox(
+                    color:
+                        theme.navigationBarTheme.backgroundColor ??
+                        colors.surface,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: navigation,
+                    ),
                   ),
                 ],
               ],
@@ -448,7 +458,8 @@ class _FeedPreview extends StatelessWidget {
                   child: FractionallySizedBox(
                     widthFactor: compact ? .6 : .44,
                     child: Material(
-                      color: colors.surface,
+                      color:
+                          theme.appBarTheme.backgroundColor ?? colors.surface,
                       borderRadius: BorderRadius.circular(8),
                       clipBehavior: Clip.antiAlias,
                       elevation: 8,

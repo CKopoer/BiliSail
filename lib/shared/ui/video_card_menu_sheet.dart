@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/presentation/workspace_activity.dart';
 import '../../domain/video.dart';
 import '../../features/video/domain/video_card_interactions.dart';
+import 'bili_theme.dart';
 import 'video_card_interaction_scope.dart';
 
 Future<T?> showVideoCardMenuSheet<T>(
@@ -15,7 +16,7 @@ Future<T?> showVideoCardMenuSheet<T>(
     useSafeArea: true,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
+    backgroundColor: BiliSurfaces.of(context).popup,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),

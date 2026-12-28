@@ -65,7 +65,7 @@ bool _selected(WidgetTester tester, SettingsCategory category) =>
     true;
 
 void main() {
-  testWidgets('TV remote can select pure black from the theme row', (
+  testWidgets('TV remote can select neutral gray from the theme row', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 720));
@@ -80,10 +80,10 @@ void main() {
     }
     expect(repo.value.theme, AppThemePreference.system);
     await pressRemote(tester);
-    expect(repo.value.theme, AppThemePreference.darkAmoled);
+    expect(repo.value.theme, AppThemePreference.darkNeutral);
     expect(
       tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '深色（纯黑）'))
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '中性深灰'))
           .selected,
       isTrue,
     );

@@ -43,7 +43,7 @@ enum MobileMiniPlayerMode {
   final String label;
 }
 
-enum AppThemePreference { system, light, dark, darkAmoled }
+enum AppThemePreference { system, light, dark, darkNeutral }
 
 enum AndroidInterfaceMode { automatic, standard, television }
 

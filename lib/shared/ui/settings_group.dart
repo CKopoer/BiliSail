@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/television_scope.dart';
+import 'bili_theme.dart';
 
 /// One related group of preferences. Rows grow with the user's text scale.
 class SettingsGroup extends StatelessWidget {
@@ -16,7 +17,7 @@ class SettingsGroup extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Material(
-        color: colors.surface,
+        color: BiliSurfaces.of(context).settingsGroup,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(color: theme.dividerColor),

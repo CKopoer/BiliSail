@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'bili_theme.dart';
+
 /// Typography from the official desktop client's comment components.
 final class CommentTextStyles {
   CommentTextStyles(ThemeData theme)
@@ -7,20 +9,22 @@ final class CommentTextStyles {
       _small = theme.textTheme.bodySmall ?? const TextStyle(),
       _label = theme.textTheme.labelMedium ?? const TextStyle(),
       _title = theme.textTheme.titleSmall ?? const TextStyle(),
+      _secondary = theme.colorScheme.onSurfaceVariant,
+      _hint = theme.inputDecorationTheme.hintStyle?.color,
       _dark = theme.brightness == Brightness.dark;
 
   final TextStyle _base;
   final TextStyle _small, _label, _title;
+  final Color _secondary;
+  final Color? _hint;
   final bool _dark;
 
-  Color get _text => _dark ? const Color(0xFFE7E9EB) : const Color(0xFF18191C);
-  Color get _secondary =>
-      _dark ? const Color(0xFFA2A7AE) : const Color(0xFF61666D);
-  Color get _muted => _dark ? const Color(0xFF757A81) : const Color(0xFF9499A0);
+  Color get _text => _dark ? BiliTheme.darkInk : BiliTheme.ink;
+  Color get _muted => _small.color ?? _secondary;
   Color get linkColor =>
       _dark ? const Color(0xFF2C9CC8) : const Color(0xFF008AC5);
   Color get _placeholder =>
-      _dark ? const Color(0xFF46494D) : const Color(0xFFC9CCD0);
+      _hint ?? (_dark ? const Color(0xFF46494D) : const Color(0xFFC9CCD0));
 
   TextStyle get body => _style(15, 25, _text);
   TextStyle get previewBody => _style(14, 20, _text);

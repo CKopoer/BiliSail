@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/ui/bili_theme.dart';
 import '../domain/settings_category.dart';
 
 const _groups = {
@@ -124,6 +125,7 @@ class _SettingsDirectoryState extends State<SettingsDirectory> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final groupColor = BiliSurfaces.of(context).settingsGroup;
     final wide = widget.wide;
     final selected = widget.selected.directoryEntry;
     final shape = RoundedRectangleBorder(
@@ -223,7 +225,7 @@ class _SettingsDirectoryState extends State<SettingsDirectory> {
               ),
             ),
             Material(
-              color: colors.surface,
+              color: groupColor,
               shape: wide ? null : shape,
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -250,7 +252,7 @@ class _SettingsDirectoryState extends State<SettingsDirectory> {
             ? Align(
                 alignment: Alignment.topCenter,
                 child: Material(
-                  color: colors.surface,
+                  color: groupColor,
                   shape: shape,
                   clipBehavior: Clip.antiAlias,
                   child: list,

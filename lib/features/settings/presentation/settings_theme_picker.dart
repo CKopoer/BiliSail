@@ -14,7 +14,7 @@ class SettingsThemePicker extends StatelessWidget {
     AppThemePreference.system: '跟随系统',
     AppThemePreference.light: '浅色',
     AppThemePreference.dark: '深色',
-    AppThemePreference.darkAmoled: '深色（纯黑）',
+    AppThemePreference.darkNeutral: '中性深灰',
   };
 
   final AppThemePreference value;
@@ -27,7 +27,7 @@ class SettingsThemePicker extends StatelessWidget {
       builder: (context, bounds) {
         final gap = bounds.maxWidth < 420 ? 8.0 : 14.0;
         // Leave room for the longest label and the chip's horizontal padding.
-        final minWidth = 6 * MediaQuery.textScalerOf(context).scale(13) + 28;
+        final minWidth = 4 * MediaQuery.textScalerOf(context).scale(13) + 28;
         final columns = const [4, 2, 1].firstWhere(
           (n) => n == 1 || bounds.maxWidth >= n * minWidth + (n - 1) * gap,
         );
@@ -132,11 +132,11 @@ class _ThemePreview extends CustomPainter {
     void panel(AppThemePreference appearance) {
       // Boost the small details so they stay visible at thumbnail size.
       final (background, surface, line, cover, accent) = switch (appearance) {
-        AppThemePreference.darkAmoled => (
-          BiliTheme.amoledSurfaces.scaffold,
-          BiliTheme.amoledSurfaces.high,
-          BiliTheme.amoledInputBorder,
-          BiliTheme.amoledSurfaces.border,
+        AppThemePreference.darkNeutral => (
+          BiliTheme.neutralSurfaces.surface,
+          BiliTheme.neutralSurfaces.scaffold,
+          BiliTheme.neutralInputBorder,
+          BiliTheme.neutralSurfaces.border,
           BiliTheme.darkAccent,
         ),
         AppThemePreference.dark => (

@@ -62,7 +62,8 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 96;
+  static const _snapshotVersion = 97;
+  static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
 
@@ -147,8 +148,12 @@ class SqliteSettingsRepository
       return value is List ? value.whereType<String>().toList() : fallback;
     }
 
-    // Seed both mobile preferences before any migration advances the version.
     final version = integer('schemaVersion', 0);
+    if (version < _firstNeutralThemeVersion &&
+        decoded['theme'] == 'darkAmoled') {
+      decoded['theme'] = AppThemePreference.darkNeutral.name;
+    }
+    // Seed both mobile preferences before any migration advances the version.
     if (version < _firstMobileQualityVersion) {
       if (decoded['preferredQuality'] case final int quality) {
         decoded['preferredMobileQuality'] ??= quality;

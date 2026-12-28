@@ -1556,7 +1556,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                               ? BorderRadius.zero
                               : BorderRadius.circular(18),
                           child: ColoredBox(
-                            color: BiliTheme.workspaceSurface(theme),
+                            color: theme.colorScheme.surface,
                             // Switching a retained root restores dense image
                             // lists. Keep that content stationary while the
                             // bottom bar animates its selected destination.
@@ -2769,9 +2769,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required bool showTrailingSidebarToggle,
     Size? nativeCaption,
   }) {
-    final colors = Theme.of(context).colorScheme;
     return ColoredBox(
-      color: colors.surfaceContainerLow,
+      color: BiliSurfaces.of(context).tabStrip,
       child: SizedBox(
         key: const ValueKey('workspace-tabs-toolbar'),
         height:

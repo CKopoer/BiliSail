@@ -557,7 +557,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
           padding: EdgeInsets.symmetric(horizontal: side, vertical: vertical),
           child: Material(
             key: const ValueKey('quick-setup-panel'),
-            color: BiliTheme.workspaceSurface(theme),
+            color: theme.colorScheme.surface,
             shape: wide
                 ? RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -607,7 +607,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
       _theme = appearance == AppThemePreference.light
           ? BiliTheme.light(font: s.font, systemFontFamily: s.systemFontFamily)
           : BiliTheme.dark(
-              pureBlack: appearance == AppThemePreference.darkAmoled,
+              neutral: appearance == AppThemePreference.darkNeutral,
               font: s.font,
               systemFontFamily: s.systemFontFamily,
             );
