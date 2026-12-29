@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/full_screen_direction_setting.dart';
 import '../../../shared/ui/settings_group.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/television_step_slider.dart';
@@ -26,15 +27,25 @@ Future<void> showPlayerSettings(
   BuildContext context, {
   int tab = 0,
   PlaybackSession? session,
+  ValueNotifier<FullScreenDirection>? directionOverride,
 }) => showAppDialog<void>(
   context: context,
-  builder: (_) => _PlayerSettingsDialog(tab: tab, session: session),
+  builder: (_) => _PlayerSettingsDialog(
+    tab: tab,
+    session: session,
+    directionOverride: directionOverride,
+  ),
 );
 
 class _PlayerSettingsDialog extends ConsumerStatefulWidget {
-  const _PlayerSettingsDialog({required this.tab, this.session});
+  const _PlayerSettingsDialog({
+    required this.tab,
+    this.session,
+    this.directionOverride,
+  });
   final int tab;
   final PlaybackSession? session;
+  final ValueNotifier<FullScreenDirection>? directionOverride;
   @override
   ConsumerState<_PlayerSettingsDialog> createState() =>
       _PlayerSettingsDialogState();
@@ -165,6 +176,20 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                   children: [
                     ListView(
                       children: [
+                        if (widget.directionOverride case final direction?)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: ValueListenableBuilder(
+                              valueListenable: direction,
+                              builder: (_, value, _) =>
+                                  FullScreenDirectionSetting(
+                                    value: value,
+                                    globalDirection: s.fullScreenDirection,
+                                    onChanged: (choice) =>
+                                        direction.value = choice,
+                                  ),
+                            ),
+                          ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: PlayerControlsModeSetting(

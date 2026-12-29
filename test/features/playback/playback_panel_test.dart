@@ -6347,7 +6347,7 @@ void main() {
   ]) {
     for (final narrowWindow in [false, true]) {
       testWidgets(
-        'tablet fullscreen follows video and preserves viewport target=$target narrow=$narrowWindow',
+        'tablet fullscreen leaves direction unchanged target=$target narrow=$narrowWindow',
         (tester) async {
           tester.view.devicePixelRatio = 2;
           tester.view.display.size = const Size(2560, 1600);
@@ -6383,8 +6383,12 @@ void main() {
           final opens = engine.opens;
           final generation = session.sourceGeneration;
           for (final systemBack in [false, true]) {
-            // Late decoded dimensions update fullscreen independently of the
-            // tablet's browsing policy, without reopening the source.
+            // Enter with a portrait video on a landscape tablet (#290).
+            engine._emit(
+              engine.currentSnapshot.copyWith(
+                videoDimensions: const VideoDimensions(1080, 1920),
+              ),
+            );
             await tester.tap(findMaterialTooltip('全屏（F）'));
             await _pumpFrames(tester);
             expect(window.isFullScreen, isTrue);
@@ -6402,20 +6406,11 @@ void main() {
               );
               await _pumpFrames(tester);
               expect(
-                platformCalls
-                    .where(
-                      (call) =>
-                          call.method ==
-                          'SystemChrome.setPreferredOrientations',
-                    )
-                    .last
-                    .arguments,
-                dimensions.width > dimensions.height
-                    ? [
-                        'DeviceOrientation.landscapeLeft',
-                        'DeviceOrientation.landscapeRight',
-                      ]
-                    : ['DeviceOrientation.portraitUp'],
+                platformCalls.where(
+                  (call) =>
+                      call.method == 'SystemChrome.setPreferredOrientations',
+                ),
+                isEmpty,
               );
             }
             if (systemBack) {
@@ -6428,13 +6423,10 @@ void main() {
             expect(tester.view.physicalSize, initialSize);
             expect(findMaterialTooltip('全屏（F）'), findsOneWidget);
             expect(
-              platformCalls
-                  .where(
-                    (call) =>
-                        call.method == 'SystemChrome.setPreferredOrientations',
-                  )
-                  .last
-                  .arguments,
+              platformCalls.where(
+                (call) =>
+                    call.method == 'SystemChrome.setPreferredOrientations',
+              ),
               isEmpty,
             );
             expect(
@@ -7137,65 +7129,228 @@ void main() {
     );
   }
 
+  testWidgets('tablet split rotation preserves manual fullscreen intent', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.display.size = const Size(800, 1200);
+    tester.view.physicalSize = const Size(500, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.display.resetSize);
+    addTearDown(tester.view.resetPhysicalSize);
+    final window = _FakeWindowService(desktop: false);
+    final engine = _FakeEngine();
+    final session = _session(engine);
+    addTearDown(session.close);
+    await tester.pumpWidget(
+      _app(session, window, const AppSettings.defaults()),
+    );
+    await _pumpFrames(tester);
+    engine._emit(
+      engine.currentSnapshot.copyWith(
+        videoDimensions: const VideoDimensions(1920, 1080),
+      ),
+    );
+    tester.view.display.size = const Size(1200, 800);
+    // Split-window geometry may stay portrait-shaped on a landscape display.
+    tester.view.physicalSize = const Size(500, 800);
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isFalse);
+    await _showControls(tester);
+    await tester.tap(findMaterialTooltip('全屏（F）'));
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isTrue);
+    expect(window.orientations, [null]);
+    // Moving to a wide layout and then rotating must keep manual fullscreen.
+    tester.view.physicalSize = const Size(600, 400);
+    await _pumpFrames(tester);
+    tester.view.physicalSize = const Size(600, 900);
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isTrue);
+    tester.view.physicalSize = const Size(500, 900);
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isTrue);
+    tester.view.physicalSize = const Size(500, 400);
+    await _pumpFrames(tester);
+    tester.view.display.size = const Size(800, 1200);
+    tester.view.physicalSize = const Size(500, 900);
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isTrue);
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isFalse);
+    expect(window.orientations, [null, null]);
+    expect(engine.opens, 1);
+    expect(engine.maxSurfaces, 1);
+    await tester.pumpWidget(const SizedBox());
+    await _pumpFrames(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fullscreen override survives source changes and ends on exit', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.display.size = tester.view.physicalSize;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.display.resetSize);
+    final window = _FakeWindowService(desktop: false);
+    final engine = _FakeEngine();
+    final session = _session(engine);
+    addTearDown(session.close);
+    final settings = _Settings()
+      ..value = AppSettings(fullScreenDirection: FullScreenDirection.landscape);
+    await tester.pumpWidget(
+      _app(session, window, settings.value, settingsRepository: settings),
+    );
+    await _pumpFrames(tester);
+    await _showControls(tester);
+    await tester.tap(findMaterialTooltip('全屏（F）'));
+    await _pumpFrames(tester);
+    await session.pause();
+    expect(window.orientations, [FullScreenOrientation.landscape]);
+    Future<void> choose(String label) async {
+      await _showControls(tester);
+      await tester.tap(findMaterialTooltip('播放配置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('本次全屏方向'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, label));
+      await tester.pumpAndSettle();
+      await tester.tap(findMaterialTooltip('关闭'));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('竖屏');
+    expect(window.orientations.last, FullScreenOrientation.portrait);
+    expect(engine.opens, 1);
+    await session.retry();
+    await _pumpFrames(tester);
+    engine._emit(
+      engine.currentSnapshot.copyWith(
+        videoDimensions: const VideoDimensions(1920, 1080),
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(window.orientations.last, FullScreenOrientation.portrait);
+    expect(window.fullScreen, isTrue);
+    await choose('使用默认（横屏）');
+    expect(window.orientations.last, FullScreenOrientation.landscape);
+    await choose('不改变当前方向');
+    expect(window.orientations.last, isNull);
+    expect(settings.value.fullScreenDirection, FullScreenDirection.landscape);
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    expect(window.fullScreen, isFalse);
+    await _showControls(tester);
+    await tester.tap(findMaterialTooltip('全屏（F）'));
+    await _pumpFrames(tester);
+    expect(window.orientations.last, FullScreenOrientation.landscape);
+    expect(engine.maxSurfaces, 1);
+    await tester.pumpWidget(const SizedBox());
+    await _pumpFrames(tester);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets(
-    'narrow tablet windows rotate playback with video fullscreen direction',
+    'explicit fullscreen direction suppresses phone rotation actions',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.display.size = const Size(800, 1200);
-      tester.view.physicalSize = const Size(500, 900);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.display.resetSize);
-      addTearDown(tester.view.resetPhysicalSize);
-      final window = _FakeWindowService(desktop: false);
+      _usePhoneDisplay(tester);
+      final events = StreamController<FullScreenOrientation>.broadcast(
+        sync: true,
+      );
+      addTearDown(events.close);
+      final window = _FakeWindowService(
+        desktop: false,
+        orientationEvents: events.stream,
+      );
       final engine = _FakeEngine();
       final session = _session(engine);
       addTearDown(session.close);
-      await tester.pumpWidget(
-        _app(session, window, const AppSettings.defaults()),
-      );
-      await _pumpFrames(tester);
+      Future<void> show(FullScreenDirection direction) async {
+        await tester.pumpWidget(
+          _app(session, window, AppSettings(fullScreenDirection: direction)),
+        );
+        await _pumpFrames(tester);
+      }
+
+      await show(FullScreenDirection.portrait);
       engine._emit(
         engine.currentSnapshot.copyWith(
           videoDimensions: const VideoDimensions(1920, 1080),
         ),
       );
-      tester.view.display.size = const Size(1200, 800);
-      // Split-window geometry may stay portrait-shaped on a landscape display.
-      tester.view.physicalSize = const Size(500, 800);
       await _pumpFrames(tester);
-      expect(window.fullScreen, isTrue);
+      expect(events.hasListener, isFalse);
+      await _showControls(tester);
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+      expect(window.orientations, [FullScreenOrientation.portrait]);
+      await show(FullScreenDirection.landscape);
       expect(window.orientations.last, FullScreenOrientation.landscape);
-      // Moving to a wide layout and then rotating must keep manual fullscreen.
-      tester.view.physicalSize = const Size(600, 400);
-      await _pumpFrames(tester);
-      tester.view.physicalSize = const Size(600, 900);
-      await _pumpFrames(tester);
-      expect(window.fullScreen, isTrue);
-      tester.view.physicalSize = const Size(500, 900);
+      expect(events.hasListener, isFalse);
+      events.add(FullScreenOrientation.landscape);
+      events.add(FullScreenOrientation.portrait);
       await _pumpFrames(tester);
       expect(window.fullScreen, isTrue);
-      tester.view.physicalSize = const Size(500, 400);
-      await _pumpFrames(tester);
-      tester.view.display.size = const Size(800, 1200);
-      tester.view.physicalSize = const Size(500, 900);
-      await _pumpFrames(tester);
-      expect(window.fullScreen, isFalse);
-      expect(
-        window.orientations.whereType<FullScreenOrientation>().every(
-          (orientation) => orientation == FullScreenOrientation.landscape,
-        ),
-        isTrue,
-      );
+      await show(FullScreenDirection.followApp);
       expect(window.orientations.last, isNull);
+      await show(FullScreenDirection.automatic);
+      expect(events.hasListener, isTrue);
+      expect(window.orientations.last, FullScreenOrientation.landscape);
       expect(engine.opens, 1);
-      expect(engine.maxSurfaces, 1);
       await tester.pumpWidget(const SizedBox());
       await _pumpFrames(tester);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('unfolded fullscreen keeps video direction and releases on exit', (
+  testWidgets(
+    '540 dp TV with standard UI ignores mobile direction preferences',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.display.size = tester.view.physicalSize;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.display.resetSize);
+      final window = _FakeWindowService(desktop: false);
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        TelevisionScope(
+          enabled: false,
+          televisionDisplay: true,
+          safeInsetPercent: 0,
+          economy: false,
+          chooseMode: null,
+          offerMode: null,
+          child: _app(
+            session,
+            window,
+            AppSettings(fullScreenDirection: FullScreenDirection.portrait),
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+      expect(window.orientations, [null]);
+      await tester.tap(findMaterialTooltip('播放配置'));
+      await tester.pumpAndSettle();
+      expect(find.text('播放器设置'), findsOneWidget);
+      expect(find.text('本次全屏方向'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('unfolding during fullscreen releases the phone direction lock', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 3;
@@ -7239,13 +7394,13 @@ void main() {
     expect(orientations, [
       ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
     ]);
-    // Exactly 600 dp is a large display. Fullscreen still belongs to the video;
-    // only exiting restores the unrestricted large-display browsing policy.
+    // Exactly 600 dp is a large display. Keep fullscreen but release the lock.
     tester.view.display.size = const Size(2400, 1800);
     await _pumpFrames(tester);
     expect(window.isFullScreen, isTrue);
     expect(orientations, [
       ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+      <String>[],
     ]);
     await tester.tap(findMaterialTooltip('退出全屏（Esc）'));
     await _pumpFrames(tester);
@@ -7934,6 +8089,8 @@ void main() {
         'mobile ${live ? 'live' : 'video'} fullscreen follows ${dimensions.width}x${dimensions.height}',
         (tester) async {
           _usePhoneDisplay(tester);
+          tester.view.physicalSize = const Size(800, 400);
+          addTearDown(tester.view.resetPhysicalSize);
           final engine = _FakeEngine();
           final session = _session(engine);
           final window = _FakeWindowService(desktop: false);
@@ -7960,7 +8117,7 @@ void main() {
           expect(window.fullScreen, isTrue);
           expect(
             window.orientations.single,
-            dimensions.width > dimensions.height
+            dimensions.width >= dimensions.height
                 ? FullScreenOrientation.landscape
                 : FullScreenOrientation.portrait,
           );

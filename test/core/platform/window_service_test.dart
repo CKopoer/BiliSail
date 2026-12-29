@@ -1023,6 +1023,93 @@ void main() {
     },
   );
 
+  testWidgets(
+    'multi-window releases and restores the current fullscreen policy',
+    (tester) async {
+      final applied = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          applied.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      const channel = MethodChannel('bilisail/mobile_window');
+      Future<void> split(bool active) => messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          MethodCall('multiWindowModeChanged', active),
+        ),
+        null,
+      );
+      final window = _MobileWindowService();
+      await window.initialize();
+      addTearDown(window.dispose);
+      const display = Size(1200, 800);
+      const landscape = [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ];
+      const portrait = ['DeviceOrientation.portraitUp'];
+      await window.updateDisplaySize(
+        display,
+        orientation: AppOrientationPreference.landscape,
+      );
+      await window.setFullScreen(true);
+      expect(applied, [landscape]);
+      await window.updateDisplaySize(
+        display,
+        orientation: AppOrientationPreference.portrait,
+      );
+      expect(applied, [landscape, portrait]);
+      await split(true);
+      expect(applied.last, isEmpty);
+      await window.setFullScreen(
+        true,
+        orientation: FullScreenOrientation.landscape,
+      );
+      expect(applied, [landscape, portrait, <String>[]]);
+      await split(false);
+      expect(applied.last, landscape);
+      expect(window.isFullScreen, isTrue);
+      await window.setFullScreen(false);
+      expect(applied.last, portrait);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'rejected direction keeps fullscreen and does not retry on metrics',
+    (tester) async {
+      final applied = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          applied.add(call.arguments);
+          throw PlatformException(code: 'unsupported_orientation');
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final window = _MobileWindowService();
+      await window.setFullScreen(
+        true,
+        orientation: FullScreenOrientation.portrait,
+      );
+      await window.updateDisplaySize(const Size(1200, 800));
+      expect(window.isFullScreen, isTrue);
+      expect(applied, hasLength(1));
+      await window.setFullScreen(false);
+      expect(window.isFullScreen, isFalse);
+      expect(applied.last, isEmpty);
+    },
+  );
+
   testWidgets('iOS sets status bar visibility before each rotation', (
     tester,
   ) async {

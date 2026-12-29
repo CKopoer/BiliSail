@@ -521,7 +521,7 @@ class WindowService {
       AppOrientationPreference.automatic;
   bool _mobileFullScreenRequested = false;
   FullScreenOrientation? _mobileFullScreenOrientation;
-  FullScreenOrientation? _appliedMobileOrientation;
+  FullScreenOrientation? _lastRequestedOrientation;
   Future<void> _orientationCommands = Future<void>.value();
   ValueListenable<bool> get fullScreenListenable => _fullScreen;
   ValueListenable<bool> get multiWindowMode =>
@@ -537,11 +537,15 @@ class WindowService {
   bool get isFullScreen => _fullScreen.value;
   bool get allowsAutomaticRotation =>
       _orientationPreference == AppOrientationPreference.automatic;
-  bool get keepsBrowsePortrait => switch (_orientationPreference) {
-    AppOrientationPreference.automatic => _browsePortrait == true,
-    AppOrientationPreference.portrait => true,
-    AppOrientationPreference.landscape => false,
-  };
+  bool get keepsBrowsePortrait =>
+      _browseOrientation == FullScreenOrientation.portrait;
+  FullScreenOrientation? get _browseOrientation =>
+      switch (_orientationPreference) {
+        AppOrientationPreference.automatic =>
+          _browsePortrait == true ? FullScreenOrientation.portrait : null,
+        AppOrientationPreference.portrait => FullScreenOrientation.portrait,
+        AppOrientationPreference.landscape => FullScreenOrientation.landscape,
+      };
 
   Future<void> updateDisplaySize(
     Size logicalDisplaySize, {
@@ -652,28 +656,31 @@ class WindowService {
   Future<void> _applyMobileOrientation() {
     final operation = _orientationCommands.then((_) async {
       // Read the latest display and owner intent when the command runs.
-      // Fullscreen belongs to the video's dimensions on every display size.
-      // The app preference only owns the browsing layout restored on exit.
-      final orientation = _mobileFullScreenRequested
-          ? _mobileFullScreenOrientation
-          : switch (_orientationPreference) {
-              AppOrientationPreference.automatic =>
-                _browsePortrait == true ? FullScreenOrientation.portrait : null,
-              AppOrientationPreference.portrait =>
-                FullScreenOrientation.portrait,
-              AppOrientationPreference.landscape =>
-                FullScreenOrientation.landscape,
-            };
-      if (orientation == _appliedMobileOrientation) return;
-      await SystemChrome.setPreferredOrientations(switch (orientation) {
-        FullScreenOrientation.landscape => const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-        FullScreenOrientation.portrait => const [DeviceOrientation.portraitUp],
-        null => const [],
-      }).timeout(const Duration(seconds: 2));
-      _appliedMobileOrientation = orientation;
+      // A null fullscreen override inherits the live app policy. Multi-window
+      // playback instead releases any lock, including a fixed app direction.
+      final orientation = _mobileFullScreenRequested && multiWindowMode.value
+          ? null
+          : _mobileFullScreenOrientation ?? _browseOrientation;
+      if (orientation == _lastRequestedOrientation) return;
+      // A platform may ignore or reject a direction. Keep rendering at the
+      // actual view size and avoid retrying on each metrics notification.
+      _lastRequestedOrientation = orientation;
+      try {
+        await SystemChrome.setPreferredOrientations(switch (orientation) {
+          FullScreenOrientation.landscape => const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ],
+          FullScreenOrientation.portrait => const [
+            DeviceOrientation.portraitUp,
+          ],
+          null => const [],
+        }).timeout(const Duration(seconds: 2));
+      } on PlatformException {
+        return;
+      } on TimeoutException {
+        return;
+      }
     });
     _orientationCommands = operation.then(
       (_) {},
@@ -694,6 +701,7 @@ class WindowService {
           if (call.method == 'multiWindowModeChanged' &&
               call.arguments is bool) {
             mode.value = call.arguments as bool;
+            if (_mobileFullScreenRequested) await _applyMobileOrientation();
           }
         });
       } else if (defaultTargetPlatform == TargetPlatform.iOS) {

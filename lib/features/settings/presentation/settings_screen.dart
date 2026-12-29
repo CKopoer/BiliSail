@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/system_media_volume.dart';
 import '../../../core/platform/windows_media_controls.dart';
+import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
@@ -19,6 +20,7 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_transitions.dart';
 import '../../../shared/ui/danmaku_settings_controls.dart';
+import '../../../shared/ui/full_screen_direction_setting.dart';
 import '../../../shared/ui/page_tab_style.dart';
 import '../../../shared/ui/page_toolbar.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
@@ -1093,8 +1095,8 @@ final class _SettingsCategoryPageState
         Text(
           TelevisionScope.maybeOf(context)?.televisionDisplay == true ||
                   TelevisionScope.active(context)
-              ? '电视设备默认横屏。选择自动时跟随系统方向，播放全屏按视频方向自动选择。'
-              : '自动：窄屏移动设备浏览时保持竖屏，其他设备按系统方向或窗口尺寸自适应；竖屏或横屏：固定普通页面方向。播放全屏始终按视频方向自动选择。',
+              ? '电视设备默认横屏。选择自动时跟随系统方向，全屏播放沿用应用方向。'
+              : '自动模式下，手机浏览时保持竖屏，其他设备跟随系统方向或窗口尺寸。固定方向适用于普通页面。',
           style: const TextStyle(fontSize: 12),
         ),
       ]),
@@ -1272,6 +1274,14 @@ final class _SettingsCategoryPageState
 
   List<Widget> _playback(AppSettings s, SettingsController controller) => [
     SettingsGroup('开始播放', [
+      if (WindowSizePolicy.isMobile(defaultTargetPlatform) &&
+          !TelevisionScope.active(context) &&
+          TelevisionScope.maybeOf(context)?.televisionDisplay != true)
+        FullScreenDirectionSetting(
+          value: s.fullScreenDirection,
+          onChanged: (value) =>
+              _save(() => controller.setFullScreenDirection(value)),
+        ),
       _toggle(
         '自动播放',
         s.autoPlay,

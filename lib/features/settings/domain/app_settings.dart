@@ -175,6 +175,7 @@ final class AppSettings {
     this.shortcuts = const ShortcutSettings.defaults(),
     this.theme = AppThemePreference.system,
     this.orientation = AppOrientationPreference.automatic,
+    this.fullScreenDirection = FullScreenDirection.automatic,
     this.appIcon = AppIconPreference.bilisail,
     this.navigationMode = defaultNavigationMode,
     this.androidInterfaceMode = AndroidInterfaceMode.automatic,
@@ -318,6 +319,7 @@ final class AppSettings {
   /// Constant defaults have no caller-owned collection inputs.
   const AppSettings.defaults({
     this.orientation = AppOrientationPreference.automatic,
+    this.fullScreenDirection = FullScreenDirection.automatic,
     this.recommendations = const RecommendationSettings.defaults(),
     this.commentFilter = const ContentFilter.disabled(),
     this.dynamicFilter = const ContentFilter.disabled(),
@@ -450,6 +452,7 @@ final class AppSettings {
   final ContentFilter commentFilter, dynamicFilter;
   final AppThemePreference theme;
   final AppOrientationPreference orientation;
+  final FullScreenDirection fullScreenDirection;
   final AppIconPreference appIcon;
   final WorkspaceNavigationMode navigationMode;
   final AndroidInterfaceMode androidInterfaceMode;
@@ -643,6 +646,7 @@ final class AppSettings {
     ShortcutSettings? shortcuts,
     AppThemePreference? theme,
     AppOrientationPreference? orientation,
+    FullScreenDirection? fullScreenDirection,
     AppIconPreference? appIcon,
     WorkspaceNavigationMode? navigationMode,
     AndroidInterfaceMode? androidInterfaceMode,
@@ -770,6 +774,7 @@ final class AppSettings {
     dynamicFilter: dynamicFilter ?? this.dynamicFilter,
     theme: theme ?? this.theme,
     orientation: orientation ?? this.orientation,
+    fullScreenDirection: fullScreenDirection ?? this.fullScreenDirection,
     appIcon: appIcon ?? this.appIcon,
     navigationMode: navigationMode ?? this.navigationMode,
     androidInterfaceMode: androidInterfaceMode ?? this.androidInterfaceMode,

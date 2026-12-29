@@ -135,6 +135,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   );
   bool _isFeatured = false;
   bool _television = false;
+  bool _televisionDisplay = false;
   bool _economy = false;
   final _fullScreenExitCover = ValueNotifier(false);
   final _panelPicture = PlayerPictureController();
@@ -183,6 +184,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   Object? _fullScreenRequest;
   Completer<void>? _browseLayoutReady;
   FullScreenOrientation? _fullScreenOrientation;
+  ValueNotifier<FullScreenDirection>? _directionOverride;
   StreamSubscription<FullScreenOrientation?>? _deviceOrientationSubscription;
   bool? _viewLandscape;
   bool _landscapeRotationPending = false;
@@ -191,7 +193,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   Object? _portraitExitRequest;
   Object? _deviceOrientationOwner;
   FullScreenOrientation? _deviceOrientation;
-  bool? _rotationCompact, _displayCompact;
+  bool? _rotationEnabled;
   bool _deviceOrientationBaselinePending = false;
   bool _deviceRotationBlocked = false;
   bool _metricsBaselinePending = false;
@@ -209,6 +211,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _networkChanged();
     _session.playbackNetwork?.addListener(_networkChanged);
     _session.snapshots.addListener(_updateFullScreenOrientation);
+    widget.window.multiWindowMode.addListener(_rotationPolicyChanged);
     _session.snapshots.addListener(_onPlaybackCompleted);
     _shortcuts = PlaybackShortcutController(
       session: _session,
@@ -238,6 +241,13 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final previousEconomy = _economy;
     final scope = TelevisionScope.maybeOf(context);
     _television = scope?.enabled == true;
+    final televisionDisplay = _television || scope?.televisionDisplay == true;
+    if (televisionDisplay != _televisionDisplay) {
+      _televisionDisplay = televisionDisplay;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _rotationPolicyChanged();
+      });
+    }
     _economy = _television && scope?.economy == true;
     final featured = FeaturedPagingScope.maybeOf(context);
     final isFeatured = featured != null;
@@ -254,9 +264,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     final recommendationChanged = recommendation != _recommendation;
     _recommendation = recommendation;
     _view = View.of(context);
-    _viewLandscape ??= _isRotationLandscape;
-    _rotationCompact ??= _usesCompactRotation;
-    _displayCompact ??= _isPhoneDisplay;
+    _viewLandscape ??= _isViewLandscape;
+    _rotationEnabled ??= _allowsRotationActions;
     final commands = PlaybackPageCommands.maybeOf(context);
     final navigation = PlaybackNavigation.maybeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -482,6 +491,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   @override
   void didUpdateWidget(covariant PlaybackPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.window != oldWidget.window) {
+      oldWidget.window.multiWindowMode.removeListener(_rotationPolicyChanged);
+      widget.window.multiWindowMode.addListener(_rotationPolicyChanged);
+    }
     final sourceChanged =
         widget.detail?.summary.id != oldWidget.detail?.summary.id ||
         widget.part?.playbackKey != oldWidget.part?.playbackKey ||
@@ -521,7 +534,13 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
     if (!identical(widget.settings, oldWidget.settings)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _settings.value = widget.settings;
+        if (!mounted) return;
+        _settings.value = widget.settings;
+        if (widget.settings.fullScreenDirection !=
+                oldWidget.settings.fullScreenDirection ||
+            widget.settings.orientation != oldWidget.settings.orientation) {
+          _rotationPolicyChanged();
+        }
       });
     }
   }
@@ -551,6 +570,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       widget.window.onMiniPlayerRequested = null;
     }
     WidgetsBinding.instance.removeObserver(this);
+    widget.window.multiWindowMode.removeListener(_rotationPolicyChanged);
     _session.snapshots.removeListener(_updateFullScreenOrientation);
     _session.snapshots.removeListener(_onPlaybackCompleted);
     _dismissFullScreen();
@@ -579,6 +599,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     if (!_locked.value) return;
     _controlsVisible.value = true;
     _locked.value = false;
+    if (!_exitingFullScreen && _fullScreenPresented) {
+      _updateFullScreenOrientation();
+    }
   }
 
   void _backFromFullScreen() {
@@ -786,7 +809,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   FullScreenOrientation? get _videoOrientation {
     final dimensions = _session.snapshots.value.videoDimensions;
-    if (dimensions == null || dimensions.width <= 0 || dimensions.height <= 0) {
+    if (dimensions == null ||
+        dimensions.width <= 0 ||
+        dimensions.height <= 0 ||
+        dimensions.width == dimensions.height) {
       return null;
     }
     return dimensions.width > dimensions.height
@@ -794,7 +820,29 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         : FullScreenOrientation.portrait;
   }
 
+  FullScreenDirection get _direction {
+    final choice = _directionOverride?.value ?? FullScreenDirection.automatic;
+    return choice == FullScreenDirection.automatic
+        ? widget.settings.fullScreenDirection
+        : choice;
+  }
+
   FullScreenOrientation? get _preferredFullScreenOrientation {
+    if (widget.window.hasDesktopWindow || _televisionDisplay) return null;
+    switch (_direction) {
+      case FullScreenDirection.followApp:
+        return null;
+      case FullScreenDirection.landscape:
+        return FullScreenOrientation.landscape;
+      case FullScreenDirection.portrait:
+        return FullScreenOrientation.portrait;
+      case FullScreenDirection.automatic:
+        if (!_isPhoneDisplay) return null;
+      case FullScreenDirection.video:
+        break;
+    }
+    // Keep the current orientation for square pictures and while waiting for
+    // usable dimensions, including a source switch within the same route.
     return _videoOrientation ??
         _fullScreenOrientation ??
         (_isViewLandscape
@@ -803,37 +851,22 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   }
 
   bool get _isPhoneDisplay {
-    if (widget.window.hasDesktopWindow) return false;
+    if (widget.window.hasDesktopWindow || _televisionDisplay) return false;
     // Orientation locks can letterbox tablets. Use the physical display rather
     // than the app viewport, which can already be narrowed by compatibility mode
     // or multi-window. The shortest side keeps phone rotation below the cutoff.
     return WindowSizePolicy.compactDisplay(WindowSizePolicy.displaySize(_view));
   }
 
-  bool get _usesCompactRotation {
-    if (_television ||
-        widget.window.hasDesktopWindow ||
-        (!_fullScreen && !widget.window.allowsAutomaticRotation)) {
-      return false;
-    }
-    final view = _view;
-    return WindowSizePolicy.compactLayout(
-      mobile: true,
-      displaySize: WindowSizePolicy.displaySize(view),
-      availableWidth: WindowSizePolicy.availableWidth(view),
-    );
-  }
+  bool get _allowsRotationActions =>
+      _direction == FullScreenDirection.automatic &&
+      widget.window.allowsAutomaticRotation &&
+      widget.window.supportsPhoneRotationActions &&
+      !widget.window.multiWindowMode.value &&
+      _isPhoneDisplay;
 
   bool get _isViewLandscape {
     final size = _view.physicalSize;
-    return size.width > size.height;
-  }
-
-  bool get _isRotationLandscape {
-    if (_isPhoneDisplay) return _isViewLandscape;
-    final size = WindowSizePolicy.displaySize(_view);
-    // A narrow tablet split can remain portrait-shaped after the device turns.
-    // Its unrestricted display rotation, rather than a window resize, is input.
     return size.width > size.height;
   }
 
@@ -891,49 +924,27 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   @override
   void didChangeMetrics() {
     if (_browseLayoutRestored) _completeBrowseLayoutWait();
-    final landscape = _isRotationLandscape;
-    final compact = _usesCompactRotation;
-    final phone = _isPhoneDisplay;
-    final sizeClassChanged =
-        compact != _rotationCompact || phone != _displayCompact;
-    _rotationCompact = compact;
-    _displayCompact = phone;
-    if (sizeClassChanged) {
-      // Folding, unfolding and split-window boundaries change layout, not the
-      // user's fullscreen intent. The next sensor sample is a new baseline.
-      _viewLandscape = landscape;
-      _landscapeRotationPending = false;
-      _portraitExitRequest = null;
-      _physicalLandscapeSeen = false;
-      _deviceOrientationBaselinePending = true;
-      _metricsBaselinePending = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        // Display metadata and the view rectangle can arrive separately during
-        // the same fold. Consume the final rectangle as the new baseline.
-        _metricsBaselinePending = false;
-        _viewLandscape = _isRotationLandscape;
-      });
-    } else if (landscape != _viewLandscape) {
+    if (_rotationEnabled != _allowsRotationActions) {
+      _rotationPolicyChanged();
+      return;
+    }
+    final landscape = _isViewLandscape;
+    if (landscape != _viewLandscape) {
       _viewLandscape = landscape;
       _landscapeRotationPending =
           !_fullScreen &&
           _active &&
           _appResumed &&
-          compact &&
-          (!phone ||
-              (widget.window.supportsPhoneRotationActions &&
-                  !_deviceRotationBlocked)) &&
+          _allowsRotationActions &&
+          !_deviceRotationBlocked &&
           !_metricsBaselinePending &&
           !widget.window.keepsBrowsePortrait &&
           landscape;
       if (landscape) _portraitExitRequest = null;
       if (!landscape &&
           _fullScreen &&
-          compact &&
-          (!phone ||
-              (widget.window.supportsPhoneRotationActions &&
-                  !_deviceRotationBlocked)) &&
+          _allowsRotationActions &&
+          !_deviceRotationBlocked &&
           !_metricsBaselinePending &&
           !widget.window.keepsBrowsePortrait &&
           _videoOrientation == FullScreenOrientation.landscape) {
@@ -943,12 +954,31 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _updateFullScreenOrientation();
   }
 
+  void _rotationPolicyChanged() {
+    // An override, fold or split-window transition is not a physical turn.
+    _rotationEnabled = _allowsRotationActions;
+    _viewLandscape = _isViewLandscape;
+    _landscapeRotationPending = false;
+    _portraitExitRequest = null;
+    _physicalLandscapeSeen = false;
+    _deviceOrientation = null;
+    _deviceOrientationBaselinePending = true;
+    _metricsBaselinePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Display metadata and the view rectangle may arrive separately.
+      _metricsBaselinePending = false;
+      _viewLandscape = _isViewLandscape;
+    });
+    _updateFullScreenOrientation();
+  }
+
   void _scheduleAutoFullScreen() {
     if (_rotationCallbackPending ||
         !_landscapeRotationPending ||
         !_active ||
         !_appResumed ||
-        !_usesCompactRotation ||
+        !_allowsRotationActions ||
         _fullScreen ||
         !_session.ownsPlayback(this) ||
         !_session.snapshots.value.desiredPlaying ||
@@ -961,9 +991,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       if (!mounted ||
           !_active ||
           !_appResumed ||
-          !_usesCompactRotation ||
+          !_allowsRotationActions ||
           !_landscapeRotationPending ||
-          (!_isRotationLandscape &&
+          (!_isViewLandscape &&
               _deviceOrientation != FullScreenOrientation.landscape) ||
           !_session.ownsPlayback(this) ||
           !_session.snapshots.value.desiredPlaying ||
@@ -984,7 +1014,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       if (mounted &&
           _active &&
           _appResumed &&
-          _usesCompactRotation &&
+          _allowsRotationActions &&
           !_locked.value &&
           identical(exitRequest, _portraitExitRequest) &&
           identical(request, _fullScreenRequest)) {
@@ -1000,9 +1030,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         !_exitingFullScreen &&
         _active &&
         _appResumed &&
-        _isPhoneDisplay &&
-        (_fullScreen || widget.window.allowsAutomaticRotation) &&
-        widget.window.supportsPhoneRotationActions &&
+        _allowsRotationActions &&
         (_fullScreen
             ? _fullScreenRequest != null
             : _session.ownsPlayback(this) &&
@@ -1027,7 +1055,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       if (!mounted ||
           !_active ||
           !_appResumed ||
-          !_isPhoneDisplay ||
+          !_allowsRotationActions ||
           !identical(owner, _deviceOrientationOwner)) {
         return;
       }
@@ -1312,9 +1340,13 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _shortcuts.cancel();
     final request = Object();
     final providerContainer = ProviderScope.containerOf(context);
-    _fullScreenOrientation = widget.window.hasDesktopWindow
+    final directionOverride =
+        widget.window.hasDesktopWindow || _televisionDisplay
         ? null
-        : _preferredFullScreenOrientation;
+        : (ValueNotifier(FullScreenDirection.automatic)
+            ..addListener(_rotationPolicyChanged));
+    _directionOverride = directionOverride;
+    _fullScreenOrientation = _preferredFullScreenOrientation;
     _fullScreenRequest = request;
     _landscapeRotationPending = false;
     // While portrait browsing is locked, only physical posture can confirm a
@@ -1396,6 +1428,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                     child: _castOrLocal(
                       fullScreen: true,
                       child: _PlayerView(
+                        directionOverride: directionOverride,
                         visibleStatusBarPixels:
                             widget.window.visibleStatusBarPixels,
                         onCast: _openCasting,
@@ -1456,8 +1489,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         if (navigator.mounted && route.isActive) navigator.removeRoute(route);
       }
     } finally {
-      if (mounted) _unlock();
       _fullScreenPresented = false;
+      if (mounted) _unlock();
+      _directionOverride = null;
+      directionOverride?.dispose();
       _stopDeviceOrientation();
       if (identical(_fullScreenRequest, request)) _fullScreenRequest = null;
       _fullScreenRoute = null;
@@ -1471,7 +1506,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         _featuredInline?.value = _panelPicture.value;
         setState(() => _fullScreen = false);
         _syncFeaturedSurface();
-        _syncDeviceOrientation();
+        _rotationPolicyChanged();
         if (_miniAfterFullScreen) {
           _miniAfterFullScreen = false;
           await WidgetsBinding.instance.endOfFrame;
@@ -2063,6 +2098,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
 class _PlayerView extends ConsumerStatefulWidget {
   const _PlayerView({
+    this.directionOverride,
     this.visibleStatusBarPixels,
     required this.session,
     required this.onCast,
@@ -2084,6 +2120,7 @@ class _PlayerView extends ConsumerStatefulWidget {
     this.danmakuOverlayBuilder,
   });
   final PlaybackSession session;
+  final ValueNotifier<FullScreenDirection>? directionOverride;
   final ValueListenable<double>? visibleStatusBarPixels;
   final Future<void> Function(BuildContext) onCast;
   final ValueListenable<AppSettings> settings;
@@ -2574,7 +2611,12 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     widget.shortcuts.cancel();
     _onControlsMenuChanged(true);
     try {
-      await showPlayerSettings(context, tab: tab, session: widget.session);
+      await showPlayerSettings(
+        context,
+        tab: tab,
+        session: widget.session,
+        directionOverride: widget.directionOverride,
+      );
     } finally {
       widget.shortcuts.cancel();
       _onControlsMenuChanged(false);

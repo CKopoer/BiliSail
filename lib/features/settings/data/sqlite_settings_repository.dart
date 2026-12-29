@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 99;
+  static const _snapshotVersion = 100;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
@@ -294,6 +294,11 @@ class SqliteSettingsRepository
               .where((item) => item.name == decoded['orientation'])
               .firstOrNull ??
           defaultOrientation,
+      fullScreenDirection:
+          FullScreenDirection.values
+              .where((item) => item.name == decoded['fullScreenDirection'])
+              .firstOrNull ??
+          FullScreenDirection.automatic,
       appIcon:
           AppIconPreference.values
               .where((item) => item.name == decoded['appIcon'])
@@ -612,6 +617,7 @@ class SqliteSettingsRepository
         'shortcuts': value.shortcuts.toJson(),
         'theme': value.theme.name,
         'orientation': value.orientation.name,
+        'fullScreenDirection': value.fullScreenDirection.name,
         'font': value.font.name,
         'interfaceScalePercent': value.interfaceScale.percent,
         'systemFontFamily': value.systemFontFamily,

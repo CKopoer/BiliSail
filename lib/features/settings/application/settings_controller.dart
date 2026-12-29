@@ -187,6 +187,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(theme: value));
   Future<void> setOrientation(AppOrientationPreference value) =>
       update((current) => current.copyWith(orientation: value));
+
+  Future<void> setFullScreenDirection(FullScreenDirection value) =>
+      update((current) => current.copyWith(fullScreenDirection: value));
   Future<void> setAppIcon(AppIconPreference value) async {
     await _updateSettings((current) => current, appIcon: value);
   }
