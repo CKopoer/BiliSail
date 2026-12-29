@@ -3,6 +3,97 @@ import 'package:bilisail/app/workspace_tabs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('moving tabs keeps identity and visits but changes cycling and adjacent close', () {
+    final workspace = WorkspaceTabs();
+    workspace.acceptRoute(Uri.parse('/video/A'));
+    final a = workspace.active;
+    workspace.acceptRoute(Uri.parse('/user/2'));
+    final profile = workspace.active;
+    workspace.acceptRoute(Uri.parse('/video/B'));
+    final b = workspace.active;
+    expect(workspace.moveTab(b.id, 1), isTrue);
+    expect(workspace.tabs.skip(1), [b, a, profile]);
+    expect(workspace.active, same(b));
+    expect(workspace.latestPlayback, same(b));
+    expect(workspace.backDestination(), same(profile));
+    expect(workspace.destinationAfterClosingActive?.id, 'home');
+    expect(workspace.goBack(), isTrue);
+    expect(workspace.active, same(profile));
+    workspace.cycle(backwards: true);
+    expect(workspace.active, same(a));
+    workspace.cycle();
+    expect(workspace.active, same(profile));
+    expect(workspace.moveTab(b.id, 2), isTrue);
+    expect(workspace.tabs.skip(1), [a, b, profile]);
+    expect(workspace.latestPlayback, same(a));
+    expect(workspace.destinationAfterClosingActive, same(b));
+    expect(workspace.close(profile.id), isTrue);
+    expect(workspace.active, same(b));
+  });
+
+  test('reordering duplicate background tabs preserves deferred loading and URL reuse', () {
+    final workspace = WorkspaceTabs()..playbackTabLimit = 2;
+    final uri = Uri.parse('/video/A');
+    workspace.addBackgroundTab(uri);
+    final first = workspace.tabs.last;
+    workspace.addBackgroundTab(uri);
+    final second = workspace.tabs.last;
+    expect(workspace.atCapacity(playback: true), isTrue);
+    expect(workspace.moveTab(second.id, 1), isTrue);
+    expect(workspace.activeId, 'home');
+    expect(workspace.canGoBack, isFalse);
+    expect(workspace.latestPlayback, isNull);
+    expect(workspace.shouldMount(first.id), isFalse);
+    expect(workspace.shouldMount(second.id), isFalse);
+    workspace.acceptRoute(uri);
+    expect(workspace.active, same(first));
+    expect(workspace.shouldMount(second.id), isFalse);
+    workspace.close(first.id);
+    expect(workspace.active, same(second));
+    expect(workspace.shouldMount(second.id), isTrue);
+  });
+
+  test(
+    'the root, stale moves and shared modes cannot reorder retained tabs',
+    () {
+      final workspace = WorkspaceTabs();
+      final a = workspace.addBrowseTab();
+      final b = workspace.addBrowseTab();
+      expect(workspace.moveTab('home', 1), isFalse);
+      expect(workspace.moveTab(a.id, 0), isFalse);
+      expect(workspace.moveTab(a.id, 3), isFalse);
+      expect(workspace.moveTab(a.id, 1), isFalse);
+      expect(workspace.moveTab('missing', 1), isFalse);
+      expect(workspace.moveTab(a.id, 2), isTrue);
+      workspace.setDualMode(true);
+      expect(workspace.moveTab(a.id, 1), isFalse);
+      workspace.setDualMode(false);
+      workspace.setSingleMode(true);
+      expect(workspace.moveTab(a.id, 1), isFalse);
+      workspace.setSingleMode(false);
+      expect(workspace.tabs.first.id, 'home');
+      expect(workspace.tabs.skip(1), [b, a]);
+      expect(workspace.active, same(b));
+      workspace.close(a.id);
+      expect(workspace.moveTab(a.id, 1), isFalse);
+    },
+  );
+
+  test('dragging the oldest tab to the end does not change cache eviction', () {
+    final workspace = WorkspaceTabs();
+    for (var i = 1; i < WorkspaceTabs.maximumTabs; i++) {
+      workspace.acceptRoute(Uri.parse('/user/$i'));
+    }
+    final oldest = workspace.tabs[1];
+    final next = workspace.tabs[2];
+    workspace.moveTab(oldest.id, workspace.tabs.length - 1);
+    workspace.setSingleMode(true);
+    workspace.acceptRoute(Uri.parse('/user/new'));
+    expect(workspace.tabs, isNot(contains(oldest)));
+    expect(workspace.tabs, contains(next));
+    expect(workspace.tabs, hasLength(WorkspaceTabs.maximumTabs));
+  });
+
   test('task names reflect channels and keep private route parameters out', () {
     for (final entry in {
       '/': '首页',

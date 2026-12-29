@@ -9117,6 +9117,50 @@ void main() {
         expect(firstSession.sourceGeneration, generation);
         expect((firstSession.engine as _FakeEngine).activeSurfaces, 0);
         expect((secondSession.engine as _FakeEngine).activeSurfaces, 1);
+
+        // Reorder the hidden player, then the visible one. Neither move
+        // should be interpreted as a visit, even with concurrent playback.
+        final route = router.routeInformationProvider.value.uri;
+        final engines = sessions.map((s) => s.engine as _FakeEngine).toList();
+        final counts = [for (final e in engines) (e.opens, e.pauses, e.seeks)];
+        final secondGeneration = secondSession.sourceGeneration;
+        if (concurrent) {
+          await firstSession.toggleMute(tabOnly: true);
+          await _pumpFrames(tester);
+        }
+        for (final id in [1, 2]) {
+          final tab = find.byKey(ValueKey('workspace-tab-tab-$id'));
+          final label = find.descendant(of: tab, matching: find.byType(Text));
+          final start = tester.getCenter(tab);
+          final drag = await tester.startGesture(
+            tester.getCenter(label),
+            kind: PointerDeviceKind.mouse,
+          );
+          await drag.moveBy(const Offset(140, 0));
+          await _pumpFrames(tester);
+          expect(manager.selectedSession, same(secondSession));
+          await drag.up();
+          await tester.pump(const Duration(milliseconds: 300));
+          await _pumpFrames(tester);
+          expect(tester.getCenter(tab).dx, greaterThan(start.dx));
+          expect(router.routeInformationProvider.value.uri, route);
+          expect(manager.selectedSession, same(secondSession));
+          expect(manager.sessionFor('tab-1'), same(firstSession));
+          expect(manager.sessionFor('tab-2'), same(secondSession));
+          expect(firstSession.sourceGeneration, generation);
+          expect(secondSession.sourceGeneration, secondGeneration);
+          expect(engines.first.activeSurfaces, 0);
+          expect(engines.last.activeSurfaces, 1);
+          expect([
+            for (final e in engines) (e.opens, e.pauses, e.seeks),
+          ], counts);
+          if (concurrent) expect(unmuteButton, findsOneWidget);
+        }
+        if (concurrent) {
+          await tester.tap(unmuteButton, kind: PointerDeviceKind.mouse);
+          await _pumpFrames(tester);
+          expect(firstSession.snapshots.value.volume, 37);
+        }
         // The click hands off the surface and playback before the double-click
         // window expires. Switching back quickly must not close either tab.
         for (final (id, target, other) in [

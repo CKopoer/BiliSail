@@ -29,6 +29,7 @@ import '../core/presentation/page_back_scope.dart';
 import '../core/presentation/predictive_back_region.dart';
 import '../core/presentation/history_back_region.dart';
 import 'workspace_tabs.dart';
+import 'workspace_tab_strip.dart';
 import 'television_workspace.dart';
 import 'workspace_navigation.dart';
 import 'workspace_back_presentation.dart';
@@ -280,7 +281,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   final _searchControllers = <String, TextEditingController>{};
   final _categoryScopes = <String, ValueNotifier<ProviderContainer?>>{};
-  final _tabKeys = <(String, String, String), GlobalKey>{};
   _TabClick? _tabClick;
   final _pageKeys = <String, GlobalKey>{};
   final _viewStorage = <(String, String), PageStorageBucket>{};
@@ -519,7 +519,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
         scope.dispose();
       }
       _categoryScopes.clear();
-      _tabKeys.clear();
       _viewStorage.clear();
       _viewIds.clear();
       _workspace.clearPlaybackHistory();
@@ -533,7 +532,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _workspace.setSingleMode(_singlePage);
     if (widget.navigationMode != oldWidget.navigationMode) {
       _detachedPlaybackSelected = _workspace.active.isPlayback;
-      _revealActiveTab();
     }
     if (widget.location != oldWidget.location) {
       final previous = _displayTab;
@@ -580,7 +578,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       _prunePages();
       _rememberSection(_displayTab.location, compact: _compactChannels);
       _restoreSearch();
-      _revealActiveTab();
       if (_workspace.active.isPlayback) {
         _detachedPlaybackSelected = true;
         _windowActivation++;
@@ -594,7 +591,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _rememberSection(_displayTab.location, compact: _compactChannels);
-    _revealActiveTab();
   }
 
   @override
@@ -619,9 +615,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
   void _prunePages() {
     if (_tabClick?.id != _workspace.activeId) _tabClick = null;
     final liveIds = _workspace.tabs.map((tab) => tab.id).toSet();
-    _tabKeys.removeWhere(
-      (key, _) => !liveIds.contains(key.$1) || !liveIds.contains(key.$3),
-    );
     _pageKeys.removeWhere((id, _) => !liveIds.contains(id));
     _viewIds.removeWhere((location, _) => !liveIds.contains(location.$1));
     _searchDrafts.removeWhere((id, _) => !liveIds.contains(id));
@@ -694,19 +687,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     super.dispose();
   }
 
-  void _revealActiveTab() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Centering a clicked tab would move it away from the second click.
-      if (!mounted || _recentTabClick?.id == _workspace.activeId) return;
-      final frame = _viewKey(_displayTab);
-      final tabContext =
-          _tabKeys[(frame.$1, frame.$2, _workspace.activeId)]?.currentContext;
-      if (tabContext != null) {
-        Scrollable.ensureVisible(tabContext, alignment: 0.5);
-      }
-    });
-  }
-
   void _syncMiniPlayer() {
     final tab = _workspace.active;
     if (tab.isPlayback || tab.isFeatured) {
@@ -719,7 +699,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _syncMiniPlayer();
     _restoreSearch();
     context.go(route ?? _workspace.active.route.toString());
-    _revealActiveTab();
   }
 
   void _showCapacityNotice(bool playback) {
@@ -894,7 +873,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool _closeTab(String id) {
     final wasActive = id == _workspace.activeId;
     if (!_workspace.close(id)) return false;
-    _tabKeys.removeWhere((key, _) => key.$1 == id || key.$3 == id);
     _searchDrafts.remove(id);
     _prunePages();
     setState(() {});
@@ -2010,7 +1988,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       for (final tab in _workspace.tabs)
         for (final view in _viewsForTab(tab)) _viewKey(view),
     };
-    _tabKeys.removeWhere((key, _) => !liveViews.contains((key.$1, key.$2)));
     _viewStorage.removeWhere((key, _) => !liveViews.contains(key));
     return Stack(
       fit: StackFit.expand,
@@ -2794,15 +2771,21 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   child: Row(
                     children: [
                       Flexible(
-                        child: _horizontalTabs(
-                          key: const ValueKey('workspace-tab-strip'),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final tab in _workspace.visibleTabs)
-                                _tab(context, tab),
-                            ],
-                          ),
+                        child: WorkspaceTabStrip(
+                          key: ValueKey(widget.accountIdentity),
+                          tabs: _workspace.visibleTabs,
+                          activeId: WorkspaceActivity.isActive(context)
+                              ? _workspace.activeId
+                              : null,
+                          keepClickPosition:
+                              _recentTabClick?.id == _workspace.activeId,
+                          tabBuilder: _tab,
+                          onDragStart: () => _tabClick = null,
+                          onMove: (id, targetIndex) {
+                            if (_workspace.moveTab(id, targetIndex)) {
+                              setState(() {});
+                            }
+                          },
                         ),
                       ),
                       SizedBox(
@@ -2873,16 +2856,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
     ),
   );
 
-  Widget _tab(BuildContext context, WorkspaceTab tab) {
+  Widget _tab(BuildContext context, WorkspaceTab tab, int index) {
     final selected = tab.id == _frameTab(context).id;
-    // Desktop has one persistent strip. Mobile keeps a separate strip per
-    // retained view, including both sides of a back gesture.
-    final owner = _viewKey(_mobile ? _frameTab(context) : tab);
     final canCloseWithMouse = !_singlePage && !_dualTabs && !tab.pinned;
     final colors = Theme.of(context).colorScheme;
     TapUpDetails? pointerTap;
     return Padding(
-      key: _tabKeys.putIfAbsent((owner.$1, owner.$2, tab.id), GlobalKey.new),
       padding: const EdgeInsets.only(left: 3, top: 4),
       child: GestureDetector(
         supportedDevices: const {PointerDeviceKind.mouse},
@@ -2911,25 +2890,31 @@ final class _BiliAppShellState extends State<BiliAppShell>
               selected: selected,
               button: true,
               child: SizedBox(
-                width: tab.pinned ? 116 : 176,
                 height: 38,
                 child: Row(
                   children: [
-                    const SizedBox(width: 12),
-                    Icon(_tabIcon(tab), size: 15),
-                    const SizedBox(width: 8),
                     Expanded(
-                      child: ContentTransition(
-                        identity: tab.id,
-                        motion: ContentMotion.label,
-                        animateOnMount: _insertedTab == tab.id,
-                        child: Text(
-                          _dualTabs && !tab.isPlayback
-                              ? '浏览 · ${tab.title}'
-                              : tab.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
+                      child: WorkspaceTabDragHandle(
+                        index: index,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 12),
+                            Icon(_tabIcon(tab), size: 15),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ContentTransition(
+                                identity: tab.id,
+                                motion: ContentMotion.label,
+                                animateOnMount: _insertedTab == tab.id,
+                                child: Text(
+                                  tab.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

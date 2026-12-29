@@ -100,6 +100,9 @@ final class WorkspaceTabs {
       pinned: true,
     ),
   ];
+  // Only a manual move separates the strip from the original retention order.
+  // URL reuse and cache eviction must continue to pick the same page.
+  List<String>? _retentionOrder;
   String _activeId = 'home';
   int _nextId = 1;
   // Keep only immutable route metadata when evicting a mounted browsing page.
@@ -365,6 +368,37 @@ final class WorkspaceTabs {
   }
 
   List<WorkspaceTab> get tabs => List.unmodifiable(_tabs);
+  Iterable<WorkspaceTab> get _retainedTabs {
+    final order = _retentionOrder;
+    if (order == null) return _tabs;
+    final byId = {for (final tab in _tabs) tab.id: tab};
+    return order.map((id) => byId[id]).nonNulls;
+  }
+
+  void _insertTab(WorkspaceTab tab, {bool afterActive = false}) {
+    final order = _retentionOrder;
+    if (order != null) {
+      order.insert(
+        afterActive ? order.indexOf(activeId) + 1 : order.length,
+        tab.id,
+      );
+    }
+    _tabs.insert(afterActive ? activeIndex + 1 : _tabs.length, tab);
+  }
+
+  /// [targetIndex] is the final strip index, including the fixed root.
+  /// Moving a tab is neither a visit nor a request to mount its page.
+  bool moveTab(String id, int targetIndex) {
+    if (_sharedPlayer || targetIndex <= 0 || targetIndex >= _tabs.length) {
+      return false;
+    }
+    final index = _tabs.indexWhere((tab) => tab.id == id);
+    if (index < 0 || index == targetIndex || _tabs[index].pinned) return false;
+    _retentionOrder ??= [for (final tab in _tabs) tab.id];
+    _tabs.insert(targetIndex, _tabs.removeAt(index));
+    return true;
+  }
+
   String get activeId => _activeId;
   int get activeIndex => _tabs.indexWhere((tab) => tab.id == _activeId);
   WorkspaceTab get active => _tabs[activeIndex];
@@ -535,7 +569,7 @@ final class WorkspaceTabs {
       id: 'tab-${_nextId++}',
       location: Uri(path: '/'),
     );
-    _tabs.add(tab);
+    _insertTab(tab);
     _activate(tab.id);
     return tab;
   }
@@ -548,7 +582,7 @@ final class WorkspaceTabs {
     final tab = WorkspaceTab(id: 'tab-$_nextId', location: location);
     if (tab.isRoot || atCapacity(playback: tab.isPlayback)) return false;
     _nextId++;
-    _tabs.add(tab);
+    _insertTab(tab);
     _unopenedTabs.add(tab.id);
     return true;
   }
@@ -705,7 +739,9 @@ final class WorkspaceTabs {
       _activate('home');
       return true;
     }
-    final existing = _tabs.where((tab) => tab.location == location).firstOrNull;
+    final existing = _retainedTabs
+        .where((tab) => tab.location == location)
+        .firstOrNull;
     if (existing != null) {
       _activate(existing.id);
       return true;
@@ -713,7 +749,7 @@ final class WorkspaceTabs {
     if (atCapacity(playback: target.isPlayback)) return false;
     _makeRoom();
     final tab = WorkspaceTab(id: 'tab-${_nextId++}', location: location);
-    _tabs.insert(insertAfterActive ? activeIndex + 1 : _tabs.length, tab);
+    _insertTab(tab, afterActive: insertAfterActive);
     _activate(tab.id);
     return true;
   }
@@ -730,13 +766,13 @@ final class WorkspaceTabs {
   void _mountVisit(WorkspaceTab destination) {
     if (!_tabs.any((tab) => tab.id == destination.id)) {
       _makeRoom();
-      _tabs.add(destination);
+      _insertTab(destination);
     }
   }
 
   void _makeRoom() {
     if (!_sharedPlayer || _tabs.length < maximumTabs) return;
-    final evicted = _tabs.firstWhere(
+    final evicted = _retainedTabs.firstWhere(
       (tab) =>
           !tab.pinned &&
           tab.id != _activeId &&
@@ -766,6 +802,7 @@ final class WorkspaceTabs {
     if (index < 0 || _tabs[index].pinned) return false;
     final wasActive = _activeId == id;
     _tabs.removeAt(index);
+    _retentionOrder?.remove(id);
     _unopenedTabs.remove(id);
     _playbackVisits.remove(id);
     _playbackTraversal?.remove(id);
