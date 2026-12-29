@@ -35,10 +35,27 @@ import '../../features/comments/domain/comment_composer.dart';
 import '../../features/comments/application/comments_controller.dart';
 import '../../features/comments/domain/comments_repository.dart';
 
+/// Reading positions for one comment target and account. Keep the main list
+/// and only the current reply thread when the panel leaves the widget tree.
+final class CommentsPanelStorage {
+  late var _main = PageStorageBucket();
+  var _replies = PageStorageBucket();
+  double _topOffset = 0;
+  ({String root, String? focus, CommentSort? sort})? _thread;
+
+  void _reset() {
+    _topOffset = 0;
+    _thread = null;
+    _main = PageStorageBucket();
+    _replies = PageStorageBucket();
+  }
+}
+
 class CommentsPanel extends ConsumerStatefulWidget {
   const CommentsPanel({
     super.key,
     required this.target,
+    this.storage,
     this.replyCount,
     this.onSeek,
     this.onLogin,
@@ -49,6 +66,7 @@ class CommentsPanel extends ConsumerStatefulWidget {
     this.onSent,
   });
   final CommentTarget target;
+  final CommentsPanelStorage? storage;
   final int? replyCount;
   final ValueChanged<Duration>? onSeek;
   final VoidCallback? onLogin;
@@ -76,24 +94,20 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
   int _draftGeneration = 0;
   final _topScroll = HeaderScrollController();
   final _topHeights = MeasuredRowHeights();
-  // Detail always opens at the top; do not retain a PageStorage entry per root.
-  final _replyScroll = HeaderScrollController(
-    keepScrollOffset: false,
+  late final _replyScroll = HeaderScrollController(
+    keepScrollOffset: widget.storage != null,
     coordinateWithHeader: true,
   );
-  var _replyStorage = PageStorageBucket();
-  double _topOffset = 0;
-  String? _shownRoot;
+  late final _storage = widget.storage ?? CommentsPanelStorage();
+  String? get _shownRoot => _storage._thread?.root;
   String? _returningRoot;
-  String? _shownFocus;
-  CommentSort? _shownReplySort;
   bool _loadMoreScheduled = false;
   RequestCancellation? _linkCancellation;
   ContentLink? _consumedLink;
   @override
   void initState() {
     super.initState();
-    _topScroll.addListener(() => _topOffset = _topScroll.offset);
+    _topScroll.addListener(() => _storage._topOffset = _topScroll.offset);
     // The main list is unmounted while a reply thread is open.
     PaintingBinding.instance.systemFonts.addListener(_topHeights.clear);
   }
@@ -112,8 +126,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       _topHeights.clear();
       _linkCancellation?.cancel();
       _resetDraft();
-      _topOffset = 0;
-      _shownRoot = null;
+      _storage._reset();
       final target = widget.target;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.target == target && _topScroll.hasClients) {
@@ -425,8 +438,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         _topHeights.clear();
         _linkCancellation?.cancel();
         _resetDraft();
-        _topOffset = 0;
-        _shownRoot = null;
+        _storage._reset();
       },
     );
     if (widget.composerOnly) {
@@ -454,15 +466,14 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       _provider.select((state) => state.focusedCommentId),
     );
     final replySort = ref.watch(_provider.select((state) => state.replySort));
-    if (_shownRoot != rootId ||
-        _shownFocus != focusId ||
-        _shownReplySort != replySort) {
+    final thread = rootId == null
+        ? null
+        : (root: rootId, focus: focusId, sort: replySort);
+    if (_storage._thread != thread) {
       _returningRoot = rootId == null ? _shownRoot : null;
-      _shownRoot = rootId;
-      _shownFocus = focusId;
-      _shownReplySort = replySort;
-      _replyStorage = PageStorageBucket();
-      final offset = rootId == null ? _topOffset : 0.0;
+      _storage._thread = thread;
+      _storage._replies = PageStorageBucket();
+      final offset = rootId == null ? _storage._topOffset : 0.0;
       final scroll = rootId == null ? _topScroll : _replyScroll;
       final target = widget.target;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1328,8 +1339,9 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
           ),
         ),
       );
-      // NestedScrollView creates positions with persistence enabled itself.
-      // Bound reply storage to this one detail visit despite that default.
+      // Ordinary panels use the route's storage for the main list. Replies
+      // always have a separate bucket, discarded when leaving that thread.
+      final bucket = root == null ? widget.storage?._main : _storage._replies;
       return NotificationListener<ScrollMetricsNotification>(
         onNotification: (notification) {
           if (notification.depth == 0 &&
@@ -1352,9 +1364,9 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             }
             return false;
           },
-          child: root == null
+          child: bucket == null
               ? list
-              : PageStorage(bucket: _replyStorage, child: list),
+              : PageStorage(bucket: bucket, child: list),
         ),
       );
     },

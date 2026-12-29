@@ -29,6 +29,7 @@ import '../../../domain/video.dart';
 import '../../../shared/ui/content_link_scope.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_transitions.dart';
+import '../../../shared/ui/comments_panel.dart';
 import '../../../shared/ui/featured_navigation_scope.dart';
 import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/featured_selection_scope.dart';
@@ -38,6 +39,7 @@ import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/player_picture.dart';
 import '../../../shared/ui/scrollable_wheel_listener.dart';
 import '../../../shared/ui/state_view.dart';
+import '../../comments/application/comments_controller.dart';
 import '../../feed/application/featured_feed_controller.dart';
 import '../../playback/application/playback_manager.dart';
 import '../../playback/application/playback_session.dart';
@@ -249,6 +251,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   bool get _wide => _viewport.width >= (_television ? 850 : screen.splitWidth);
   _FeaturedTouchDrag? _touchDrag;
   _Info? panel;
+  ({String aid, String scope, int epoch})? _commentsKey;
+  CommentsPanelStorage? _commentsStorage;
   Timer? wheelIdle;
   double wheelDelta = 0;
   int? _stepTarget;
@@ -305,6 +309,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
       _clearSwipePreview();
       _preparingSession?.clearFeaturedVisits(this);
       _visitedParts.clear();
+      _commentsKey = null;
+      _commentsStorage = null;
       refreshRevision = feed.refreshRevision;
       seedPositionPending = false;
       _direction = 1;
@@ -618,6 +624,28 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     return false;
   }
 
+  // Keep one controller across panel dismissal, description and fullscreen.
+  // The list itself unmounts so it cannot page or handle input while hidden.
+  void _retainComments(String? aid) {
+    if (aid == null ||
+        aid.isEmpty ||
+        panel != _Info.comments && _commentsKey?.aid != aid) {
+      _commentsKey = null;
+      _commentsStorage = null;
+      return;
+    }
+    final key = ref.watch(
+      videoCommentsControllerProvider(aid).select(
+        (state) =>
+            (aid: aid, scope: state.accountScope, epoch: state.sessionEpoch),
+      ),
+    );
+    if (_commentsKey != key) {
+      _commentsKey = key;
+      _commentsStorage = CommentsPanelStorage();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final permitted = presented && WorkspaceMediaPermission.isAllowed(context);
@@ -625,6 +653,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     final detail = current == null
         ? null
         : ref.watch(videoDetailProvider(current.id));
+    _retainComments(detail?.value?.aid);
     if (active && current != null && detail?.value != null) {
       final key = (current.id, current.previewCid);
       _visitedParts
@@ -1217,7 +1246,8 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     }
     return switch (kind) {
       _Info.comments => VideoCommentsPanel(
-        key: ValueKey(detail.summary.id),
+        key: ObjectKey(_commentsStorage),
+        storage: _commentsStorage,
         detail: detail,
         onLogin: screen.onLogin,
         onOpenUser: screen.onOpenUser,

@@ -1554,6 +1554,133 @@ void main() {
     expect(find.text(tag), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets(
+    'featured keeps a pending comments page through closing and fullscreen',
+    (tester) async {
+      final pending = Completer<void>();
+      final comments = _Comments()..secondPage = pending;
+      await _pumpPlayer(
+        tester,
+        _Videos(withPanelContent: true),
+        _PlaybackEngine(),
+        _FeaturedWindow(tester),
+        comments: comments,
+      );
+      final provider = videoCommentsControllerProvider('1');
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FeaturedVideoScreen)),
+      );
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(LogicalKeyboardKey.keyC);
+      final end = _commentPosition(tester).maxScrollExtent;
+      _commentPosition(tester).jumpTo(end);
+      await tester.pump();
+      expect(comments.reads, [
+        ('1', 1, CommentSort.hot),
+        ('1', 2, CommentSort.hot),
+      ]);
+      await press(LogicalKeyboardKey.keyC);
+      expect(find.byType(CommentsPanel, skipOffstage: false), findsNothing);
+      expect(container.exists(provider), isTrue);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(provider).page, 2);
+
+      await press(LogicalKeyboardKey.keyF);
+      await press(LogicalKeyboardKey.keyC);
+      expect(_commentPosition(tester).pixels, end);
+      await press(LogicalKeyboardKey.keyF);
+      expect(_commentPosition(tester).pixels, end);
+      expect(comments.reads, hasLength(2));
+      await press(LogicalKeyboardKey.keyC);
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(container.exists(provider), isFalse);
+      expect(comments.reads, hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  for (final seeded in [false, true]) {
+    testWidgets(
+      '${seeded ? 'Story' : 'featured'} reopens the current comments and thread at their reading positions',
+      (tester) async {
+        _size(tester, seeded ? 390 : 1200);
+        final videos = _Videos(withPanelContent: true);
+        final comments = _Comments();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authControllerProvider.overrideWith(_GuestAuth.new),
+              videoRepositoryProvider.overrideWithValue(videos),
+              videoCommentsRepositoryProvider.overrideWithValue(comments),
+              videoTagsProvider.overrideWith((ref, id) => ['标签']),
+            ],
+            child: InputTestApp(
+              home: Scaffold(body: _screen(videos, seeded: seeded)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final open = find.descendant(
+          of: find.byType(FeaturedVideoActions),
+          matching: findMaterialTooltip('评论'),
+        );
+        final close = find.byType(CloseButton);
+        Future<void> tap(Finder target) async {
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        expect(comments.reads, isEmpty);
+        await tap(open);
+        await tap(find.text('最新'));
+        _commentPosition(tester).jumpTo(320);
+        await tester.pumpAndSettle();
+        await tap(close);
+        expect(find.byType(CommentsPanel), findsNothing);
+        await tap(open);
+        expect(comments.reads, [
+          ('1', 1, CommentSort.hot),
+          ('1', 1, CommentSort.latest),
+        ]);
+        expect(_commentPosition(tester).pixels, 320);
+
+        await tap(find.text('共 40 条回复 ›').hitTestable().first);
+        _commentPosition(tester).jumpTo(460);
+        await tester.pumpAndSettle();
+        if (seeded) {
+          await tap(close);
+        } else {
+          await tap(find.text('片段 1'));
+          expect(find.text('视频信息'), findsOneWidget);
+        }
+        await tap(open);
+        expect(find.text('评论详情'), findsOneWidget);
+        expect(comments.threadReads, 1);
+        expect(_commentPosition(tester).pixels, 460);
+        await tap(findMaterialTooltip('返回评论'));
+        expect(_commentPosition(tester).pixels, 320);
+        await tap(findMaterialTooltip('刷新评论'));
+        expect(comments.reads.last, ('1', 1, CommentSort.latest));
+        expect(comments.reads, hasLength(3));
+
+        await tap(close);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(comments.reads, hasLength(3));
+        await tap(open);
+        expect(comments.reads.last, ('2', 1, CommentSort.hot));
+        expect(_commentPosition(tester).pixels, 0);
+      },
+    );
+  }
+
   for (final comments in [true, false]) {
     testWidgets(
       'featured ${comments ? 'comments' : 'description'} scroll leaves the bottom navigation alone',
@@ -2064,6 +2191,11 @@ void main() {
   }
 }
 
+ScrollPosition _commentPosition(WidgetTester tester) => tester
+    .widget<MeasuredListView>(find.byType(MeasuredListView))
+    .controller!
+    .position;
+
 void _size(WidgetTester tester, double width) {
   tester.view.devicePixelRatio = 1;
   tester.view.display.size = Size(width, 800);
@@ -2191,6 +2323,7 @@ Future<PlaybackSession> _pumpPlayer(
   _PlaybackEngine engine,
   _FeaturedWindow window, {
   bool seeded = false,
+  _Comments? comments,
   void Function(VideoId, String?, Duration?)? onOpenDetails,
   PlaybackManager? manager,
   _PlaybackEngine Function()? createStandby,
@@ -2224,7 +2357,9 @@ Future<PlaybackSession> _pumpPlayer(
         if (videos.withPanelContent) ...[
           authControllerProvider.overrideWith(_GuestAuth.new),
           videoTagsProvider.overrideWith((ref, id) => ['标签 ${id.value}']),
-          videoCommentsRepositoryProvider.overrideWithValue(_Comments()),
+          videoCommentsRepositoryProvider.overrideWithValue(
+            comments ?? _Comments(),
+          ),
         ],
         if (manager != null) ...[
           playbackManagerProvider.overrideWithValue(manager),
@@ -2368,6 +2503,10 @@ class _Videos implements FeaturedFeedRepository, VideoRepository {
 }
 
 class _Comments extends Fake implements CommentsRepository {
+  final reads = <(String, int, CommentSort)>[];
+  int threadReads = 0;
+  Completer<void>? secondPage;
+
   @override
   String get accountScope => 'guest';
 
@@ -2381,16 +2520,37 @@ class _Comments extends Fake implements CommentsRepository {
     CommentSort sort,
     RequestCancellation cancellation, {
     String? cursor,
-  }) async => CommentPage(
+  }) async {
+    reads.add((oid, page, sort));
+    if (page == 2) await secondPage?.future;
+    return _page(page: page);
+  }
+
+  @override
+  Future<CommentPage> replies(
+    String oid,
+    CommentEntry thread,
+    int page,
+    RequestCancellation cancellation, {
+    required CommentSort? sort,
+    String? cursor,
+  }) async {
+    threadReads++;
+    return _page(rootId: thread.id);
+  }
+
+  CommentPage _page({String? rootId, int page = 1}) => CommentPage(
     items: List.generate(
       40,
       (index) => CommentEntry(
-        id: '$index',
+        id: rootId == null ? '$page-$index' : 'reply-$index',
+        rootId: rootId,
+        replyCount: rootId == null ? 40 : 0,
         author: '用户 $index',
         message: '评论内容 $index',
       ),
     ),
-    hasMore: false,
+    hasMore: rootId == null && page == 1 && secondPage != null,
   );
 }
 

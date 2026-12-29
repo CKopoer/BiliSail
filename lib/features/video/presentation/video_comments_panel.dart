@@ -12,11 +12,13 @@ class VideoCommentsPanel extends ConsumerWidget {
   const VideoCommentsPanel({
     super.key,
     required this.detail,
+    this.storage,
     this.onLogin,
     this.target,
     this.onOpenUser,
   });
   final VideoDetail detail;
+  final CommentsPanelStorage? storage;
   final CommentTarget? target;
   final VoidCallback? onLogin;
   final ValueChanged<UserId>? onOpenUser;
@@ -32,6 +34,7 @@ class VideoCommentsPanel extends ConsumerWidget {
     if (resolved == null) return const Center(child: Text('暂无评论信息'));
     return CommentsPanel(
       target: resolved,
+      storage: storage,
       replyCount: detail.replyCount,
       onLogin: onLogin,
       onOpenUser: onOpenUser,
