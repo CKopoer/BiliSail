@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 98;
+  static const _snapshotVersion = 99;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
@@ -411,6 +411,13 @@ class SqliteSettingsRepository
               .where((item) => item.name == decoded['mediaCdn'])
               .firstOrNull ??
           MediaCdnPreference.automatic,
+      superResolution:
+          SuperResolution.values
+              .where((item) => item.name == decoded['superResolution'])
+              .firstOrNull ??
+          SuperResolution.off,
+      animeOnlySuperResolution: boolean('animeOnlySuperResolution', true),
+      frameInterpolation: boolean('frameInterpolation', false),
       videoDecoding:
           VideoDecodingPreference.values
               .where((item) => item.name == decoded['videoDecoding'])
@@ -660,6 +667,9 @@ class SqliteSettingsRepository
         'preferredVideoCodec': value.preferredVideoCodec.name,
         'mediaCdn': value.mediaCdn.name,
         'directedTrafficEnabled': value.directedTrafficEnabled,
+        'superResolution': value.superResolution.name,
+        'animeOnlySuperResolution': value.animeOnlySuperResolution,
+        'frameInterpolation': value.frameInterpolation,
         'videoDecoding': value.videoDecoding.name,
         'windowsHdrSwitch': value.windowsHdrSwitch.name,
         'androidAudioDriver': value.androidAudioOutput.driver.name,

@@ -35,6 +35,10 @@ dependency_overrides:
       path: media_kit_video
       ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
 
+flutter:
+  assets:
+    - assets/anime4k/
+
 dev_dependencies:
   material_ui: 1.11.0
   wakelock_plus_platform_interface: 1.7.0

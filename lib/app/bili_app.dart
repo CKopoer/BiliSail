@@ -296,6 +296,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
                     episode.episodeId,
                     cid: episode.cid,
                     seasonId: season.id.value,
+                    isAnimation: season.type == 1 || season.type == 4,
                   ),
             title: '${season.title} · ${episode.displayTitle}',
             settings: settings,

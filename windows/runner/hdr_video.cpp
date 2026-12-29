@@ -255,6 +255,22 @@ struct HdrVideoChannel::State {
       const auto* args =
           call.arguments() ? std::get_if<Map>(call.arguments()) : nullptr;
       const auto& method = call.method_name();
+      if (method == "refreshRate") {
+        const HWND view = resolve(Field(args, "view"));
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (view && GetMonitorInfoW(MonitorFromWindow(view, MONITOR_DEFAULTTONEAREST),
+                                    &info) &&
+            EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+            mode.dmDisplayFrequency > 1) {
+          result->Success(Value(static_cast<double>(mode.dmDisplayFrequency)));
+        } else {
+          result->Success();
+        }
+        return;
+      }
       if (method == "releaseWindowsHdr") {
         if (displays) displays->Release(Integer(call.arguments()));
         result->Success();

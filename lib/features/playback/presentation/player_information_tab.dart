@@ -112,6 +112,9 @@ class _PlayerInformationTabState extends State<PlayerInformationTab>
         final snapshot = info.snapshot;
         final native = info.native;
         final diagnostics = native?.diagnostics;
+        final requested =
+            widget.session?.videoEnhancements ?? noVideoEnhancements;
+        final applied = native?.appliedEnhancements;
         final dimensions = snapshot.videoDimensions;
         final bufferAhead = snapshot.buffered - snapshot.position;
         final summary = info.hasSource ? '约每秒刷新 · 未提供的参数显示为 —' : '当前没有已加载的媒体';
@@ -182,6 +185,17 @@ class _PlayerInformationTabState extends State<PlayerInformationTab>
                   diagnostics?.outputHeight,
                 ),
               ),
+              if (requested.superResolution != SuperResolution.off)
+                (
+                  '超分辨率',
+                  switch (applied?.superResolution) {
+                    SuperResolution.efficiency => 'Anime4K 效率',
+                    SuperResolution.quality => 'Anime4K 画质',
+                    _ => '未启用',
+                  },
+                ),
+              if (requested.interpolation)
+                ('插帧', applied?.interpolation == true ? '显示同步已启用' : '显示同步未启用'),
               ('源帧率', _number(native?.sourceFps, ' fps')),
               ('滤镜输出帧率（估算）', _number(native?.outputFps, ' fps')),
               ('视频码率（实时）', _bitrate(native?.videoBitrate)),

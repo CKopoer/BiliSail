@@ -207,6 +207,7 @@ final class MediaKitBackend
     if (player == null || _disposed) return null;
     final information = await sampleNativePlaybackInformation(
       read: player.getPropertyAsync,
+      superResolution: _videoOutput.appliedSuperResolution,
       android: Platform.isAndroid,
       appleJoc: Platform.isMacOS || Platform.isIOS,
       diagnostics: inspectDiagnostics(),
@@ -342,6 +343,9 @@ final class MediaKitBackend
     final buffer = double.tryParse(await read('audio-buffer') ?? '');
     final autosync = int.tryParse(await read('autosync') ?? '');
     final version = await read('mpv-version');
+    final interpolation = await read('interpolation') == 'yes';
+    final displaySyncActive = await read('display-sync-active') == 'yes';
+    final videoSync = identifier(await read('video-sync'));
     final androidSize = Platform.isAndroid
         ? await read('android-surface-size')
         : null;
@@ -351,6 +355,10 @@ final class MediaKitBackend
     return {
       'audioOutput': ao,
       'videoOutput': vo,
+      'superResolution': _videoOutput.appliedSuperResolution.name,
+      'interpolation': interpolation,
+      'displaySyncActive': displaySyncActive,
+      'videoSync': videoSync,
       'nativeHdrSurface': _videoOutput.hasHdrOutput,
       'targetTransfer': targetTransfer,
       'videoOutputMatrix': outputMatrix,

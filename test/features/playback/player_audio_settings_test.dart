@@ -45,6 +45,14 @@ void main() {
       );
       await tester.tap(find.text('打开设置'));
       await tester.pumpAndSettle();
+      final interpolation = find.text('插帧（实验性）');
+      await tester.ensureVisible(interpolation);
+      await tester.pumpAndSettle();
+      expect(settings.value.frameInterpolation, isFalse);
+      await tester.tap(interpolation);
+      await tester.pumpAndSettle();
+      expect(settings.value.frameInterpolation, isTrue);
+      expect(settings.value.superResolution, SuperResolution.off);
       final dropdown = find.byKey(const ValueKey('player-audio-normalization'));
       await tester.scrollUntilVisible(
         dropdown,

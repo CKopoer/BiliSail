@@ -558,6 +558,7 @@ class _MiniPlayerState extends State<MiniPlayer> with WidgetsBindingObserver {
           child: VideoSurface(
             key: featured?.surfaceKey(widget.session.engine),
             engine: widget.session.engine,
+            enhancements: widget.session.videoEnhancements,
             autoSwitchSystemHdr: widget.session.autoSwitchSystemHdr(
               fullScreen: false,
             ),

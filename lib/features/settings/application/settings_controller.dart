@@ -410,6 +410,12 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(preferredVideoCodec: value));
   Future<void> setMediaCdn(MediaCdnPreference value) =>
       update((current) => current.copyWith(mediaCdn: value));
+  Future<void> setSuperResolution(SuperResolution value) =>
+      update((current) => current.copyWith(superResolution: value));
+  Future<void> setAnimeOnlySuperResolution(bool value) =>
+      update((current) => current.copyWith(animeOnlySuperResolution: value));
+  Future<void> setFrameInterpolation(bool value) =>
+      update((current) => current.copyWith(frameInterpolation: value));
   Future<void> setVideoDecoding(VideoDecodingPreference value) =>
       update((current) => current.copyWith(videoDecoding: value));
   Future<void> setWindowsHdrSwitch(WindowsHdrSwitch value) => _updateSettings(

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:bili_player/bili_player.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -95,6 +97,149 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     }
   });
+
+  testWidgets(
+    'Windows GPU applies and restores enhancements without reopening',
+    (tester) async {
+      if (!Platform.isWindows) return;
+      initializePlayerBackend();
+      final fixtures = Platform.environment['BILI_TEST_MEDIA_DIR'];
+      final engine = MediaKitEngine();
+      final options = ValueNotifier<VideoEnhancements>(noVideoEnhancements);
+      final boundaryKey = GlobalKey();
+      Future<List<int>> readFrame() async {
+        await tester.pump();
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(boundaryKey),
+        );
+        final image = await boundary.toImage(pixelRatio: 0.25);
+        try {
+          final rgba = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          if (rgba == null) throw StateError('No frame pixels');
+          final pixels = [
+            for (var i = 0; i < rgba.lengthInBytes; i += 16)
+              rgba.getUint8(i) + rgba.getUint8(i + 1) + rgba.getUint8(i + 2),
+          ];
+          expect(
+            pixels.where((p) => p > 100).length,
+            greaterThan(pixels.length ~/ 10),
+          );
+          return pixels;
+        } finally {
+          image.dispose();
+        }
+      }
+
+      final source = DashPairSource(
+        video: MediaTrack(
+          uri: File('$fixtures/video.mp4').uri,
+          requestPolicy: MediaRequestPolicy(),
+        ),
+        audio: MediaTrack(
+          uri: File('$fixtures/audio.m4a').uri,
+          requestPolicy: MediaRequestPolicy(),
+        ),
+      );
+      Future<Map<String, Object?>> configuration() async {
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        return engine.inspectNativeOutputConfiguration();
+      }
+
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RepaintBoundary(
+              key: boundaryKey,
+              child: ValueListenableBuilder(
+                valueListenable: options,
+                builder: (context, value, _) =>
+                    VideoSurface(engine: engine, enhancements: value),
+              ),
+            ),
+          ),
+        );
+        await _withFrames(
+          tester,
+          engine.open(source, const OpenOptions(play: false, volume: 0)),
+        );
+        final original = await configuration();
+        final generation = engine.currentSnapshot.generation;
+        expect(original['interpolation'], false);
+        expect(original['superResolution'], 'off');
+        final plainFrame = await readFrame();
+        options.value = (
+          superResolution: SuperResolution.efficiency,
+          interpolation: true,
+        );
+        final applied = await configuration();
+        expect(applied['superResolution'], 'efficiency', reason: '$applied');
+        expect(applied['interpolation'], true, reason: '$applied');
+        expect(applied['videoSync'], 'display-resample');
+        expect(engine.debugRequestedVideoViewport?.width, greaterThan(384));
+        final enhancedFrame = await readFrame();
+        expect(enhancedFrame, isNot(equals(plainFrame)));
+        await _withFrames(tester, engine.play());
+        final playing = await configuration();
+        expect(playing['displaySyncActive'], true, reason: '$playing');
+        final start = engine.currentSnapshot.position;
+        final clock = Stopwatch()..start();
+        await Future<void>.delayed(const Duration(seconds: 2));
+        final elapsed = clock.elapsed;
+        final progress = engine.currentSnapshot.position - start;
+        expect(
+          progress.inMilliseconds,
+          closeTo(elapsed.inMilliseconds, 350),
+          reason: '$playing',
+        );
+        final timing = await engine.inspectNativePlaybackTiming();
+        expect(timing.avsyncSeconds?.abs(), lessThan(0.15), reason: '$timing');
+        expect(await readFrame(), isNot(equals(enhancedFrame)));
+        options.value = (
+          superResolution: SuperResolution.quality,
+          interpolation: false,
+        );
+        final quality = await configuration();
+        expect(quality['superResolution'], 'quality');
+        expect(quality['interpolation'], false);
+        expect(quality['videoSync'], original['videoSync']);
+        await readFrame();
+        options.value = noVideoEnhancements;
+        expect((await configuration())['superResolution'], 'off');
+        expect(engine.debugRequestedVideoViewport?.width, 320);
+        expect(engine.currentSnapshot.generation, generation);
+        expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
+
+        // A retained surface may still request enhancements when the next
+        // source is a muted preview. Neither option can leak to that source.
+        options.value = (
+          superResolution: SuperResolution.efficiency,
+          interpolation: true,
+        );
+        expect((await configuration())['interpolation'], true);
+        await _withFrames(
+          tester,
+          engine.open(
+            DashVideoSource(source.video),
+            const OpenOptions(play: false, volume: 0),
+          ),
+        );
+        final preview = await configuration();
+        expect(preview['interpolation'], false);
+        expect(preview['superResolution'], 'off');
+        expect(preview['videoSync'], original['videoSync']);
+        expect(engine.debugRequestedVideoViewport?.width, 320);
+        await readFrame();
+        expect(tester.takeException(), isNull);
+      } finally {
+        await _withFrames(tester, engine.dispose());
+        await tester.pumpWidget(const SizedBox.shrink());
+        options.dispose();
+      }
+    },
+  );
 
   for (final play in [false, true]) {
     testWidgets('undecodable DASH video cannot succeed on audio (play=$play)', (

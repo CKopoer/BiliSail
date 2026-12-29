@@ -17,8 +17,10 @@ import 'mobile_screen_wake_lock.dart';
 import 'native_video_surface.dart';
 import 'native_hdr_output.dart';
 import 'native_video_color.dart';
+import 'native_video_enhancements.dart';
 import 'native_player_properties.dart';
 import 'playback_backend.dart';
+import '../video_enhancements.dart';
 import 'video_composition.dart';
 import 'video_decoder_configuration.dart';
 import 'video_output.dart';
@@ -67,6 +69,7 @@ final class MediaKitVideoOutput
         FlutterVideoOutput,
         PictureInPictureOutput,
         SystemHdrOutput,
+        EnhancedVideoOutput,
         VideoFrameReadiness,
         VideoFrameExporter,
         NativeVideoFrameCapture {
@@ -261,7 +264,71 @@ final class MediaKitVideoOutput
   bool _autoSwitchSystemHdr = false;
   bool _presenting = false;
   bool _preview = false;
-  bool _androidLive = false;
+  bool _live = false;
+  VideoEnhancements _requestedEnhancements = noVideoEnhancements;
+  NativeVideoEnhancements? _enhancements;
+  bool get _upscaling => appliedSuperResolution != SuperResolution.off;
+  SuperResolution get appliedSuperResolution =>
+      _enhancements?.mode ?? SuperResolution.off;
+
+  @override
+  void setEnhancements(Object owner, VideoEnhancements value) {
+    if (_disposed || !identical(owner, _viewportOwner)) return;
+    _requestedEnhancements = value;
+    _syncEnhancements();
+  }
+
+  Future<double?> _windowsRefreshRate() async {
+    final view = _viewId;
+    if (view == null) return null;
+    return const MethodChannel('bilisail/hdr_video')
+        .invokeMethod<double>('refreshRate', {'view': view});
+  }
+
+  void _syncEnhancements() {
+    if (_requestedEnhancements == noVideoEnhancements &&
+        _enhancements == null) {
+      return;
+    }
+    final player = _player;
+    if (player == null ||
+        _viewportOwner == null ||
+        player.native.disposed ||
+        _disposed ||
+        _sourceFrame?.isCompleted != true ||
+        _live ||
+        _preview ||
+        _hdrSource ||
+        _androidGpuNext ||
+        (Platform.isAndroid && _androidDriver != 'gpu')) {
+      return;
+    }
+    if (_enhancements == null) {
+      // Only confirmed hardware renderers may exceed the normal texture cap.
+      if ((Platform.isWindows || Platform.isLinux) &&
+          player.getProperty('user-data/bilisail-renderer') != '"gpu-next"') {
+        return;
+      }
+      _enhancements = NativeVideoEnhancements(
+        read: player.getProperty,
+        write: player.setProperty,
+        windowsRefreshRate: Platform.isWindows ? _windowsRefreshRate : null,
+      );
+    }
+    final previous = _upscaling;
+    _enhancements?.apply(_requestedEnhancements);
+    if (previous == _upscaling) return;
+    if (Platform.isAndroid) {
+      _androidViewportSizer ??= _createAndroidSizer(player, _bindingRevision);
+    }
+    _updateViewportCap();
+  }
+
+  void _resetEnhancements() {
+    _enhancements?.reset();
+    _enhancements = null;
+  }
+
   int? _viewId;
 
   bool get hasNativeSurface => _hdr.value?.verified == true;
@@ -586,7 +653,7 @@ final class MediaKitVideoOutput
 
   bool get _usesAndroidViewport =>
       Platform.isAndroid &&
-      limitAndroidOutputToViewport &&
+      (limitAndroidOutputToViewport || _androidViewportSizer != null) &&
       _hdr.value == null &&
       !_androidGpuNext;
 
@@ -594,12 +661,32 @@ final class MediaKitVideoOutput
     if (!_usesAndroidViewport) return source;
     final layout = _viewportLayout;
     if (layout == null) return source;
+    if (_upscaling) {
+      return enhancedVideoSize(
+        source,
+        layout.width * layout.dpr,
+        layout.height * layout.dpr,
+      );
+    }
+    if (!limitAndroidOutputToViewport) return source;
     return androidVideoViewport(
       source,
       physicalWidth: layout.width * layout.dpr,
       physicalHeight: layout.height * layout.dpr,
     );
   }
+
+  AndroidVideoSurfaceSizer _createAndroidSizer(
+    mk.Player player,
+    int revision,
+  ) => AndroidVideoSurfaceSizer(
+    isCurrent: () =>
+        !_disposed &&
+        revision == _bindingRevision &&
+        identical(_player, player),
+    apply: (size) =>
+        _sizeAndroidSurface(player, size, revision, viewport: true),
+  );
 
   void _updateAndroidViewport() {
     if (!_usesAndroidViewport || _viewportOwner == null) return;
@@ -616,14 +703,26 @@ final class MediaKitVideoOutput
         '${target.width}x${target.height}';
     if (matches && sizer.applied == target) return;
     _androidSurfaceSizeFailed = false;
-    _androidSurfaceSize = sizer.request(target, force: !matches).catchError((
-      Object error,
-    ) {
-      if (identical(_androidViewportSizer, sizer)) {
-        _androidSurfaceSizeFailed = true;
-        debugPrint('Android video viewport failed: ${error.runtimeType}');
-      }
-    });
+    _androidSurfaceSize = sizer
+        .request(target, force: !matches)
+        .then<void>(
+          (_) {
+            // Release the temporary sizer once the decoded size is restored.
+            if (identical(_androidViewportSizer, sizer) &&
+                !limitAndroidOutputToViewport &&
+                !_upscaling &&
+                sizer.applied == _videoDimensions) {
+              _androidViewportSizer = null;
+            }
+          },
+          onError: (Object error) {
+            if (!identical(_androidViewportSizer, sizer)) return;
+            // An optional post-startup resize must not poison the next open.
+            _androidSurfaceSizeFailed =
+                limitAndroidOutputToViewport && !_upscaling;
+            debugPrint('Android video viewport failed: ${error.runtimeType}');
+          },
+        );
   }
 
   void enableAndroidGpuNext() {
@@ -748,15 +847,9 @@ final class MediaKitVideoOutput
     _sourceGeneration = generation;
     final revision = ++_bindingRevision;
     _androidViewportSizer?.invalidate();
-    _androidViewportSizer = _usesAndroidViewport
-        ? AndroidVideoSurfaceSizer(
-            isCurrent: () =>
-                !_disposed &&
-                revision == _bindingRevision &&
-                identical(_player, player),
-            apply: (size) =>
-                _sizeAndroidSurface(player, size, revision, viewport: true),
-          )
+    _androidViewportSizer =
+        Platform.isAndroid && limitAndroidOutputToViewport && !_androidGpuNext
+        ? _createAndroidSizer(player, revision)
         : null;
     final existing = _controller.value;
     final controller =
@@ -848,7 +941,8 @@ final class MediaKitVideoOutput
 
   void _syncAndroidLiveSurface() {
     final player = _player;
-    if (!_androidLive ||
+    if (!Platform.isAndroid ||
+        !_live ||
         player == null ||
         limitAndroidOutputToViewport ||
         _androidGpuNext ||
@@ -928,15 +1022,17 @@ final class MediaKitVideoOutput
     _updateExport();
     final frame = _sourceFrame;
     if (frame != null && !frame.isCompleted) frame.complete();
+    _syncEnhancements();
     if (usesPresentationFeedback && hasNativeSurface) _refreshReadiness?.call();
   }
 
   void resetSource({bool preview = false, bool live = false}) {
+    _resetEnhancements();
     _windowsHdr?.release();
     _windowsHdr = null;
     _presenting = false;
     _preview = preview;
-    _androidLive = Platform.isAndroid && live;
+    _live = live;
     _androidDriver = null;
     _appleTextureMapped = false;
     _hdrDolby = false;
@@ -953,6 +1049,7 @@ final class MediaKitVideoOutput
   }
 
   void clearPlayer() {
+    _resetEnhancements();
     _androidViewportSizer?.invalidate();
     _androidViewportSizer = null;
     _bindingRevision++;
@@ -1118,7 +1215,10 @@ final class MediaKitVideoOutput
     required double logicalHeight,
     required double devicePixelRatio,
   }) {
-    if ((!Platform.isWindows && !Platform.isAndroid) ||
+    if ((!Platform.isWindows &&
+            !Platform.isAndroid &&
+            !Platform.isLinux &&
+            !usesAppleMetalOutput) ||
         _disposed ||
         !identical(_viewportOwner, owner) ||
         !logicalWidth.isFinite ||
@@ -1140,6 +1240,8 @@ final class MediaKitVideoOutput
   @override
   void detach(Object owner) {
     if (!identical(_viewportOwner, owner)) return;
+    _requestedEnhancements = noVideoEnhancements;
+    _resetEnhancements();
     _viewportOwner = null;
     _autoSwitchSystemHdr = false;
     _windowsHdr?.release();
@@ -1158,10 +1260,25 @@ final class MediaKitVideoOutput
       return;
     }
     final layout = _viewportLayout;
-    if (!Platform.isWindows || layout == null || _viewportOwner == null) return;
+    if (layout == null || _viewportOwner == null) return;
+    final source = _videoDimensions;
+    if (_upscaling && source != null) {
+      final size = enhancedVideoSize(
+        source,
+        layout.width * layout.dpr,
+        layout.height * layout.dpr,
+      );
+      _requestViewport((width: size.width, height: size.height));
+      return;
+    }
+    if (!Platform.isWindows) {
+      if (_requestedViewport != null) {
+        _requestViewport((width: null, height: null));
+      }
+      return;
+    }
     final physicalWidth = (layout.width * layout.dpr).ceil().clamp(1, 16384);
     final physicalHeight = (layout.height * layout.dpr).ceil().clamp(1, 16384);
-    final source = _videoDimensions;
     var neededWidth = physicalWidth;
     var neededHeight = physicalHeight;
     if (source != null && source.width > 0 && source.height > 0) {
@@ -1238,6 +1355,10 @@ final class MediaKitVideoOutput
       final height = cap.height;
       if (source == null || width == null || height == null) {
         await controller.setSize().timeout(deadline);
+      } else if (_upscaling) {
+        await controller
+            .setSize(width: width, height: height)
+            .timeout(deadline);
       } else {
         final scale = math.min(
           1.0,
@@ -1253,9 +1374,7 @@ final class MediaKitVideoOutput
     } on Object catch (error) {
       if (!_viewportFailureLogged) {
         _viewportFailureLogged = true;
-        debugPrint(
-          'Windows video viewport update failed: ${error.runtimeType}',
-        );
+        debugPrint('Video viewport update failed: ${error.runtimeType}');
       }
     }
   }

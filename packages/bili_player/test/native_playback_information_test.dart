@@ -48,6 +48,8 @@ void main() {
         'video-format': 'h264',
         'audio-codec-name': 'aac',
         'container-fps': '59.94',
+        'interpolation': 'yes',
+        'display-sync-active': 'yes',
         'video-bitrate': '12000000',
         'audio-bitrate': '192000',
         'avsync': '-0.125',
@@ -62,10 +64,15 @@ void main() {
         read: (name) async => properties[name],
         diagnostics: diagnostics,
         audioGainDb: -3,
+        superResolution: SuperResolution.quality,
       );
       expect(info.generation, 3);
       expect(info.hardwareDecoder, 'd3d11va');
       expect(info.sourceFps, 59.94);
+      expect(info.withGeneration(9).appliedEnhancements, (
+        superResolution: SuperResolution.quality,
+        interpolation: true,
+      ));
       expect(info.videoBitrate, 12000000);
       expect(info.audioBitrate, 192000);
       expect(info.avSyncSeconds, -.125);
@@ -90,6 +97,7 @@ void main() {
           'hwdec-current' => 'https://host/?token=private',
           'video-format' => 'Cookie: secret',
           'container-fps' => 'NaN',
+          'interpolation' => 'yes',
           'estimated-vf-fps' => 'Infinity',
           'audio-bitrate' => '-1',
           'frame-drop-count' => '-2',
@@ -102,6 +110,7 @@ void main() {
       expect(info.hardwareDecoder, isNull);
       expect(info.videoCodec, isNull);
       expect(info.sourceFps, isNull);
+      expect(info.appliedEnhancements, noVideoEnhancements);
       expect(info.outputFps, isNull);
       expect(info.audioBitrate, isNull);
       expect(info.frameDrops, isNull);

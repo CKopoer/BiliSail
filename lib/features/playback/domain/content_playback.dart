@@ -14,7 +14,13 @@ sealed class ContentPlaybackTarget {
 }
 
 final class PgcPlaybackTarget extends ContentPlaybackTarget {
-  const PgcPlaybackTarget(this.episodeId, {this.cid, this.seasonId});
+  const PgcPlaybackTarget(
+    this.episodeId, {
+    this.cid,
+    this.seasonId,
+    this.isAnimation = false,
+  });
+  final bool isAnimation;
   final String episodeId;
   final String? seasonId;
 

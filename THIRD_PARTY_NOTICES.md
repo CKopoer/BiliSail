@@ -8,6 +8,10 @@ iOS 在同一 MIT 许可的 media_kit_video 构建副本中应用[画中画补�
 
 Android 在 [media_kit_video 的构建副本](https://github.com/CKopoer/media-kit/tree/d4c90bc45b59369a98f9c42cf73a69e12a8b7efb/media_kit_video)（MIT）应用[首帧与取帧补丁](tool/media-kit-patches/android.patch)。解码直出和 Media3 共用项目自有的 [Surface 截图实现](android/patches/media_kit/VideoFrameCapture.java)，调用系统 PixelCopy，无新增第三方库。
 
+## Anime4K 实时超分辨率
+
+[Anime4K](https://github.com/bloc97/Anime4K) 由 bloc97 开发。播放器内置的[九个 GLSL 文件](packages/bili_player/assets/anime4k)取自 [PiliPlus 217fb54f 的 Anime4K 资源](https://github.com/bggRGjQaUbCoE/PiliPlus/tree/217fb54f51f6764176319bbdedab2a7522d75401/assets/shaders)，仅规范行尾和空白。保留各文件的 MIT 版权声明、两个 AutoDownscalePre 文件的公有领域声明及[随包许可](packages/bili_player/assets/anime4k/LICENSE)。播放控制与尺寸适配由本项目独立实现。资源随 Flutter 资产分发，无额外推理库。
+
 ## 2026-11-23 播放组件
 
 当前使用 MIT 许可的 Predidit/media-kit 基线，CKopoer 分支更新 Windows 两个目标的 Native Assets 归档，应用在构建副本中应用设备生命周期修复。Windows 分发目录随附对应版本的构建配置、源码标识和子依赖声明。下文的旧 SDK 构建选项和许可描述对应各自日期的历史二进制。[固定资产清单](https://github.com/CKopoer/media-kit/blob/3493e859fe70dff908ba2fb4070162962f449ef2/media_kit/hook/native_bundles.json) · [Windows 归档与构建来源](windows/native/PREDIDIT_SOURCE.md)

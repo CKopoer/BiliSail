@@ -191,6 +191,31 @@ class PlaybackSession extends ChangeNotifier {
   final PlaybackListeningMode _listeningMode;
   AppSettings _settings = const AppSettings.defaults();
   List<double> get playbackRates => _settings.playbackRates;
+  SuperResolution? _superResolutionOverride;
+
+  bool get supportsVideoEnhancements =>
+      !isLive && !_audioOnly && _featuredOwner == null;
+
+  VideoEnhancements get videoEnhancements {
+    if (!supportsVideoEnhancements) return noVideoEnhancements;
+    final target = contentTarget;
+    final automatic =
+        !_settings.animeOnlySuperResolution ||
+        target is PgcPlaybackTarget && target.isAnimation;
+    return (
+      superResolution:
+          _superResolutionOverride ??
+          (automatic ? _settings.superResolution : SuperResolution.off),
+      interpolation: _settings.frameInterpolation,
+    );
+  }
+
+  void setCurrentSuperResolution(SuperResolution mode) {
+    if (!supportsVideoEnhancements || _disposed) return;
+    _superResolutionOverride = mode;
+    _notify();
+  }
+
   bool autoSwitchSystemHdr({required bool fullScreen}) =>
       _settings.windowsHdrSwitch.allows(fullScreen: fullScreen);
   RequestCancellation? _sponsorCancellation;
@@ -1415,6 +1440,7 @@ class PlaybackSession extends ChangeNotifier {
         detail?.summary.id == video?.summary.id &&
         part?.playbackKey == selected?.playbackKey &&
         contentTarget == target;
+    if (!samePart) _superResolutionOverride = null;
     if (!samePart || requestedAudioOnly) _suppressedVolume = null;
     _audioQuality = audioQuality ?? (samePart ? _audioQuality : null);
     final requestedAudioQuality = _audioQuality;
@@ -2726,7 +2752,13 @@ class PlaybackSession extends ChangeNotifier {
         unawaited(_loadSponsorSegments());
       }
     }
-    if (previous.windowsHdrSwitch != _settings.windowsHdrSwitch ||
+    final resolutionChanged =
+        previous.superResolution != _settings.superResolution ||
+        previous.animeOnlySuperResolution != _settings.animeOnlySuperResolution;
+    if (resolutionChanged) _superResolutionOverride = null;
+    if (resolutionChanged ||
+        previous.frameInterpolation != _settings.frameInterpolation ||
+        previous.windowsHdrSwitch != _settings.windowsHdrSwitch ||
         !listEquals(previous.playbackRates, _settings.playbackRates)) {
       notifyListeners();
     }

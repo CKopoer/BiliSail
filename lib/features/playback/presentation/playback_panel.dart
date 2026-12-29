@@ -3213,6 +3213,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                     session.engine,
                                   ),
                                   engine: session.engine,
+                                  enhancements: session.videoEnhancements,
                                   autoSwitchSystemHdr: session
                                       .autoSwitchSystemHdr(
                                         fullScreen: widget.fullScreen,

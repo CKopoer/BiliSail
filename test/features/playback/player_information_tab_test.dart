@@ -100,6 +100,32 @@ Future<void> _show(
 }
 
 void main() {
+  testWidgets('super resolution chips update the current video only', (
+    tester,
+  ) async {
+    final engine = _Engine();
+    final session = _session(engine);
+    addTearDown(session.close);
+    await _show(tester, session: session, tab: 0);
+    expect(find.text('当前视频超分辨率'), findsOneWidget);
+    for (final entry in {
+      '效率': SuperResolution.efficiency,
+      '画质': SuperResolution.quality,
+      '关闭': SuperResolution.off,
+    }.entries) {
+      final chip = find.widgetWithText(ChoiceChip, entry.key);
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      expect(session.videoEnhancements.superResolution, entry.value);
+      expect(session.videoEnhancements.interpolation, isFalse);
+    }
+    expect(engine.currentSnapshot.generation, 1);
+    expect(engine.samples, 0);
+  });
+
   testWidgets(
     'copies native fields, nominal bitrate fallback and unavailable metrics',
     (tester) async {
@@ -122,6 +148,10 @@ void main() {
           audioCodec: 'aac',
           hardwareDecoder: 'd3d11va',
           sourceFps: 24,
+          appliedEnhancements: (
+            superResolution: SuperResolution.efficiency,
+            interpolation: false,
+          ),
           videoNominalBitrate: 2000000,
           audioNominalBitrate: 128000,
           audioOutput: 'opensles',
@@ -144,6 +174,8 @@ void main() {
           ),
         );
       final session = _session(engine);
+      session.configureSettings(AppSettings(frameInterpolation: true));
+      session.setCurrentSuperResolution(SuperResolution.efficiency);
       session.media = PlaybackMedia(
         video: PlaybackTrack(
           urls: [Uri.parse('https://example.com/video')],
@@ -166,6 +198,8 @@ void main() {
       await tester.pump();
       expect(copied, contains('播放后端：media_kit / mpv'));
       expect(copied, contains('源帧率：24.00 fps'));
+      expect(copied, contains('超分辨率：Anime4K 效率'));
+      expect(copied, contains('插帧：显示同步未启用'));
       expect(copied, contains('解码尺寸：320 × 180'));
       expect(copied, contains('采样率：48000 Hz'));
       expect(copied, contains('声道数：2'));

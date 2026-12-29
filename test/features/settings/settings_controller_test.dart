@@ -129,6 +129,38 @@ void main() {
   });
 
   test(
+    'failed enhancement save rolls back without changing other options',
+    () async {
+      final repository = _DeferredSettingsRepository();
+      final container = ProviderContainer(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      final controller = container.read(settingsControllerProvider.notifier);
+      final save = controller.setSuperResolution(SuperResolution.efficiency);
+      await Future<void>.delayed(Duration.zero);
+      repository.completeNext();
+      await save;
+      final failed = expectLater(
+        controller.setFrameInterpolation(true),
+        throwsStateError,
+      );
+      await Future<void>.delayed(Duration.zero);
+      repository.failNext();
+      await failed;
+      final current = container.read(settingsControllerProvider).requireValue;
+      expect(current.superResolution, SuperResolution.efficiency);
+      expect(current.frameInterpolation, isFalse);
+      final reset = controller.resetToDefaults();
+      await Future<void>.delayed(Duration.zero);
+      repository.completeNext();
+      await reset;
+      expect(repository.stored.superResolution, SuperResolution.off);
+    },
+  );
+
+  test(
     'official PGC auto skip saves, rolls back failed changes and resets',
     () async {
       final repository = _DeferredSettingsRepository();

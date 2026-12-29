@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../video_enhancements.dart';
 import 'mobile_screen_wake_lock.dart';
 import 'player_contract.dart';
 import 'video_composition.dart';
@@ -15,6 +16,7 @@ final class VideoSurface extends StatefulWidget {
     this.paintScale = 1,
     this.keepScreenOn = false,
     this.autoSwitchSystemHdr = false,
+    this.enhancements = noVideoEnhancements,
   }) : output = null,
        assert(paintScale > 0 && paintScale < double.infinity);
 
@@ -22,6 +24,7 @@ final class VideoSurface extends StatefulWidget {
     super.key,
     required VideoOutput this.output,
     this.autoSwitchSystemHdr = false,
+    this.enhancements = noVideoEnhancements,
     this.paintScale = 1,
   }) : engine = null,
        keepScreenOn = false,
@@ -37,6 +40,7 @@ final class VideoSurface extends StatefulWidget {
   /// Keeps Android and iOS awake while this foreground video is playing.
   final bool keepScreenOn;
   final bool autoSwitchSystemHdr;
+  final VideoEnhancements enhancements;
 
   @override
   State<VideoSurface> createState() => _VideoSurfaceState();
@@ -61,6 +65,7 @@ final class _VideoSurfaceState extends State<VideoSurface> {
     _output = _resolve(widget);
     _output?.attach(_owner);
     _syncHdr();
+    _syncEnhancements();
     _watchWakeLock();
   }
 
@@ -76,6 +81,9 @@ final class _VideoSurfaceState extends State<VideoSurface> {
       _lastLayout = null;
       _output?.attach(_owner);
     }
+    if (outputChanged || oldWidget.enhancements != widget.enhancements) {
+      _syncEnhancements();
+    }
     if (outputChanged ||
         oldWidget.autoSwitchSystemHdr != widget.autoSwitchSystemHdr) {
       _syncHdr();
@@ -84,6 +92,12 @@ final class _VideoSurfaceState extends State<VideoSurface> {
         !identical(oldWidget.engine, widget.engine) ||
         outputChanged) {
       _watchWakeLock();
+    }
+  }
+
+  void _syncEnhancements() {
+    if (_output case EnhancedVideoOutput output) {
+      output.setEnhancements(_owner, widget.enhancements);
     }
   }
 

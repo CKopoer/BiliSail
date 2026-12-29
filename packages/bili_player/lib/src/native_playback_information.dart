@@ -1,4 +1,5 @@
 import '../android_audio_output.dart';
+import '../video_enhancements.dart';
 import 'player_diagnostics.dart';
 import 'player_playback_information.dart';
 import 'dolby_audio_output.dart';
@@ -10,6 +11,7 @@ Future<PlayerPlaybackInformation> sampleNativePlaybackInformation({
   required double audioGainDb,
   bool appleJoc = false,
   bool android = false,
+  SuperResolution superResolution = SuperResolution.off,
 }) async {
   final properties = [
     if (appleJoc) 'apple-joc-rendered-packets',
@@ -21,6 +23,8 @@ Future<PlayerPlaybackInformation> sampleNativePlaybackInformation({
     'current-tracks/audio/decoder',
     'container-fps',
     'estimated-vf-fps',
+    'interpolation',
+    'display-sync-active',
     'video-bitrate',
     'audio-bitrate',
     'video-params/pixelformat',
@@ -97,6 +101,12 @@ Future<PlayerPlaybackInformation> sampleNativePlaybackInformation({
     audioDecoder: identifier('current-tracks/audio/decoder'),
     sourceFps: number('container-fps'),
     outputFps: number('estimated-vf-fps'),
+    appliedEnhancements: (
+      superResolution: superResolution,
+      interpolation:
+          data['interpolation'] == 'yes' &&
+          data['display-sync-active'] == 'yes',
+    ),
     videoBitrate: number('video-bitrate'),
     audioBitrate: number('audio-bitrate'),
     pixelFormat: identifier('video-params/pixelformat'),

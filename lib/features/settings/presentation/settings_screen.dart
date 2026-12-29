@@ -1494,6 +1494,30 @@ final class _SettingsCategoryPageState
         ),
       ],
     ]),
+    SettingsGroup('画面增强', [
+      _choices('超分辨率', s.superResolution, const {
+        SuperResolution.off: '关闭',
+        SuperResolution.efficiency: '效率',
+        SuperResolution.quality: '画质',
+      }, controller.setSuperResolution),
+      const Text('Anime4K 修复动画线条并在放大时增强细节。画质档需要更多 GPU 资源，卡顿或发热时建议改用效率档。'),
+      _toggle(
+        '仅对番剧和国创自动开启',
+        s.animeOnlySuperResolution,
+        controller.setAnimeOnlySuperResolution,
+        '关闭此限制后，所选档位也用于其他点播视频。播放器内可临时调整当前视频。',
+      ),
+      _toggle(
+        '插帧（实验性）',
+        s.frameInterpolation,
+        controller.setFrameInterpolation,
+        '在支持显示同步的输出上混合相邻帧，减轻运动抖动，可能出现重影。',
+      ),
+      const Text(
+        '仅适用于兼容的 SDR 点播画面。直播、预览、HDR、解码直出和系统杜比播放器保留原有输出。',
+        style: TextStyle(fontSize: 12),
+      ),
+    ]),
     SettingsGroup('音质与音量', [
       _choices(
         '优先音质',

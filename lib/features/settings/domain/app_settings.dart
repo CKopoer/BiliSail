@@ -1,6 +1,8 @@
 import 'package:bili_player/android_audio_output.dart';
 export 'package:bili_player/android_audio_output.dart';
 import 'package:bili_player/playback_cache_limits.dart';
+import 'package:bili_player/video_enhancements.dart';
+export 'package:bili_player/video_enhancements.dart' show SuperResolution;
 
 import '../../../domain/playback_rates.dart';
 import '../../../domain/app_orientation.dart';
@@ -252,6 +254,9 @@ final class AppSettings {
     this.preferredVideoCodec = VideoCodecPreference.h264,
     this.mediaCdn = MediaCdnPreference.automatic,
     this.directedTrafficEnabled = false,
+    this.superResolution = SuperResolution.off,
+    this.animeOnlySuperResolution = true,
+    this.frameInterpolation = false,
     this.videoDecoding = VideoDecodingPreference.automatic,
     this.windowsHdrSwitch = WindowsHdrSwitch.off,
     this.playbackBackend = PlaybackBackendPreference.mediaKit,
@@ -396,6 +401,9 @@ final class AppSettings {
        preferredVideoCodec = VideoCodecPreference.h264,
        mediaCdn = MediaCdnPreference.automatic,
        directedTrafficEnabled = false,
+       superResolution = SuperResolution.off,
+       animeOnlySuperResolution = true,
+       frameInterpolation = false,
        videoDecoding = VideoDecodingPreference.automatic,
        windowsHdrSwitch = WindowsHdrSwitch.off,
        playbackBackend = PlaybackBackendPreference.mediaKit,
@@ -556,6 +564,9 @@ final class AppSettings {
     return mediaCdn;
   }
 
+  final SuperResolution superResolution;
+  final bool animeOnlySuperResolution;
+  final bool frameInterpolation;
   final VideoDecodingPreference videoDecoding;
   final WindowsHdrSwitch windowsHdrSwitch;
   final PlaybackBackendPreference playbackBackend;
@@ -708,6 +719,9 @@ final class AppSettings {
     VideoCodecPreference? preferredVideoCodec,
     MediaCdnPreference? mediaCdn,
     bool? directedTrafficEnabled,
+    SuperResolution? superResolution,
+    bool? animeOnlySuperResolution,
+    bool? frameInterpolation,
     VideoDecodingPreference? videoDecoding,
     WindowsHdrSwitch? windowsHdrSwitch,
     PlaybackBackendPreference? playbackBackend,
@@ -871,6 +885,10 @@ final class AppSettings {
     mediaCdn: mediaCdn ?? this.mediaCdn,
     directedTrafficEnabled:
         directedTrafficEnabled ?? this.directedTrafficEnabled,
+    superResolution: superResolution ?? this.superResolution,
+    animeOnlySuperResolution:
+        animeOnlySuperResolution ?? this.animeOnlySuperResolution,
+    frameInterpolation: frameInterpolation ?? this.frameInterpolation,
     videoDecoding: videoDecoding ?? this.videoDecoding,
     windowsHdrSwitch: windowsHdrSwitch ?? this.windowsHdrSwitch,
     playbackBackend: playbackBackend ?? this.playbackBackend,

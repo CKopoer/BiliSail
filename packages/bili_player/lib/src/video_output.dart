@@ -1,3 +1,10 @@
+import '../video_enhancements.dart';
+
+/// Optional rendering controls scoped to the currently attached surface.
+abstract interface class EnhancedVideoOutput {
+  void setEnhancements(Object owner, VideoEnhancements value);
+}
+
 /// The presentation lifecycle of a video output, independent of playback.
 ///
 /// The engine owns the output. Attaching or detaching a view must not play,

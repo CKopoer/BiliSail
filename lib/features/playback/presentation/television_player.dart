@@ -420,7 +420,11 @@ class _TelevisionPlayerState extends State<_TelevisionPlayer>
             if (!audio && !inline)
               PlayerPicture(
                 controller: view.picture,
-                child: VideoSurface(engine: session.engine, keepScreenOn: true),
+                child: VideoSurface(
+                  engine: session.engine,
+                  keepScreenOn: true,
+                  enhancements: session.videoEnhancements,
+                ),
               ),
             if (audio)
               Positioned.fill(

@@ -1,4 +1,5 @@
 import '../android_audio_output.dart';
+import '../video_enhancements.dart';
 import 'player_diagnostics.dart';
 
 /// Optional, read-only sampling. It must not open media or change playback.
@@ -22,6 +23,7 @@ final class PlayerPlaybackInformation {
     this.appleJocRenderedPackets,
     this.sourceFps,
     this.outputFps,
+    this.appliedEnhancements,
     this.videoBitrate,
     this.audioBitrate,
     this.videoNominalBitrate,
@@ -61,6 +63,10 @@ final class PlayerPlaybackInformation {
   final String? audioDecoder;
   final int? appleJocRenderedPackets;
   final double? sourceFps, outputFps;
+
+  /// Loaded shader preset and whether interpolation has an active display clock.
+  /// Neither measures the number of distinct frames presented to the display.
+  final VideoEnhancements? appliedEnhancements;
   final double? videoBitrate, audioBitrate;
 
   /// Native stream metadata, distinct from measured demuxer bitrates.
@@ -111,6 +117,7 @@ final class PlayerPlaybackInformation {
         appleJocRenderedPackets: appleJocRenderedPackets,
         sourceFps: sourceFps,
         outputFps: outputFps,
+        appliedEnhancements: appliedEnhancements,
         videoBitrate: videoBitrate,
         audioBitrate: audioBitrate,
         videoNominalBitrate: videoNominalBitrate,

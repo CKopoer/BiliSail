@@ -476,13 +476,16 @@
        Resize(width_.value_or(1), height_.value_or(1));
        mpv_render_param params[] = {
            {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
-@@ -120,47 +129,59 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -120,47 +129,83 @@ VideoOutput::VideoOutput(int64_t handle,
    future.wait();
  }
  
 +void VideoOutput::WatchPlayer(std::function<void()> on_shutdown) {
 +  static constexpr uint64_t kPause = 1;
++  static constexpr uint64_t kRefreshRate = 2;
 +  mpv_observe_property(handle_, kPause, "pause", MPV_FORMAT_FLAG);
++  mpv_observe_property(handle_, kRefreshRate, "display-fps-override",
++                       MPV_FORMAT_DOUBLE);
 +  player_events_ = std::thread([this, on_shutdown = std::move(on_shutdown)] {
 +    while (!destroyed_) {
 +      const auto* event = mpv_wait_event(handle_, -1);
@@ -490,12 +493,20 @@
 +        on_shutdown();
 +        return;
 +      }
-+      if (event->event_id != MPV_EVENT_PROPERTY_CHANGE ||
-+          event->reply_userdata != kPause) {
++      if (event->event_id != MPV_EVENT_PROPERTY_CHANGE) continue;
++      const auto* property = static_cast<const mpv_event_property*>(event->data);
++      if (event->reply_userdata == kRefreshRate) {
++        const double rate = property->format == MPV_FORMAT_DOUBLE && property->data
++                                ? *static_cast<const double*>(property->data)
++                                : 0;
++        render_tasks_.Post([this, rate] {
++          refresh_rate_ = rate >= 24 && rate <= 360 ? rate : 0;
++          next_frame_ = {};
++        });
 +        continue;
 +      }
-+      const auto* property = static_cast<const mpv_event_property*>(event->data);
-+      if (property->format != MPV_FORMAT_FLAG || !property->data) continue;
++      if (event->reply_userdata != kPause ||
++          property->format != MPV_FORMAT_FLAG || !property->data) continue;
 +      const bool paused = *static_cast<const int*>(property->data) != 0;
 +      render_tasks_.Post([this, paused] {
 +        if (destroyed_ || paused_ == paused) return;
@@ -559,13 +570,26 @@
 -  thread_pool_ref_->Post(std::bind(&VideoOutput::CheckAndResize, this));
 -  thread_pool_ref_->Post(std::bind(&VideoOutput::Render, this));
 +  render_tasks_.Post([this] {
++    if (destroyed_) return;
++    // The offscreen D3D11 texture has no blocking Present. In display-sync
++    // mode libmpv relies on the host to clock frames, including repeated ones.
++    // Pace only opted-in callbacks, never manual resize or paused redraws.
++    if (refresh_rate_ > 0 && !paused_) {
++      using namespace std::chrono;
++      const auto interval = duration_cast<steady_clock::duration>(
++          duration<double>(1.0 / refresh_rate_));
++      const auto now = steady_clock::now();
++      if (next_frame_ > now) std::this_thread::sleep_until(next_frame_);
++      if (next_frame_ + interval < now) next_frame_ = now;
++      next_frame_ += interval;
++    }
 +    CheckAndResize();
 +    Render();
 +  });
  }
  
  void VideoOutput::Render() {
-@@ -177,24 +198,36 @@ void VideoOutput::Render() {
+@@ -177,24 +222,36 @@ void VideoOutput::Render() {
        // Publish the slot only if mpv actually rendered into it.
        if (mpv_render_context_render(render_context_, params) >= 0) {
          mpv_render_context_report_swap(render_context_);
@@ -608,7 +632,7 @@
      }
      try {
        // Notify Flutter that a new frame is available.
-@@ -207,13 +240,21 @@ void VideoOutput::Render() {
+@@ -207,13 +264,21 @@ void VideoOutput::Render() {
  
  void VideoOutput::SetTextureUpdateCallback(
      std::function<void(int64_t, int64_t, int64_t)> callback) {
@@ -633,7 +657,7 @@
      if (width.has_value()) {
        // H/W
        if (d3d11_renderer_ != nullptr) {
-@@ -242,12 +283,19 @@ void VideoOutput::SetSize(std::optional<int64_t> width,
+@@ -242,12 +307,19 @@ void VideoOutput::SetSize(std::optional<int64_t> width,
      } else {
        height_ = std::nullopt;
      }
@@ -654,7 +678,7 @@
    if (required_width < 1 || required_height < 1) {
      // Invalid.
      return;
-@@ -258,8 +306,8 @@ void VideoOutput::CheckAndResize() {
+@@ -258,8 +330,8 @@ void VideoOutput::CheckAndResize() {
      current_height = d3d11_renderer_->height();
    }
    if (pixel_buffer_ != nullptr) {
@@ -665,7 +689,7 @@
    }
    // Currently rendered video output dimensions.
    // Either H/W or S/W rendered.
-@@ -273,150 +321,53 @@ void VideoOutput::CheckAndResize() {
+@@ -273,150 +345,53 @@ void VideoOutput::CheckAndResize() {
  }
  
  void VideoOutput::Resize(int64_t required_width, int64_t required_height) {
@@ -858,7 +882,15 @@
  }
 --- a/windows/video_output.h
 +++ b/windows/video_output.h
-@@ -48,7 +48,7 @@ class VideoOutput {
+@@ -10,6 +10,7 @@
+ #define VIDEO_OUTPUT_H_
+ 
+ #include <atomic>
++#include <chrono>
+ #include <optional>
+ 
+ #include "media_kit_mpv.h"
+@@ -48,7 +49,7 @@ class VideoOutput {
      }
      // S/W
      if (pixel_buffer_ != nullptr && texture_id_) {
@@ -867,7 +899,7 @@
      }
      return width_.value_or(1);
    }
-@@ -59,18 +59,20 @@ class VideoOutput {
+@@ -59,18 +60,20 @@ class VideoOutput {
      }
      // S/W
      if (pixel_buffer_ != nullptr && texture_id_) {
@@ -892,7 +924,7 @@
    void SetTextureUpdateCallback(
        std::function<void(int64_t, int64_t, int64_t)> callback);
  
-@@ -85,44 +87,65 @@ class VideoOutput {
+@@ -85,44 +88,67 @@ class VideoOutput {
  
    void Resize(int64_t required_width, int64_t required_height);
  
@@ -974,6 +1006,8 @@
        [](int64_t, int64_t, int64_t) {};
 +
 +  bool paused_ = true;
++  double refresh_rate_ = 0;
++  std::chrono::steady_clock::time_point next_frame_{};
 +  // Keep this output's D3D11 context on one worker. Opening a neighbor must
 +  // not queue its device and renderer initialization ahead of visible frames.
 +  ThreadPool render_tasks_{1};

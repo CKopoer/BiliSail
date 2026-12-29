@@ -82,6 +82,56 @@ void main() {
       addTearDown(session.close);
     });
 
+    test(
+      'anime defaults, per-item override, live isolation and global toggles',
+      () async {
+        await session.activate(owner, _detail('11'), _part('11'));
+        expect(session.videoEnhancements, noVideoEnhancements);
+        final settings = AppSettings(
+          superResolution: SuperResolution.quality,
+          frameInterpolation: true,
+        );
+        session.configureSettings(settings);
+        expect(session.videoEnhancements.superResolution, SuperResolution.off);
+        expect(session.videoEnhancements.interpolation, isTrue);
+        session.setCurrentSuperResolution(SuperResolution.efficiency);
+        expect(
+          session.videoEnhancements.superResolution,
+          SuperResolution.efficiency,
+        );
+        expect(engine.sources, hasLength(1));
+        await session.retry();
+        expect(
+          session.videoEnhancements.superResolution,
+          SuperResolution.efficiency,
+        );
+        await session.open(
+          null,
+          null,
+          target: const PgcPlaybackTarget('4', isAnimation: true),
+        );
+        expect(
+          session.videoEnhancements.superResolution,
+          SuperResolution.quality,
+        );
+        session.setCurrentSuperResolution(SuperResolution.off);
+        expect(session.videoEnhancements.superResolution, SuperResolution.off);
+        await session.open(null, null, target: const PgcPlaybackTarget('5'));
+        expect(session.videoEnhancements.superResolution, SuperResolution.off);
+        session.configureSettings(
+          settings.copyWith(animeOnlySuperResolution: false),
+        );
+        expect(
+          session.videoEnhancements.superResolution,
+          SuperResolution.quality,
+        );
+        await session.open(null, null, target: const LivePlaybackTarget('2'));
+        expect(session.videoEnhancements, noVideoEnhancements);
+        session.setCurrentSuperResolution(SuperResolution.efficiency);
+        expect(session.videoEnhancements, noVideoEnhancements);
+      },
+    );
+
     test('handover leaves playback alone, reselects defaults and retains manual choices', () async {
       await session.activate(owner, _detail('11'), _part('11'));
       network.value = PlaybackNetwork.mobile;
