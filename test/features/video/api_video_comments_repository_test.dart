@@ -50,6 +50,7 @@ void main() {
           expect(entry.isUpAuthor, isFalse);
           expect(entry.upLiked, isTrue);
           expect(entry.upReplied, isTrue);
+          expect(entry.hasGoodsLink, isFalse);
           expect(entry.linkTitles, {'BV117BkBsEWw': '视频标题'});
           expect(() => entry.linkTitles.clear(), throwsUnsupportedError);
           expect(entry.replies.single.isUpAuthor, isTrue);
@@ -63,6 +64,7 @@ void main() {
           expect(entry.isPinned, isFalse);
           expect(entry.upLiked, isFalse);
           expect(entry.upReplied, isFalse);
+          expect(entry.hasGoodsLink, isTrue);
           expect(entry.linkTitles, {'av170001': '回复中的视频'});
         }
         expect(root.nicknameColor, 0xfb7299);
@@ -173,6 +175,9 @@ final class _Transport implements ApiTransport {
                               'message': 'reply',
                               'jump_url': {
                                 'av170001': {'title': '回复中的视频'},
+                                'short': {
+                                  'extra': {'goods_item_id': '123'},
+                                },
                               },
                               'members': [
                                 {'uname': 'reader', 'mid': '100'},

@@ -30,6 +30,7 @@ import '../../../shared/ui/scroll_collapsing_header.dart';
 import '../../../shared/ui/user_follow_button.dart';
 import '../../../shared/ui/workspace_link.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../settings/application/settings_controller.dart';
 import 'profile_header.dart';
 import 'profile_details_dialog.dart';
 import 'profile_report_dialog.dart';
@@ -629,6 +630,10 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
       ),
     );
     final controller = ref.read(profileControllerProvider(widget.id).notifier);
+    final dynamicFilter = widget.section == ProfileSection.dynamics
+        ? ref.watch(savedDynamicFilterProvider)
+        : null;
+    final paused = dynamicFilter != null && controller.dynamicPagingPaused;
     final session = (widget.id, generation);
     final listKey = (
       session,
@@ -643,11 +648,12 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
       active: widget.active,
       canLoadMore:
           list.page > 0 &&
+          !paused &&
           list.hasMore &&
           !list.loading &&
           !list.isHidden &&
           list.message == null,
-      contentVersion: list,
+      contentVersion: (list, dynamicFilter),
       onLoadMore: () async {
         final current = ref.read(profileControllerProvider(widget.id));
         // A deferred layout check must still target the selected list/query.
@@ -869,6 +875,14 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
+                  if (paused &&
+                      list.hasMore &&
+                      !list.loading &&
+                      list.message == null)
+                    TextButton(
+                      onPressed: () => controller.load(),
+                      child: const Text('加载更多动态'),
+                    ),
                   if (list.items.isNotEmpty &&
                       list.message == null &&
                       (list.loading || !list.hasMore))

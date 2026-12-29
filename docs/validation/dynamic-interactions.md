@@ -12,6 +12,16 @@
 
 2026-11-05 视频列表增加联合投稿的 BVID 跨页合并和主投稿优先，保留所选动态的完整互动身份；“动态·全部”和转发仍保留独立记录。接口对照、规则及验证见[联合投稿视频动态去重](coauthored-video-dynamics-2026-11-05.md)。
 
+## 评论与动态过滤
+
+在「设置 → 推荐与过滤 → 评论与动态过滤」中分别编辑两组关键词、开关两项带货屏蔽。沿用推荐过滤的[关键词匹配](../../lib/domain/keyword_index.dart)和编辑框，每行一个普通文本关键词，忽略大小写，每组最多 256 个，每个最多 64 个字符。清空词表不会改变带货开关。设置快照 98 新增 `commentFilter` 和 `dynamicFilter`，旧版缺失字段时词表为空、带货屏蔽关闭。
+
+- [共享评论区](../../lib/shared/ui/comments_panel.dart)按正文筛选置顶、普通评论、回复预览和楼中楼。Web 评论根据 `content.jump_url` 的商品标记或 `https://gaoneng.bilibili.com/tetris` 链接识别带货。普通短链不额外展开，未提供商品标记的推广可能漏过。
+- [动态列表](../../lib/shared/ui/sliver_dynamic_post_list.dart)和视频动态网格检查正文、图文摘要、标题及转发的原动态。商品附件和正文中的商品节点都计入带货。首页、空间、话题页遵循同一规则，直接打开动态详情仍可阅读。
+- 保存成功后本地重筛已加载内容，保留服务端计数、分页游标和原有容量限制。连续三页新增内容都被过滤时暂停自动翻页，可点「加载更多」继续。恢复推荐流默认设置不会清空评论和动态的过滤规则。
+
+只读对照 PiliPlus 2.2.1（`217fb54f`）的 `lib/grpc/reply.dart` 和 `lib/models/dynamics/result.dart`。本项目继续使用 Web 评论接口，未新增请求或依赖。离线测试覆盖[评论与回复](../../test/shared/ui/comments_auto_pagination_test.dart)、[动态列表与网格](../../test/features/feed/dynamic_filter_test.dart)及[设置交互](../../test/features/settings/content_filter_settings_test.dart)。未用真实账号或实机验证线上商品标记。
+
 ## 动态抽奖
 
 2026-12-24。首页动态、空间、话题、详情和图文阅读器共用抽奖窗口。

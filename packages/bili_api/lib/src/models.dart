@@ -235,6 +235,7 @@ final class ApiVideoComment {
     this.emotes = const {},
     this.mentionedUsers = const {},
     this.linkTitles = const {},
+    this.hasGoodsLink = false,
     this.pictures = const [],
     this.authorMid,
     this.state,
@@ -258,6 +259,7 @@ final class ApiVideoComment {
   /// Server-supplied mention names mapped to decimal user IDs.
   final Map<String, String> mentionedUsers;
   final Map<String, String> linkTitles;
+  final bool hasGoodsLink;
   final List<Uri> pictures;
   final bool liked;
   final bool isPinned, isUpPinned, isUpAuthor, upLiked, upReplied;

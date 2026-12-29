@@ -15,6 +15,7 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../settings/application/settings_controller.dart';
 import '../domain/dynamic_composer_repository.dart';
 import '../../../shared/ui/paged_scroll_viewport.dart';
 import '../../../shared/ui/sliver_dynamic_post_list.dart';
@@ -171,9 +172,10 @@ class DynamicTopicScreen extends ConsumerWidget {
             key: ValueKey((id, state.sort)),
             keepScrollOffset: false,
             active: active,
-            contentVersion: state,
+            contentVersion: (state, ref.watch(savedDynamicFilterProvider)),
             canLoadMore:
                 state.hasMore &&
+                !controller.autoPagingPaused &&
                 !state.loading &&
                 !state.foldLoading &&
                 state.error == null,

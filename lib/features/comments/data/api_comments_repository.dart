@@ -54,6 +54,7 @@ final class ApiCommentsRepository
     decorationFanColor: v.decorationFanColor,
     emotes: v.emotes,
     linkTitles: v.linkTitles,
+    hasGoodsLink: v.hasGoodsLink,
     mentionedUsers: Map.unmodifiable({
       for (final entry in v.mentionedUsers.entries)
         entry.key: ?UserId.tryParse(entry.value),

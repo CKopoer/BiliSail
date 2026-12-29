@@ -19,6 +19,8 @@ import '../../domain/app_failure.dart';
 import '../../domain/request_cancellation.dart';
 import '../../domain/user.dart';
 import '../../domain/comment_target.dart';
+import '../../domain/content_filter.dart';
+import '../../features/settings/application/settings_controller.dart';
 import 'app_network_image.dart';
 import 'app_notice.dart';
 import 'app_transitions.dart';
@@ -461,6 +463,25 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
           Flexible(child: _composer()),
         ],
       );
+    }
+    // A message jump or a change of rules can target a hidden thread.
+    if (rootId != null) {
+      final filter = ref.watch(savedCommentFilterProvider);
+      if (filter.enabled &&
+          ref.watch(
+            _provider.select((s) => s.openRoot?.blockedBy(filter) == true),
+          )) {
+        return PageBackHandler(
+          enabled: true,
+          onBack: _closeDetail,
+          child: Center(
+            child: TextButton(
+              onPressed: _closeDetail,
+              child: const Text('该评论已被过滤，返回评论区'),
+            ),
+          ),
+        );
+      }
     }
     final focusId = ref.watch(
       _provider.select((state) => state.focusedCommentId),
@@ -1068,10 +1089,12 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     required bool preview,
     bool root = false,
     bool layoutOnly = false,
+    ContentFilter filter = const ContentFilter.disabled(),
   }) {
     final tile = _CommentTile(
       provider: _provider,
       comment: comment,
+      filter: filter,
       preview: preview,
       layoutOnly: layoutOnly,
       onOpenUser: widget.onOpenUser,
@@ -1155,6 +1178,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         return;
       }
       final controller = ref.read(_provider.notifier);
+      if (controller.autoPagingPaused) return;
       unawaited(replies ? controller.loadReplies() : controller.load());
     }, debugLabel: 'CommentsPanel.loadMore');
     // Metrics can arrive after layout. Request one check, without polling.
@@ -1187,16 +1211,21 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       _topScroll.configure(context, active: active && root == null);
       _replyScroll.configure(context, active: active && root != null);
       _scheduleLoadMore(context);
+      final filter = ref.watch(savedCommentFilterProvider);
+      final rows = root == null ? state.items : state.replyItems;
+      final visible = filter.enabled
+          ? rows
+                .where((entry) => !entry.blockedBy(filter))
+                .toList(growable: false)
+          : rows;
       final focused = root == null || root.id == state.focusedCommentId
           ? null
-          : state.replyItems
+          : visible
                 .where((entry) => entry.id == state.focusedCommentId)
                 .firstOrNull;
-      final comments = root == null
-          ? state.items
-          : focused == null
-          ? state.replyItems
-          : state.replyItems.where((entry) => entry.id != focused.id).toList();
+      final comments = focused == null
+          ? visible
+          : visible.where((entry) => entry.id != focused.id).toList();
       final loading = root == null ? state.loading : state.replyLoading;
       final more = root == null ? state.hasMore : state.replyHasMore;
       // Put the addressed reply first, so even a long root cannot hide it.
@@ -1232,6 +1261,8 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                 Text(
                   state.message != null
                       ? '暂时无法加载评论'
+                      : rows.isNotEmpty && visible.isEmpty
+                      ? '已过滤当前列表中的全部评论'
                       : (root?.replyCount ?? state.totalCount ?? 0) > 0 ||
                             (root == null && (widget.replyCount ?? 0) > 0)
                       ? '当前会话未返回可展示的评论'
@@ -1283,6 +1314,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
           return _entry(
             comments[commentIndex],
             preview: root == null,
+            filter: filter,
             layoutOnly: layoutOnly,
           );
         }
@@ -1309,12 +1341,18 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             (root, false),
             ('replies', root.replyCount),
           ],
-          for (final comment in comments) (comment, root == null),
+          for (final comment in comments)
+            (
+              comment,
+              root == null,
+              root == null && comment.replies.isNotEmpty ? filter : null,
+            ),
           (
             'footer',
             loading,
             more,
             comments.length,
+            rows.isNotEmpty && visible.isEmpty,
             state.message,
             state.totalCount,
             root?.replyCount,
@@ -1461,6 +1499,7 @@ class _CommentTile extends ConsumerStatefulWidget {
   const _CommentTile({
     required this.provider,
     required this.comment,
+    required this.filter,
     required this.onLogin,
     required this.onReplyFocus,
     required this.onMore,
@@ -1472,6 +1511,7 @@ class _CommentTile extends ConsumerStatefulWidget {
   });
   final NotifierProvider<CommentsController, CommentsState> provider;
   final CommentEntry comment;
+  final ContentFilter filter;
   final ValueChanged<UserId>? onOpenUser;
   final ValueChanged<Uri> onOpenLink;
   final ValueChanged<Duration>? onSeek;
@@ -1493,6 +1533,7 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
     if (oldWidget.provider != widget.provider ||
         !identical(oldWidget.comment, widget.comment) ||
         oldWidget.preview != widget.preview ||
+        oldWidget.filter != widget.filter ||
         oldWidget.layoutOnly != widget.layoutOnly ||
         oldWidget.onOpenUser != widget.onOpenUser ||
         oldWidget.onOpenLink != widget.onOpenLink ||
@@ -1623,6 +1664,7 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ...c.replies
+                              .where((reply) => !reply.blockedBy(widget.filter))
                               .take(2)
                               .map(
                                 (r) => Padding(

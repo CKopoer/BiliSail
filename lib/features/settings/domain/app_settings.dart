@@ -22,6 +22,7 @@ import '../../../domain/playback_network.dart';
 import '../../../domain/playback_progress_reporting.dart';
 import 'shortcut_settings.dart';
 import 'app_update.dart' show normalizeUpdateMirror;
+import '../../../domain/content_filter.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../domain/wheel_scroll_animation.dart';
@@ -167,6 +168,8 @@ final class AppSettings {
 
   AppSettings({
     this.recommendations = const RecommendationSettings.defaults(),
+    this.commentFilter = const ContentFilter.disabled(),
+    this.dynamicFilter = const ContentFilter.disabled(),
     this.shortcuts = const ShortcutSettings.defaults(),
     this.theme = AppThemePreference.system,
     this.orientation = AppOrientationPreference.automatic,
@@ -311,6 +314,8 @@ final class AppSettings {
   const AppSettings.defaults({
     this.orientation = AppOrientationPreference.automatic,
     this.recommendations = const RecommendationSettings.defaults(),
+    this.commentFilter = const ContentFilter.disabled(),
+    this.dynamicFilter = const ContentFilter.disabled(),
     this.shortcuts = const ShortcutSettings.defaults(),
     this.navigationMode = defaultNavigationMode,
     this.androidInterfaceMode = AndroidInterfaceMode.automatic,
@@ -434,6 +439,7 @@ final class AppSettings {
 
   final ShortcutSettings shortcuts;
   final RecommendationSettings recommendations;
+  final ContentFilter commentFilter, dynamicFilter;
   final AppThemePreference theme;
   final AppOrientationPreference orientation;
   final AppIconPreference appIcon;
@@ -621,6 +627,8 @@ final class AppSettings {
 
   AppSettings copyWith({
     RecommendationSettings? recommendations,
+    ContentFilter? commentFilter,
+    ContentFilter? dynamicFilter,
     ShortcutSettings? shortcuts,
     AppThemePreference? theme,
     AppOrientationPreference? orientation,
@@ -744,6 +752,8 @@ final class AppSettings {
   }) => AppSettings(
     shortcuts: shortcuts ?? this.shortcuts,
     recommendations: recommendations ?? this.recommendations,
+    commentFilter: commentFilter ?? this.commentFilter,
+    dynamicFilter: dynamicFilter ?? this.dynamicFilter,
     theme: theme ?? this.theme,
     orientation: orientation ?? this.orientation,
     appIcon: appIcon ?? this.appIcon,

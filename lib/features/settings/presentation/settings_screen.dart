@@ -10,6 +10,7 @@ import '../../../core/platform/windows_media_controls.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../domain/content_filter.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
@@ -39,6 +40,7 @@ import 'app_icon_settings.dart';
 import 'app_update_host.dart';
 import 'update_download_panel.dart';
 import 'cdn_settings_tile.dart';
+import 'keyword_filter_tile.dart';
 import 'log_export_button.dart';
 import 'playback_cache_settings_tile.dart';
 import 'quick_setup_screen.dart';
@@ -865,6 +867,70 @@ final class _SettingsCategoryPageState
             current.copyWith(recommendations: change(current.recommendations)),
       ),
     ),
+    SettingsGroup('评论与动态过滤', [
+      KeywordFilterTile(
+        label: '评论关键词',
+        words: s.commentFilter.keywords,
+        emptyText: '未设置。匹配评论正文和楼中楼回复。',
+        onChanged: (words) => _save(
+          () => controller.update(
+            (current) => current.copyWith(
+              commentFilter: current.commentFilter.copyWith(keywords: words),
+            ),
+          ),
+        ),
+      ),
+      _toggle(
+        '屏蔽带货评论',
+        s.commentFilter.blockGoods,
+        (value) => controller.update(
+          (current) => current.copyWith(
+            commentFilter: current.commentFilter.copyWith(blockGoods: value),
+          ),
+        ),
+        '隐藏带有商品链接的评论和回复。',
+      ),
+      KeywordFilterTile(
+        label: '动态关键词',
+        words: s.dynamicFilter.keywords,
+        emptyText: '未设置。匹配动态正文、标题和转发的原动态。',
+        onChanged: (words) => _save(
+          () => controller.update(
+            (current) => current.copyWith(
+              dynamicFilter: current.dynamicFilter.copyWith(keywords: words),
+            ),
+          ),
+        ),
+      ),
+      _toggle(
+        '屏蔽带货动态',
+        s.dynamicFilter.blockGoods,
+        (value) => controller.update(
+          (current) => current.copyWith(
+            dynamicFilter: current.dynamicFilter.copyWith(blockGoods: value),
+          ),
+        ),
+        '隐藏含商品卡片或商品链接的动态，包括转发。',
+      ),
+      const Text(
+        '关键词按普通文本匹配，忽略大小写。保存后立即筛选已加载的内容。',
+        style: TextStyle(fontSize: 12),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          onPressed: () => _save(
+            () => controller.update(
+              (current) => current.copyWith(
+                commentFilter: const ContentFilter.disabled(),
+                dynamicFilter: const ContentFilter.disabled(),
+              ),
+            ),
+          ),
+          child: const Text('恢复评论与动态过滤默认设置'),
+        ),
+      ),
+    ]),
   ];
 
   List<Widget> _danmaku(AppSettings s, SettingsController controller) => [

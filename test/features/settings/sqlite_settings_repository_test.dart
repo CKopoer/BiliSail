@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bilisail/app/platform_defaults.dart';
+import 'package:bilisail/domain/content_filter.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/features/settings/data/sqlite_settings_repository.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
@@ -49,7 +50,7 @@ void main() {
       (await database.readSetting('preferences.v1')) ?? '{}',
     ) as Map<String, Object?>;
     expect(saved['theme'], 'darkNeutral');
-    expect(saved['schemaVersion'], 97);
+    expect(saved['schemaVersion'], 98);
     final reloaded = await SqliteSettingsRepository(database).load();
     expect(reloaded.theme, AppThemePreference.darkNeutral);
     expect(reloaded.autoPlay, isFalse);
@@ -58,6 +59,53 @@ void main() {
     await repository.save(repository.defaults);
     expect((await repository.load()).theme, AppThemePreference.system);
   });
+
+  test(
+    'comment and dynamic filters upgrade independently and round trip',
+    () async {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 97,
+          'recommendations': {
+            'titleKeywords': ['首页'],
+          },
+        }),
+      );
+      final legacy = await repository.load();
+      expect(legacy.commentFilter.enabled, isFalse);
+      expect(legacy.dynamicFilter.enabled, isFalse);
+      await repository.save(
+        legacy.copyWith(
+          commentFilter: ContentFilter(keywords: [' Ctrl+F ', 'Ctrl+F']),
+          dynamicFilter: ContentFilter(keywords: ['剧透'], blockGoods: true),
+        ),
+      );
+      final restored = await SqliteSettingsRepository(database).load();
+      expect(restored.commentFilter.keywords, ['Ctrl+F']);
+      expect(restored.commentFilter.blockGoods, isFalse);
+      expect(restored.dynamicFilter.matches('剧透预警'), isTrue);
+      expect(restored.dynamicFilter.blockGoods, isTrue);
+      expect(restored.recommendations.titleKeywords, ['首页']);
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 98,
+          'commentFilter': {
+            'keywords': [false, '', 'ok', 'x' * 65],
+            'blockGoods': 1,
+          },
+          'dynamicFilter': 'invalid',
+        }),
+      );
+      final repaired = await repository.load();
+      expect(repaired.commentFilter.keywords, ['ok']);
+      expect(repaired.commentFilter.blockGoods, isFalse);
+      expect(repaired.dynamicFilter.enabled, isFalse);
+      await repository.save(repository.defaults);
+      expect((await repository.load()).commentFilter.enabled, isFalse);
+    },
+  );
 
   test('live SC retention defaults off and survives unrelated saves', () async {
     expect(AppSettings().keepLiveSuperChats, isFalse);
@@ -249,7 +297,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 97);
+          expect(saved['schemaVersion'], 98);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -544,7 +592,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 97);
+        expect(snapshot['schemaVersion'], 98);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1658,7 +1706,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 97);
+          expect(snapshot['schemaVersion'], 98);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1904,7 +1952,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 97);
+      expect(snapshot['schemaVersion'], 98);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -1962,7 +2010,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 97,
+        'schemaVersion': 98,
         'font': 'douyinSans',
       });
 

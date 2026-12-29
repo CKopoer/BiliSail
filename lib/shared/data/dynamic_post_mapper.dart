@@ -26,6 +26,9 @@ DynamicPost mapDynamicPost(ApiDynamicPost p) {
     publishText: p.publishText,
     actionText: p.actionText,
     text: p.text,
+    descriptionText: p.descriptionText,
+    opusSummary: p.opusSummary,
+    hasGoods: p.hasGoods,
     topic: topic == null
         ? null
         : DynamicTopic(name: topic.name, id: topic.id, url: topic.url),

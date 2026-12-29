@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/dynamic/application/dynamic_content_state.dart';
+import '../../features/settings/application/settings_controller.dart';
+import 'state_view.dart';
 
 import '../../domain/dynamic_post.dart';
 import '../../domain/user.dart';
@@ -49,10 +51,23 @@ class SliverDynamicPostList extends ConsumerWidget {
       for (final p in content.posts.values)
         if (p.pinned && p.authorId != null) p.authorId!.value: p.id,
     };
-    final visible = [
-      for (final post in posts)
-        if (!content.hidden(post)) content.posts[post.id] ?? post,
-    ];
+    final filter = ref.watch(savedDynamicFilterProvider);
+    final visible = <DynamicPost>[];
+    var filtered = false;
+    for (final post in posts) {
+      if (content.hidden(post)) continue;
+      final current = content.posts[post.id] ?? post;
+      if (current.blockedBy(filter)) {
+        filtered = true;
+      } else {
+        visible.add(current);
+      }
+    }
+    if (filtered && visible.isEmpty) {
+      return const SliverToBoxAdapter(
+        child: StateView.empty(message: '已过滤当前列表中的全部动态'),
+      );
+    }
     for (var i = 0; i < visible.length; i++) {
       final p = visible[i], chosen = pinned[p.authorId?.value];
       if (p.pinned && chosen != null && chosen != p.id) {

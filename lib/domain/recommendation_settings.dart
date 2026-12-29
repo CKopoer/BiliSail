@@ -1,3 +1,4 @@
+import 'keyword_index.dart';
 import 'video.dart';
 import 'recommendation_source.dart';
 export 'recommendation_source.dart';
@@ -43,12 +44,12 @@ final class RecommendationSettings {
            minimumPlayCount >= 0 && minimumPlayCount <= maximumPlayCount
            ? minimumPlayCount
            : 0,
-       titleKeywords = _keywords(titleKeywords),
-       uploaderKeywords = _keywords(
+       titleKeywords = KeywordIndex.normalize(titleKeywords),
+       uploaderKeywords = KeywordIndex.normalize(
          uploaderKeywords,
          maximum: maximumUploaderKeywords,
        ),
-       categoryKeywords = _keywords(categoryKeywords);
+       categoryKeywords = KeywordIndex.normalize(categoryKeywords);
 
   const RecommendationSettings.defaults({
     this.source = RecommendationSource.web,
@@ -76,9 +77,9 @@ final class RecommendationSettings {
   static const likeRatios = [0, 1, 2, 3, 4];
   static const durations = [0, 30, 60, 90, 120];
   static const playCounts = [0, 50, 100, 500, 1000];
-  static const maximumKeywords = 256;
+  static const maximumKeywords = KeywordIndex.maximumKeywords;
   static const maximumUploaderKeywords = 1000;
-  static const maximumKeywordLength = 64;
+  static const maximumKeywordLength = KeywordIndex.maximumKeywordLength;
   static const maximumLikeRatio = 100;
   static const maximumDurationSeconds = 604800;
   static const maximumPlayCount = 2147483647;
@@ -101,22 +102,6 @@ final class RecommendationSettings {
     categoryKeywords.join('\u0000'),
     exemptFollowed,
     filterRelated,
-  );
-
-  static List<String> _keywords(
-    List<String> input, {
-    int maximum = maximumKeywords,
-  }) => List.unmodifiable(
-    input
-        .take(maximum)
-        .map((word) => word.trim())
-        .where(
-          (word) =>
-              word.isNotEmpty &&
-              word.length <= maximumKeywordLength &&
-              !word.contains('\u0000'),
-        )
-        .toSet(),
   );
 
   factory RecommendationSettings.fromJson(
@@ -243,15 +228,12 @@ final class RecommendationSettings {
 /// scroll frames. Literal terms avoid unbounded user-defined regex execution.
 final class RecommendationFilter {
   RecommendationFilter(this.settings)
-    : _titles = _index(settings.titleKeywords),
-      _uploaders = _index(settings.uploaderKeywords),
-      _categories = _index(settings.categoryKeywords);
+    : _titles = KeywordIndex.compile(settings.titleKeywords),
+      _uploaders = KeywordIndex.compile(settings.uploaderKeywords),
+      _categories = KeywordIndex.compile(settings.categoryKeywords);
 
   final RecommendationSettings settings;
-  final _KeywordIndex? _titles, _uploaders, _categories;
-
-  static _KeywordIndex? _index(List<String> words) =>
-      words.isEmpty ? null : _KeywordIndex(words);
+  final KeywordIndex? _titles, _uploaders, _categories;
 
   bool enabledFor(RecommendationSurface surface) =>
       (surface != RecommendationSurface.related || settings.filterRelated) &&
@@ -298,41 +280,5 @@ final class RecommendationFilter {
     }
     final category = video.categoryName ?? fallbackCategoryName;
     return category == null || _categories?.matches(category) != true;
-  }
-}
-
-/// Scan every UTF-16 offset to preserve overlapping and literal matches.
-final class _KeywordIndex {
-  _KeywordIndex(List<String> words) {
-    for (final word in words) {
-      final term = word.toLowerCase();
-      if (term.length == 1) {
-        _singles.add(term.codeUnitAt(0));
-      } else {
-        (_byPrefix[_prefix(term, 0)] ??= []).add(term);
-      }
-    }
-  }
-
-  final _singles = <int>{};
-  final _byPrefix = <int, List<String>>{};
-
-  static int _prefix(String text, int offset) =>
-      (text.codeUnitAt(offset) << 16) | text.codeUnitAt(offset + 1);
-
-  bool matches(String value) {
-    final text = value.toLowerCase();
-    for (var i = 0; i < text.length; i++) {
-      if (_singles.isNotEmpty && _singles.contains(text.codeUnitAt(i))) {
-        return true;
-      }
-      if (_byPrefix.isEmpty || i + 1 == text.length) continue;
-      final candidates = _byPrefix[_prefix(text, i)];
-      if (candidates == null) continue;
-      for (final term in candidates) {
-        if (text.startsWith(term, i)) return true;
-      }
-    }
-    return false;
   }
 }

@@ -1,5 +1,7 @@
 import '../../../core/presentation/television_scope.dart';
 import '../../../domain/user.dart';
+import '../../../domain/content_filter.dart';
+import '../../settings/application/settings_controller.dart';
 import '../../../domain/dynamic_post.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
@@ -78,6 +80,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
   double _pgcFilterOffset = 0;
   final Set<HomeQuery> _visitedQueries = {};
   List<HomeEntry>? _bodyItems;
+  ContentFilter? _videoDynamicFilter;
   HomeQuery? _bodyQuery;
   Set<(HomeEntryKind, String)>? _bodyUnsubscribing;
   Set<String>? _bodyWatchLaterPending;
@@ -93,6 +96,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
 
   void _clearBodyCache() {
     _bodyItems = null;
+    _videoDynamicFilter = null;
     _bodyQuery = null;
     _bodyUnsubscribing = null;
     _bodyWatchLaterPending = null;
@@ -203,6 +207,11 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         ? filteredFollowsProvider((query: query, status: followStatus))
         : homeControllerProvider(query);
     final feed = ref.watch(provider);
+    final dynamicFilter =
+        widget.channel == HomeChannel.dynamic ||
+            widget.channel == HomeChannel.videoDynamic
+        ? ref.watch(savedDynamicFilterProvider)
+        : null;
     final controller = ref.read(provider.notifier);
     final pgcIndex = repository is HomePgcRepository && query.isPgcIndex;
     final shelves = pgcIndex
@@ -262,11 +271,12 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         canLoadMore:
             !(widget.channel == HomeChannel.live && widget.section == '我的关注') &&
             feed.hasMore &&
+            !controller.autoPagingPaused &&
             !feed.loadingMore &&
             !feed.refreshing &&
             feed.items.asData != null &&
             feed.pageError == null,
-        contentVersion: feed,
+        contentVersion: (feed, dynamicFilter),
         onLoadMore: controller.loadMore,
         onReactivate: switch (widget.channel) {
           HomeChannel.watchLater ||
@@ -430,6 +440,10 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                               controller: controller,
                               feed: feed,
                               watchLaterActions: watchLaterActions,
+                              gridFilter:
+                                  widget.channel == HomeChannel.videoDynamic
+                                  ? dynamicFilter
+                                  : null,
                             ),
                     ),
                     SliverToBoxAdapter(
@@ -492,6 +506,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     required HomeController controller,
     required HomeState feed,
     required WatchLaterRemovalState? watchLaterActions,
+    required ContentFilter? gridFilter,
   }) {
     final canUnsubscribe =
         ref.read(homeRepositoryProvider) is HomeSubscriptionRepository;
@@ -499,6 +514,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         ref.read(homeRepositoryProvider) is HomeFavoriteRepository;
     final cached = _bodySliver;
     if (cached != null &&
+        gridFilter == _videoDynamicFilter &&
         _bodyDay == feed.timelineDay &&
         identical(items, _bodyItems) &&
         query == _bodyQuery &&
@@ -514,6 +530,12 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     // until entries or card actions change, so retained rows are not rebuilt.
     _bodyDay = feed.timelineDay;
     _bodyItems = items;
+    _videoDynamicFilter = gridFilter;
+    if (gridFilter != null && gridFilter.enabled) {
+      items = items
+          .where((item) => !item.blockedDynamicBy(gridFilter))
+          .toList(growable: false);
+    }
     if (feed.timelineDay.isNotEmpty) {
       items = items
           .where((item) => item.timelineDay == feed.timelineDay)
@@ -529,7 +551,11 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     if (items.isEmpty) {
       return _bodySliver = SliverToBoxAdapter(
         child: StateView.empty(
-          message: feed.timelineDay.isEmpty ? '暂无排期' : '当天暂无更新',
+          message: gridFilter != null
+              ? '已过滤当前列表中的全部动态'
+              : feed.timelineDay.isEmpty
+              ? '暂无排期'
+              : '当天暂无更新',
         ),
       );
     }

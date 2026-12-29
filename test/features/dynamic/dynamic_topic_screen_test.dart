@@ -5,6 +5,7 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/app/workspace_tabs.dart';
 import 'package:bilisail/core/platform/external_links.dart';
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/content_filter.dart';
 import 'package:bilisail/domain/dynamic_post.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/dynamic/application/dynamic_topic_controller.dart';
@@ -34,6 +35,7 @@ void main() {
     WidgetTester tester, {
     double width = 1000,
     double scale = 1,
+    ContentFilter? filter,
   }) async {
     await tester.binding.setSurfaceSize(Size(width, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -42,6 +44,8 @@ void main() {
         overrides: [
           authRepositoryProvider.overrideWithValue(auth),
           dynamicTopicRepositoryProvider.overrideWithValue(repository),
+          if (filter != null)
+            savedDynamicFilterProvider.overrideWithValue(filter),
         ],
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -55,6 +59,36 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('topic bounds automatic paging past hidden reposts', (
+    tester,
+  ) async {
+    repository.onFeed = (query) async {
+      final page = repository.queries.length;
+      return DynamicTopicPage(
+        posts: [
+          DynamicPost(
+            id: '$page',
+            text: '转发$page',
+            original: DynamicPost(
+              id: 'orig$page',
+              text: page < 4 ? '剧透' : '保留动态',
+            ),
+          ),
+        ],
+        hasMore: page < 4,
+        nextCursor: '$page',
+      );
+    };
+    await show(tester, filter: ContentFilter(keywords: ['剧透']));
+    expect(repository.queries, hasLength(3));
+    expect(find.text('已过滤当前列表中的全部动态'), findsOneWidget);
+    await tester.tap(find.text('加载更多动态'));
+    await tester.pumpAndSettle();
+    expect(repository.queries.last.cursor, '3');
+    expect(find.text('转发4'), findsOneWidget);
+    expect(find.text('剧透'), findsNothing);
+  });
 
   for (final (width, scale) in [(320.0, 2.0), (1280.0, 1.0)]) {
     testWidgets(

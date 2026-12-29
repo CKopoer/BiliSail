@@ -11,7 +11,7 @@ const _groups = {
     (
       SettingsCategory.recommendation,
       Icons.grid_view_rounded,
-      '推荐来源、游客身份、刷新、过滤条件',
+      '推荐来源、游客身份、关键词与带货过滤',
     ),
   ],
   '视频与直播': [

@@ -121,6 +121,9 @@ final class ApiDynamicPost {
     this.publishText = '',
     this.actionText = '',
     this.text = '',
+    this.descriptionText = '',
+    this.opusSummary = '',
+    this.hasGoods = false,
     this.topic,
     this.badge = '',
     this.notice = '',
@@ -159,6 +162,8 @@ final class ApiDynamicPost {
       publishText,
       actionText,
       text,
+      descriptionText,
+      opusSummary,
       typeLabel,
       linkTitle,
       linkDescription;
@@ -179,6 +184,7 @@ final class ApiDynamicPost {
   final int? repostCount, commentCount, likeCount;
   final String? commentOid;
   final int? commentType;
+  final bool hasGoods;
   final bool unavailable,
       pinned,
       onlySelf,

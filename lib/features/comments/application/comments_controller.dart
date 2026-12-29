@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/content_filter.dart';
 import '../../../domain/comment_target.dart';
 import '../../../domain/content_link.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../settings/application/settings_controller.dart';
 import '../domain/comments_repository.dart';
 import '../domain/comment_composer.dart';
 
@@ -202,6 +204,16 @@ class CommentsController extends Notifier<CommentsState> {
   RequestCancellation _emotes = RequestCancellation();
   int _emoteGeneration = 0;
   int _generation = 0, _replyGeneration = 0;
+
+  final _mainPages = FilteredPageLimit<CommentEntry>((c, f) => c.blockedBy(f));
+  final _replyPages = FilteredPageLimit<CommentEntry>((c, f) => c.blockedBy(f));
+  bool get autoPagingPaused => state.openRoot == null
+      ? _mainPages.pausedFor(ref.read(savedCommentFilterProvider), state.items)
+      : _replyPages.pausedFor(
+          ref.read(savedCommentFilterProvider),
+          state.replyItems,
+        );
+
   @override
   CommentsState build() {
     final auth = ref.watch(authControllerProvider);
@@ -336,6 +348,11 @@ class CommentsController extends Notifier<CommentsState> {
       if (!_current(generation, scope, epoch)) return;
       final previousCount = reset ? 0 : state.items.length;
       final items = _merge(reset ? [] : state.items, p.items);
+      _mainPages.record(
+        ref.read(savedCommentFilterProvider),
+        items.skip(previousCount),
+        reset: page == 1,
+      );
       state = state.copy(
         items: items,
         page: page,
@@ -391,6 +408,11 @@ class CommentsController extends Notifier<CommentsState> {
           replyGeneration != _replyGeneration) {
         return;
       }
+      _replyPages.record(
+        ref.read(savedCommentFilterProvider),
+        result.page.items,
+        reset: true,
+      );
       final selected = result.page.items.where(
         (entry) => entry.id == location.focusId,
       );
@@ -500,6 +522,11 @@ class CommentsController extends Notifier<CommentsState> {
         return;
       }
       final items = _merge(state.replyItems, p.items);
+      _replyPages.record(
+        ref.read(savedCommentFilterProvider),
+        items.skip(state.replyItems.length),
+        reset: page == 1,
+      );
       state = state.copy(
         replyItems: items,
         upperId: p.upperId,

@@ -1,4 +1,5 @@
 import '../../../domain/user.dart';
+import '../../../domain/content_filter.dart';
 import '../../../domain/request_cancellation.dart';
 import 'comment_composer.dart';
 import '../../../domain/content_link.dart';
@@ -47,6 +48,7 @@ final class CommentEntry {
     this.emotes = const {},
     this.mentionedUsers = const {},
     this.linkTitles = const {},
+    this.hasGoodsLink = false,
     this.pictures = const [],
     this.visibility = CommentVisibility.unknown,
     this.submissionMessage,
@@ -65,6 +67,7 @@ final class CommentEntry {
   final Map<String, Uri> emotes;
   final Map<String, UserId> mentionedUsers;
   final Map<String, String> linkTitles;
+  final bool hasGoodsLink;
   final List<Uri> pictures;
   final String id, author, message;
   final Uri? avatarUrl;
@@ -76,6 +79,12 @@ final class CommentEntry {
   final bool isPinned, isUpPinned, isUpAuthor, upLiked, upReplied;
   final String? rootId, parentId;
   final List<CommentEntry> replies;
+  bool blockedBy(ContentFilter filter) =>
+      filter.matches(message) ||
+      filter.blockGoods &&
+          (hasGoodsLink ||
+              message.contains('https://gaoneng.bilibili.com/tetris'));
+
   CommentEntry withLike(bool value) => _copy(
     likes: (likeCount + (value ? 1 : -1)).clamp(0, 1 << 31),
     liked: value,
@@ -110,6 +119,7 @@ final class CommentEntry {
     emotes: emotes,
     mentionedUsers: mentionedUsers,
     linkTitles: linkTitles,
+    hasGoodsLink: hasGoodsLink,
     pictures: pictures,
     avatarUrl: avatarUrl,
     authorId: authorId,

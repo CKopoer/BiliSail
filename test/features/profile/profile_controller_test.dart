@@ -2,10 +2,12 @@ import 'package:bilisail/shared/ui/workspace_link.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
 
 import '../../support/follow_repository_fake.dart';
+import '../../support/memory_settings_repository.dart';
 
 import 'dart:async';
 
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/content_filter.dart';
 import 'package:bilisail/domain/dynamic_post.dart';
 import 'package:bilisail/core/platform/external_links.dart';
 
@@ -15,6 +17,7 @@ import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/live/domain/live_room.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/profile/application/profile_controller.dart';
 import 'package:bilisail/features/profile/domain/profile_repository.dart';
 import 'package:bilisail/features/profile/presentation/profile_screen.dart';
@@ -44,6 +47,9 @@ void main() {
       overrides: [
         videoAuthorRepositoryProvider.overrideWithValue(FollowRepositoryFake()),
         profileRepositoryProvider.overrideWithValue(repo),
+        settingsRepositoryProvider.overrideWithValue(
+          MemorySettingsRepository(),
+        ),
         authRepositoryProvider.overrideWithValue(auth),
       ],
     );
@@ -55,6 +61,75 @@ void main() {
     container.dispose();
     auth.stream.close();
   });
+  testWidgets(
+    'space filters posts, keeps its cursor and restores retained rows',
+    (tester) async {
+      final settings = container.read(settingsControllerProvider.notifier);
+      // This container and its write queue are initialized outside fake time.
+      await tester.runAsync(
+        () => settings.update(
+          (s) => s.copyWith(dynamicFilter: ContentFilter(blockGoods: true)),
+        ),
+      );
+      for (var i = 1; i <= 3; i++) {
+        repo.items = [
+          ProfileEntry(
+            id: '$i',
+            kind: ProfileEntryKind.dynamic,
+            title: '',
+            dynamicPost: DynamicPost(id: '$i', text: '动态$i', hasGoods: true),
+          ),
+        ];
+        await controller.load(targetSection: ProfileSection.dynamics);
+      }
+      controller.select(ProfileSection.dynamics);
+      expect(state().current.cursor, '3');
+      expect(controller.dynamicPagingPaused, isTrue);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: ProfileScreen(
+                id: id,
+                initialSection: ProfileSection.dynamics,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已过滤当前列表中的全部动态'), findsOneWidget);
+      expect(find.text('加载更多动态'), findsOneWidget);
+      repo.hasMore = false;
+      repo.items = [
+        ProfileEntry(
+          id: '4',
+          kind: ProfileEntryKind.dynamic,
+          title: '',
+          dynamicPost: DynamicPost(id: '4', text: '保留动态'),
+        ),
+      ];
+      await tester.tap(find.text('加载更多动态'));
+      await tester.pumpAndSettle();
+      expect(find.text('保留动态'), findsOneWidget);
+      final reads = repo.listReads;
+      await tester.runAsync(() async {
+        await settings.resetToDefaults();
+        await container.pump();
+      });
+      expect(state().current.items.map((entry) => entry.id), [
+        '1',
+        '2',
+        '3',
+        '4',
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('动态1'), findsOneWidget);
+      expect(repo.listReads, reads);
+    },
+  );
+
   testWidgets('space dynamic and forwarded live cards open the room callback', (
     tester,
   ) async {

@@ -37,6 +37,61 @@ Future<ApiDynamicPost> load(
 }
 
 void main() {
+  test(
+    'incomplete product attachments and inline goods survive parsing',
+    () async {
+      final original = richPost(
+        major: {
+          'opus': {
+            'summary': {'text': '另一段摘要'},
+          },
+        },
+        additional: {'type': 'ADDITIONAL_TYPE_GOODS'},
+      );
+      final item = await load(post(id: '111', original: original));
+      expect(item.hasGoods, isFalse);
+      expect(item.original?.hasGoods, isTrue);
+      expect(item.original?.text, '回退正文');
+      expect(item.original?.opusSummary, '另一段摘要');
+      final caption = await load(
+        richPost(
+          nodes: [
+            {'type': 'RICH_TEXT_NODE_TYPE_TEXT', 'text': '展示正文'},
+          ],
+          major: {
+            'opus': {
+              'summary': {
+                'text': '图文摘要',
+                'rich_text_nodes': [
+                  {'type': 'RICH_TEXT_NODE_TYPE_GOODS', 'text': '商品'},
+                ],
+              },
+            },
+          },
+        ),
+      );
+      expect(caption.text, '展示正文');
+      expect(caption.descriptionText, '回退正文');
+      expect(caption.opusSummary, '图文摘要');
+      expect(caption.hasGoods, isTrue);
+      for (final (type, expected) in [
+        ('RICH_TEXT_NODE_TYPE_GOODS', true),
+        ('RICH_TEXT_NODE_TYPE_WEB', false),
+      ]) {
+        final inline = await load(
+          richPost(
+            nodes: [
+              {'type': type, 'text': '链接'},
+            ],
+          ),
+          home: false,
+        );
+        expect(inline.hasGoods, expected);
+        expect(inline.text, '链接');
+      }
+    },
+  );
+
   for (final home in [true, false]) {
     test(
       'lottery belongs to the forwarded post in ${home ? "feed" : "space"}',

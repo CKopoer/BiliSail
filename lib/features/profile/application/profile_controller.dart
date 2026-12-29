@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/content_filter.dart';
 import '../../../domain/favorite_content_filter.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../settings/application/settings_controller.dart';
 import '../../video/application/watch_later_queue_registry.dart';
 import '../../video/domain/watch_later_queue.dart';
 import '../domain/profile_repository.dart';
@@ -210,6 +212,14 @@ class ProfileController extends Notifier<ProfileState> {
   RequestCancellation _queueRead = RequestCancellation();
   final Map<ProfileSection, RequestCancellation> _reads = {};
   final Map<ProfileSection, int> _versions = {};
+  final _dynamicPages = FilteredPageLimit<ProfileEntry>(
+    (entry, filter) => entry.dynamicPost?.blockedBy(filter) == true,
+  );
+  bool get dynamicPagingPaused => _dynamicPages.pausedFor(
+    ref.read(savedDynamicFilterProvider),
+    state.lists[ProfileSection.dynamics]?.items ?? const [],
+  );
+
   @override
   ProfileState build() {
     ref.watch(authControllerProvider);
@@ -1062,6 +1072,13 @@ class ProfileController extends Notifier<ProfileState> {
           section != ProfileSection.dynamics ||
           (result.cursor != null && result.cursor != base.cursor);
       final hasMore = result.hasMore && cursorAdvanced && unique.length < 500;
+      if (section == ProfileSection.dynamics) {
+        _dynamicPages.record(
+          ref.read(savedDynamicFilterProvider),
+          bounded.skip(base.items.length),
+          reset: page == 1,
+        );
+      }
       final emptyPages = bounded.length == base.items.length
           ? previousEmptyPages + 1
           : 0;

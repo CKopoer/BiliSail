@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../../domain/playback_rates.dart';
 
+import '../../../domain/content_filter.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/responsive_layout_settings.dart';
 
@@ -62,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 97;
+  static const _snapshotVersion = 98;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
@@ -184,6 +185,8 @@ class SqliteSettingsRepository
       _ => null,
     };
     return AppSettings(
+      commentFilter: ContentFilter.fromJson(decoded['commentFilter']),
+      dynamicFilter: ContentFilter.fromJson(decoded['dynamicFilter']),
       recommendations: RecommendationSettings.fromJson(
         decoded['recommendations'],
         defaultSource: defaultRecommendationSource,
@@ -543,6 +546,8 @@ class SqliteSettingsRepository
         'schemaVersion': _snapshotVersion,
         'appIcon': value.appIcon.name,
         'recommendations': value.recommendations.toJson(),
+        'commentFilter': value.commentFilter.toJson(),
+        'dynamicFilter': value.dynamicFilter.toJson(),
         'navigationBarMode': value.navigationBarMode.name,
         'showFeaturedNavigation': value.showFeaturedNavigation,
         'showSidebarInPlaybackTabs': value.showSidebarInPlaybackTabs,

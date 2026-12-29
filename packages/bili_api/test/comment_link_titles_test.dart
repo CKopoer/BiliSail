@@ -44,6 +44,57 @@ void main() {
     );
   }
 
+  test('product signals are scoped to their link and need no title', () async {
+    for (final (extra, expected) in <(Object?, bool)>[
+      ({'goods_cm_control': 1}, true),
+      ({'goods_item_id': '9007199254740993'}, true),
+      ({'goods_prefetched_cache': 'cached'}, true),
+      ({'goodsItemId': 42}, true),
+      ({'goodsCmControl': '1'}, true),
+      ({'goodsPrefetchedCache': 'data'}, true),
+      (
+        {
+          'is_word_search': true,
+          'goods_cm_control': 0,
+          'goods_item_id': '0',
+          'goods_prefetched_cache': '',
+        },
+        false,
+      ),
+      ({'goods_item_id': -1, 'goods_cm_control': 2}, false),
+      ('broken', false),
+      (null, false),
+    ]) {
+      final api = BiliApiClient(
+        transport: _Transport({
+          'rpid_str': '1',
+          'member': {'uname': 'fixture'},
+          'content': {
+            'message': 'link',
+            'jump_url': {
+              'link': {'extra': extra},
+            },
+          },
+          'replies': [
+            {
+              'rpid_str': '2',
+              'member': {'uname': 'nested'},
+              'content': {
+                'message': 'short',
+                'jump_url': {'https://gaoneng.bilibili.com/tetris/1': {}},
+              },
+            },
+          ],
+        }),
+      );
+      addTearDown(api.close);
+      final root = (await api.getVideoCommentsByCursor('42')).items.single;
+      expect(root.hasGoodsLink, expected, reason: '$extra');
+      expect(root.replies.single.hasGoodsLink, isTrue);
+      expect(root.linkTitles, isEmpty);
+    }
+  });
+
   for (final malformed in [null, false, 'invalid', <Object?>[]]) {
     test(
       'malformed optional jump_url $malformed does not discard comments',

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/comment_target.dart';
+import 'package:bilisail/domain/content_filter.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
+import 'package:bilisail/shared/ui/comment_rich_content.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
@@ -15,11 +18,125 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/memory_settings_repository.dart';
+
 const _video = CommentTarget('42', CommentTargetType.video);
 const _dynamic = CommentTarget('43', CommentTargetType.dynamic);
 
 void main() {
   final binding = _PaginationBinding();
+
+  testWidgets(
+    'pinned comments, previews and open replies refilter without reloading',
+    (tester) async {
+      const ad = CommentEntry(
+        id: 'ad',
+        author: '甲',
+        message: 'spam',
+        isPinned: true,
+      );
+      const product = CommentEntry(
+        id: 'product',
+        author: '乙',
+        message: '链接',
+        hasGoodsLink: true,
+      );
+      const hidden = CommentEntry(id: 'hidden', author: '甲', message: 'SpAm!');
+      const kept = CommentEntry(id: 'kept', author: '丙', message: '讨论');
+      const root = CommentEntry(
+        id: 'root',
+        author: '乙',
+        message: '主楼',
+        replyCount: 3,
+        replies: [product, hidden, kept],
+      );
+      final repo = _Comments();
+      repo.onLoad = (_) async =>
+          const CommentPage(items: [ad, root], hasMore: false);
+      repo.onReplies = (_) async =>
+          const CommentPage(items: [product, hidden, kept], hasMore: false);
+      final container = await _mount(
+        tester,
+        repo,
+        target: _dynamic,
+        height: 1000,
+        settings: MemorySettingsRepository(),
+      );
+      final controller = container.read(settingsControllerProvider.notifier);
+      Future<void> apply(ContentFilter filter) async {
+        await controller.update((s) => s.copyWith(commentFilter: filter));
+        await tester.pumpAndSettle();
+      }
+
+      List<String> ids() => tester
+          .widgetList<CommentRichContent>(find.byType(CommentRichContent))
+          .map((c) => c.comment.id)
+          .toList();
+      expect(ids(), ['ad', 'root', 'product', 'hidden']);
+      await apply(ContentFilter(keywords: ['SPAM'], blockGoods: true));
+      expect(ids(), ['root', 'kept']);
+      await tester.tap(find.text('共 3 条回复 ›'));
+      await tester.pumpAndSettle();
+      expect(ids(), ['root', 'kept']);
+      await apply(ContentFilter(blockGoods: true));
+      expect(ids(), ['root', 'hidden', 'kept']);
+      await apply(ContentFilter(keywords: ['主楼']));
+      expect(ids(), isEmpty);
+      await tester.tap(find.text('该评论已被过滤，返回评论区'));
+      await tester.pumpAndSettle();
+      expect(ids(), ['ad']);
+      await apply(const ContentFilter.disabled());
+      expect(ids(), ['ad', 'root', 'product', 'hidden']);
+      expect(repo.pages, [1]);
+      expect(repo.replyPages, [1]);
+    },
+  );
+
+  for (final replies in [false, true]) {
+    testWidgets(
+      'filtered pages pause and resume with original cursor, replies=$replies',
+      (tester) async {
+        final settings = MemorySettingsRepository();
+        settings.value = settings.value.copyWith(
+          commentFilter: ContentFilter(keywords: ['评论']),
+        );
+        final repo = _Comments();
+        Future<CommentPage> page(int number) async => number <= 3
+            ? _page(number)
+            : const CommentPage(
+                items: [CommentEntry(id: 'ok', author: '正常', message: '保留')],
+                hasMore: false,
+              );
+        if (replies) {
+          repo.onLoad = (_) async => const CommentPage(
+            items: [
+              CommentEntry(id: '1', author: '甲', message: '主楼', replyCount: 80),
+            ],
+            hasMore: false,
+          );
+          repo.onReplies = page;
+        } else {
+          repo.onLoad = page;
+        }
+        await _mount(tester, repo, settings: settings);
+        if (replies) {
+          await tester.tap(find.text('共 80 条回复 ›'));
+          await tester.pumpAndSettle();
+        }
+        final calls = replies ? repo.replyPages : repo.pages;
+        expect(calls, [1, 2, 3]);
+        expect(find.text('已过滤当前列表中的全部评论'), findsOneWidget);
+        await tester.tap(find.text('加载更多'));
+        await tester.pumpAndSettle();
+        expect(calls, [1, 2, 3, 4]);
+        if (!replies) {
+          expect(repo.cursors, [null, 'next-1', 'next-2', 'next-3']);
+        }
+        expect(find.text('正常'), findsOneWidget);
+      },
+    );
+  }
+
   for (final replies in [false, true]) {
     for (final more in [false, true]) {
       testWidgets(
@@ -344,6 +461,7 @@ Future<ProviderContainer> _mount(
   CommentTarget target = _video,
   ValueNotifier<bool>? active,
   double height = 700,
+  MemorySettingsRepository? settings,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(390, height);
@@ -354,6 +472,8 @@ Future<ProviderContainer> _mount(
     ProviderScope(
       overrides: [
         authControllerProvider.overrideWith(_Guest.new),
+        if (settings != null)
+          settingsRepositoryProvider.overrideWithValue(settings),
         commentsRepositoryProvider(target.type).overrideWithValue(repo),
       ],
       child: MaterialApp(

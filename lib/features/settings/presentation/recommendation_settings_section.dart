@@ -6,6 +6,7 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/settings_group.dart';
 import '../../../shared/ui/television_form_field.dart';
+import 'keyword_filter_tile.dart';
 
 final class RecommendationSettingsSection extends StatefulWidget {
   const RecommendationSettingsSection({
@@ -29,8 +30,6 @@ final class RecommendationSettingsSection extends StatefulWidget {
 
 final class _RecommendationSettingsSectionState
     extends State<RecommendationSettingsSection> {
-  static const _keywordPreviewCount = 3;
-
   Future<void> _save(
     RecommendationSettings Function(RecommendationSettings) change,
   ) async {
@@ -96,36 +95,6 @@ final class _RecommendationSettingsSectionState
       },
     );
   }
-
-  Widget _keywordFilter(
-    String label,
-    List<String> words,
-    RecommendationSettings Function(RecommendationSettings, List<String>)
-    change, {
-    int maximum = RecommendationSettings.maximumKeywords,
-    String emptyText = '未设置',
-  }) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text('$label过滤'),
-    subtitle: words.isEmpty
-        ? Text(emptyText)
-        : Text(
-            '共 ${words.length} 个 · ${words.take(_keywordPreviewCount).join('、')}'
-            '${words.length > _keywordPreviewCount ? '…' : ''}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () async {
-      final result = await showAppDialog<List<String>>(
-        context: context,
-        builder: (_) =>
-            _KeywordDialog(label: label, words: words, maximum: maximum),
-      );
-      if (!mounted || result == null) return;
-      await _save((current) => change(current, result));
-    },
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -240,22 +209,25 @@ final class _RecommendationSettingsSectionState
             '用于推荐、热门、排行、分区及启用过滤的相关视频；未提供点赞数或播放量时不按点赞率过滤。',
             style: TextStyle(fontSize: 12),
           ),
-          _keywordFilter(
-            '标题关键词',
-            s.titleKeywords,
-            (current, words) => current.copyWith(titleKeywords: words),
+          KeywordFilterTile(
+            label: '标题关键词',
+            words: s.titleKeywords,
+            onChanged: (words) =>
+                _save((current) => current.copyWith(titleKeywords: words)),
           ),
-          _keywordFilter(
-            'UP 主名称关键词',
-            s.uploaderKeywords,
-            (current, words) => current.copyWith(uploaderKeywords: words),
+          KeywordFilterTile(
+            label: 'UP 主名称关键词',
+            words: s.uploaderKeywords,
+            onChanged: (words) =>
+                _save((current) => current.copyWith(uploaderKeywords: words)),
             maximum: RecommendationSettings.maximumUploaderKeywords,
             emptyText: '黑名单为空。UP 主名称包含任一关键词时隐藏视频。',
           ),
-          _keywordFilter(
-            '分区关键词',
-            s.categoryKeywords,
-            (current, words) => current.copyWith(categoryKeywords: words),
+          KeywordFilterTile(
+            label: '分区关键词',
+            words: s.categoryKeywords,
+            onChanged: (words) =>
+                _save((current) => current.copyWith(categoryKeywords: words)),
             emptyText: '未设置；仅过滤提供分区名称的视频',
           ),
           _threshold(
@@ -371,88 +343,6 @@ final class _NumberDialogState extends State<_NumberDialog> {
           final value = int.tryParse(_controller.text);
           if (_form.currentState?.validate() == true && value != null) {
             Navigator.of(context).pop(value);
-          }
-        },
-        child: const Text('保存'),
-      ),
-    ],
-  );
-}
-
-final class _KeywordDialog extends StatefulWidget {
-  const _KeywordDialog({
-    required this.label,
-    required this.words,
-    required this.maximum,
-  });
-  final String label;
-  final List<String> words;
-  final int maximum;
-  @override
-  State<_KeywordDialog> createState() => _KeywordDialogState();
-}
-
-final class _KeywordDialogState extends State<_KeywordDialog> {
-  static const _wordLength = RecommendationSettings.maximumKeywordLength;
-  final _form = GlobalKey<FormState>();
-  late final _controller = TextEditingController(text: widget.words.join('\n'));
-  List<String> _words(String text) => text
-      .split('\n')
-      .map((word) => word.trim())
-      .where((word) => word.isNotEmpty)
-      .toSet()
-      .toList();
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: Text('${widget.label}过滤'),
-    content: SizedBox(
-      width: 440,
-      child: Form(
-        key: _form,
-        child: adaptiveTextFormField(
-          context,
-          key: const ValueKey('recommendation-keywords'),
-          televisionLabel: widget.label,
-          controller: _controller,
-          autofocus: true,
-          minLines: 4,
-          maxLines: 8,
-          maxLength: widget.maximum * (_wordLength + 1),
-          decoration: InputDecoration(
-            helperText:
-                '每行一个普通文本关键词，最多 ${widget.maximum} 个\n'
-                '每个最多 $_wordLength 字符，清空后关闭此项过滤',
-            helperMaxLines: 3,
-          ),
-          validator: (text) {
-            final words = _words(text ?? '');
-            if (words.length > widget.maximum) {
-              return '最多设置 ${widget.maximum} 个关键词';
-            }
-            if (words.any((word) => word.length > _wordLength)) {
-              return '每个关键词最多 $_wordLength 字符';
-            }
-            return null;
-          },
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (_form.currentState?.validate() == true) {
-            Navigator.of(context).pop(_words(_controller.text));
           }
         },
         child: const Text('保存'),

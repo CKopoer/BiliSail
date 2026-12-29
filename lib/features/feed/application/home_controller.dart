@@ -2,12 +2,14 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/content_filter.dart';
 import '../../../domain/favorite_content_filter.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../../domain/user.dart';
 import '../../../shared/application/recommendation_filter_provider.dart';
 import '../domain/dynamic_author.dart';
+import '../../settings/application/settings_controller.dart';
 import '../../../core/network/api_requests.dart';
 import '../domain/home_channel.dart';
 import '../domain/home_repository.dart';
@@ -273,6 +275,16 @@ final class HomeController extends Notifier<HomeState> {
   bool get _isDynamic =>
       query.channel == HomeChannel.dynamic ||
       query.channel == HomeChannel.videoDynamic;
+  final _dynamicPages = FilteredPageLimit<HomeEntry>(
+    (item, filter) => item.blockedDynamicBy(filter),
+  );
+  bool get autoPagingPaused =>
+      _isDynamic &&
+      _dynamicPages.pausedFor(
+        ref.read(savedDynamicFilterProvider),
+        state.items.asData?.value ?? const [],
+      );
+
   bool _reachedFavoriteLimit(int count) =>
       query.channel == HomeChannel.favorites && count >= maxFavoriteEntries;
 
@@ -288,6 +300,7 @@ final class HomeController extends Notifier<HomeState> {
   final Map<(HomeEntryKind, String), RequestCancellation> _removals = {};
   final Set<(HomeEntryKind, String)> _removedEntries = {};
   Set<(HomeEntryKind, String)> get _pending => Set.unmodifiable(_removals.keys);
+
   @override
   HomeState build() {
     if (query.channel == HomeChannel.live &&
@@ -403,6 +416,13 @@ final class HomeController extends Notifier<HomeState> {
       }
       if (_cursor case final cursor?) _seenCursors.add(cursor);
       _pagesWithoutNewItems = items.isEmpty ? 1 : 0;
+      if (_isDynamic) {
+        _dynamicPages.record(
+          ref.read(savedDynamicFilterProvider),
+          items,
+          reset: true,
+        );
+      }
       state = HomeState(
         items: AsyncData(items),
         hasMore: result.hasMore && !limitReached,
@@ -461,6 +481,12 @@ final class HomeController extends Notifier<HomeState> {
         _page++;
         _cursor = result.nextCursor;
         if (_cursor case final cursor?) _seenCursors.add(cursor);
+      }
+      if (_isDynamic) {
+        _dynamicPages.record(
+          ref.read(savedDynamicFilterProvider),
+          items.skip(current.length),
+        );
       }
       _pagesWithoutNewItems = _page <= _reconcileUntilPage
           ? 0

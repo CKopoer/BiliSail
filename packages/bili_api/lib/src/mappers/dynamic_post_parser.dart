@@ -29,13 +29,21 @@ ApiDynamicPost parseDynamicPost(
   final opus = _map(major['opus']);
   final desc = _map(content['desc']);
   // Web desc can be a nonempty placeholder while opus carries the body.
-  final summary = _hasReadableBody(desc) ? desc : _map(opus['summary']);
+  final opusSummary = _map(opus['summary']);
+  final summary = _hasReadableBody(desc) ? desc : opusSummary;
+  final otherBody = identical(summary, desc) ? opusSummary : desc;
+  var hasGoods =
+      _map(content['additional'])['type'] == 'ADDITIONAL_TYPE_GOODS' ||
+      _list(otherBody['rich_text_nodes'])
+          .take(256)
+          .any((raw) => _map(raw)['type'] == 'RICH_TEXT_NODE_TYPE_GOODS');
   final spans = <ApiDynamicTextSpan>[];
   var remaining = 32768;
   for (final raw in _list(summary['rich_text_nodes']).take(256)) {
     final node = _map(raw);
     final emoji = _map(node['emoji']);
     final type = _text(node['type']);
+    if (type == 'RICH_TEXT_NODE_TYPE_GOODS') hasGoods = true;
     var text = type == 'RICH_TEXT_NODE_TYPE_LOTTERY'
         ? lotteryLabel(node)
         : _text(
@@ -190,6 +198,11 @@ ApiDynamicPost parseDynamicPost(
               'ADDITIONAL_TYPE_RESERVE',
             }.contains(_map(content['additional'])['type'])),
     title: _text(opus['title']),
+    hasGoods: hasGoods,
+    // A caption and an Opus summary may coexist and both can differ from
+    // the display text assembled from rich nodes.
+    descriptionText: _text(desc['text']),
+    opusSummary: _text(opusSummary['text']),
     authorName: _text(author['name']),
     authorId: _id(author['mid']),
     authorAvatarUrl: _uri(author['face']),

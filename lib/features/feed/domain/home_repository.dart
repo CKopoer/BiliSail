@@ -1,3 +1,4 @@
+import '../../../domain/content_filter.dart';
 import '../../../domain/dynamic_post.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/favorite_content_filter.dart';
@@ -44,6 +45,11 @@ final class HomeEntry {
     this.children = const [],
   });
   final DynamicPost? dynamicPost;
+
+  bool blockedDynamicBy(ContentFilter filter) =>
+      dynamicPost?.blockedBy(filter) ??
+      (filter.matches(title) || filter.matches(description));
+
   final String id;
   final String title;
   final HomeEntryKind kind;

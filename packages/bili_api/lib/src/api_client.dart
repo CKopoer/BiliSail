@@ -1850,6 +1850,7 @@ final class BiliApiClient {
           .map((v) => _commentImage(_commentMap(v)['img_src']))
           .whereType<Uri>(),
     );
+    final links = _commentMap(content['jump_url']).entries.take(100);
     final location = _text(
       _commentMap(entry['reply_control'])['location'],
     )?.trim();
@@ -1908,8 +1909,9 @@ final class BiliApiClient {
             e.key: _commentImage(_commentMap(e.value)['url'])!,
       }),
       mentionedUsers: _commentMentionedUsers(content),
+      hasGoodsLink: links.any(_isGoodsLink),
       linkTitles: Map.unmodifiable({
-        for (final entry in _commentMap(content['jump_url']).entries.take(100))
+        for (final entry in links)
           if (_commentMap(entry.value)['title'] case final String title)
             if (entry.key.isNotEmpty &&
                 entry.key.length <= 2048 &&
@@ -1943,6 +1945,22 @@ final class BiliApiClient {
       publishedAt: _publishedAt(entry['ctime']),
       ipLocation: location?.isNotEmpty == true ? location : null,
     );
+  }
+
+  // Web replies can include the same product metadata as reply Url.Extra.
+  // A normal search or video link can also have an extra object.
+  static bool _isGoodsLink(MapEntry<String, Object?> entry) {
+    if (entry.key.startsWith('https://gaoneng.bilibili.com/tetris')) {
+      return true;
+    }
+    final link = _commentMap(entry.value);
+    final extra = _commentMap(link['extra']);
+    final id = extra['goods_item_id'] ?? extra['goodsItemId'];
+    final cache =
+        extra['goods_prefetched_cache'] ?? extra['goodsPrefetchedCache'];
+    return _int(extra['goods_cm_control'] ?? extra['goodsCmControl']) == 1 ||
+        (_int(id) ?? 0) > 0 ||
+        cache is String && cache.trim().isNotEmpty;
   }
 
   static Map<String, String> _commentMentionedUsers(

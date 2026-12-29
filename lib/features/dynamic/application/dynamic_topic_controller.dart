@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/content_filter.dart';
 import '../../../domain/dynamic_post.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../settings/application/settings_controller.dart';
 import '../domain/dynamic_topic_repository.dart';
 import '../domain/dynamic_repository.dart';
 
@@ -90,6 +92,11 @@ class DynamicTopicController extends Notifier<DynamicTopicState> {
   int _generation = 0;
   String? _cursor;
   final _seenCursors = <String>{};
+  final _pages = FilteredPageLimit<DynamicPost>(
+    (post, filter) => post.blockedBy(filter),
+  );
+  bool get autoPagingPaused =>
+      _pages.pausedFor(ref.read(savedDynamicFilterProvider), state.posts);
   bool _foldLoaded = false;
   bool _failedFirst = true, _failedHeader = true;
 
@@ -194,6 +201,11 @@ class DynamicTopicController extends Notifier<DynamicTopicState> {
       }
       _cursor = cursor;
       if (cursor != null) _seenCursors.add(cursor);
+      _pages.record(
+        ref.read(savedDynamicFilterProvider),
+        posts.skip(first ? 0 : state.posts.length),
+        reset: first,
+      );
       final selected = page.selectedSort;
       state = state.copy(
         detail: detail,

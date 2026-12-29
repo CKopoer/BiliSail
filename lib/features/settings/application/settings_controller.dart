@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../domain/content_filter.dart';
 import '../../../domain/recommendation_settings.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +62,18 @@ final savedRecommendationsProvider = Provider<RecommendationSettings?>((ref) {
       .read(settingsControllerProvider.notifier)
       ._persisted
       ?.recommendations;
+});
+
+// Filtering must not hide rows or advance pagination for a failed write.
+final savedCommentFilterProvider = _savedFilter((s) => s.commentFilter);
+final savedDynamicFilterProvider = _savedFilter((s) => s.dynamicFilter);
+
+Provider<ContentFilter> _savedFilter(
+  ContentFilter Function(AppSettings) read,
+) => Provider((ref) {
+  ref.watch(settingsControllerProvider);
+  final saved = ref.read(settingsControllerProvider.notifier)._persisted;
+  return read(saved ?? ref.watch(settingsDefaultsProvider));
 });
 
 // Only prune retained messages once disabling retention has been saved.
