@@ -62,6 +62,7 @@ import 'image_cache_binding.dart';
 import 'interface_scale.dart';
 import 'dependencies.dart';
 import 'shell.dart' show WorkspacePageNavigation;
+import 'startup_wait.dart';
 import 'router.dart';
 import 'workspace_navigation.dart';
 import 'theme.dart';
@@ -137,18 +138,6 @@ class _BiliAppState extends ConsumerState<BiliApp> {
         fireImmediately: true,
       );
     }
-    // Restore the saved scale before showing a frame at the system default.
-    final binding = WidgetsBinding.instance;
-    binding.deferFirstFrame();
-    unawaited(
-      Future.wait<Object>([
-        ref.read(settingsControllerProvider.future),
-        ref.read(quickSetupStartupProvider.future),
-      ]).then<void>(
-        (_) => binding.allowFirstFrame(),
-        onError: (Object _, StackTrace _) => binding.allowFirstFrame(),
-      ),
-    );
     _router = createBiliRouter(
       onExitRequested: widget.dependencies.close,
       onActivateBrowser: () => unawaited(widget.dependencies.window.activate()),
@@ -575,9 +564,14 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     final loaded = ref.watch(settingsControllerProvider);
     // Deferring the first frame alone still lets the router start authenticated
     // feed requests before saved guest preferences have been restored.
-    if (startup.isLoading ||
-        (loaded.isLoading && !loaded.hasValue && !loaded.hasError)) {
-      return const SizedBox.shrink();
+    final settingsPending =
+        loaded.isLoading && !loaded.hasValue && !loaded.hasError;
+    if (startup.isLoading || settingsPending) {
+      return StartupWait(
+        log: widget.dependencies.coreLog,
+        settingsPending: settingsPending,
+        setupPending: startup.isLoading,
+      );
     }
     final settings =
         loaded.value ?? ref.watch<AppSettings>(settingsDefaultsProvider);

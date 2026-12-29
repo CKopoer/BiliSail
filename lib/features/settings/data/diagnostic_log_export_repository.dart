@@ -68,7 +68,9 @@ Future<Uint8List> buildDiagnosticArchive(
   final root = Directory(directory);
   final candidates = <(File, DateTime)>[];
   var skipped = 0, totalBytes = 0, included = 0;
-  final pattern = RegExp(r'^(core|playback)-\d+-\d+(\.previous)?\.log$');
+  final pattern = RegExp(
+    r'^(?:(?:core|playback)-\d+-\d+(?:\.previous)?|startup-\d+-\d+)\.log$',
+  );
   if (await root.exists()) {
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! File || !pattern.hasMatch(p.basename(entity.path))) {
@@ -130,6 +132,7 @@ Future<Uint8List> buildDiagnosticArchive(
     ArchiveFile.string(
       'README.txt',
       'BiliSail 本地诊断日志\n包含核心运行、框架/异步异常、API 请求结果与耗时、账号切换事件、下载队列摘要和播放器事件。\n'
+          '按文件名末尾的进程号和时间对照 core 的启动阶段与 Android 的 startup 窗口事件（timeMs 为 Unix 毫秒）。ready 只表示已调用 runApp。\n'
           '不包含账号标识、Cookie、Token、请求/响应正文、原始异常消息、完整 URL、数据库或离线媒体。\n'
           '日志有容量上限；diagnostics.json 记录导出时间、版本、平台、文件数及跳过数量。\n'
           '无日志或日志被截减时会如实记录；系统 logcat/bugreport 和持续性能采样不在本压缩包中。\n',

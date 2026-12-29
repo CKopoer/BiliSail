@@ -10,13 +10,25 @@
 
 ## 内容与隐私
 
-- 压缩包为 `BiliSail-logs-<UTC 时间>-<进程号>.zip`，包含 `logs/core-*.log`、`logs/playback-*.log`（含轮转文件）、`diagnostics.json` 与中文说明。
+- 压缩包为 `BiliSail-logs-<UTC 时间>-<进程号>.zip`，包含 `logs/core-*.log`、`logs/playback-*.log`（含轮转文件）、Android 的 `logs/startup-*.log`、`diagnostics.json` 与中文说明。
 - 核心日志新增启动／就绪／退出、启动失败、Flutter 框架与未处理异步异常、API 请求成功／取消／错误分类及耗时、账号会话切换事件、下载队列数量及失败摘要。下载进度变化不逐次写入；相同摘要去重。原有错误处理继续执行。
 - 只记录结构化允许字段：异常类型／错误分类、数量、耗时及最多 16 条 package/Dart 栈位置。异常消息、原始栈文本、本机路径、账号 ID、Cookie、Token、二维码 key、请求／响应正文及完整 URL 均不记录。播放器继续沿用既有脱敏事件；不导出系统 logcat／bugreport、数据库、安全存储、WebView 数据或离线媒体。
 - 元信息包含应用版本、平台、系统／Dart 版本、日志通道可用状态、导出时间及文件数量。Android 另含厂商、型号、系统 API 与 ABI，不采集序列号或设备唯一标识。版本／设备元信息读取失败不阻止已有日志导出。
 - 核心与播放通道共享有界文件写入器：每文件最多 256 KiB，每通道最多约 6 个文件，写入等待队列最多 64 项；溢出计数随下一条事件记录，存储不可用不阻止正常业务。历史保留按通道独立清理。
 - 导出先 flush 已排队写入，再在 worker isolate 读取、压缩。只读取日志目录直属且名称符合规则的常规日志文件，不递归读取或跟随已发现的链接。最多 32 个文件、单文件 512 KiB、日志总量 8 MiB；优先较新的文件，超限或轮转期间消失的文件计入 `skippedLogFiles`。没有日志时仍导出说明与零文件计数。
 - 无自动上传或第三方遥测，不改变账号、下载偏好或数据库 schema。日志不会追溯补录升级前缺少的核心事件，也不包含持续掉帧／音画时钟差采样。
+
+## Android 启动停留在图标（#293）
+
+复现时记下设备时间。如果出现等待提示，直接点“导出日志”。如果始终只有启动图标，重新进入后尽快在“我的 → 设置 → 更多操作 → 导出日志”保存压缩包。按文件名末尾的进程号和事件时间对照。压缩包名只标识导出进程。同一进程可能重建 Activity，媒体服务也可能先于 Activity 执行 Dart。
+
+- [MainActivity](../../android/app/src/main/kotlin/dev/bilisail/bilisail/MainActivity.kt) 在 Flutter 挂载前开始独立记录。每次 Activity 创建产生一份 `startup` 日志，保留最近 5 份，每个阶段最多一条。时间 `timeMs` 为 Unix 毫秒。`cachedEngine` 表示创建 Activity 前已有音频服务共享引擎，不能据此断定是谁唤起了进程。
+- [Dart 入口](../../lib/main.dart) 的核心日志使用 UTC 时间，`startupStage.elapsedMs` 从核心日志对象创建时起算。`bindingReady` 保留入口生命周期。[Android 启动逻辑](../../lib/core/platform/android_startup.dart) 在引擎还没有界面时记 `waitingForActivity`，收到已挂载的生命周期信号或有效窗口尺寸后记 `activityAvailable` 并继续初始化。两者间隔可能是用户尚未打开应用的时间。系统栏设置在首次进入 resumed 时异步发出，2 秒未返回记 `systemUiTimeout`，不阻塞启动，也不在后续恢复前台时重置全屏。
+- `dependenciesStarted` 到 `dependenciesReady` 之间依次核对数据库、设备能力、媒体控制及下载初始化。`ready` 只表示已调用 runApp。设置或快速引导读取未完成时，[启动等待页](../../lib/app/startup_wait.dart) 延迟首帧，5 秒后记录仍在等待的项目，放行提示页，用户可以导出日志或重试。读取完成后自动继续。等待期间不提前进入首页。
+- `frameAllowed` 表示释放启动等待，`firstFrameRasterized` 表示 Flutter 首帧光栅化。再对照原生的 `flutterUiDisplayed`、`windowDraw` 和 `windowFocused`，区分 Flutter 回调、Android 窗口绘制与焦点。超时提示页也可能是首帧。单个回调不能证明用户看到了首页。
+- 原生日志异步写入应用私有目录。进程过早退出、存储不可用、文件轮转等都可能导致缺记录。没有 `startup` 或日志突然中断不能单独证明系统栏调用阻塞或进程崩溃。
+
+2026-12-29 在 API 36 x86_64 临时模拟器验证了开发 Debug 包。普通冷启动和外部 MediaBrowser 提前绑定 6 秒再点图标均进入快速设置，后者沿用原进程并记录 `cachedEngine=true`。通过设置页导出的 ZIP 包含两次启动的原生与 Dart 日志，均有首帧及窗口绘制记录。模拟器使用本机 BuildKit 缓存的同架构 mpv，已核对三份补丁和 APK 原生库。未验证反馈机型、厂商系统或正式发行包。
 
 ## 各平台默认位置
 

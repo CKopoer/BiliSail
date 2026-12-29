@@ -288,12 +288,14 @@ class AppDependencies {
     WindowService? windowOverride,
     CoreDiagnosticLog? coreLog,
   }) async {
+    coreLog?.startupStage(StartupStage.dependenciesStarted);
     initializePlayerBackend();
     final window = windowOverride ?? WindowService();
     await window.initialize();
     final database = databaseOverride ?? await AppDatabase.open();
     await database.readSetting('schema_probe');
     coreLog ??= await CoreDiagnosticLog.create();
+    coreLog?.startupStage(StartupStage.databaseReady);
     final requests = ApiRequests(diagnostics: coreLog);
     final images = AppImageCache(
       ImageByteCache(
@@ -341,6 +343,7 @@ class AppDependencies {
     final playbackLog = await PlaybackDiagnosticLog.create();
     final device = Platform.isAndroid ? AndroidDevice() : null;
     await device?.initialize();
+    if (device != null) coreLog?.startupStage(StartupStage.deviceChecked);
     final profile = device?.value;
     final television =
         profile != null && (profile.leanback || profile.television);
@@ -472,12 +475,14 @@ class AppDependencies {
       ),
     );
     SystemMediaControls? systemMedia;
+    coreLog?.startupStage(StartupStage.mediaControlsStarted);
     try {
       systemMedia = await createSystemMediaControls();
     } catch (_) {
       reportSystemMediaFailure();
     }
     final audioFocus = await PlaybackAudioFocus.mobile();
+    coreLog?.startupStage(StartupStage.mediaControlsFinished);
     final playback = PlaybackManager(
       systemMediaControls: systemMedia,
       createSession: (sleepTimer) {
@@ -580,6 +585,7 @@ class AppDependencies {
         }
       },
     );
+    coreLog?.startupStage(StartupStage.downloadsStarted);
     await downloads.initialize();
     var downloadAccount = (session.accountScope, requests.sessionEpoch);
     final downloadAccountSubscription = session.changes.listen((_) {

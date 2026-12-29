@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -26,6 +27,28 @@ enum CoreDiagnosticEvent {
 
 enum CoreDiagnosticOutcome { success, cancelled, failed }
 
+enum StartupStage {
+  bindingReady,
+  waitingForActivity,
+  activityAvailable,
+  systemUiRequested,
+  systemUiApplied,
+  systemUiTimeout,
+  systemUiFailed,
+  dependenciesStarted,
+  databaseReady,
+  deviceChecked,
+  mediaControlsStarted,
+  mediaControlsFinished,
+  downloadsStarted,
+  dependenciesReady,
+  frameDeferred,
+  settingsTimeout,
+  settingsRetry,
+  frameAllowed,
+  firstFrameRasterized,
+}
+
 enum InterfaceOrigin { automatic, manual, preview }
 
 enum InputRegion { editor, modal, playback, control, workspace }
@@ -40,9 +63,27 @@ final class CoreDiagnosticLog {
       );
 
   final DiagnosticLogWriter _writer;
+  final _startupClock = Stopwatch()..start();
   Object? _lastProfile;
   Object? _lastInput;
   final _inputInterval = Stopwatch();
+
+  void startupStage(
+    StartupStage stage, {
+    AppLifecycleState? lifecycle,
+    bool? settingsPending,
+    bool? setupPending,
+  }) {
+    _writer.record({
+      'time': DateTime.now().toUtc().toIso8601String(),
+      'event': 'startupStage',
+      'stage': stage.name,
+      'elapsedMs': _startupClock.elapsedMilliseconds,
+      'lifecycle': ?lifecycle?.name,
+      'settingsPending': ?settingsPending,
+      'setupPending': ?setupPending,
+    });
+  }
 
   void interfaceProfile({
     required InterfaceOrigin origin,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:archive/archive.dart';
 import 'package:bilisail/core/logging/core_diagnostic_log.dart';
@@ -54,6 +55,47 @@ void main() {
       expect(utf8.decode(file.content), isNot(contains('SECRET')));
     }
   });
+
+  test(
+    'includes prior Android startups even without a matching Dart log',
+    () async {
+      await write('startup-1000000-17.log', '{"event":"activityCreated"}\n');
+      await write('startup-2000000-22.log', '{"event":"windowDraw"}\n');
+      await write('startup-1-1.previous.log', 'SECRET');
+      await write('startup-debug.log', 'SECRET');
+      await write('startup-2-3.log.tmp', 'SECRET');
+      final log = CoreDiagnosticLog(directory);
+      log.startupStage(
+        StartupStage.bindingReady,
+        lifecycle: AppLifecycleState.detached,
+      );
+      log.startupStage(
+        StartupStage.settingsTimeout,
+        settingsPending: true,
+        setupPending: false,
+      );
+      await log.close();
+      final archive = ZipDecoder().decodeBytes(
+        await buildDiagnosticArchive(directory.path, {}),
+      );
+      expect(manifest(archive)['logFiles'], 3);
+      expect(archive.findFile('logs/startup-1000000-17.log'), isNotNull);
+      expect(archive.findFile('logs/startup-2000000-22.log'), isNotNull);
+      final core = archive.singleWhere(
+        (file) => file.name.startsWith('logs/core-'),
+      );
+      final stages = const LineSplitter()
+          .convert(utf8.decode(core.content))
+          .map(jsonDecode);
+      expect(stages.first, containsPair('lifecycle', 'detached'));
+      expect(stages.last, containsPair('settingsPending', true));
+      expect(stages.last, containsPair('setupPending', false));
+      expect(stages.last, containsPair('elapsedMs', greaterThanOrEqualTo(0)));
+      for (final file in archive) {
+        expect(utf8.decode(file.content), isNot(contains('SECRET')));
+      }
+    },
+  );
 
   test('snapshot flushes pending writes, compresses off-isolate and deduplicates exports', () async {
     final log = CoreDiagnosticLog(directory);

@@ -136,15 +136,18 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
 
   @override
   Future<AppSettings> build() async {
-    ++_revision;
+    final revision = ++_revision;
     _interfaceRevision = 0;
     await _writeQueue;
     var loaded = await ref.read(settingsRepositoryProvider).load();
+    // A slow startup read can finish after the user retried it.
+    if (!ref.mounted || revision != _revision) return loaded;
     iconRestoreFailed = false;
     try {
       final actual = await ref
           .read(appIconServiceProvider)
           .restore(loaded.appIcon);
+      if (!ref.mounted || revision != _revision) return loaded;
       if (actual != loaded.appIcon) {
         loaded = loaded.copyWith(appIcon: actual);
         await ref.read(settingsRepositoryProvider).save(loaded);
@@ -152,9 +155,10 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     } on Exception {
       // An icon failure must not prevent the rest of the app from starting.
       // Settings exposes the failure and lets the user retry explicitly.
+      if (!ref.mounted || revision != _revision) return loaded;
       iconRestoreFailed = true;
     }
-    _persisted = loaded;
+    if (ref.mounted && revision == _revision) _persisted = loaded;
     return loaded;
   }
 

@@ -3,6 +3,9 @@ package dev.bilisail.bilisail
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Bundle
+import android.os.Process
+import android.view.ViewTreeObserver
 import android.content.res.Configuration
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.AudioServicePlugin
@@ -10,8 +13,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.util.ViewUtils
+import java.io.File
 
 class MainActivity : AudioServiceActivity() {
+    private lateinit var startup: StartupLog
     private var applicationExit: MethodChannel? = null
     private var share: MethodChannel? = null
     private var playerBattery: MethodChannel? = null
@@ -29,7 +34,37 @@ class MainActivity : AudioServiceActivity() {
     private var appRequestDevice: AppRequestDeviceHandler? = null
     private var appUpdate: AppUpdateHandler? = null
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val app = applicationContext
+        startup = StartupLog(
+            { File(app.filesDir, "logs") },
+            Process.myPid(),
+            FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId()) != null,
+        )
+        startup.record(StartupLog.Event.activityCreated)
+        super.onCreate(savedInstanceState)
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                startup.record(StartupLog.Event.windowDraw)
+                // The observer cannot be mutated during draw dispatch.
+                decor.post { decor.viewTreeObserver.removeOnDrawListener(this) }
+            }
+        })
+    }
+
+    override fun onFlutterUiDisplayed() {
+        super.onFlutterUiDisplayed()
+        startup.record(StartupLog.Event.flutterUiDisplayed)
+    }
+
+    override fun onDestroy() {
+        startup.record(StartupLog.Event.activityDestroyed)
+        super.onDestroy()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        startup.record(StartupLog.Event.engineAttached)
         super.configureFlutterEngine(flutterEngine)
         share = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/share")
         share?.setMethodCallHandler { call, result ->
@@ -130,6 +165,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onResume() {
         updateDisplayMetrics(flutterEngine)
         super.onResume()
+        startup.record(StartupLog.Event.activityResumed)
         mobileWindow?.setResumed(true)
         pictureInPicture?.visibility(resumed = true)
     }
@@ -171,6 +207,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) startup.record(StartupLog.Event.windowFocused)
         if (hasFocus) mobileWindow?.reapplyFullScreen()
     }
 
