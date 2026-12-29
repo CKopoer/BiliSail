@@ -195,7 +195,9 @@ Future<void> _verifyConcurrentAudioUnits(MediaTrack audio) async {
     for (var i = 0; i < 3; i++) {
       final player = MediaKitEngine();
       players.add(player);
-      await player.open(source, const OpenOptions(preload: true, volume: 0));
+      // A paused preload defers output until play(). Zero volume would keep
+      // the timed null driver even after play(), bypassing AudioUnit.
+      await player.open(source, const OpenOptions(preload: true, volume: 28));
       await player.play();
       for (
         var j = 0;
@@ -204,16 +206,17 @@ Future<void> _verifyConcurrentAudioUnits(MediaTrack audio) async {
       ) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
-      if ((await player.inspectPlaybackInformation())?.audioOutput !=
-              'audiounit' ||
-          player.currentSnapshot.position.inMilliseconds < 300) {
-        throw StateError('AudioUnit $i did not start');
+      final output = (await player.inspectPlaybackInformation())?.audioOutput;
+      final position = player.currentSnapshot.position;
+      if (output != 'audiounit' || position.inMilliseconds < 300) {
+        throw StateError(
+          'AudioUnit $i did not start: output=$output position=$position',
+        );
       }
       if (i < 2) await player.pause();
     }
 
     final current = players.last;
-    await current.setVolume(28);
     await players.removeAt(0).dispose();
     final start = current.currentSnapshot.position;
     await Future<void>.delayed(const Duration(seconds: 2));
