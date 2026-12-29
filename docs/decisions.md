@@ -728,3 +728,9 @@ Linux 按用户选择同样使用 Skia。[GTK Runner](../linux/runner/my_applica
 设置仍是固定根页。标准界面的 11 个入口使用[同一份目录](../lib/features/settings/presentation/settings_directory.dart)，可用宽度在默认字号下达到 760 逻辑像素时并排展示目录与单列详情。窄屏直接打开 `/settings` 先显示目录，指定 `section` 则进入详情。切换分类和返回目录保留 `tab`、合法的 `returnTo` 和各页的浏览位置。顶层不再横向翻页，宽屏标签对齐偏好继续作用于「弹幕／字幕」的横向标签。Android TV 保留原遥控导航和两个独立入口。
 
 分类按稳定名称解析。新增的 `layout`、`quality`、`controls` 分别承接导航与布局、画质与声音、播放界面与手势。旧 `cache` 链接定位到图片缓存，`subtitles` 直接打开字幕。官方片头片尾跳过只在「播放与进度」编辑，空降助手提供定位入口。分类和窗口变化不写入偏好，不改变 `preferences.v1`、平台默认值或播放器内设置的保存规则。
+
+## D105：Android 播放库独立发布
+
+Android 的 mpv 补丁与依赖配方由[独立仓库](https://github.com/CKopoer/bilisail-mpv-android)维护。每次变更通过 GitHub Actions 构建三个 ABI，验证后发布版本化 JAR 和对应源码。独立仓库的附件不参与应用 Release 的数量清理，旧的应用提交可以继续按原版本重建。
+
+应用和 CI 通过 media_kit Native Assets 按架构下载并核对 SHA-256，保留缓存校验。Gradle 不再覆盖 libmpv.so。打包检查保留音频补丁特征、ELF 与 ABI 验证，并核对最终 APK 与 Flutter 提供的播放器库和 JNI helper。预编译库校验失败时终止构建，避免悄悄失去音频能力。[更新流程](dolby-atmos-playback.md)

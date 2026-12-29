@@ -14,7 +14,9 @@ mpv 的 Auto 输出依次尝试 AudioTrack、AAudio、OpenSL ES。
 
 AudioTrack 的低延迟和省电通过 Android 8.0 起提供的 Builder 接口请求，仅用于 mpv 的 PCM 输出。接口不可用或按请求创建失败时使用原构造方式。AAudio 和 AudioTrack 的实际效果取决于系统、音轨格式和输出设备。Media3 成功接管 JOC 音轨时直接显示系统 AudioTrack，回退到 mpv 时应用普通音频偏好。[Android AudioTrack API](https://developer.android.com/reference/android/media/AudioTrack.Builder#setPerformanceMode(int))
 
-Android 构建沿用 [Predidit v1.3.1 的 LGPL 配方](https://github.com/Predidit/libmpv-android-video-build/tree/0443048272a511d7a990a2a3d5ca6bbaf55a869a)，在固定的 mpv 提交 `c3ac7f39514c7f45bc38a18e66887240539ee33c` 上应用 [OpenSL ES 性能模式补丁](../android/native/mpv/opensles-performance.patch)、[AudioTrack 性能模式补丁](../android/native/mpv/audiotrack-performance.patch)和[输出设备恢复补丁](../android/native/mpv/audio-route-recovery.patch)。首次打包需要可运行 Linux 容器的 Docker Buildx。Gradle 只构建目标 ABI，将结果缓存于应用构建目录。后续 Dart 或界面变更复用同一原生库。完整源码配方见 [Dockerfile](../android/native/mpv/Dockerfile)。外放低频、路由及真机切换效果需要设备验证。
+Android 的 [libmpv 独立构建仓库](https://github.com/CKopoer/bilisail-mpv-android)沿用 [Predidit v1.3.1 的默认配方](https://github.com/Predidit/libmpv-android-video-build/tree/0443048272a511d7a990a2a3d5ca6bbaf55a869a)，在 mpv 提交 `c3ac7f39514c7f45bc38a18e66887240539ee33c` 上应用 OpenSL ES、AudioTrack 性能模式和输出设备恢复补丁。GitHub Actions 分别构建 ARM64、ARMv7 和模拟器 x86_64，打包同架构的 JNI helper，并在 Release 中提供源码、许可和校验值。
+
+应用与 CI 均由 media_kit Native Assets 按锁定版本下载和校验 JAR。缓存命中时直接复用，清理缓存后需联网重新下载。只有维护独立构建仓库时才需要 Docker Buildx。更新时先发布新版本，再在 media-kit 的 `hook/native_bundles.json` 中更新三个架构的固定下载地址和 SHA-256，同步应用和播放器包的引用与锁文件。下载封装组件仍按原流程单独构建。
 
 AAudio 遇到不受支持的声道布局时逐级尝试，最低可到立体声和单声道。初始化失败会关闭已创建的流并释放库，等待设备状态变化有超时。OpenSL ES 在创建输出前初始化回调锁，缓冲队列报告设备或控制权丢失时请求重新打开。AudioTrack 写入返回 `ERROR_DEAD_OBJECT` 时，工作线程退出，由 mpv 重新打开输出并启动播放时钟。Android arm64 安装包已从该配方重新编译。[构建记录](https://github.com/CKopoer/BiliSail/actions/runs/46229691803/job/141243122676)
 

@@ -2,11 +2,13 @@
 
 BiliSail 自有源码采用 [GNU General Public License v3.0](LICENSE)（`GPL-3.0-only`）。本文件记录第三方组件与素材各自适用的许可及权利范围。
 
+Android 播放库取自 [BiliSail Android libmpv v1.0.0](https://github.com/CKopoer/bilisail-mpv-android/releases/tag/v1.0.0)。ARM64、ARMv7 和开发用 x86_64 的 JAR 分别包含应用音频补丁后的 libmpv.so 和同一架构的原版 libmediakitandroidhelper.so。上游使用 [Predidit 默认配方](https://github.com/Predidit/libmpv-android-video-build/tree/0443048272a511d7a990a2a3d5ca6bbaf55a869a)，JNI helper 来自其 [v1.3.1 附件](https://github.com/Predidit/libmpv-android-video-build/releases/tag/v1.3.1)。[源码、补丁和依赖许可](https://github.com/CKopoer/bilisail-mpv-android/releases/download/v1.0.0/source.tar.gz)与[重建说明](https://github.com/CKopoer/bilisail-mpv-android/tree/v1.0.0)随版本提供。
+
 Android 的杜比音轨使用 Google AndroidX Media3 ExoPlayer 1.9.2（Apache License 2.0）调用系统媒体组件。播放所需的杜比解码器由设备提供。[AndroidX Media3 源码和许可](https://github.com/androidx/media/tree/1.9.2)
 
 iOS 在同一 MIT 许可的 media_kit_video 构建副本中应用[画中画补丁](tool/media-kit-patches/ios.patch)。[项目自有桥接](ios/native/PictureInPicture.swift)将 libmpv 已完成的像素缓冲交给系统 AVKit，后台期间使用软件渲染上下文。没有新增播放器依赖。
 
-Android 在 [media_kit_video 的构建副本](https://github.com/CKopoer/media-kit/tree/d4c90bc45b59369a98f9c42cf73a69e12a8b7efb/media_kit_video)（MIT）应用[首帧与取帧补丁](tool/media-kit-patches/android.patch)。解码直出和 Media3 共用项目自有的 [Surface 截图实现](android/patches/media_kit/VideoFrameCapture.java)，调用系统 PixelCopy，无新增第三方库。
+Android 在 [media_kit_video 的构建副本](https://github.com/CKopoer/media-kit/tree/f982c315a7720bf59448dd3f51d9cba1aa300da0/media_kit_video)（MIT）应用[首帧与取帧补丁](tool/media-kit-patches/android.patch)。解码直出和 Media3 共用项目自有的 [Surface 截图实现](android/patches/media_kit/VideoFrameCapture.java)，调用系统 PixelCopy，无新增第三方库。
 
 ## Anime4K 实时超分辨率
 

@@ -50,7 +50,7 @@ BiliSail 是用 Flutter 和 Dart 编写的 Bilibili 第三方客户端。仓库�
 - [相邻仓库](docs/references.md)只读参考。`../biliuwp-lite` 对照交互，`../bili-kernel` 是 C#/.NET API 参考，`../PiliPlus` 对照协议和播放。核对实际入口、overrides、锁文件和精确提交，独立实现所需行为，不引入相邻仓库作为运行依赖。
 - 自有源码采用 [GPL-3.0-only](LICENSE)。分清 PiliPlus 应用与 media-kit 的许可。新增依赖、补丁、schema 或素材核查来源、许可、目标平台和二进制影响，更新[第三方说明](THIRD_PARTY_NOTICES.md)及分发材料。当前不依赖 Rust，有性能数据或明确复用需求时按决策 D2 评估。
 - 用 `flutter --version --machine` 核对 stable、实际路径和 [.flutter-version](.flutter-version) 固定的完整提交，使用同一 SDK 自带的 Dart。升级同步脚本、CI 和验证记录。直接依赖固定精确版本，根应用和四包共五份 `pubspec.lock`，重新生成受影响的锁文件。生成代码记录输入、版本和命令，不手改输出。
-- `media_kit` 与 `media_kit_video` 锁定 CKopoer/media-kit 同一完整提交，核对[根应用](pubspec.yaml)和[播放器包](packages/bili_player/pubspec.yaml)的声明、overrides 与两份锁文件。检查 Native Assets、补丁、原生配方、架构、校验值和许可。Android 的 mpv 冷构建需要 Docker Buildx，与下载封装库分开准备。
+- `media_kit` 与 `media_kit_video` 锁定 CKopoer/media-kit 同一完整提交，核对[根应用](pubspec.yaml)和[播放器包](packages/bili_player/pubspec.yaml)的声明、overrides 与两份锁文件。检查 Native Assets、补丁、原生配方、架构、校验值和许可。Android 通过 media_kit Native Assets 下载并校验[独立构建的 mpv](https://github.com/CKopoer/bilisail-mpv-android)，本地打包无需 Docker。下载封装库仍单独准备。
 
 ## 工作区、界面与设置
 

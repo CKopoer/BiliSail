@@ -23,6 +23,14 @@ def header(target):
 
 
 class ApkTest(unittest.TestCase):
+    def test_requires_all_three_android_mpv_patch_markers(self):
+        markers = (b"current-opensles-performance-mode", b"setPerformanceMode",
+                   b"AudioTrack output disconnected, reloading")
+        apk.check_mpv_patches(b"\0".join(markers))
+        for missing in markers:
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "patch marker"):
+                apk.check_mpv_patches(b"\0".join(m for m in markers if m != missing))
+
     def test_reject_stale_or_incomplete_licenses(self):
         with ZipFile(BytesIO(), "w") as archive:
             for name in ("configure.log", "source.txt"):

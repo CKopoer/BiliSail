@@ -104,9 +104,19 @@ def symbols(report):
     return imports, exports
 
 
+def check_mpv_patches(payload):
+    # Guard against switching back to an unpatched upstream Android bundle.
+    for marker in (b"current-opensles-performance-mode", b"setPerformanceMode",
+                   b"AudioTrack output disconnected, reloading"):
+        if marker not in payload:
+            raise ValueError(f"Missing BiliSail Android mpv patch marker {marker!r}")
+
+
 def inspect_library(readelf, path, target):
     with path.open("rb") as library:
         check_header(library.read(20), target)
+    if path.name == "libmpv.so":
+        check_mpv_patches(path.read_bytes())
     # Relocation tables can be much larger than the library itself.
     subprocess.run([readelf, "-rW", path], stdout=subprocess.DEVNULL, check=True)
     report = run(readelf, "-hldW", "--dyn-syms", path)
@@ -199,12 +209,14 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", required=True, type=Path)
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--mode", choices=("release", "debug", "profile"), default="release")
-    parser.add_argument("--check-staging", action="store_true", help="Compare packaged mpv and mux with this build")
+    parser.add_argument("--check-staging", action="store_true", help="Compare packaged media-kit and mux libraries with this build")
     args = parser.parse_args()
     spec = TARGETS[args.target]
     repo = Path(__file__).resolve().parent.parent
+    native = repo / "build/app/intermediates/flutter" / args.mode / "native_assets/jniLibs/lib" / spec["abi"]
     staging = {
-        "libmpv.so": repo / "build/app/bilisail-mpv" / spec["abi"] / "libmpv.so",
+        "libmpv.so": native / "libmpv.so",
+        "libmediakitandroidhelper.so": native / "libmediakitandroidhelper.so",
         "libbili_mux.so": repo / "packages/bili_mux/native/prebuilt" / args.target / "libbili_mux.so",
     } if args.check_staging else None
     verify(args.apk, args.sdk, spec, args.mode, staging)

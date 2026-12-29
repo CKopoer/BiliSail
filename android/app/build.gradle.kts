@@ -1,3 +1,4 @@
+import com.flutter.gradle.tasks.CopyFlutterJniLibsTask
 import java.util.Base64
 
 plugins {
@@ -140,7 +141,18 @@ flutter {
     source = "../.."
 }
 
-apply(from = rootProject.file("patches/media_kit/android-audio.gradle"))
+// Native Assets supplies the complete, checksum-pinned media-kit bundle.
+// Keep the emulator restriction even when a development build was cached.
+tasks.withType<CopyFlutterJniLibsTask>().configureEach {
+    inputs.property("bilisailDevelopmentBuild", isDevelopmentBuild)
+    if (!isDevelopmentBuild) {
+        doFirst {
+            require("android-x64" !in targetPlatforms.get()) {
+                "android-x64 is restricted to local development builds."
+            }
+        }
+    }
+}
 
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.9.2")

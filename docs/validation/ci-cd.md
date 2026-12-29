@@ -14,7 +14,7 @@
 | 任务 | Runner | 产物与边界 |
 | --- | --- | --- |
 | 版本解析、静态检查、根测试分片与包测试 | `ubuntu-24.04` | 无需真实账号；独立 mux 任务覆盖封装原生测试，不自动运行在线或原生播放集成测试 |
-| Android | `ubuntu-24.04`，Temurin JDK 17 | ARM64 和 ARMv7 分别生成单架构 APK，共用紧凑版本码。正常构建复用固定 keystore，PR 使用临时预览签名。详见[双架构验证记录](../android-tv/w10-distribution.md) |
+| Android | `ubuntu-24.04`，Temurin JDK 17 | ARM64 和 ARMv7 分别生成单架构 APK，共用紧凑版本码。正常构建复用固定 keystore，PR 使用临时预览签名。播放库由 [media_kit Native Assets](../dolby-atmos-playback.md) 下载，下载封装库仍由项目单独准备。详见[双架构验证记录](../android-tv/w10-distribution.md) |
 | Windows x64 | `windows-2022`，Visual Studio C++ / Windows SDK / .NET 8 / WiX 6.0.2 | 同时提供 x64 MSIX、MSI 和 EXE 安装包；全部包含完整原生 DLL/data 及 VC++ runtime |
 | Windows ARM64 | `windows-11-arm`，Visual Studio ARM64 / Windows SDK / WiX 6.0.2 | ARM64 MSIX、MSI 和 EXE，独立 mux／媒体 SDK／VC++ runtime；打包前检查全部 EXE／DLL 的 PE 架构 |
 | macOS | `macos-15`，Apple Silicon / Xcode 26.2 | arm64 DMG；先验证签名／最终权限、同一 Release 应用首帧和跨进程 Keychain 读写删除，再由 `hdiutil` 打包校验；仅 ad-hoc 签名，未 notarize |
@@ -899,3 +899,11 @@ Windows x64／Flutter 3.47.6 的 `tool/check.ps1 -EnforceLockfile` 完整通过�
 新增 [CMake 安装回归](../../tool/test_linux_cmake_install.py)，复用完整的生产 `CMakeLists.txt`，以本地 Flutter／GTK／插件夹具替代外部依赖，覆盖正常配置、插件配置首次失败后重试／再次配置，以及自定义安装前缀跨重试保留。用例在执行安装前先核对缓存中的前缀，防止回归时写入系统目录；随后检查临时目录中的主程序、库和资源。既有 CI 的 `test_linux_*.py` 步骤自动包含这三项测试。
 
 按用户要求，本轮不运行本地回归、完整检查或构建；新增用例尚未执行，修复后的实际 Linux 构建、AppImage／Flatpak 打包及设备验证仍待后续 CI／设备确认。仅检查本次差异与 `git diff --check`，没有推送或重跑远端任务。
+
+## 2026-12-30 Android 播放库预编译与本地打包
+
+[独立构建工作流](https://github.com/CKopoer/bilisail-mpv-android/actions/runs/52564026551)从 `b4b8b1df` 构建并公开发布 [v1.0.0](https://github.com/CKopoer/bilisail-mpv-android/releases/tag/v1.0.0)。[media-kit 清单](https://github.com/CKopoer/media-kit/blob/f982c315a7720bf59448dd3f51d9cba1aa300da0/media_kit/hook/native_bundles.json)按 ABI 固定 URL 和 SHA-256。Windows 上通过 media-kit 实际下载三个 JAR，逐一检查 ELF、对齐、导出与补丁特征。各架构的 JNI helper 与原 Predidit v1.3.1 附件中的对应文件一致。
+
+在独立源码目录中从进程 PATH 移除 Docker，并将 DOCKER_HOST 指向不可用地址。单独准备 ARM64 下载封装库后，用 [开发脚本](../../tool/build-android-development.ps1) 从空的 Android mpv 缓存构建普通入口测试版 Release。再用默认脚本重建，缓存归档未重写。两次 APK 的 libmpv.so、libmediakitandroidhelper.so 均与发布的 JAR 逐字节一致。签名与原测试版匹配。
+
+ARM64 旧库与新库的动态依赖、强导入、导出符号集合相同。API 28 静态检查通过，API 24–27 仍缺少两个 Vulkan 符号，详见[电视兼容性记录](../android-tv/01-platform.md)。本次未安装或实机播放，ARMv7 与 x86_64 验证到原生库。
