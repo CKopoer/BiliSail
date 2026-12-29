@@ -1,6 +1,6 @@
 # Windows 播放库来源
 
-播放器核心与视频插件固定到 CKopoer/media-kit 的 `679e6c07ae560a1cafde48f1a671de99b29d3891`。该 fork 基于 MIT 许可的 Predidit/media-kit `484639aca5ffc754a65876c22f01dbb070225732`。本次更新两个 Windows SDK，沿用 mpv D3D11 render API 和应用的首帧与生命周期补丁。[固定清单](https://github.com/CKopoer/media-kit/blob/679e6c07ae560a1cafde48f1a671de99b29d3891/media_kit/hook/native_bundles.json)
+播放器核心与视频插件固定到 CKopoer/media-kit 的 `d4c90bc45b59369a98f9c42cf73a69e12a8b7efb`。该 fork 基于 MIT 许可的 Predidit/media-kit `484639aca5ffc754a65876c22f01dbb070225732`。单条媒体通过 mpv 的 `loadfile` 打开。两个 Windows SDK、D3D11 render API 和应用的首帧与生命周期补丁保持不变。[固定清单](https://github.com/CKopoer/media-kit/blob/d4c90bc45b59369a98f9c42cf73a69e12a8b7efb/media_kit/hook/native_bundles.json)
 
 | 目标 | 原生归档 | SHA-256 |
 | --- | --- | --- |

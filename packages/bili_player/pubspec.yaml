@@ -13,12 +13,12 @@ dependencies:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit
-      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
+      ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
   media_kit_video:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit_video
-      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
+      ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
   wakelock_plus: 1.8.1
 
 # Pub ignores overrides from transitive packages; repeat these in the app.
@@ -28,12 +28,12 @@ dependency_overrides:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit
-      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
+      ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
   media_kit_video:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit_video
-      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
+      ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
 
 dev_dependencies:
   material_ui: 1.11.0

@@ -10,7 +10,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  testWidgets('foreground follows a presentable video frame on each open', (
+  testWidgets('single sources present frames without a temporary playlist', (
     tester,
   ) async {
     initializePlayerBackend();
@@ -63,7 +63,15 @@ void main() {
         try {
           await _withFrames(
             tester,
-            engine.open(source, const OpenOptions(play: false, volume: 0)),
+            IOOverrides.runZoned(
+              () => engine.open(
+                source,
+                const OpenOptions(play: false, volume: 0),
+              ),
+              getSystemTempDirectory: () => throw StateError(
+                'Opening media must not require a temp directory',
+              ),
+            ),
           );
           await _withFrames(
             tester,

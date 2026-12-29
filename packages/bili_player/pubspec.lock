@@ -289,8 +289,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit
-      ref: "679e6c07ae560a1cafde48f1a671de99b29d3891"
-      resolved-ref: "679e6c07ae560a1cafde48f1a671de99b29d3891"
+      ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
+      resolved-ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
       url: "https://github.com/CKopoer/media-kit.git"
     source: git
     version: "1.1.11"
@@ -298,8 +298,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit_video
-      ref: "679e6c07ae560a1cafde48f1a671de99b29d3891"
-      resolved-ref: "679e6c07ae560a1cafde48f1a671de99b29d3891"
+      ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
+      resolved-ref: d4c90bc45b59369a98f9c42cf73a69e12a8b7efb
       url: "https://github.com/CKopoer/media-kit.git"
     source: git
     version: "1.2.5"
