@@ -6,10 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('headless engine applies edge to edge only on first resume', (
-    tester,
-  ) async {
-    final binding = tester.binding;
+  List<Object?> recordSystemUiModes(TestWidgetsFlutterBinding binding) {
     final messages = <Object?>[];
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -20,6 +17,14 @@ void main() {
         return null;
       },
     );
+    return messages;
+  }
+
+  testWidgets('headless engine applies edge to edge only on first resume', (
+    tester,
+  ) async {
+    final binding = tester.binding;
+    final messages = recordSystemUiModes(binding);
     tester.view.physicalSize = Size.zero;
     addTearDown(tester.view.resetPhysicalSize);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
@@ -47,6 +52,7 @@ void main() {
     tester,
   ) async {
     final binding = tester.binding;
+    final messages = recordSystemUiModes(binding);
     tester.view.physicalSize = Size.zero;
     addTearDown(tester.view.resetPhysicalSize);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
@@ -59,8 +65,10 @@ void main() {
     tester.view.physicalSize = const Size(720, 1280);
     await tester.pump();
     expect(attached, isTrue);
+    expect(messages, isEmpty);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
+    expect(messages, ['SystemUiMode.edgeToEdge']);
   });
 
   testWidgets(
