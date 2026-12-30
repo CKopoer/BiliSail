@@ -727,13 +727,15 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
             : null);
     final wide = _wide;
     final openPanel = _fullScreen ? null : panel;
-    final windowNavigation = _windowNavigation;
+    final placeholderNavigation =
+        feed.seed != null &&
+        PlaybackNavigation.maybeOf(context)?.showOnPlaceholder == true;
     final needsNavigationFallback =
         current == null ||
         _partFor(
               current,
               detail?.value,
-              seed: windowNavigation && feed.isSeed(current),
+              seed: placeholderNavigation && feed.isSeed(current),
             ) ==
             null;
     return PageBackHandler(
@@ -804,7 +806,7 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
                 ),
               ),
             ),
-          if (windowNavigation && needsNavigationFallback)
+          if (placeholderNavigation && needsNavigationFallback)
             ?PlaybackNavigation.placeholderButtons(context),
           if (restoreBottomNavigation != null && needsNavigationFallback) ...[
             PositionedDirectional(

@@ -35,17 +35,22 @@ class PlaybackNavigation extends InheritedWidget {
     super.key,
     required this.onBack,
     required this.onHome,
+    this.onClose,
     this.onHistory,
     this.mobile,
     bool showInPlayer = false,
+    bool showOnPlaceholder = false,
     this.replacesWindowButtons = false,
     required super.child,
-  }) : showInPlayer = showInPlayer || replacesWindowButtons;
+  }) : showInPlayer = showInPlayer || replacesWindowButtons,
+       showOnPlaceholder = showOnPlaceholder || replacesWindowButtons;
 
   final MobilePlaybackLocation? mobile;
   final VoidCallback onBack, onHome;
+  final VoidCallback? onClose;
   final bool Function({required bool backwards})? onHistory;
   final bool showInPlayer;
+  final bool showOnPlaceholder;
   final bool replacesWindowButtons;
 
   static PlaybackNavigation? maybeOf(BuildContext context) =>
@@ -60,7 +65,7 @@ class PlaybackNavigation extends InheritedWidget {
 
   static Widget? placeholderButtons(BuildContext context) {
     final actions = maybeOf(context);
-    if (actions == null || !actions.replacesWindowButtons) return null;
+    if (actions == null || !actions.showOnPlaceholder) return null;
     return PositionedDirectional(
       top: 0,
       start: 0,
@@ -69,6 +74,7 @@ class PlaybackNavigation extends InheritedWidget {
         child: PlaybackNavigationButtons(
           onBack: actions.onBack,
           onHome: actions.onHome,
+          onClose: actions.onClose,
           color: Colors.white,
         ),
       ),
@@ -80,7 +86,9 @@ class PlaybackNavigation extends InheritedWidget {
       mobile != oldWidget.mobile ||
       onBack != oldWidget.onBack ||
       onHome != oldWidget.onHome ||
+      onClose != oldWidget.onClose ||
       onHistory != oldWidget.onHistory ||
+      showOnPlaceholder != oldWidget.showOnPlaceholder ||
       replacesWindowButtons != oldWidget.replacesWindowButtons ||
       showInPlayer != oldWidget.showInPlayer;
 }
@@ -90,10 +98,12 @@ class PlaybackNavigationButtons extends StatelessWidget {
     super.key,
     required this.onBack,
     required this.onHome,
+    this.onClose,
     this.color,
   });
 
   final VoidCallback onBack, onHome;
+  final VoidCallback? onClose;
   final Color? color;
 
   @override
@@ -108,6 +118,13 @@ class PlaybackNavigationButtons extends StatelessWidget {
         onPressed: onHome,
         icon: const Icon(Icons.home_outlined, size: 20),
       ),
+      if (onClose != null)
+        IconButton(
+          tooltip: '关闭播放',
+          color: color,
+          onPressed: onClose,
+          icon: const Icon(Icons.close, size: 20),
+        ),
     ],
   );
 }

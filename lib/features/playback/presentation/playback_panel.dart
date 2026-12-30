@@ -3137,6 +3137,13 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                       widget.onNavigate(actions.onHome),
                                   icon: const Icon(Icons.home_outlined),
                                 ),
+                              if (actions?.onClose case final close?
+                                  when !widget.fullScreen)
+                                IconButton(
+                                  tooltip: '关闭播放',
+                                  onPressed: () => widget.onNavigate(close),
+                                  icon: const Icon(Icons.close),
+                                ),
                               if (onOpenDetails != null)
                                 IconButton(
                                   tooltip: '进入视频详情',
@@ -5444,6 +5451,8 @@ class _PlayerTopBar extends StatelessWidget {
         if (!smallWindow && !session.isLive)
           _action('字幕样式', Icons.text_fields, () => unawaited(onSettings(2))),
         _action('播放配置', BiliIcons.settings, () => unawaited(onSettings(0))),
+        if (actions?.onClose case final close? when !fullScreen)
+          _action('关闭播放', Icons.close, () => onNavigate(close)),
         if (smallWindow && mobileBuilder == null)
           _action('更多播放选项', Icons.more_horiz, onMore),
       ];

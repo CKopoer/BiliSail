@@ -496,6 +496,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  _workspaceTestWidgets(
+    'iOS dual playback keeps one set of actions when resizing a placeholder',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.padding = const FakeViewPadding(top: 47);
+      addTearDown(tester.view.reset);
+      final router = _router(
+        (_, tab) => tab.isPlayback
+            ? Builder(
+                builder: (context) => PlaybackNavigation.placeholder(
+                  context,
+                  const Center(child: Text('视频详情加载失败')),
+                ),
+              )
+            : const SizedBox(),
+        initialLocation: '/downloads',
+        navigationMode: WorkspaceNavigationMode.dualTabs,
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(InputTestApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      for (final path in ['/video/1', '/video/2']) {
+        router.go(path);
+        await tester.pumpAndSettle();
+      }
+      final close = findMaterialTooltip('关闭播放').hitTestable();
+      for (final width in [428.0, 1024.0, 428.0]) {
+        tester.view.physicalSize = Size(width, 926);
+        await tester.pumpAndSettle();
+        expect(find.text('视频详情加载失败'), findsOneWidget);
+        expect(findMaterialTooltip('回到主页').hitTestable(), findsOneWidget);
+        expect(close, findsOneWidget);
+        final back = find.byKey(const ValueKey('player-back'));
+        if (width == 428) {
+          expect(back.hitTestable(), findsOneWidget);
+          expect(tester.getTopLeft(back).dy, 47);
+        } else {
+          expect(back, findsNothing);
+          expect(find.byKey(const ValueKey('workspace-back')), findsOneWidget);
+        }
+      }
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/downloads');
+      expect(findMaterialTooltip('返回播放'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   for (final mode in WorkspaceNavigationMode.values) {
     for (final path in ['/video', '/pgc', '/live', '/offline']) {
       _workspaceTestWidgets(
@@ -522,19 +572,14 @@ void main() {
                 child: Column(
                   children: [
                     _CounterPage(tab: tab, onDispose: disposed.add),
-                    if (tab.isPlayback &&
-                        mode == WorkspaceNavigationMode.multipleTabs) ...[
-                      TextButton(
-                        key: const ValueKey('test-player-back'),
-                        onPressed: PlaybackNavigation.maybeOf(context)?.onBack,
-                        child: const Text('player Back'),
-                      ),
-                      TextButton(
-                        key: const ValueKey('test-player-home'),
-                        onPressed: PlaybackNavigation.maybeOf(context)?.onHome,
-                        child: const Text('player Home'),
-                      ),
-                    ],
+                    if (PlaybackNavigation.maybeOf(context)
+                        case PlaybackNavigation(
+                          showInPlayer: true,
+                          :final onBack,
+                          :final onHome,
+                        )
+                        when tab.isPlayback)
+                      PlaybackNavigationButtons(onBack: onBack, onHome: onHome),
                   ],
                 ),
               ),
@@ -549,15 +594,7 @@ void main() {
           await tester.pumpAndSettle();
           router.go('$path/2');
           await tester.pumpAndSettle();
-          final back = switch (mode) {
-            WorkspaceNavigationMode.singlePage ||
-            WorkspaceNavigationMode.dualTabs => find.byKey(
-              const ValueKey('workspace-back'),
-            ),
-            WorkspaceNavigationMode.multipleTabs => find.byKey(
-              const ValueKey('test-player-back'),
-            ),
-          };
+          final back = find.byKey(const ValueKey('player-back'));
           details.value = true;
           await tester.pumpAndSettle();
           expect(back.hitTestable(), findsOneWidget);
@@ -570,13 +607,7 @@ void main() {
           expect(router.routeInformationProvider.value.uri.path, '$path/1');
           final disposalsAfterBack = List.of(disposed);
           final restored = tester.element(find.byType(_CounterPage));
-          final home = find.byKey(
-            ValueKey(
-              mode == WorkspaceNavigationMode.multipleTabs
-                  ? 'test-player-home'
-                  : 'workspace-playback-home',
-            ),
-          );
+          final home = find.byKey(const ValueKey('player-home'));
           await tester.tap(home);
           await tester.pumpAndSettle();
           expect(
@@ -1349,18 +1380,15 @@ void main() {
             await tester.pumpAndSettle();
             final playback = location.startsWith('/video/');
             final profile = location.startsWith('/user/');
-            final playbackHeader =
-                dual &&
-                mobile &&
-                platform != TargetPlatform.android &&
-                playback;
+            final iosSidebar = platform == TargetPlatform.iOS && width >= 600;
             final body = tester.element(
               find.byKey(ValueKey('body-${Uri.parse(location).path}')),
             );
             expect(
               PlaybackNavigation.maybeOf(body)?.showInPlayer,
               (platform == TargetPlatform.android && (single || dual)) ||
-                  (platform == TargetPlatform.iOS && !single && !dual),
+                  (platform == TargetPlatform.iOS &&
+                      ((!single && !dual) || (playback && !iosSidebar))),
             );
             playbackCreated |= playback;
             expect(
@@ -1393,9 +1421,7 @@ void main() {
                 (profile && integrated) ||
                 (dual || single) &&
                     !const ['/', '/settings'].contains(location) &&
-                    (!mobile ||
-                        (!profile &&
-                            (!playback || platform == TargetPlatform.iOS)));
+                    (!mobile || (!profile && (!playback || iosSidebar)));
             expect(
               find.byKey(const ValueKey('workspace-back')),
               hasBack ? findsOneWidget : findsNothing,
@@ -1411,15 +1437,15 @@ void main() {
             }
             expect(
               findMaterialTooltip('关闭播放'),
-              playbackHeader ? findsOneWidget : findsNothing,
+              dual && iosSidebar && playback ? findsOneWidget : findsNothing,
             );
             expect(
               find.byKey(const ValueKey('workspace-playback-home')),
-              (single || dual) && platform != TargetPlatform.android && playback
+              (single || dual) && (!mobile || iosSidebar) && playback
                   ? findsOneWidget
                   : findsNothing,
             );
-            if (platform == TargetPlatform.android && playback) {
+            if (mobile && playback) {
               expect(
                 find.byKey(const ValueKey('workspace-playback-header')),
                 findsNothing,
@@ -1469,11 +1495,7 @@ void main() {
                   : tester.getSize(sidebarToolbar).height;
               final captionHeight = switch (mode) {
                 WorkspaceNavigationMode.multipleTabs => mobile ? 42 : 44,
-                _
-                    when !mobile ||
-                        (playback && platform == TargetPlatform.iOS) =>
-                  44,
-                _ => 0,
+                _ => mobile ? 0 : 44,
               };
               expect(
                 tester.getTopLeft(find.byKey(ValueKey('body-$location'))).dy,

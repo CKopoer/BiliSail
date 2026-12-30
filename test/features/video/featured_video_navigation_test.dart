@@ -2053,7 +2053,9 @@ void main() {
     testWidgets(
       'featured player navigation (seeded: $seeded, return: $hasReturn, detached: $detached)',
       (tester) async {
-        _size(tester, 390);
+        final iosDual =
+            seeded && hasReturn && defaultTargetPlatform == TargetPlatform.iOS;
+        _size(tester, iosDual ? 320 : 390);
         final showWorkspaceNavigation =
             seeded &&
             (defaultTargetPlatform == TargetPlatform.android ||
@@ -2079,6 +2081,7 @@ void main() {
         );
         var backs = 0;
         var homes = 0;
+        var closes = 0;
         var returns = 0;
         final opened = <(VideoId, String?)>[];
         await tester.pumpWidget(
@@ -2094,7 +2097,9 @@ void main() {
                   body: PlaybackNavigation(
                     onBack: () => backs++,
                     onHome: () => homes++,
-                    showInPlayer: !showWorkspaceNavigation,
+                    onClose: iosDual ? () => closes++ : null,
+                    showInPlayer: iosDual || !showWorkspaceNavigation,
+                    showOnPlaceholder: iosDual,
                     replacesWindowButtons: detached,
                     child: _screen(
                       videos,
@@ -2118,6 +2123,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(session.error, isNull);
         final details = findMaterialTooltip('进入视频详情').hitTestable();
+        final close = findMaterialTooltip('关闭播放').hitTestable();
         final backButton = find
             .byKey(const ValueKey('player-back'))
             .hitTestable();
@@ -2146,6 +2152,7 @@ void main() {
           );
           expect(backButton, navigationCount);
           expect(homeButton, navigationCount);
+          expect(close, iosDual ? findsOneWidget : findsNothing);
         }
 
         await openControls();
@@ -2168,9 +2175,26 @@ void main() {
 
         await session.setAudioOnly(true);
         await tester.pumpAndSettle();
+        if (iosDual) {
+          await tester.tap(close);
+          expect(closes, 1);
+        }
         expect(details, findsOneWidget);
         expect(backButton, navigationCount);
         expect(homeButton, navigationCount);
+        if (iosDual) {
+          session.startSleepTimer(const Duration(minutes: 120));
+          await tester.pumpAndSettle();
+          final timer = find.byKey(const ValueKey('listening-sleep-timer'));
+          final video = find.byKey(const ValueKey('audio-return-video'));
+          final timerRect = tester.getRect(timer);
+          final videoRect = tester.getRect(video);
+          await tester.drag(homeButton, const Offset(-120, 0));
+          await tester.pumpAndSettle();
+          expect(details, findsOneWidget);
+          expect(tester.getRect(timer), timerRect);
+          expect(tester.getRect(video), videoRect);
+        }
         expect(backs, showWorkspaceNavigation ? 1 : 0);
         expect(homes, showWorkspaceNavigation ? 1 : 0);
         expect(back.goBack(), hasReturn);

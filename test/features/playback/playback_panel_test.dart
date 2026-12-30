@@ -2250,27 +2250,39 @@ void main() {
         await session.seek(const Duration(seconds: 45));
         await _pumpFrames(tester);
         expect(find.byKey(const ValueKey('player-controls')), findsNothing);
-        final inPlayer = mode == WorkspaceNavigationMode.multipleTabs;
-        final home = find.byKey(
-          ValueKey(inPlayer ? 'player-home' : 'workspace-playback-home'),
+        final home = find.byKey(const ValueKey('player-home'));
+        final back = find.byKey(const ValueKey('player-back'));
+        final close = findMaterialTooltip('关闭播放');
+        expect(
+          find.byKey(const ValueKey('workspace-playback-header')),
+          findsNothing,
         );
-        if (!inPlayer) {
-          expect(home.hitTestable(), findsOneWidget);
-          expect(tester.getTopLeft(home).dy, greaterThanOrEqualTo(47));
+        if (mode != WorkspaceNavigationMode.multipleTabs) {
+          final surface = find.byKey(
+            const ValueKey('player-surface-tap-target'),
+          );
+          expect(tester.getTopLeft(surface).dy, 47);
         }
+        expect(home.hitTestable(), findsNothing);
+        expect(back.hitTestable(), findsNothing);
+        expect(close.hitTestable(), findsNothing);
         await _showControls(tester);
         expect(home.hitTestable(), findsOneWidget);
+        expect(back.hitTestable(), findsOneWidget);
+        expect(tester.getTopLeft(back).dy, greaterThanOrEqualTo(47));
         expect(
-          find.byKey(const ValueKey('player-back')),
-          inPlayer ? findsOneWidget : findsNothing,
+          close.hitTestable(),
+          mode == WorkspaceNavigationMode.dualTabs
+              ? findsOneWidget
+              : findsNothing,
         );
         expect(findMaterialTooltip('回到主页'), findsOneWidget);
         final opens = engine.opens;
         final generation = session.sourceGeneration;
         await tester.tap(findMaterialTooltip('全屏（F）'));
         await _pumpFrames(tester);
-        final back = find.byKey(const ValueKey('player-back'));
         expect(back.hitTestable(), findsOneWidget);
+        expect(close.hitTestable(), findsNothing);
         expect(tester.getTopLeft(back).dy, greaterThanOrEqualTo(47));
         tester.view.physicalSize = const Size(844, 390);
         tester.view.padding = const FakeViewPadding(
@@ -2323,6 +2335,15 @@ void main() {
         expect(engine.maxSurfaces, 1);
         expect(engine.currentSnapshot.position, const Duration(seconds: 45));
         expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        if (mode == WorkspaceNavigationMode.dualTabs) {
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.padding = const FakeViewPadding(top: 20);
+          await session.setAudioOnly(true);
+          await _pumpFrames(tester);
+          expect(back.hitTestable(), findsOneWidget);
+          expect(home.hitTestable(), findsOneWidget);
+          expect(close.hitTestable(), findsOneWidget);
+        }
         await tester.pumpWidget(const SizedBox());
         await _pumpFrames(tester);
         expect(tester.takeException(), isNull);
@@ -5096,7 +5117,7 @@ void main() {
   );
 
   testWidgets(
-    'macOS playback window keeps navigation while loading and after failed detail',
+    'playback keeps navigation while loading and after failed detail without a header',
     (tester) async {
       final pending = Completer<VideoDetail>();
       final id = _detail.summary.id;
@@ -5114,7 +5135,9 @@ void main() {
           child: InputTestApp(
             home: Scaffold(
               body: PlaybackNavigation(
-                replacesWindowButtons: true,
+                replacesWindowButtons:
+                    defaultTargetPlatform == TargetPlatform.macOS,
+                showOnPlaceholder: defaultTargetPlatform == TargetPlatform.iOS,
                 onBack: () => backs++,
                 onHome: () => homes++,
                 child: VideoScreen(
@@ -5142,7 +5165,10 @@ void main() {
       expect(back, findsNothing);
       expect(home, findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+    }),
   );
 
   for (final casting in [false, true]) {

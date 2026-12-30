@@ -469,12 +469,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool get _multipleTabs =>
       _navigationMode == WorkspaceNavigationMode.multipleTabs;
 
-  bool get _playerShowsNavigation => switch (Theme.of(context).platform) {
-    TargetPlatform.android => _singlePage || _dualTabs,
-    // Single/dual mode already has a persistent playback header on iOS.
-    TargetPlatform.iOS => _multipleTabs,
-    _ => false,
-  };
+  bool _playerShowsNavigation(WorkspaceTab tab) =>
+      switch (Theme.of(context).platform) {
+        TargetPlatform.android => _singlePage || _dualTabs,
+        // Only the wide sidebar has a shared toolbar for these actions on iOS.
+        TargetPlatform.iOS =>
+          _multipleTabs || (tab.isPlayback && !_wideSidebar(_navigationWidth)),
+        _ => false,
+      };
 
   @override
   void initState() {
@@ -1404,12 +1406,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     details: details,
                   )
                 else if (_dualTabs || _singlePage) ...[
-                  if (!_android && widget.windowControlsBuilder != null)
+                  if (!_mobile && widget.windowControlsBuilder != null)
                     _dualWindowCaption(
                       context,
                       navigationTools: navigationTools,
                     )
-                  else if (!_android && !_desktopDual && tab.isPlayback)
+                  else if (!_mobile && !_desktopDual && tab.isPlayback)
                     Padding(
                       padding: EdgeInsets.only(left: nativeCaption?.width ?? 0),
                       child: _playbackHeader(
@@ -1637,7 +1639,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final search = tab.location.path == '/search';
     final playback = tab.isPlayback;
     final playbackActions =
-        playback && !_multipleTabs && !_playerShowsNavigation;
+        playback && !_multipleTabs && !_playerShowsNavigation(tab);
     final showTools =
         !playback &&
         !tab.isAccount &&
@@ -1847,7 +1849,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         child: Row(
           children: [
             ?navigationTools,
-            if (_singlePage || _ios)
+            if (_singlePage)
               _backButton()
             else
               IconButton(
@@ -2085,6 +2087,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                 final page =
                                     widget.pageBuilder?.call(context, view) ??
                                     widget.child;
+                                final inPlayer = _playerShowsNavigation(view);
+                                final replacesHeader =
+                                    _ios && !_multipleTabs && inPlayer;
                                 return PlaybackNavigation(
                                   mobile:
                                       _mobile &&
@@ -2102,12 +2107,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                       ? _gestureBack
                                       : _goBack,
                                   onHome: _playbackHome,
+                                  onClose: replacesHeader && _dualTabs
+                                      ? _closePlaybackWindow
+                                      : null,
                                   onHistory: ({required backwards}) =>
                                       _movePlaybackHistory(
                                         tab.id,
                                         backwards: backwards,
                                       ),
-                                  showInPlayer: _playerShowsNavigation,
+                                  showInPlayer: inPlayer,
+                                  showOnPlaceholder: replacesHeader,
                                   replacesWindowButtons:
                                       detached &&
                                       playbackWindowUsesPlayerNavigation(

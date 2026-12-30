@@ -70,14 +70,19 @@ class AudioPlaybackView extends StatelessWidget {
                   height: 40,
                   child: Row(
                     children: [
-                      navigation,
-                      const Icon(Icons.headphones_rounded, size: 18),
-                      const SizedBox(width: 6),
-                      const Expanded(
-                        child: Text(
-                          '听视频',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      // Story can have four actions. Keep the timer and video
+                      // switch pinned even when the countdown grows.
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              navigation,
+                              const Icon(Icons.headphones_rounded, size: 18),
+                              const SizedBox(width: 6),
+                              const Text('听视频', maxLines: 1),
+                            ],
+                          ),
                         ),
                       ),
                       ListeningSleepTimerButton(
