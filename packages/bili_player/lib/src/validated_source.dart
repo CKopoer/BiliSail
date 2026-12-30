@@ -1,7 +1,17 @@
 import 'dart:math' as math;
 
 import '../playback_cache_limits.dart';
+import '../android_audio_output.dart';
+import 'dolby_audio_output.dart';
 import 'player_contract.dart';
+
+String? androidDecoderMime(String? codec) =>
+    switch (codec?.toLowerCase().split('.').first) {
+      'avc1' || 'avc3' || 'h264' => 'video/avc',
+      'hev1' || 'hvc1' || 'hevc' => 'video/hevc',
+      'av01' || 'av1' => 'video/av01',
+      _ => null,
+    };
 
 /// In-memory preparation plan. Never serialize media addresses or headers.
 final class ValidatedSource {
@@ -14,6 +24,7 @@ final class ValidatedSource {
     this.audioOnly = false,
     this.silent = false,
     this.live = false,
+    this.preferAndroidUnderlay = false,
   });
 
   final ResolvedMediaSource source;
@@ -21,6 +32,29 @@ final class ValidatedSource {
   final MediaTrack media;
   final MediaTrack? audio;
   final bool requiresVideo, audioOnly, silent, live;
+  // Keep the host preference even when the producer must remain gpu-next
+  // or Media3. A rejected Dolby probe must never force mpv into direct SDR.
+  final bool preferAndroidUnderlay;
+
+  // Decoding to the video layer is independent of mpv's audio processing.
+  // Keep Dolby candidates on their own Media3 -> gpu-next path.
+  bool get canDirectAndroidHdr =>
+      preferAndroidUnderlay &&
+      source is DashPairSource &&
+      audio != null &&
+      media.isHdr &&
+      !media.isDolbyVision &&
+      !isDolbyDigitalPlus(audio?.codec) &&
+      androidDecoderMime(media.codec) == 'video/hevc';
+
+  // The optional Media3 comparison is restricted to known local pairs.
+  bool get canProbeAndroidHdr =>
+      canDirectAndroidHdr &&
+      media.uri.scheme == 'file' &&
+      audio?.uri.scheme == 'file' &&
+      audio?.codec?.split('.').first == 'mp4a' &&
+      options.audioGainDb == 0 &&
+      options.androidAudioOutput == defaultAndroidAudioOutput;
 
   /// A single mpv EDL has one set of HTTP options. Size both streams for
   /// the faster track, with independent offsets managed by each reader.
@@ -158,7 +192,24 @@ final class ValidatedSource {
     // MediaCodec direct output bypasses mpv's color conversion. Flutter's
     // texture has no HDR passthrough contract, so use the GPU renderer while
     // retaining the requested decoder. Normalize before allocation/reuse.
-    final androidOutput = !audioOnly && media.isHdr
+    final layered =
+        options.androidVideoOutput == AndroidVideoOutputMode.layeredSurface;
+    final preferAndroidUnderlay =
+        layered &&
+        !audioOnly &&
+        !live &&
+        source is! DashVideoSource &&
+        !options.preload &&
+        options.videoDecoding == VideoDecodingMode.automatic;
+    // HDR uses a separately verified Surface. Preserve the rendered fallback
+    // here so a rejected probe never binds a direct SDR texture.
+    final unsupportedLayer =
+        layered &&
+        (!preferAndroidUnderlay ||
+            source is! DashPairSource ||
+            androidDecoderMime(media.codec) == null ||
+            isDolbyDigitalPlus(audio?.codec));
+    final androidOutput = (!audioOnly && media.isHdr) || unsupportedLayer
         ? AndroidVideoOutputMode.renderedTexture
         : options.androidVideoOutput;
     final effectiveOptions =
@@ -194,6 +245,7 @@ final class ValidatedSource {
       audioOnly: audioOnly,
       silent: silent,
       live: live,
+      preferAndroidUnderlay: preferAndroidUnderlay,
     );
   }
 }

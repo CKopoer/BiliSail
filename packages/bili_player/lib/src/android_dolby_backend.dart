@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../android_audio_output.dart';
+import 'android_layered_video.dart';
 import 'dolby_audio_output.dart';
 import 'native_hdr_output.dart';
 import 'native_readiness.dart';
@@ -23,12 +24,22 @@ final class AndroidDolbyBackend
         FlutterVideoOutput,
         VideoFrameReadiness,
         VideoFrameExporter {
-  AndroidDolbyBackend._(this._generation, this._expectsDolbyVideo);
+  AndroidDolbyBackend._(
+    this._generation,
+    this._expectsDolbyVideo,
+    this._directHdr,
+  );
   static const _channel = MethodChannel('bilisail/dolby_player');
   static int _nextId = 0;
   final int _id = ++_nextId;
   final int _generation;
   final bool _expectsDolbyVideo;
+  final bool _directHdr;
+  int? _layeredSurface;
+  bool get hasLayeredSurface =>
+      !_closed &&
+      _layeredSurface != null &&
+      _layeredSurface == _state['surface'];
   final _events = StreamController<BackendEvent>.broadcast();
   final _frame = ValueNotifier(false);
   final _exportable = ValueNotifier(false);
@@ -65,13 +76,15 @@ final class AndroidDolbyBackend
 
   static Future<PlaybackBackend?> tryOpen(
     ValidatedSource plan,
-    PlaybackOperation operation,
-  ) async {
-    if (!candidate(plan)) return null;
+    PlaybackOperation operation, {
+    bool directHdr = false,
+  }) async {
+    if (directHdr ? !plan.canProbeAndroidHdr : !candidate(plan)) return null;
     operation.check();
     final backend = AndroidDolbyBackend._(
       operation.generation,
       !plan.audioOnly && plan.media.isDolbyVision,
+      directHdr,
     );
     var accepted = false;
     try {
@@ -101,6 +114,7 @@ final class AndroidDolbyBackend
           'position': plan.options.startPosition.inMilliseconds,
           'volume': plan.options.volume,
           'allowDolbyVideo': _probeDolbyVideo(plan),
+          if (directHdr) 'directHdr': true,
           'hdr': plan.media.isHdr,
           'bufferMs': plan.options.maxBufferAhead.inMilliseconds,
         }),
@@ -117,8 +131,17 @@ final class AndroidDolbyBackend
           return null;
         }
         if (backend._state['ready'] == true &&
-            backend._hasDolbyPlayback &&
+            backend._hasRequestedPlayback &&
             backend._presentable(plan)) {
+          final surface = backend._state['surface'];
+          if (plan.preferAndroidUnderlay &&
+              surface is int &&
+              await operation.wait(
+                AndroidLayeredVideo.requestUnderlay(surface),
+              )) {
+            backend._layeredSurface = surface;
+          }
+          if (directHdr && !backend.hasLayeredSurface) return null;
           accepted = true;
           return backend;
         }
@@ -145,7 +168,13 @@ final class AndroidDolbyBackend
     return !plan.audioOnly && _frame.value && _dimensions != null;
   }
 
-  bool get _hasDolbyPlayback {
+  bool get _hasRequestedPlayback {
+    if (_directHdr) {
+      return _state['hardwareHdrVideo'] == true &&
+          _state['video'] == 'video/hevc' &&
+          {'pq', 'hlg'}.contains(_state['hdrTransfer']) &&
+          _state['audio'] == 'audio/mp4a-latm';
+    }
     final dolbyVideo = _state['video'] == 'video/dolby-vision';
     if ((_expectsDolbyVideo || dolbyVideo) &&
         (!dolbyVideo || _state['hardwareDolbyVideo'] != true)) {
@@ -257,8 +286,8 @@ final class AndroidDolbyBackend
     operation.check();
     // Media3 can defer creating AudioTrack until play. A prepared, selected
     // platform renderer is sufficient for paused startup.
-    if (!_hasDolbyPlayback) {
-      throw StateError('Dolby track missing');
+    if (!_hasRequestedPlayback) {
+      throw StateError('Requested platform track missing');
     }
   }
 
@@ -343,6 +372,7 @@ final class AndroidDolbyBackend
       audioCodec: _state['audio'] as String?,
       videoCodec: _state['video'] as String?,
       hardwareDecoder: _state['videoDecoder'] as String?,
+      transferFunction: _state['hdrTransfer'] as String?,
       frameDrops: _state['videoDrops'] as int?,
       atmosSource: _state['audio'] == 'audio/eac3-joc',
       audioDecoder: _state['audioDecoder'] as String?,
@@ -384,7 +414,7 @@ final class AndroidDolbyBackend
     return Center(
       child: AspectRatio(
         aspectRatio: dimensions.width / dimensions.height,
-        child: buildAndroidDecoderSurface(id),
+        child: buildAndroidDecoderSurface(id, layered: hasLayeredSurface),
       ),
     );
   }

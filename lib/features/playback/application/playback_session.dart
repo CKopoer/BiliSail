@@ -1858,6 +1858,10 @@ class PlaybackSession extends ChangeNotifier {
               AndroidVideoOutputMode.renderedTexture,
             AndroidVideoOutputPreference.directTexture =>
               AndroidVideoOutputMode.directTexture,
+            AndroidVideoOutputPreference.layeredSurface =>
+              videoEnhancements == noVideoEnhancements && !openingFeatured
+                  ? AndroidVideoOutputMode.layeredSurface
+                  : AndroidVideoOutputMode.renderedTexture,
           },
           openTimeout: budget,
           hasNetworkAlternative:

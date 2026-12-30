@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from android_surface_layers import hcpp_foreground, layered_surfaces
 from perfetto_capture import stop_and_wait
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -30,6 +31,7 @@ vm_base = None
 vm_forward = None
 isolate_id = None
 starts = {}
+compositions = {}
 network_epoch = None
 network_lock = threading.Lock()
 network_slots = {}
@@ -58,26 +60,55 @@ def vm(method, **params):
 
 def counters(stop, stage):
     layers = adb('shell', 'dumpsys SurfaceFlinger --list')
-    names = re.findall(r'([0-9a-f]+ SurfaceView\[dev\.bilisail\.bilisail\.test/[^\]]+\]\(BLAST\)#\d+)', layers)
+    scenario = next(x for x in config if x['name'] == stage)
+    foreground = None
+    if scenario.get('surfaceView'):
+        # New Android releases expose a child buffer queue beneath the
+        # reparentable SurfaceControl. The parent has no presentation history.
+        names = (re.findall(r'\[BBQ\] BiliSail codec video#\d+#\d+', layers)
+                 or re.findall(r'BiliSail codec video#\d+', layers))
+        composition = compositions.get(stage, {})
+        if composition.get('layered'):
+            video, foreground = layered_surfaces(layers, composition)
+            names = [video] if video else []
+        elif composition.get('hcpp'):
+            foreground = hcpp_foreground(layers)
+        else:
+            hosts = re.findall(r'(?:^|\{)(dev\.bilisail\.bilisail\.test/dev\.bilisail\.bilisail\.MainActivity#\d+)',
+                               layers, flags=re.MULTILINE)
+            if hosts:
+                foreground = max(hosts, key=lambda name: int(name.rsplit('#', 1)[1]))
+        if foreground:
+            save(f'{stage}.foreground-layer.txt', foreground)
+    else:
+        names = re.findall(r'([0-9a-f]+ SurfaceView\[dev\.bilisail\.bilisail\.test/[^\]]+\]\(BLAST\)#\d+)', layers)
     layer = max(names, key=lambda name: int(name.rsplit('#', 1)[1])) if names else None
     save(f'{stage}.surface-layer.txt', layer or 'Unavailable')
     with (args.output / f'{stage}.gpu.jsonl').open('w', encoding='utf-8') as output:
         while not stop.is_set():
             before = time.time()
+            row = {'timeUtcSeconds': before}
             try:
                 lines = adb('shell', 'cat /proc/uptime /sys/class/kgsl/kgsl-3d0/gpubusy', timeout=5).splitlines()
                 busy, total = map(int, lines[1].split())
-                row = {'timeUtcSeconds': time.time(), 'bootSeconds': float(lines[0].split()[0]),
-                       'busyUs': busy, 'totalUs': total, 'busyPercent': busy / total * 100 if total else None}
-                if layer:
-                    raw = adb('shell', 'dumpsys', 'SurfaceFlinger', '--latency', shlex.quote(layer), timeout=5)
-                    values = [list(map(int, line.split())) for line in raw.splitlines() if re.fullmatch(r'\d+\s+\d+\s+\d+', line)]
-                    row['surfaceTimesNs'] = values
-                output.write(json.dumps(row) + '\n')
-                output.flush()
-            except Exception as error:
-                output.write(json.dumps({'error': str(error)}) + '\n')
-            stop.wait(max(0, 1 - (time.time() - before)))
+                row.update(bootSeconds=float(lines[0].split()[0]), busyUs=busy, totalUs=total,
+                           busyPercent=busy / total * 100 if total else None)
+            except (RuntimeError, subprocess.TimeoutExpired, ValueError, IndexError) as error:
+                # KGSL is device-specific. Preserve presentation data on other GPUs.
+                row['error'] = str(error)
+            for target, field in [(layer, 'surfaceTimesNs'), (foreground, 'foregroundTimesNs')]:
+                if target:
+                    try:
+                        raw = adb('shell', 'dumpsys', 'SurfaceFlinger', '--latency', shlex.quote(target), timeout=5)
+                        row[field] = [list(map(int, line.split())) for line in raw.splitlines()
+                                      if re.fullmatch(r'\d+\s+\d+\s+\d+', line)]
+                    except (RuntimeError, subprocess.TimeoutExpired) as error:
+                        row[field + 'Error'] = str(error)
+            output.write(json.dumps(row) + '\n')
+            output.flush()
+            # SF retains 128 samples. Leave headroom on high refresh displays.
+            period = .65 if 'surfaceView' in scenario else 1
+            stop.wait(max(0, period - (time.time() - before)))
 
 
 def ready(stage, seconds):
@@ -250,6 +281,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with lock, (args.output / 'events.jsonl').open('a', encoding='utf-8') as file:
                     file.write(json.dumps(data) + '\n')
                 kind, stage = data['type'], data.get('stage')
+                if kind == 'metadata':
+                    compositions[stage] = data.get('nativeComposition') or {}
                 if kind == 'bootstrap' and data.get('vmUri'):
                     uri = urllib.parse.urlparse(data['vmUri'])
                     vm_forward = adb('forward', 'tcp:0', f'tcp:{uri.port}')

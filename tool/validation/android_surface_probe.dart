@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:ui' show FramePhase;
 
 import 'package:bili_player/bili_player.dart';
 import 'package:bilisail/app/shortcut_coordinator.dart';
@@ -20,11 +21,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'android_4k60_probe.dart' show Android4kRepository, Android4kProgress;
-import 'android_surface_view_adapter.dart';
 
 /// Controlled local DASH, shared product overlays, no account or saved settings.
 Future<void> main() async {
   BiliWidgetsBinding.ensureInitialized();
+  initializePlayerBackend();
+  const channel = MethodChannel('dev.bilisail/surface_benchmark');
   const base = 'http://127.0.0.1:18965';
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
   Future<Object?> request(String path, [Map<String, Object?>? body]) async {
@@ -72,8 +74,15 @@ Future<void> main() async {
       if (!{'mpv', 'media_kit'}.contains(config['backend'])) {
         throw StateError('Unsupported benchmark backend or output');
       }
-      final direct = config['direct'] == true;
       final surfaceView = config['surfaceView'] == true;
+      final layered = config['layered'] == true;
+      final inlineScale = (config['inlineScale'] as num? ?? 1).toDouble();
+      if (inlineScale <= 0 ||
+          inlineScale > 1 ||
+          (layered && (!surfaceView || config['hcpp'] == true))) {
+        throw StateError('Invalid layered surface configuration');
+      }
+      final direct = surfaceView || config['direct'] == true;
       final seconds = config['seconds'] as int? ?? 30;
       final rate = (config['rate'] as num? ?? 3).toDouble();
       final duration = Duration(
@@ -81,7 +90,7 @@ Future<void> main() async {
       );
       if (seconds < 5 ||
           seconds > 60 ||
-          !{1.0, 3.0}.contains(rate) ||
+          !{1.0, 2.0, 3.0}.contains(rate) ||
           duration.inSeconds < (seconds + 15) * rate + 15) {
         throw StateError('Invalid benchmark duration or rate');
       }
@@ -89,7 +98,14 @@ Future<void> main() async {
         DeviceOrientation.landscapeLeft,
       ]);
       await Future<void>.delayed(const Duration(seconds: 1));
-      final PlayerEngine engine = MediaKitEngine();
+      final PlayerEngine engine = MediaKitEngine(
+        androidBenchmarkSize: surfaceView
+            ? VideoDimensions(
+                config['width'] as int? ?? 3840,
+                config['height'] as int? ?? 2160,
+              )
+            : null,
+      );
       final infoSource = engine as PlayerInformationSource;
       final failures = engine.failures.listen((failure) {
         unawaited(
@@ -101,14 +117,13 @@ Future<void> main() async {
           }).catchError((Object _) {}),
         );
       });
-      final composition = AndroidSurfaceViewBenchmark(engine: engine);
       final session = PlaybackSession(
         engine: engine,
         repository: Android4kRepository(
           Uri.parse(config['video'] as String),
           Uri.parse(config['audio'] as String),
           false,
-          20,
+          config['arrivals'] as int? ?? 20,
           codec: 'avc1',
           duration: duration,
           withSubtitles: true,
@@ -124,6 +139,7 @@ Future<void> main() async {
         continuousPlayback: false,
         defaultVolume: 0,
         defaultPlaybackRate: rate,
+        danmakuEnabled: true,
         subtitlesEnabled: true,
         androidVideoOutput: direct
             ? AndroidVideoOutputPreference.directTexture
@@ -175,28 +191,30 @@ Future<void> main() async {
         runApp(
           ProviderScope(
             overrides: [playbackSessionProvider.overrideWithValue(session)],
-            child: VideoCompositionScope(
-              adapter: composition,
-              child: MaterialApp(
-                theme: BiliTheme.light(),
-                navigatorObservers: [input.routes],
-                builder: (_, child) => AppInputHost<Object>(
-                  dispatcher: input,
-                  routes: input.routes,
-                  child: child ?? const SizedBox(),
-                ),
-                home: Scaffold(
-                  backgroundColor: Colors.black,
-                  body: Center(
+            child: MaterialApp(
+              theme: BiliTheme.light(),
+              navigatorObservers: [input.routes],
+              builder: (_, child) => AppInputHost<Object>(
+                dispatcher: input,
+                routes: input.routes,
+                child: child ?? const SizedBox(),
+              ),
+              home: Scaffold(
+                backgroundColor: Colors.black,
+                body: FractionallySizedBox(
+                  widthFactor: inlineScale,
+                  heightFactor: inlineScale,
+                  alignment: Alignment.center,
+                  child: Center(
                     child: AspectRatio(
                       aspectRatio: 16 / 9,
                       child: PlaybackPanel(
                         detail: VideoDetail(
                           summary: VideoSummary(
                             id: const VideoId('BV1abc123456'),
-                            title: 'Public 4K60 H.264 benchmark',
+                            title: '4K60 H.264 benchmark',
                             coverUrl: '',
-                            author: 'Blender Foundation',
+                            author: 'BiliSail',
                             duration: duration,
                           ),
                           description: '',
@@ -230,7 +248,22 @@ Future<void> main() async {
           () => engine.currentSnapshot.phase == PlaybackPhase.playing,
           'playing',
         );
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await session.pause();
+        await waitFor(
+          () => engine.currentSnapshot.phase == PlaybackPhase.paused,
+          'paused',
+        );
+        await session.seek(const Duration(seconds: 5));
+        await waitFor(
+          () =>
+              !engine.currentSnapshot.isSeeking &&
+              engine.currentSnapshot.phase == PlaybackPhase.paused &&
+              (engine.currentSnapshot.position.inMilliseconds - 5000).abs() <
+                  500,
+          'paused seek',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await request('/startup', {'stage': name, 'phase': 'opened'});
         if (!controlsVisible()) {
           final target = _find(
             (e) =>
@@ -253,6 +286,9 @@ Future<void> main() async {
         }
         button.onPressed?.call();
         await waitFor(() => window.isFullScreen, 'fullscreen');
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await request('/startup', {'stage': name, 'phase': 'resumed'});
+        await session.play();
         await session.setRate(rate);
         await session.seek(const Duration(seconds: 15));
         await waitFor(
@@ -261,7 +297,6 @@ Future<void> main() async {
               engine.currentSnapshot.phase == PlaybackPhase.playing,
           'seek',
         );
-        if (surfaceView) await composition.transfer();
         await Future<void>.delayed(const Duration(seconds: 2));
         // Keep the exact product controls visible for every measured scenario.
         final tap = _find(
@@ -296,18 +331,28 @@ Future<void> main() async {
           throw StateError('Requested output mode was not active');
         }
         final nativeComposition = surfaceView
-            ? await AndroidSurfaceViewBenchmark.channel
-                  .invokeMapMethod<String, Object?>('composition')
+            ? await channel.invokeMapMethod<String, Object?>('composition')
             : null;
+        if (surfaceView && nativeComposition?['attached'] != true) {
+          throw StateError('Missing attached decoder surface');
+        }
         if (config['hcpp'] == true && nativeComposition?['hcpp'] != true) {
           throw StateError('HCPP requested but not active');
+        }
+        if ((nativeComposition?['layered'] == true) != layered ||
+            (layered &&
+                (nativeComposition?['foregroundValid'] != true ||
+                    nativeComposition?['hcpp'] != false))) {
+          throw StateError('Unexpected transparent Flutter surface state');
         }
         await write({
           'type': 'metadata',
           'stage': name,
           'backend': initial?.backend,
           'videoOutput': initial?.videoOutput,
-          'presentation': surfaceView
+          'presentation': layered
+              ? 'SurfaceView / transparent FlutterView'
+              : surfaceView
               ? (nativeComposition?['hcpp'] == true
                     ? 'SurfaceView / HCPP'
                     : 'SurfaceView / Hybrid Composition')
@@ -355,6 +400,10 @@ Future<void> main() async {
             'decoderDrops': info?.decoderDrops,
             'avsyncSeconds': info?.avSyncSeconds,
             'visible': session.danmaku.visibleCount,
+            'danmakuDrops': session.danmaku.dropped,
+            'vsyncUs': sampleFrames
+                .map((f) => f.timestampInMicroseconds(FramePhase.vsyncStart))
+                .toList(),
             'controlsVisible': controlsVisible(),
             'subtitle': session.subtitleAt(snapshot.position)?.text,
             'dartFrames': sampleFrames.length,
@@ -386,12 +435,10 @@ Future<void> main() async {
       } finally {
         hover?.onExit?.call(const PointerExitEvent());
         // Retain Surface/JNI references until decoder teardown is confirmed.
-        if (surfaceView) await session.close();
+        await session.close();
         runApp(const SizedBox.shrink());
         await Future<void>.delayed(const Duration(milliseconds: 400));
         SchedulerBinding.instance.removeTimingsCallback(collect);
-        if (!surfaceView) await session.close();
-        composition.dispose();
         await failures.cancel();
         input.dispose();
         await Future<void>.delayed(const Duration(seconds: 2));

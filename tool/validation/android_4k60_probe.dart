@@ -612,6 +612,9 @@ final class Android4kRepository implements PlaybackRepository {
     required this.codec,
     required this.duration,
     this.withSubtitles = false,
+    this.audioCodec = 'mp4a',
+    this.videoQuality = 120,
+    this.representations = const {},
   });
   final Uri video, audio;
   final bool progressive;
@@ -619,6 +622,9 @@ final class Android4kRepository implements PlaybackRepository {
   final String codec;
   final Duration duration;
   final bool withSubtitles;
+  final String audioCodec;
+  final int videoQuality;
+  final Map<int, PlaybackMedia> representations;
   @override
   Future<PlaybackMedia> resolve(
     VideoId id,
@@ -626,17 +632,26 @@ final class Android4kRepository implements PlaybackRepository {
     required int quality,
     VideoCodecPreference preferredCodec = VideoCodecPreference.h264,
     required RequestCancellation cancellation,
-  }) async => PlaybackMedia(
-    video: PlaybackTrack(urls: [video], codec: codec, bandwidth: 8000000),
-    audio: progressive
-        ? null
-        : PlaybackTrack(urls: [audio], codec: 'mp4a', bandwidth: 160000),
-    quality: 120,
-    qualities: const [120],
-    duration: duration,
-    headers: const {},
-    kind: progressive ? PlaybackMediaKind.progressive : PlaybackMediaKind.dash,
-  );
+  }) async =>
+      representations[quality] ??
+      representations[videoQuality] ??
+      PlaybackMedia(
+        video: PlaybackTrack(urls: [video], codec: codec, bandwidth: 8000000),
+        audio: progressive
+            ? null
+            : PlaybackTrack(
+                urls: [audio],
+                codec: audioCodec,
+                bandwidth: 160000,
+              ),
+        quality: videoQuality,
+        qualities: [videoQuality],
+        duration: duration,
+        headers: const {},
+        kind: progressive
+            ? PlaybackMediaKind.progressive
+            : PlaybackMediaKind.dash,
+      );
   @override
   Future<List<TimedComment>> comments(
     String cid,

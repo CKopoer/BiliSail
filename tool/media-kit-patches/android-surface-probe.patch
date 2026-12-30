@@ -1,0 +1,20 @@
+--- a/android/src/main/java/com/alexmercerind/media_kit_video/VideoOutput.java
++++ b/android/src/main/java/com/alexmercerind/media_kit_video/VideoOutput.java
+@@ -71,7 +71,16 @@
+                 synchronized (lock) {
+                     if (source != generation || surfaceTextureWidth < 2 || surfaceTextureHeight < 2) return;
+                     consumed = true;
+-                    surfaceTextureEntry.setOnFrameConsumedListener(null);
++                    surfaceTextureEntry.setOnFrameConsumedListener(new TextureRegistry.OnFrameConsumedListener() {
++                        private long last = Long.MIN_VALUE;
++                        @Override public void onFrameConsumed() {
++                            long timestamp = surfaceTextureEntry.surfaceTexture().getTimestamp();
++                            if (timestamp == last) return;
++                            last = timestamp;
++                            android.os.Trace.beginSection("BiliSail.VideoLatch");
++                            android.os.Trace.endSection();
++                        }
++                    });
+                     finishWaiters(true);
+                 }
+             }));

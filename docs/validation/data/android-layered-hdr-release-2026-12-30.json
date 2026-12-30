@@ -1,0 +1,1418 @@
+{
+  "device": "Xiaomi 13 (2211133C), Android 16 API 36, arm64, 2400x1080, Skia",
+  "version": "1.3.4+9",
+  "mediaSha256": "da108da499153ae4816b6cd50296a6dc56996ae3d30a08c7a14a1108b25a4221",
+  "soakProfileSha256": "c77873465e0c615164af95f6656667bc8dc1013abd1dd53f5d1d8dbc7bdfae9b",
+  "verificationProfileSha256": "34bf0dfe839d1122ac29798f797683f8968bcda1d4bb99687314cb71fea11df2",
+  "releaseSha256": "f1a0328049cafef83e18820c847464ea14ff9f784837b834d92a3d459ddfc8d1",
+  "firstPublic": {
+    "seconds": 6.02,
+    "appCpu": 86.379,
+    "deviceGpu": 11.564,
+    "videoFps": 59.9734,
+    "frontFps": 121.1097,
+    "videoP95ms": 16.517,
+    "frontP95ms": 8.258,
+    "videoMaxMs": 24.776,
+    "frontMaxMs": 8.259,
+    "frontOver12ms5Percent": 0.0
+  },
+  "public": {
+    "online-mpv-bench": {
+      "seconds": 6.0,
+      "appCpu": 85.333,
+      "deviceGpu": 9.885,
+      "videoFps": 59.9503,
+      "frontFps": 120.9031,
+      "videoP95ms": 16.522,
+      "frontP95ms": 8.261,
+      "videoMaxMs": 24.782,
+      "frontMaxMs": 16.52,
+      "frontOver12ms5Percent": 0.138
+    },
+    "online-gpu-bench": {
+      "seconds": 6.0,
+      "appCpu": 156.833,
+      "deviceGpu": 64.103,
+      "videoFps": 9.3129,
+      "frontFps": 120.7301,
+      "videoP95ms": 140.427,
+      "frontP95ms": 8.261,
+      "videoMaxMs": 156.951,
+      "frontMaxMs": 16.521,
+      "frontOver12ms5Percent": 0.279
+    }
+  },
+  "soak": {
+    "summary": {
+      "seconds": 606.969,
+      "positionDeltaMs": 607000,
+      "maxProgressDeltaMs": 31,
+      "maxAbsAvsyncMs": 0.031,
+      "maxDecoderDrops": 0,
+      "maxFrameDrops": 0,
+      "sampledSeconds": 65.98,
+      "mean": {
+        "appCpu": 68.277,
+        "deviceGpu": 9.97,
+        "videoFps": 60.001,
+        "frontFps": 121.093,
+        "frontOver12ms5Percent": 0.0
+      },
+      "minVideoFps": 59.9518,
+      "maxVideoFps": 60.0495,
+      "maxVideoGapMs": 24.782,
+      "maxFrontGapMs": 8.262
+    },
+    "samples": [
+      {
+        "seconds": 6.0,
+        "appCpu": 75.5,
+        "deviceGpu": 9.672,
+        "videoFps": 59.969,
+        "frontFps": 121.1073,
+        "videoP95ms": 16.516,
+        "frontP95ms": 8.258,
+        "videoMaxMs": 24.773,
+        "frontMaxMs": 8.259,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 6.0,
+        "appCpu": 68.0,
+        "deviceGpu": 10.157,
+        "videoFps": 59.9716,
+        "frontFps": 121.1094,
+        "videoP95ms": 16.516,
+        "frontP95ms": 8.258,
+        "videoMaxMs": 24.773,
+        "frontMaxMs": 8.259,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 5.99,
+        "appCpu": 67.947,
+        "deviceGpu": 9.823,
+        "videoFps": 59.9657,
+        "frontFps": 121.0973,
+        "videoP95ms": 16.518,
+        "frontP95ms": 8.259,
+        "videoMaxMs": 24.777,
+        "frontMaxMs": 8.26,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 5.99,
+        "appCpu": 66.778,
+        "deviceGpu": 9.825,
+        "videoFps": 59.9663,
+        "frontFps": 121.0985,
+        "videoP95ms": 16.518,
+        "frontP95ms": 8.259,
+        "videoMaxMs": 24.776,
+        "frontMaxMs": 8.26,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 5.98,
+        "appCpu": 63.712,
+        "deviceGpu": 9.702,
+        "videoFps": 60.0489,
+        "frontFps": 121.1014,
+        "videoP95ms": 16.517,
+        "frontP95ms": 8.259,
+        "videoMaxMs": 24.773,
+        "frontMaxMs": 8.26,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 6.02,
+        "appCpu": 66.279,
+        "deviceGpu": 10.194,
+        "videoFps": 60.0495,
+        "frontFps": 121.0971,
+        "videoP95ms": 16.518,
+        "frontP95ms": 8.259,
+        "videoMaxMs": 24.775,
+        "frontMaxMs": 8.26,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 6.0,
+        "appCpu": 67.0,
+        "deviceGpu": 9.957,
+        "videoFps": 59.9617,
+        "frontFps": 121.0892,
+        "videoP95ms": 16.519,
+        "frontP95ms": 8.26,
+        "videoMaxMs": 24.78,
+        "frontMaxMs": 8.26,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 6.0,
+        "appCpu": 67.833,
+        "deviceGpu": 9.927,
+        "videoFps": 60.0371,
+        "frontFps": 121.0747,
+        "videoP95ms": 16.521,
+        "frontP95ms": 8.261,
+        "videoMaxMs": 24.782,
+        "frontMaxMs": 8.262,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 6.01,
+        "appCpu": 68.22,
+        "deviceGpu": 10.393,
+        "videoFps": 60.0415,
+        "frontFps": 121.0809,
+        "videoP95ms": 16.52,
+        "frontP95ms": 8.26,
+        "videoMaxMs": 24.779,
+        "frontMaxMs": 8.261,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 5.98,
+        "appCpu": 69.231,
+        "deviceGpu": 10.032,
+        "videoFps": 59.9518,
+        "frontFps": 121.0757,
+        "videoP95ms": 16.523,
+        "frontP95ms": 8.261,
+        "videoMaxMs": 24.78,
+        "frontMaxMs": 8.262,
+        "frontOver12ms5Percent": 0.0
+      },
+      {
+        "seconds": 6.01,
+        "appCpu": 70.549,
+        "deviceGpu": 9.987,
+        "videoFps": 60.0454,
+        "frontFps": 121.0887,
+        "videoP95ms": 16.519,
+        "frontP95ms": 8.26,
+        "videoMaxMs": 24.779,
+        "frontMaxMs": 8.261,
+        "frontOver12ms5Percent": 0.0
+      }
+    ],
+    "checkpoints": [
+      {
+        "elapsed": 0.0,
+        "positionMs": 3933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": -3.1e-05
+      },
+      {
+        "elapsed": 7.0,
+        "positionMs": 10916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 5e-06
+      },
+      {
+        "elapsed": 59.985,
+        "positionMs": 63916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 4e-06
+      },
+      {
+        "elapsed": 66.985,
+        "positionMs": 70933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      },
+      {
+        "elapsed": 119.985,
+        "positionMs": 123933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 6e-06
+      },
+      {
+        "elapsed": 127.0,
+        "positionMs": 130916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 5e-06
+      },
+      {
+        "elapsed": 179.985,
+        "positionMs": 183916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 2e-05
+      },
+      {
+        "elapsed": 186.985,
+        "positionMs": 190933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 5e-06
+      },
+      {
+        "elapsed": 239.985,
+        "positionMs": 243916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      },
+      {
+        "elapsed": 246.985,
+        "positionMs": 250933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 1e-05
+      },
+      {
+        "elapsed": 300.0,
+        "positionMs": 303916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 4e-06
+      },
+      {
+        "elapsed": 307.016,
+        "positionMs": 310933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 2e-06
+      },
+      {
+        "elapsed": 359.969,
+        "positionMs": 363933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 2e-06
+      },
+      {
+        "elapsed": 366.985,
+        "positionMs": 370933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 5e-06
+      },
+      {
+        "elapsed": 419.969,
+        "positionMs": 423933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 6e-06
+      },
+      {
+        "elapsed": 426.985,
+        "positionMs": 430933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      },
+      {
+        "elapsed": 479.969,
+        "positionMs": 483933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      },
+      {
+        "elapsed": 486.969,
+        "positionMs": 490933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 5e-06
+      },
+      {
+        "elapsed": 539.969,
+        "positionMs": 543916,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      },
+      {
+        "elapsed": 546.969,
+        "positionMs": 550933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      },
+      {
+        "elapsed": 599.969,
+        "positionMs": 603933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 6e-06
+      },
+      {
+        "elapsed": 606.969,
+        "positionMs": 610933,
+        "decoderDrops": 0,
+        "frameDrops": 0,
+        "avsync": 7e-06
+      }
+    ],
+    "device": [
+      {
+        "t": 40.16,
+        "rssKiB": 359300,
+        "batteryC": 28.3,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 100.17,
+        "rssKiB": 354420,
+        "batteryC": 28.6,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 160.2,
+        "rssKiB": 355956,
+        "batteryC": 28.7,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 220.19,
+        "rssKiB": 357208,
+        "batteryC": 29.0,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 280.19,
+        "rssKiB": 360084,
+        "batteryC": 29.0,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 340.19,
+        "rssKiB": 361244,
+        "batteryC": 29.2,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 400.17,
+        "rssKiB": 362224,
+        "batteryC": 29.3,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 460.16,
+        "rssKiB": 359128,
+        "batteryC": 29.4,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 520.19,
+        "rssKiB": 357044,
+        "batteryC": 29.5,
+        "hdr": true,
+        "video": true
+      },
+      {
+        "t": 580.17,
+        "rssKiB": 358360,
+        "batteryC": 29.5,
+        "hdr": true,
+        "video": true
+      }
+    ]
+  },
+  "exports": {
+    "chart": {
+      "direct": {
+        "gray": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            3,
+            3
+          ],
+          [
+            26,
+            26,
+            26
+          ],
+          [
+            63,
+            63,
+            63
+          ],
+          [
+            89,
+            89,
+            89
+          ],
+          [
+            125,
+            125,
+            125
+          ],
+          [
+            170,
+            170,
+            170
+          ],
+          [
+            203,
+            203,
+            203
+          ],
+          [
+            230,
+            230,
+            230
+          ]
+        ],
+        "color": [
+          [
+            103,
+            0,
+            0
+          ],
+          [
+            0,
+            127,
+            0
+          ],
+          [
+            0,
+            0,
+            81
+          ],
+          [
+            0,
+            104,
+            85
+          ],
+          [
+            101,
+            0,
+            84
+          ],
+          [
+            77,
+            111,
+            0
+          ]
+        ]
+      },
+      "rendered": {
+        "gray": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            3,
+            3
+          ],
+          [
+            26,
+            26,
+            26
+          ],
+          [
+            62,
+            62,
+            62
+          ],
+          [
+            89,
+            89,
+            89
+          ],
+          [
+            124,
+            124,
+            124
+          ],
+          [
+            170,
+            170,
+            170
+          ],
+          [
+            201,
+            201,
+            201
+          ],
+          [
+            228,
+            228,
+            228
+          ]
+        ],
+        "color": [
+          [
+            103,
+            0,
+            0
+          ],
+          [
+            0,
+            125,
+            0
+          ],
+          [
+            0,
+            0,
+            81
+          ],
+          [
+            0,
+            103,
+            86
+          ],
+          [
+            99,
+            0,
+            81
+          ],
+          [
+            78,
+            109,
+            0
+          ]
+        ]
+      },
+      "maxCodeDelta": {
+        "gray": 2,
+        "color": 3
+      }
+    },
+    "hlgchart": {
+      "direct": {
+        "gray": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            7,
+            7,
+            7
+          ],
+          [
+            25,
+            25,
+            25
+          ],
+          [
+            42,
+            42,
+            42
+          ],
+          [
+            58,
+            58,
+            58
+          ],
+          [
+            74,
+            74,
+            74
+          ],
+          [
+            93,
+            93,
+            93
+          ],
+          [
+            134,
+            134,
+            134
+          ],
+          [
+            197,
+            197,
+            197
+          ],
+          [
+            255,
+            255,
+            255
+          ]
+        ],
+        "color": [
+          [
+            112,
+            0,
+            0
+          ],
+          [
+            0,
+            118,
+            0
+          ],
+          [
+            0,
+            0,
+            89
+          ],
+          [
+            0,
+            104,
+            91
+          ],
+          [
+            111,
+            0,
+            91
+          ],
+          [
+            89,
+            106,
+            0
+          ]
+        ]
+      },
+      "rendered": {
+        "gray": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            7,
+            7,
+            7
+          ],
+          [
+            25,
+            25,
+            25
+          ],
+          [
+            42,
+            42,
+            42
+          ],
+          [
+            58,
+            58,
+            58
+          ],
+          [
+            74,
+            74,
+            74
+          ],
+          [
+            93,
+            93,
+            93
+          ],
+          [
+            134,
+            134,
+            134
+          ],
+          [
+            195,
+            195,
+            195
+          ],
+          [
+            252,
+            252,
+            252
+          ]
+        ],
+        "color": [
+          [
+            112,
+            0,
+            0
+          ],
+          [
+            0,
+            118,
+            0
+          ],
+          [
+            0,
+            0,
+            89
+          ],
+          [
+            0,
+            104,
+            91
+          ],
+          [
+            112,
+            0,
+            91
+          ],
+          [
+            90,
+            105,
+            0
+          ]
+        ]
+      },
+      "maxCodeDelta": {
+        "gray": 3,
+        "color": 1
+      }
+    }
+  },
+  "switch": [
+    {
+      "case": "online-switch-zoom",
+      "phase": "switch-80",
+      "quality": 80,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "bt.1886",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-switch-zoom",
+      "phase": "switch-125",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-switch-zoom",
+      "phase": "switch-80",
+      "quality": 80,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": -0.002394,
+      "state": "playing",
+      "ms": 4500,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "bt.1886",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-switch-zoom",
+      "phase": "switch-125",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": -5.8e-05,
+      "state": "playing",
+      "ms": 5083,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    }
+  ],
+  "outputs": [
+    {
+      "case": "online-mpv-bench",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-gpu-bench",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-switch-zoom",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "chart-mpv",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "chart-gpu",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "hlgchart-mpv",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "hlg",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "hlgchart-gpu",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "hlg",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "p5-joc",
+      "phase": "full",
+      "quality": 126,
+      "decoderDrops": null,
+      "frameDrops": null,
+      "avsync": null,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 14064,
+      "backend": "Android Media3",
+      "vo": null,
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "transfer": null,
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "p84",
+      "phase": "full",
+      "quality": 126,
+      "decoderDrops": null,
+      "frameDrops": null,
+      "avsync": null,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 15000,
+      "backend": "Android Media3",
+      "vo": null,
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/mp4a-latm",
+      "audioDecoder": "c2.android.aac.decoder",
+      "atmos": false,
+      "output": "PCM 16-bit",
+      "transfer": null,
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "sdr-joc",
+      "phase": "full",
+      "quality": 120,
+      "decoderDrops": null,
+      "frameDrops": null,
+      "avsync": null,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 16083,
+      "backend": "Android Media3",
+      "vo": null,
+      "decoder": "c2.qti.avc.decoder",
+      "video": "video/avc",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "transfer": null,
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "hdr10-mismatch",
+      "phase": "full",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 0.0,
+      "state": "paused",
+      "ms": 3000,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "bt.1886",
+      "layered": false,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    }
+  ],
+  "end": [
+    {
+      "case": "online-mpv-bench",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 7e-06,
+      "state": "playing",
+      "ms": 13250,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-gpu-bench",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 481,
+      "avsync": 7e-06,
+      "state": "playing",
+      "ms": 13299,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "online-switch-zoom",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 5e-06,
+      "state": "playing",
+      "ms": 6183,
+      "durationMs": 29952,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "chart-mpv",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 9e-06,
+      "state": "playing",
+      "ms": 5016,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "chart-gpu",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 61,
+      "avsync": 6e-06,
+      "state": "playing",
+      "ms": 5133,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "pq",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "hlgchart-mpv",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 8e-06,
+      "state": "playing",
+      "ms": 5016,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "hlg",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "hlgchart-gpu",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 65,
+      "avsync": 1.7e-05,
+      "state": "playing",
+      "ms": 5116,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "hlg",
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "p5-joc",
+      "phase": "returned",
+      "quality": 126,
+      "decoderDrops": null,
+      "frameDrops": null,
+      "avsync": null,
+      "state": "playing",
+      "ms": 4959,
+      "durationMs": 14064,
+      "backend": "Android Media3",
+      "vo": null,
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "transfer": null,
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "p84",
+      "phase": "returned",
+      "quality": 126,
+      "decoderDrops": null,
+      "frameDrops": null,
+      "avsync": null,
+      "state": "playing",
+      "ms": 5090,
+      "durationMs": 15000,
+      "backend": "Android Media3",
+      "vo": null,
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/mp4a-latm",
+      "audioDecoder": "c2.android.aac.decoder",
+      "atmos": false,
+      "output": "PCM 16-bit",
+      "transfer": null,
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "sdr-joc",
+      "phase": "returned",
+      "quality": 120,
+      "decoderDrops": null,
+      "frameDrops": null,
+      "avsync": null,
+      "state": "playing",
+      "ms": 5080,
+      "durationMs": 16083,
+      "backend": "Android Media3",
+      "vo": null,
+      "decoder": "c2.qti.avc.decoder",
+      "video": "video/avc",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "transfer": null,
+      "layered": true,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    },
+    {
+      "case": "hdr10-mismatch",
+      "phase": "returned",
+      "quality": 125,
+      "decoderDrops": 0,
+      "frameDrops": 0,
+      "avsync": 2.5e-05,
+      "state": "playing",
+      "ms": 5050,
+      "durationMs": 15000,
+      "backend": "media_kit / libmpv",
+      "vo": "gpu",
+      "decoder": "mediacodec",
+      "video": "hevc",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "transfer": "bt.1886",
+      "layered": false,
+      "audioReady": true,
+      "videoReady": true,
+      "errors": 0
+    }
+  ]
+}

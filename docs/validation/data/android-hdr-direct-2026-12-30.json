@@ -1,0 +1,2272 @@
+{
+  "device": "Xiaomi 13 / Android 16 API 36 / 120 Hz",
+  "build": "arm64 Skia Profile 1.3.4+9",
+  "profileSha256": "dedff7b5a7a09b013d9606d69abd96a012607ed5535e61733bc7f94738ee1685",
+  "releaseSha256": "beda4200939f82ac2ce75d7d72867b378ce294f067a5c0e6b550c2dcd5a2c608",
+  "audioSha256": "9b96e5dc2e3ca1b1e44f687d3e2247797ebf4ad1ae5a13b315a9784dd3e9468e",
+  "sources": {
+    "hdr10k": {
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "smpte2084",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "26295478",
+      "sha256": "a8f58f74a9e651d33904f0de2e0360e73b96bd82178c8a4867b60d95665fd35d",
+      "staticMetadata": [
+        "Mastering display metadata",
+        "Content light level metadata"
+      ]
+    },
+    "hlg4k": {
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "arib-std-b67",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "26158105",
+      "sha256": "1aae9ed63512e598b8982d7e67d8307bd5559b41ee64ed2904a2ae1efe219fac",
+      "staticMetadata": []
+    },
+    "pq4k": {
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "smpte2084",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "26158105",
+      "sha256": "ba50036ad97f42ccefa66fe39647a5643127fbbfa0e0b15bec674a3f44525740",
+      "staticMetadata": []
+    },
+    "hdr10": {
+      "profile": "Main 10",
+      "width": 1920,
+      "height": 1080,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "smpte2084",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "12261005",
+      "sha256": "f880fb75c2b2780dad3cbf033c854cb2726eb4c0a790a5cbb69d51c42c4aba0e",
+      "staticMetadata": [
+        "Mastering display metadata",
+        "Content light level metadata"
+      ]
+    },
+    "hlg": {
+      "profile": "Main 10",
+      "width": 1920,
+      "height": 1080,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "arib-std-b67",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "12240473",
+      "sha256": "fa7ad65b5aa6f4658a50639a4fb5fbb308a8f9e76096a6b5ffa6a1d37e8607e7",
+      "staticMetadata": []
+    },
+    "chart": {
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "smpte2084",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "169365",
+      "sha256": "3b643595b1336219a56158f6c0d00e5e54731d98f7f6b79cbba78b7a20f04fd3",
+      "staticMetadata": [
+        "Mastering display metadata",
+        "Content light level metadata"
+      ]
+    },
+    "hlgchart": {
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "arib-std-b67",
+      "color_primaries": "bt2020",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "172258",
+      "sha256": "90428dcd08270e7b681fa353d1513d188c01a31da321829dd28890aca225dbfb",
+      "staticMetadata": []
+    }
+  },
+  "runs": [
+    {
+      "batch": "B",
+      "source": "pq4k",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 74.333,
+      "deviceGpu": 10.109,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.04,
+        "seconds": 6.006,
+        "frames": 728,
+        "p95Ms": 8.263,
+        "p99Ms": 8.263,
+        "maxMs": 8.263,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 59.937,
+        "seconds": 6.006,
+        "frames": 361,
+        "p95Ms": 16.526,
+        "p99Ms": 24.787,
+        "maxMs": 24.789,
+        "over25Ms": 0
+      }
+    },
+    {
+      "batch": "B",
+      "source": "pq4k",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "seconds": 6.01,
+      "appCpu": 76.872,
+      "deviceGpu": 9.383,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.027,
+        "seconds": 6.007,
+        "frames": 728,
+        "p95Ms": 8.264,
+        "p99Ms": 8.264,
+        "maxMs": 8.265,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 59.931,
+        "seconds": 6.007,
+        "frames": 361,
+        "p95Ms": 16.527,
+        "p99Ms": 24.788,
+        "maxMs": 24.79,
+        "over25Ms": 0
+      }
+    },
+    {
+      "batch": "B",
+      "source": "pq4k",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 142.833,
+      "deviceGpu": 66.279,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 120.682,
+        "seconds": 5.999,
+        "frames": 725,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 16.53,
+        "over12_5msPercent": 0.276,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 9.655,
+        "seconds": 6.007,
+        "frames": 59,
+        "p95Ms": 140.47,
+        "p99Ms": 148.752,
+        "maxMs": 148.752,
+        "over25Ms": 58
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hlg4k",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "hlg",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.02,
+      "appCpu": 143.023,
+      "deviceGpu": 69.364,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.011,
+        "seconds": 6.032,
+        "frames": 731,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 9.54,
+        "seconds": 5.975,
+        "frames": 58,
+        "p95Ms": 132.231,
+        "p99Ms": 140.481,
+        "maxMs": 140.481,
+        "over25Ms": 57
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hlg4k",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "hlg",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_HLG",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.01,
+      "appCpu": 74.709,
+      "deviceGpu": 10.04,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.016,
+        "seconds": 6.016,
+        "frames": 729,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.555,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.008,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.529,
+        "p99Ms": 24.79,
+        "maxMs": 24.792,
+        "over25Ms": 0
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hlg4k",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "hlg",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_HLG",
+      "codecStaticInfoChanged": false,
+      "seconds": 5.99,
+      "appCpu": 76.628,
+      "deviceGpu": 9.292,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.008,
+        "seconds": 5.983,
+        "frames": 725,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.269,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.004,
+        "seconds": 6.0,
+        "frames": 361,
+        "p95Ms": 16.53,
+        "p99Ms": 24.791,
+        "maxMs": 24.794,
+        "over25Ms": 0
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hdr10k",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 6.01,
+      "appCpu": 73.544,
+      "deviceGpu": 9.324,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.0,
+        "seconds": 6.008,
+        "frames": 728,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 8.383,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.0,
+        "seconds": 6.0,
+        "frames": 361,
+        "p95Ms": 16.531,
+        "p99Ms": 24.793,
+        "maxMs": 24.796,
+        "over25Ms": 0
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hdr10k",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": true,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 6.02,
+      "appCpu": 142.193,
+      "deviceGpu": 66.57,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 120.852,
+        "seconds": 6.024,
+        "frames": 729,
+        "p95Ms": 8.264,
+        "p99Ms": 8.265,
+        "maxMs": 16.53,
+        "over12_5msPercent": 0.137,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 9.501,
+        "seconds": 5.999,
+        "frames": 58,
+        "p95Ms": 140.487,
+        "p99Ms": 148.76,
+        "maxMs": 148.76,
+        "over25Ms": 57
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hdr10k",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 6.0,
+      "appCpu": 75.333,
+      "deviceGpu": 10.143,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.01,
+        "seconds": 5.999,
+        "frames": 727,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.005,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.53,
+        "p99Ms": 24.792,
+        "maxMs": 24.793,
+        "over25Ms": 0
+      }
+    },
+    {
+      "batch": "B",
+      "source": "hlg",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "hlg",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        1920.0,
+        1080.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 97.833,
+      "deviceGpu": 64.497,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.011,
+        "seconds": 6.008,
+        "frames": 728,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.006,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.53,
+        "p99Ms": 24.793,
+        "maxMs": 24.794,
+        "over25Ms": 0
+      },
+      "exportSha256": "d2194d8697aff9b1561cdaceaa1d752f4c7d0d36fbae5cdfd2feadc13ebd9fda"
+    },
+    {
+      "batch": "B",
+      "source": "hlg",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "hlg",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        1920.0,
+        1080.0
+      ],
+      "outputSpace": "BT2020_ITU_HLG",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.01,
+      "appCpu": 76.206,
+      "deviceGpu": 10.854,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.011,
+        "seconds": 6.008,
+        "frames": 728,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.006,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.53,
+        "p99Ms": 24.792,
+        "maxMs": 24.795,
+        "over25Ms": 0
+      },
+      "exportSha256": "65dcf6221a3b7d70f017f5382d56ccbe64f85ffdb71a8a122359a263a1e683f0"
+    },
+    {
+      "batch": "B",
+      "source": "hlg",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "hlg",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        1920.0,
+        1080.0
+      ],
+      "outputSpace": "BT2020_ITU_HLG",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 71.5,
+      "deviceGpu": 9.367,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.011,
+        "seconds": 5.999,
+        "frames": 727,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.006,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.529,
+        "p99Ms": 24.791,
+        "maxMs": 24.792,
+        "over25Ms": 0
+      },
+      "exportSha256": "65dcf6221a3b7d70f017f5382d56ccbe64f85ffdb71a8a122359a263a1e683f0"
+    },
+    {
+      "batch": "C",
+      "source": "hdr10k",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 6.01,
+      "appCpu": 72.047,
+      "deviceGpu": 12.537,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 117.849,
+        "seconds": 6.008,
+        "frames": 709,
+        "p95Ms": 8.265,
+        "p99Ms": 16.526,
+        "maxMs": 74.368,
+        "over12_5msPercent": 1.271,
+        "over25Ms": 2
+      },
+      "video": {
+        "fps": 59.841,
+        "seconds": 6.016,
+        "frames": 361,
+        "p95Ms": 16.532,
+        "p99Ms": 24.793,
+        "maxMs": 24.795,
+        "over25Ms": 0
+      },
+      "exportSha256": "0c92f79dfb2f5d8d3f986af0ae3bf6cd0422c50e33e2fc8dd4fad9ee228ddb2e"
+    },
+    {
+      "batch": "C",
+      "source": "hdr10k",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": true,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 5.98,
+      "appCpu": 154.515,
+      "deviceGpu": 65.663,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.006,
+        "seconds": 5.983,
+        "frames": 725,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 8.201,
+        "seconds": 5.975,
+        "frames": 50,
+        "p95Ms": 165.283,
+        "p99Ms": 181.808,
+        "maxMs": 181.808,
+        "over25Ms": 49
+      },
+      "exportSha256": "a614f84d9757527e140ff00718a896927c49097531b2790e7b377010b839a2ff"
+    },
+    {
+      "batch": "C",
+      "source": "hdr10k",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 5.99,
+      "appCpu": 77.129,
+      "deviceGpu": 9.325,
+      "gpuIntervals": 5,
+      "front": {
+        "fps": 121.006,
+        "seconds": 6.0,
+        "frames": 727,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 8.478,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.001,
+        "seconds": 5.983,
+        "frames": 360,
+        "p95Ms": 16.531,
+        "p99Ms": 24.793,
+        "maxMs": 24.796,
+        "over25Ms": 0
+      },
+      "exportSha256": "0c92f79dfb2f5d8d3f986af0ae3bf6cd0422c50e33e2fc8dd4fad9ee228ddb2e"
+    },
+    {
+      "batch": "C",
+      "source": "hlg4k",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "hlg",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_HLG",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.01,
+      "appCpu": 74.875,
+      "deviceGpu": 9.263,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.012,
+        "seconds": 6.008,
+        "frames": 728,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.006,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.529,
+        "p99Ms": 24.791,
+        "maxMs": 24.794,
+        "over25Ms": 0
+      },
+      "exportSha256": "0d3ed3cca132d04fd23bc93c086495f23b25b5ddaef8a44c1bd4a48d3bb0d07b"
+    },
+    {
+      "batch": "C",
+      "source": "hlg4k",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "hlg",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_HLG",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 75.167,
+      "deviceGpu": 9.865,
+      "gpuIntervals": 5,
+      "front": {
+        "fps": 121.025,
+        "seconds": 5.999,
+        "frames": 727,
+        "p95Ms": 8.264,
+        "p99Ms": 8.264,
+        "maxMs": 8.265,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.012,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.528,
+        "p99Ms": 24.788,
+        "maxMs": 24.789,
+        "over25Ms": 0
+      },
+      "exportSha256": "0d3ed3cca132d04fd23bc93c086495f23b25b5ddaef8a44c1bd4a48d3bb0d07b"
+    },
+    {
+      "batch": "C",
+      "source": "hlg4k",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "hlg",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.01,
+      "appCpu": 143.095,
+      "deviceGpu": 68.876,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 120.678,
+        "seconds": 5.991,
+        "frames": 724,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 16.528,
+        "over12_5msPercent": 0.277,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 8.883,
+        "seconds": 5.966,
+        "frames": 54,
+        "p95Ms": 148.754,
+        "p99Ms": 157.019,
+        "maxMs": 157.019,
+        "over25Ms": 53
+      },
+      "exportSha256": "5ff6ca5c5e770d09e4727fbb5b781debc2ac789997355cd83968f775b3204ee5"
+    },
+    {
+      "batch": "C",
+      "source": "pq4k",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 153.5,
+      "deviceGpu": 65.208,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.008,
+        "seconds": 6.0,
+        "frames": 727,
+        "p95Ms": 8.265,
+        "p99Ms": 8.265,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 7.157,
+        "seconds": 6.008,
+        "frames": 44,
+        "p95Ms": 214.858,
+        "p99Ms": 239.661,
+        "maxMs": 239.661,
+        "over25Ms": 43
+      },
+      "exportSha256": "3809cb5bed17d150ec6499f8e9fe3399a67bb527c7119891b23a6791f3fbec8f"
+    },
+    {
+      "batch": "C",
+      "source": "pq4k",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.0,
+      "appCpu": 76.333,
+      "deviceGpu": 9.296,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.003,
+        "seconds": 6.0,
+        "frames": 727,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.002,
+        "seconds": 6.0,
+        "frames": 361,
+        "p95Ms": 16.531,
+        "p99Ms": 24.793,
+        "maxMs": 24.793,
+        "over25Ms": 0
+      },
+      "exportSha256": "0f789815165fe9b599a78dad52f90f67888e40de284368c61b7df5f1f41abe64"
+    },
+    {
+      "batch": "C",
+      "source": "pq4k",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 0,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        3840.0,
+        2160.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "seconds": 6.01,
+      "appCpu": 73.378,
+      "deviceGpu": 10.052,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 121.0,
+        "seconds": 6.0,
+        "frames": 727,
+        "p95Ms": 8.266,
+        "p99Ms": 8.266,
+        "maxMs": 8.267,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 60.0,
+        "seconds": 6.0,
+        "frames": 361,
+        "p95Ms": 16.532,
+        "p99Ms": 24.794,
+        "maxMs": 24.795,
+        "over25Ms": 0
+      },
+      "exportSha256": "0f789815165fe9b599a78dad52f90f67888e40de284368c61b7df5f1f41abe64"
+    },
+    {
+      "batch": "C",
+      "source": "hdr10",
+      "mode": "mpv",
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        1920.0,
+        1080.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00d084803ec233c4864c1db80b133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 6.03,
+      "appCpu": 72.139,
+      "deviceGpu": 10.789,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 120.992,
+        "seconds": 6.05,
+        "frames": 733,
+        "p95Ms": 8.266,
+        "p99Ms": 8.267,
+        "maxMs": 8.267,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 59.999,
+        "seconds": 6.033,
+        "frames": 363,
+        "p95Ms": 16.532,
+        "p99Ms": 24.796,
+        "maxMs": 24.797,
+        "over25Ms": 0
+      },
+      "exportSha256": "930a820c47f703b6339930c8283ccd8f61dc34c431f9041abc45559cac44ff5f"
+    },
+    {
+      "batch": "C",
+      "source": "hdr10",
+      "mode": "media3",
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        1920.0,
+        1080.0
+      ],
+      "outputSpace": "BT2020_ITU_PQ",
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00d084803ec233c4864c1db80b133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 5.99,
+      "appCpu": 64.775,
+      "deviceGpu": 9.341,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 120.986,
+        "seconds": 5.984,
+        "frames": 725,
+        "p95Ms": 8.267,
+        "p99Ms": 8.267,
+        "maxMs": 8.268,
+        "over12_5msPercent": 0.0,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 59.992,
+        "seconds": 5.984,
+        "frames": 360,
+        "p95Ms": 16.533,
+        "p99Ms": 24.797,
+        "maxMs": 24.799,
+        "over25Ms": 0
+      },
+      "exportSha256": "930a820c47f703b6339930c8283ccd8f61dc34c431f9041abc45559cac44ff5f"
+    },
+    {
+      "batch": "C",
+      "source": "hdr10",
+      "mode": "gpu",
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "hdrMetadataTypes": 3,
+      "sourceCrop": [
+        0.0,
+        0.0,
+        1920.0,
+        1080.0
+      ],
+      "outputSpace": "BT2020_PQ",
+      "codecStaticInfoChanged": true,
+      "codecHdrStaticInfoHex": "00d084803ec233c4864c1db80b133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "seconds": 6.0,
+      "appCpu": 95.5,
+      "deviceGpu": 61.979,
+      "gpuIntervals": 6,
+      "front": {
+        "fps": 120.824,
+        "seconds": 6.0,
+        "frames": 726,
+        "p95Ms": 8.267,
+        "p99Ms": 8.267,
+        "maxMs": 16.527,
+        "over12_5msPercent": 0.138,
+        "over25Ms": 0
+      },
+      "video": {
+        "fps": 59.913,
+        "seconds": 6.009,
+        "frames": 361,
+        "p95Ms": 16.534,
+        "p99Ms": 24.796,
+        "maxMs": 24.799,
+        "over25Ms": 0
+      },
+      "exportSha256": "e345564cc271dbac6fb043f21f176f784395fa9bd626385834d879c979b1ee7d"
+    }
+  ],
+  "charts": {
+    "chart-mpv-clean": {
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "jpegSha256": "fe95700ae8f3622ba37dde63fc102d1fccd34b71ebe8b09edd8181ef1dec9655",
+      "jpegSize": "3840x2160",
+      "jpegGrayR": [
+        0,
+        0,
+        3,
+        26,
+        63,
+        89,
+        125,
+        170,
+        203,
+        230
+      ],
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "grayscale": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          7.0,
+          7.0,
+          7.0
+        ],
+        [
+          39.0,
+          39.0,
+          39.0
+        ],
+        [
+          89.0,
+          89.0,
+          89.0
+        ],
+        [
+          123.0,
+          123.0,
+          123.0
+        ],
+        [
+          171.0,
+          171.0,
+          171.0
+        ],
+        [
+          216.0,
+          216.0,
+          216.0
+        ],
+        [
+          227.0,
+          227.0,
+          226.0
+        ],
+        [
+          239.0,
+          239.0,
+          239.0
+        ]
+      ],
+      "rgbcmy": [
+        [
+          130.0,
+          0.0,
+          2.0
+        ],
+        [
+          0.0,
+          171.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          109.0
+        ],
+        [
+          0.0,
+          142.0,
+          120.0
+        ],
+        [
+          127.0,
+          0.0,
+          113.0
+        ],
+        [
+          117.0,
+          152.0,
+          0.0
+        ]
+      ]
+    },
+    "chart-media3-clean": {
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "jpegSha256": "fe95700ae8f3622ba37dde63fc102d1fccd34b71ebe8b09edd8181ef1dec9655",
+      "jpegSize": "3840x2160",
+      "jpegGrayR": [
+        0,
+        0,
+        3,
+        26,
+        63,
+        89,
+        125,
+        170,
+        203,
+        230
+      ],
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "grayscale": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          7.0,
+          7.0,
+          7.0
+        ],
+        [
+          39.0,
+          39.0,
+          39.0
+        ],
+        [
+          89.0,
+          89.0,
+          89.0
+        ],
+        [
+          123.0,
+          123.0,
+          123.0
+        ],
+        [
+          171.0,
+          171.0,
+          171.0
+        ],
+        [
+          216.0,
+          216.0,
+          216.0
+        ],
+        [
+          227.0,
+          227.0,
+          226.0
+        ],
+        [
+          239.0,
+          239.0,
+          239.0
+        ]
+      ],
+      "rgbcmy": [
+        [
+          130.0,
+          0.0,
+          2.0
+        ],
+        [
+          0.0,
+          171.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          109.0
+        ],
+        [
+          0.0,
+          142.0,
+          120.0
+        ],
+        [
+          127.0,
+          0.0,
+          113.0
+        ],
+        [
+          117.0,
+          152.0,
+          0.0
+        ]
+      ]
+    },
+    "chart-gpu-clean": {
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "jpegSha256": "a6eb762cdd3ebdc7a7bd6cc90fbee0314f58f98446a4d7c44971e8abab2dd57d",
+      "jpegSize": "3840x2160",
+      "jpegGrayR": [
+        0,
+        5,
+        19,
+        53,
+        101,
+        126,
+        150,
+        173,
+        184,
+        199
+      ],
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": true,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "grayscale": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          7.0,
+          7.0,
+          7.0
+        ],
+        [
+          39.0,
+          39.0,
+          39.0
+        ],
+        [
+          88.0,
+          88.0,
+          88.0
+        ],
+        [
+          123.0,
+          123.0,
+          123.0
+        ],
+        [
+          170.0,
+          170.0,
+          170.0
+        ],
+        [
+          217.0,
+          217.0,
+          217.0
+        ],
+        [
+          227.0,
+          227.0,
+          227.0
+        ],
+        [
+          239.0,
+          239.0,
+          239.0
+        ]
+      ],
+      "rgbcmy": [
+        [
+          130.0,
+          0.0,
+          2.0
+        ],
+        [
+          0.0,
+          169.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          110.0
+        ],
+        [
+          0.0,
+          140.0,
+          119.0
+        ],
+        [
+          124.0,
+          0.0,
+          111.0
+        ],
+        [
+          118.0,
+          150.0,
+          0.0
+        ]
+      ]
+    },
+    "hlgchart-gpu-clean": {
+      "decoder": "mediacodec-copy",
+      "transfer": "hlg",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "jpegSha256": "a9143982401e256dc40e27dd36768ba4a5f2167cc1a8141160998a7b7239ac58",
+      "jpegSize": "3840x2160",
+      "jpegGrayR": [
+        0,
+        20,
+        45,
+        72,
+        94,
+        115,
+        136,
+        175,
+        220,
+        253
+      ],
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "grayscale": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          7.0,
+          7.0,
+          7.0
+        ],
+        [
+          28.0,
+          28.0,
+          28.0
+        ],
+        [
+          48.0,
+          48.0,
+          48.0
+        ],
+        [
+          68.0,
+          68.0,
+          68.0
+        ],
+        [
+          89.0,
+          89.0,
+          89.0
+        ],
+        [
+          114.0,
+          114.0,
+          114.0
+        ],
+        [
+          170.0,
+          170.0,
+          170.0
+        ],
+        [
+          223.0,
+          223.0,
+          223.0
+        ],
+        [
+          239.0,
+          239.0,
+          239.0
+        ]
+      ],
+      "rgbcmy": [
+        [
+          110.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          140.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          80.0
+        ],
+        [
+          0.0,
+          122.0,
+          110.0
+        ],
+        [
+          110.0,
+          0.0,
+          97.0
+        ],
+        [
+          114.0,
+          130.0,
+          0.0
+        ]
+      ]
+    },
+    "hlgchart-media3-clean": {
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "hlg",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "jpegSha256": "73b7e1480ff289e5a15d6458692e6c2650cad4f5bdcc7150445349413606401a",
+      "jpegSize": "3840x2160",
+      "jpegGrayR": [
+        0,
+        7,
+        25,
+        42,
+        58,
+        74,
+        93,
+        134,
+        197,
+        255
+      ],
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "grayscale": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          7.0,
+          7.0,
+          7.0
+        ],
+        [
+          25.0,
+          25.0,
+          25.0
+        ],
+        [
+          42.0,
+          42.0,
+          42.0
+        ],
+        [
+          58.0,
+          58.0,
+          58.0
+        ],
+        [
+          75.0,
+          75.0,
+          74.0
+        ],
+        [
+          93.0,
+          93.0,
+          93.0
+        ],
+        [
+          134.0,
+          134.0,
+          134.0
+        ],
+        [
+          197.0,
+          197.0,
+          197.0
+        ],
+        [
+          255.0,
+          255.0,
+          254.0
+        ]
+      ],
+      "rgbcmy": [
+        [
+          102.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          116.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          87.0
+        ],
+        [
+          0.0,
+          103.0,
+          91.0
+        ],
+        [
+          100.0,
+          0.0,
+          89.0
+        ],
+        [
+          93.0,
+          106.0,
+          0.0
+        ]
+      ]
+    },
+    "hlgchart-mpv-clean": {
+      "decoder": "mediacodec",
+      "transfer": "hlg",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "jpegSha256": "73b7e1480ff289e5a15d6458692e6c2650cad4f5bdcc7150445349413606401a",
+      "jpegSize": "3840x2160",
+      "jpegGrayR": [
+        0,
+        7,
+        25,
+        42,
+        58,
+        74,
+        93,
+        134,
+        197,
+        255
+      ],
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x12060000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x1920"
+      ],
+      "codecStaticInfoChanged": false,
+      "grayscale": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          7.0,
+          7.0,
+          7.0
+        ],
+        [
+          25.0,
+          25.0,
+          25.0
+        ],
+        [
+          42.0,
+          42.0,
+          42.0
+        ],
+        [
+          58.0,
+          58.0,
+          58.0
+        ],
+        [
+          75.0,
+          75.0,
+          74.0
+        ],
+        [
+          93.0,
+          93.0,
+          93.0
+        ],
+        [
+          134.0,
+          134.0,
+          134.0
+        ],
+        [
+          197.0,
+          197.0,
+          197.0
+        ],
+        [
+          255.0,
+          255.0,
+          254.0
+        ]
+      ],
+      "rgbcmy": [
+        [
+          102.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          116.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          87.0
+        ],
+        [
+          0.0,
+          103.0,
+          91.0
+        ],
+        [
+          100.0,
+          0.0,
+          89.0
+        ],
+        [
+          93.0,
+          106.0,
+          0.0
+        ]
+      ]
+    }
+  },
+  "comparisons": [
+    {
+      "group": "B",
+      "source": "pq4k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.8036,
+        "max": 157,
+        "p95": 5
+      }
+    },
+    {
+      "group": "B",
+      "source": "hlg4k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 6.5436,
+        "max": 123,
+        "p95": 27
+      }
+    },
+    {
+      "group": "B",
+      "source": "hdr10k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.8122,
+        "max": 183,
+        "p95": 4
+      }
+    },
+    {
+      "group": "B",
+      "source": "hlg",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 6.7219,
+        "max": 207,
+        "p95": 26
+      }
+    },
+    {
+      "group": "C",
+      "source": "hdr10k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.8122,
+        "max": 183,
+        "p95": 4
+      }
+    },
+    {
+      "group": "C",
+      "source": "hlg4k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 6.5436,
+        "max": 123,
+        "p95": 27
+      }
+    },
+    {
+      "group": "C",
+      "source": "pq4k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.8036,
+        "max": 157,
+        "p95": 5
+      }
+    },
+    {
+      "group": "C",
+      "source": "hdr10",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.8287,
+        "max": 255,
+        "p95": 2
+      }
+    },
+    {
+      "group": "display",
+      "source": "chart",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.6193,
+        "max": 47,
+        "p95": 2
+      },
+      "uiAgreement": {
+        "play": 1.0,
+        "time": 1.0,
+        "lock": 1.0,
+        "setting": 1.0,
+        "subtitle": 1.0,
+        "actions": 1.0
+      }
+    },
+    {
+      "group": "display",
+      "source": "hlgchart",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 10.1535,
+        "max": 44,
+        "p95": 36
+      },
+      "uiAgreement": {
+        "play": 1.0,
+        "time": 1.0,
+        "lock": 1.0,
+        "setting": 1.0,
+        "subtitle": 1.0,
+        "actions": 1.0
+      }
+    },
+    {
+      "group": "display",
+      "source": "hdr10k",
+      "mpvMedia3": {
+        "mae": 0.0,
+        "max": 0,
+        "p95": 0
+      },
+      "mpvGpu": {
+        "mae": 0.5481,
+        "max": 232,
+        "p95": 4
+      }
+    }
+  ],
+  "interaction": {
+    "hdr10k-mpv-zoom": {
+      "decoder": "mediacodec",
+      "transfer": "pq",
+      "vo": "mediacodec_embed",
+      "audioDecoder": "aac",
+      "jpegSha256": "0c92f79dfb2f5d8d3f986af0ae3bf6cd0422c50e33e2fc8dd4fad9ee228ddb2e",
+      "jpegSize": "3840x2160",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x608"
+      ],
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "lockedPlayPixels": 0,
+      "unlockedPlayPixels": 509,
+      "returnedMs": 5016
+    },
+    "hdr10k-media3-zoom": {
+      "decoder": "c2.qti.hevc.decoder",
+      "transfer": "pq",
+      "vo": null,
+      "audioDecoder": "c2.android.aac.decoder",
+      "jpegSha256": "0c92f79dfb2f5d8d3f986af0ae3bf6cd0422c50e33e2fc8dd4fad9ee228ddb2e",
+      "jpegSize": "3840x2160",
+      "composition": "Device/Device",
+      "format": "Y_CBCR_420_TP10_UBWC",
+      "dataspace": "0x11c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x608"
+      ],
+      "codecStaticInfoChanged": false,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "lockedPlayPixels": 0,
+      "unlockedPlayPixels": 509,
+      "returnedMs": 4976
+    },
+    "hdr10k-gpu-zoom": {
+      "decoder": "mediacodec-copy",
+      "transfer": "pq",
+      "vo": "gpu-next",
+      "audioDecoder": "aac",
+      "jpegSha256": "a614f84d9757527e140ff00718a896927c49097531b2790e7b377010b839a2ff",
+      "jpegSize": "3840x2160",
+      "composition": "Device/Client",
+      "format": "RGBA_1010102",
+      "dataspace": "0x09c60000",
+      "hdrLayerRecord": [
+        "1",
+        "1080x608"
+      ],
+      "codecStaticInfoChanged": true,
+      "codecHdrStaticInfoHex": "00488a08393421aa9b9619fc08133d4240e8030100e8039001",
+      "masterMaxMinCLLFALL": [
+        1000,
+        1,
+        1000,
+        400
+      ],
+      "lockedPlayPixels": 0,
+      "unlockedPlayPixels": 509,
+      "returnedMs": 5083
+    }
+  }
+}

@@ -9,6 +9,8 @@ import android.view.ViewTreeObserver
 import android.content.res.Configuration
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.android.FlutterSurfaceView
+import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
@@ -24,7 +26,6 @@ class MainActivity : AudioServiceActivity() {
     private var downloadStorage: DownloadStorageHandler? = null
     private var imageExport: ImageExportHandler? = null
     private var logExport: LogExportHandler? = null
-    private var surfaceBenchmarks: SurfaceBenchmarkViews? = null
     private var windowBrightness: WindowBrightnessHandler? = null
     private var systemMediaVolume: SystemMediaVolumeHandler? = null
     private var mobileWindow: MobileWindowHandler? = null
@@ -33,6 +34,37 @@ class MainActivity : AudioServiceActivity() {
     private var pictureInPicture: PictureInPictureHandler? = null
     private var appRequestDevice: AppRequestDeviceHandler? = null
     private var appUpdate: AppUpdateHandler? = null
+
+    // The dedicated Profile probe selects its window type before creation.
+    // Keep RenderMode.surface so Flutter never goes through TextureView.
+    internal val layeredProbe by lazy {
+        packageName == "dev.bilisail.bilisail.test" &&
+            intent.getBooleanExtra("bilisail-layered", false) &&
+            getMetaData()?.getBoolean("dev.bilisail.surfaceProbe") == true
+    }
+    internal var flutterSurface: FlutterSurfaceView? = null
+        private set
+    private val videoLayers = mutableSetOf<LayeredVideoHost>()
+
+    // R+ can change Z order after the window is attached. Concurrent sessions
+    // keep alpha until the last visible video leaves this Activity.
+    internal fun showVideoLayer(host: LayeredVideoHost, visible: Boolean) {
+        val front = flutterSurface ?: return
+        val wasActive = videoLayers.isNotEmpty()
+        if (visible) videoLayers.add(host) else videoLayers.remove(host)
+        if (wasActive == videoLayers.isNotEmpty() || layeredProbe) return
+        front.holder.setFormat(if (visible) android.graphics.PixelFormat.TRANSLUCENT
+            else android.graphics.PixelFormat.OPAQUE)
+        front.setZOrderOnTop(visible)
+    }
+
+    override fun getTransparencyMode(): TransparencyMode =
+        if (layeredProbe) TransparencyMode.transparent else super.getTransparencyMode()
+
+    override fun onFlutterSurfaceViewCreated(flutterSurfaceView: FlutterSurfaceView) {
+        super.onFlutterSurfaceViewCreated(flutterSurfaceView)
+        flutterSurface = flutterSurfaceView
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = applicationContext
@@ -140,9 +172,6 @@ class MainActivity : AudioServiceActivity() {
         }
         imageExport = ImageExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         logExport = LogExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
-        if (applicationContext.packageName.endsWith(".test")) {
-            surfaceBenchmarks = SurfaceBenchmarkViews(flutterEngine)
-        }
         windowBrightness = WindowBrightnessHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         systemMediaVolume = SystemMediaVolumeHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         mobileWindow = MobileWindowHandler(this, flutterEngine.dartExecutor.binaryMessenger, icons::setTaskTitle)
@@ -232,8 +261,6 @@ class MainActivity : AudioServiceActivity() {
         appRequestDevice = null
         appUpdate?.close()
         appUpdate = null
-        surfaceBenchmarks?.close()
-        surfaceBenchmarks = null
         pictureInPicture?.close()
         pictureInPicture = null
         appIcon?.close()

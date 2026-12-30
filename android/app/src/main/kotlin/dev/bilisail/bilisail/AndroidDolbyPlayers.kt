@@ -105,6 +105,7 @@ internal class AndroidDolbyPlayers(
                         val player = Session(
                             ExoPlayer.Builder(context, renderers).setLoadControl(loadControl).build(),
                             renderers, allowDolbyVideo, call.argument<Boolean>("hdr") == true,
+                            call.argument<Boolean>("directHdr") == true,
                         )
                         sessions[id] = player
                         val source = requireNotNull(call.argument<String>("media"))
@@ -178,7 +179,8 @@ internal class AndroidDolbyPlayers(
     }
 
     private inner class Session(val exo: ExoPlayer, val renderers: DolbyRenderers,
-        val allowDolbyVideo: Boolean, val hdrHint: Boolean) : Player.Listener, AnalyticsListener {
+        val allowDolbyVideo: Boolean, val hdrHint: Boolean,
+        val directHdr: Boolean) : Player.Listener, AnalyticsListener {
         private var output: HdrVideoSurfaces.Output? = null
         private var audioDecoder: String? = null
         private var videoDecoder: String? = null
@@ -215,7 +217,16 @@ internal class AndroidDolbyPlayers(
             val hasJoc = formats.any { it.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC }
             val dolby = video?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
             val hasDolbyVideoAndAudio = allowDolbyVideo && dolby && formats.any { MimeTypes.isAudio(it.sampleMimeType) }
-            if (!hasJoc && !hasDolbyVideoAndAudio) { rejected = true; return }
+            if (directHdr) {
+                if (Build.VERSION.SDK_INT < 34 || !hdrHint ||
+                    video?.sampleMimeType != MimeTypes.VIDEO_H265 ||
+                    video.colorInfo?.colorSpace != C.COLOR_SPACE_BT2020 ||
+                    video.colorInfo?.colorTransfer !in listOf(C.COLOR_TRANSFER_ST2084, C.COLOR_TRANSFER_HLG) ||
+                    formats.none { it.sampleMimeType == MimeTypes.AUDIO_AAC }) {
+                    rejected = true
+                    return
+                }
+            } else if (!hasJoc && !hasDolbyVideoAndAudio) { rejected = true; return }
             if (video == null) {
                 // A selected JOC track does not excuse dropping video.
                 if (tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }) rejected = true
@@ -269,6 +280,10 @@ internal class AndroidDolbyPlayers(
             val video = exo.videoFormat
             val dolby = video?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
             val verifiedVideo = dolby && videoDecoder != null && videoDecoder == renderers.hardwareDolbyDecoder
+            val verifiedHdr = directHdr && videoDecoder != null && codecs.any {
+                it.name == videoDecoder && it.isHardwareAccelerated && MimeTypes.VIDEO_H265 in it.supportedTypes
+            }
+            if (directHdr && videoDecoder != null && !verifiedHdr) rejected = true
             if (dolby && videoDecoder != null && !verifiedVideo) rejected = true
             val audio = exo.audioFormat
             val error = exo.playerError
@@ -295,6 +310,12 @@ internal class AndroidDolbyPlayers(
                 // A JOC candidate can also have a verified Dolby video decoder
                 // even when video alone could not initiate a platform probe.
                 "hardwareDolbyVideo" to verifiedVideo,
+                "hardwareHdrVideo" to verifiedHdr,
+                "hdrTransfer" to if (!verifiedHdr) null else when (video?.colorInfo?.colorTransfer) {
+                    C.COLOR_TRANSFER_ST2084 -> "pq"
+                    C.COLOR_TRANSFER_HLG -> "hlg"
+                    else -> null
+                },
                 "videoDrops" to exo.videoDecoderCounters?.run { ensureUpdated(); droppedBufferCount },
                 "audio" to audio?.sampleMimeType, "audioDecoder" to audioDecoder, "gain" to gain,
                 "dolbyRenderer" to (jocDecoder || encoding == AudioFormat.ENCODING_E_AC3_JOC ||

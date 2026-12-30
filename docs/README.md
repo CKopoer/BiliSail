@@ -93,6 +93,12 @@
 | [解码与输出设置](validation/gpu-device-settings-2026-11-07.md) | Android 直出入口常驻、后端切换、GPU 选择移除、旧设置兼容与验证边界 |
 | [fvp 直出启动黑屏修复](validation/android-fvp-direct-black-2026-11-07.md) | 空纹理消费误报、原生暂停屏障、连续打开及截图像素回归 |
 | [Android 解码直出与 SurfaceView](validation/android-surface-output-2026-11-07.md) | 两后端纹理直出实验设置、4K60 H.264 约 25 Mbps／3× 实机对照、HC／HCPP 原型与限制 |
+| [Android 独立视频层第一阶段与 HCPP 复测](validation/android-surface-output-2026-12-30.md) | 小米 13 上对照三种 mpv 输出、Skia 与 Impeller、HC 与 HCPP，分开测量视频和弹幕前景呈现、应用 CPU 与整机 GPU |
+| [Android 原生视频底层与透明 Flutter 前景](validation/android-layered-output-2026-12-30.md) | 小米 13 上绕开 PlatformView，对照独立分层、直出纹理和 HC，验证全屏前后画面、弹幕呈现与资源占用 |
+| [Android 独立分层接入实际播放页](validation/android-layered-playback-2026-12-30.md) | 普通构建的可选输出、适用范围、缩放和截图对照，HDR、杜比视界与全景声实机回归 |
+| [Android HDR 与杜比共用独立分层](validation/android-layered-hdr-2026-12-30.md) | 第三阶段切换显示宿主，对照系统颜色信息、视频层与弹幕前景呈现、应用 CPU 和整机 GPU |
+| [Android 4K60 HDR 三路实测](validation/android-hdr-direct-2026-12-30.md) | 第四阶段对照 mpv 直出、Media3 直出与 gpu-next，检查 HDR10、HLG、色阶、实际呈现和合成开销 |
+| [Android 独立分层 HDR 直出](validation/android-layered-hdr-release-2026-12-30.md) | 第五阶段接入普通构建，验证公开在线 4K60、画质切换、截图色阶和连续播放 |
 | [迷你小窗与置顶](validation/mini-player-2026-11-07.md) | 桌面置顶、尺寸与位置恢复，Android 画中画、移动应用内浮窗，以及 #102 关闭黑屏与 macOS 关闭竞态修复 |
 | [可选 fvp 播放后端](validation/fvp-backend-2026-11-07.md) | 默认 media_kit、设置切换、固定 MDK 资产、分轨与生命周期、实机对照边界 |
 | [Android fvp 原生进程隔离](validation/android-fvp-process-isolation-2026-11-07.md) | 子进程崩溃保留主界面、脱敏诊断、显式重新打开及受控故障验证 |

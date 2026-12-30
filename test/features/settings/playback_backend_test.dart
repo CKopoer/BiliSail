@@ -282,6 +282,15 @@ void main() {
       repository.value.androidVideoOutput,
       AndroidVideoOutputPreference.directTexture,
     );
+    final layered = find.text('原生独立分层（实验）');
+    await tester.ensureVisible(layered);
+    await tester.pumpAndSettle();
+    await tester.tap(layered);
+    await tester.pumpAndSettle();
+    expect(
+      repository.value.androidVideoOutput,
+      AndroidVideoOutputPreference.layeredSurface,
+    );
     repository.failWrites = true;
     await tester.ensureVisible(find.text('兼容渲染（默认）'));
     await tester.pumpAndSettle();
@@ -289,12 +298,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       repository.value.androidVideoOutput,
-      AndroidVideoOutputPreference.directTexture,
+      AndroidVideoOutputPreference.layeredSurface,
     );
     expect(
       tester
           .widget<ChoiceChip>(
-            find.ancestor(of: direct, matching: find.byType(ChoiceChip)),
+            find.ancestor(of: layered, matching: find.byType(ChoiceChip)),
           )
           .selected,
       true,
@@ -339,6 +348,15 @@ void main() {
       saved.androidVideoOutput,
     );
     expect(saved.defaultVolume, 37);
+    await controller.setAndroidVideoOutput(
+      AndroidVideoOutputPreference.layeredSurface,
+    );
+    final reopened = await SqliteSettingsRepository(database).load();
+    expect(
+      reopened.androidVideoOutput,
+      AndroidVideoOutputPreference.layeredSurface,
+    );
+    expect(reopened.defaultVolume, 37);
     await controller.resetToDefaults();
     expect(
       (await repository.load()).androidVideoOutput,

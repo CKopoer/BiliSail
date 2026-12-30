@@ -8,6 +8,7 @@ import 'package:bili_player/src/playback_backend.dart';
 import 'package:bili_player/src/player_contract.dart';
 import 'package:bili_player/src/validated_source.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -136,6 +137,130 @@ void main() {
     final audioOnly = ProgressiveSource(audio, isAudioOnly: true);
     final combined = ProgressiveSource(offline('ec-3'));
     final dolby = ProgressiveSource(offline('ec-3', true));
+
+    testWidgets(
+      'Media3 HDR needs a selected HDR hardware track and a valid host',
+      (tester) async {
+        const host = MethodChannel('bilisail/hdr_video');
+        addTearDown(() => messenger.setMockMethodCallHandler(host, null));
+        final plan = ValidatedSource.validate(
+          DashPairSource(
+            video: MediaTrack(
+              uri: Uri.file('/v.mp4'),
+              codec: 'hvc1',
+              isHdr: true,
+              requestPolicy: MediaRequestPolicy(),
+            ),
+            audio: MediaTrack(
+              uri: Uri.file('/a.m4a'),
+              codec: 'mp4a',
+              requestPolicy: MediaRequestPolicy(),
+            ),
+          ),
+          const OpenOptions(
+            androidVideoOutput: AndroidVideoOutputMode.layeredSurface,
+          ),
+          1,
+        );
+        expect(AndroidDolbyBackend.candidate(plan), isFalse);
+        for (final (transfer, hardware, placement, accepted) in [
+          ('pq', true, true, true),
+          ('hlg', true, true, true),
+          ('bt.1886', true, true, false),
+          ('pq', false, true, false),
+          ('hlg', true, false, false),
+        ]) {
+          var samples = 0;
+          var releases = 0;
+          messenger.setMockMethodCallHandler(host, (call) async => placement);
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'open') {
+              expect(call.arguments['directHdr'], true);
+            }
+            if (call.method == 'release') releases++;
+            if (call.method != 'state') return null;
+            return {
+              ...video,
+              'audio': 'audio/mp4a-latm',
+              'surface': 42,
+              'hardwareHdrVideo': hardware,
+              'hdrTransfer': transfer,
+              'failed': ++samples > 1,
+            };
+          });
+          final operation = PlaybackOperation(1, const Duration(seconds: 5));
+          final backend = await tester.runAsync(
+            () => AndroidDolbyBackend.tryOpen(plan, operation, directHdr: true),
+          );
+          expect(backend != null, accepted);
+          await backend?.confirmAudio(operation);
+          await backend?.dispose();
+          expect(releases, 1);
+          expect(operation.isCancelled, isFalse);
+        }
+      },
+    );
+
+    for (final enabled in [false, true]) {
+      testWidgets(
+        'Media3 keeps its Dolby surface and capture policy, underlay=$enabled',
+        (tester) async {
+          const host = MethodChannel('bilisail/hdr_video');
+          final calls = <MethodCall>[];
+          final commands = <String>[];
+          messenger.setMockMethodCallHandler(host, (call) async {
+            calls.add(call);
+            return call.method == 'enableUnderlay' ? enabled : null;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(host, null));
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            commands.add(call.method);
+            if (call.method == 'state') {
+              return {
+                ...video,
+                'video': 'video/dolby-vision',
+                'hardwareDolbyVideo': true,
+                'surface': 42,
+                'canExportFrame': false,
+              };
+            }
+            return null;
+          });
+          final plan = ValidatedSource.validate(
+            dolby,
+            const OpenOptions(
+              androidVideoOutput: AndroidVideoOutputMode.layeredSurface,
+            ),
+            1,
+          );
+          final backend = await AndroidDolbyBackend.tryOpen(
+            plan,
+            PlaybackOperation(1, const Duration(seconds: 5)),
+          ) as AndroidDolbyBackend;
+          expect(calls.single.method, 'enableUnderlay');
+          expect(calls.single.arguments, 42);
+          expect(backend.hasLayeredSurface, enabled);
+          expect(await backend.exportFrame(), isNull);
+          final widget = backend.buildVideoSurface() as Center;
+          expect(
+            (widget.child as AspectRatio).child is PlatformViewLink,
+            !enabled,
+          );
+          if (enabled) {
+            await tester.pumpWidget(widget);
+            await tester.pumpWidget(const SizedBox.shrink());
+            expect(calls.skip(1).map((c) => c.method), [
+              'placeDirect',
+              'placeDirect',
+            ]);
+            expect(calls.last.arguments['bounds'], isNull);
+          }
+          await backend.dispose();
+          expect(backend.hasLayeredSurface, isFalse);
+          expect(commands, ['open', 'state', 'release']);
+        },
+      );
+    }
 
     testWidgets(
       'Media3 exports only eligible surfaces and rejects late frames',

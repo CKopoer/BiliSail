@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
+import 'android_layered_video.dart';
 import 'native_player_properties.dart';
 import 'player_contract.dart';
 
@@ -108,6 +109,7 @@ final class NativeHdrOutput {
     this.dimensions,
     this.transfer,
     this._original,
+    this.androidUnderlay,
   );
 
   final int id;
@@ -116,6 +118,7 @@ final class NativeHdrOutput {
   final String transfer;
   bool verified = false;
   final Map<String, String> _original;
+  final bool androidUnderlay;
 
   Future<bool> stillPresented() async =>
       await _channel.invokeMethod<bool>('matches', {'id': id}) == true;
@@ -144,6 +147,7 @@ final class NativeHdrOutput {
     int viewId,
     String transfer, {
     required bool dolby,
+    bool preferAndroidUnderlay = false,
     required VideoDecodingMode decoding,
     required String profile,
     required bool Function() isCurrent,
@@ -180,7 +184,19 @@ final class NativeHdrOutput {
     }
     if (id == null || id == 0) return null;
     final original = <String, String>{};
-    final target = NativeHdrOutput._(id, viewId, size, transfer, original);
+    final layered =
+        Platform.isAndroid &&
+        preferAndroidUnderlay &&
+        isCurrent() &&
+        await AndroidLayeredVideo.requestUnderlay(id);
+    final target = NativeHdrOutput._(
+      id,
+      viewId,
+      size,
+      transfer,
+      original,
+      layered,
+    );
     if (!isCurrent()) {
       await target.release();
       return null;
@@ -407,7 +423,10 @@ final class NativeHdrOutput {
     child: AspectRatio(
       aspectRatio: dimensions.width / dimensions.height,
       child: switch (defaultTargetPlatform) {
-        TargetPlatform.android => buildAndroidDecoderSurface(id),
+        TargetPlatform.android => buildAndroidDecoderSurface(
+          id,
+          layered: androidUnderlay,
+        ),
         TargetPlatform.iOS => UiKitView(
           key: ValueKey(id),
           viewType: 'bilisail/hdr_video',
@@ -432,26 +451,28 @@ final class _HdrCancelled implements Exception {
   const _HdrCancelled();
 }
 
-Widget buildAndroidDecoderSurface(int id) => PlatformViewLink(
-  key: ValueKey(id),
-  viewType: 'bilisail/hdr_video',
-  surfaceFactory: (_, controller) => AndroidViewSurface(
-    controller: controller as AndroidViewController,
-    hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-    gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
-  ),
-  onCreatePlatformView: (params) {
-    final controller = PlatformViewsService.initExpensiveAndroidView(
-      id: params.id,
-      viewType: 'bilisail/hdr_video',
-      layoutDirection: TextDirection.ltr,
-      creationParams: id,
-      creationParamsCodec: const StandardMessageCodec(),
-    )..addOnPlatformViewCreatedListener(params.onPlatformViewCreated);
-    unawaited(controller.create());
-    return controller;
-  },
-);
+Widget buildAndroidDecoderSurface(int id, {bool layered = false}) => layered
+    ? AndroidLayeredVideo.viewport(id)
+    : PlatformViewLink(
+        key: ValueKey(id),
+        viewType: 'bilisail/hdr_video',
+        surfaceFactory: (_, controller) => AndroidViewSurface(
+          controller: controller as AndroidViewController,
+          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+        ),
+        onCreatePlatformView: (params) {
+          final controller = PlatformViewsService.initExpensiveAndroidView(
+            id: params.id,
+            viewType: 'bilisail/hdr_video',
+            layoutDirection: TextDirection.ltr,
+            creationParams: id,
+            creationParamsCodec: const StandardMessageCodec(),
+          )..addOnPlatformViewCreatedListener(params.onPlatformViewCreated);
+          unawaited(controller.create());
+          return controller;
+        },
+      );
 
 Widget buildDesktopHdrSurface(int id) =>
     _DesktopHdrSurface(key: ValueKey(id), target: id);

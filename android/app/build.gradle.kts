@@ -12,6 +12,7 @@ val isDevelopmentBuild = providers.gradleProperty("bilisailDevelopmentBuild").ma
     require(it == "true" || it == "false") { "bilisailDevelopmentBuild must be true or false." }
     it.toBoolean()
 }.getOrElse(false)
+val surfaceProbe = isDevelopmentBuild && providers.gradleProperty("bilisailSurfaceProbe").orNull == "true"
 
 // Keep these bounds and the formula aligned with tool/android-version.ps1.
 fun compactAndroidVersionCode(versionName: String, build: Int): Int {
@@ -94,6 +95,9 @@ android {
         applicationId = "dev.bilisail.bilisail"
         applicationIdSuffix = if (isDevelopmentBuild) ".test" else null
         manifestPlaceholders["bilisailAppLabel"] = if (isDevelopmentBuild) "BiliSail 测试版" else "BiliSail"
+        manifestPlaceholders["probeImpeller"] = surfaceProbe && providers.gradleProperty("bilisailProbeImpeller").orNull == "true"
+        manifestPlaceholders["probeHcpp"] = surfaceProbe && providers.gradleProperty("bilisailProbeHcpp").orNull == "true"
+        manifestPlaceholders["surfaceProbe"] = surfaceProbe
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24

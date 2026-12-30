@@ -92,7 +92,7 @@ final class ManifestSource extends ResolvedMediaSource {
 enum VideoDecodingMode { automatic, software }
 
 /// Android decoder output; foreground widgets keep using Flutter composition.
-enum AndroidVideoOutputMode { renderedTexture, directTexture }
+enum AndroidVideoOutputMode { renderedTexture, directTexture, layeredSurface }
 
 final class OpenOptions {
   static const maximumBufferAhead = Duration(minutes: 2);

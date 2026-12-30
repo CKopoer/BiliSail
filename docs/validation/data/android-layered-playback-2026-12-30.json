@@ -1,0 +1,526 @@
+{
+  "device": "Xiaomi 13 / Android 16 API 36 / arm64",
+  "build": "Profile / Skia / 1.3.4+9",
+  "apkSha256": "9907da5c4aa8cfbfffe0b3e6fed63ac6843bd4a813dcbf31844bdf7935bb22f4",
+  "cases": [
+    {
+      "case": "sdr-clean-zoom",
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 650,
+        "paused": 3000,
+        "full": 3000,
+        "zoom": 3000,
+        "resumed": 3916,
+        "returned": 5050
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 92,
+      "dataSpaces": [
+        "0x10c10000"
+      ],
+      "frameBytes": 510699
+    },
+    {
+      "case": "sdr-texture-clean-zoom",
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "zoom": 3000,
+        "resumed": 3916,
+        "returned": 5000
+      },
+      "bothReady": true,
+      "frameBytes": 510699
+    },
+    {
+      "case": "portrait-clean",
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 633,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 4000,
+        "returned": 5100
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 43,
+      "dataSpaces": [
+        "0x10c20000"
+      ],
+      "frameBytes": 31386
+    },
+    {
+      "case": "portrait-texture-clean",
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 4000,
+        "returned": 5100
+      },
+      "bothReady": true,
+      "frameBytes": 31386
+    },
+    {
+      "case": "sdr-zoom",
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 650,
+        "paused": 3000,
+        "full": 3000,
+        "zoom": 3000,
+        "resumed": 3933,
+        "returned": 5033
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 87,
+      "dataSpaces": [
+        "0x10c10000"
+      ],
+      "frameBytes": 510699
+    },
+    {
+      "case": "sdr-compat",
+      "backend": "media_kit / libmpv",
+      "vo": "gpu",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3933,
+        "returned": 5033
+      },
+      "bothReady": true,
+      "frameBytes": 1571278
+    },
+    {
+      "case": "sdr-soft",
+      "backend": "media_kit / libmpv",
+      "vo": "gpu",
+      "decoder": "no",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3949,
+        "returned": 5050
+      },
+      "bothReady": true,
+      "frameBytes": 1570023
+    },
+    {
+      "case": "hdr10",
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "transfer": "pq",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3916,
+        "returned": 5041
+      },
+      "bothReady": true,
+      "layer": "HDR",
+      "sameLayer": true,
+      "presentationCount": 35,
+      "dataSpaces": [
+        "0x9c60000",
+        "BT2020_PQ"
+      ],
+      "frameBytes": 10363
+    },
+    {
+      "case": "hdr10-compat",
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "transfer": "pq",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3916,
+        "returned": 5041
+      },
+      "bothReady": true,
+      "layer": "HDR",
+      "sameLayer": true,
+      "presentationCount": 33,
+      "dataSpaces": [
+        "0x9c60000",
+        "BT2020_PQ"
+      ],
+      "frameBytes": 10363
+    },
+    {
+      "case": "hlg",
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "transfer": "hlg",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3916,
+        "returned": 5041
+      },
+      "bothReady": true,
+      "layer": "HDR",
+      "sameLayer": true,
+      "presentationCount": 36,
+      "dataSpaces": [
+        "0x9c60000",
+        "BT2020_PQ"
+      ],
+      "frameBytes": 8723
+    },
+    {
+      "case": "hlg-compat",
+      "backend": "media_kit / libmpv",
+      "vo": "gpu-next",
+      "decoder": "mediacodec-copy",
+      "video": "hevc",
+      "transfer": "hlg",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 666,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3916,
+        "returned": 5041
+      },
+      "bothReady": true,
+      "layer": "HDR",
+      "sameLayer": true,
+      "presentationCount": 33,
+      "dataSpaces": [
+        "0x9c60000",
+        "BT2020_PQ"
+      ],
+      "frameBytes": 8723
+    },
+    {
+      "case": "p5",
+      "backend": "Android Media3",
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/mp4a-latm",
+      "audioDecoder": "c2.android.aac.decoder",
+      "atmos": false,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 722,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 4002,
+        "returned": 5000
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 81,
+      "dataSpaces": [
+        "0x10ca0000"
+      ],
+      "frameBytes": null
+    },
+    {
+      "case": "p5-compat",
+      "backend": "Android Media3",
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/mp4a-latm",
+      "audioDecoder": "c2.android.aac.decoder",
+      "atmos": false,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 622,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3969,
+        "returned": 4967
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 80,
+      "dataSpaces": [
+        "0x10ca0000"
+      ],
+      "frameBytes": null
+    },
+    {
+      "case": "p84",
+      "backend": "Android Media3",
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/mp4a-latm",
+      "audioDecoder": "c2.android.aac.decoder",
+      "atmos": false,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 801,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 4028,
+        "returned": 5022
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 40,
+      "dataSpaces": [
+        "0x10ca0000"
+      ],
+      "frameBytes": null
+    },
+    {
+      "case": "p84-compat",
+      "backend": "Android Media3",
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/mp4a-latm",
+      "audioDecoder": "c2.android.aac.decoder",
+      "atmos": false,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 605,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3972,
+        "returned": 4975
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 41,
+      "dataSpaces": [
+        "0x10ca0000"
+      ],
+      "frameBytes": null
+    },
+    {
+      "case": "p5-joc",
+      "backend": "Android Media3",
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 677,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3937,
+        "returned": 4935
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 84,
+      "dataSpaces": [
+        "0x10ca0000"
+      ],
+      "frameBytes": null
+    },
+    {
+      "case": "p5-joc-compat",
+      "backend": "Android Media3",
+      "decoder": "c2.dolby.decoder.hevc",
+      "video": "video/dolby-vision",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 657,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3979,
+        "returned": 4968
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 84,
+      "dataSpaces": [
+        "0x10ca0000"
+      ],
+      "frameBytes": null
+    },
+    {
+      "case": "sdr-joc",
+      "backend": "Android Media3",
+      "decoder": "c2.qti.avc.decoder",
+      "video": "video/avc",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 680,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3926,
+        "returned": 4922
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 91,
+      "dataSpaces": [
+        "0x10c10000"
+      ],
+      "frameBytes": 510699
+    },
+    {
+      "case": "sdr-joc-compat",
+      "backend": "Android Media3",
+      "decoder": "c2.qti.avc.decoder",
+      "video": "video/avc",
+      "audio": "audio/eac3-joc",
+      "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+      "atmos": true,
+      "output": "PCM 16-bit",
+      "positionMs": {
+        "playing": 641,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 4004,
+        "returned": 4999
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 85,
+      "dataSpaces": [
+        "0x10c10000"
+      ],
+      "frameBytes": 510699
+    },
+    {
+      "case": "sdr-hold",
+      "backend": "media_kit / libmpv",
+      "vo": "mediacodec_embed",
+      "decoder": "mediacodec",
+      "video": "h264",
+      "transfer": "bt.1886",
+      "audio": "aac",
+      "audioDecoder": "aac",
+      "atmos": false,
+      "output": "floatp",
+      "positionMs": {
+        "playing": 650,
+        "paused": 3000,
+        "full": 3000,
+        "resumed": 3916,
+        "returned": 33016
+      },
+      "bothReady": true,
+      "layer": "codec",
+      "sameLayer": true,
+      "presentationCount": 88,
+      "dataSpaces": [
+        "0x10c10000"
+      ],
+      "frameBytes": 510699
+    }
+  ],
+  "frameChecks": {
+    "sdr": {
+      "width": 3840,
+      "height": 2160,
+      "commonSha256": "93b77e1c909de110db3955cfc666c33ee578d0279a52c0f1f46e6c6647f91ce8"
+    },
+    "portrait": {
+      "width": 360,
+      "height": 640,
+      "commonSha256": "2038ece31138e683d09140fd5d7804906266d03d0bd8674c8d8858a693c3fd3c"
+    }
+  }
+}

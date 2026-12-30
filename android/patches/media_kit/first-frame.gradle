@@ -1,5 +1,8 @@
 // Compile the pinned plugin with source-scoped frame notifications and capture.
 def patch = rootProject.file('../tool/media-kit-patches/android.patch')
+def probePatch = rootProject.file('../tool/media-kit-patches/android-surface-probe.patch')
+def traceFrames = providers.gradleProperty('bilisailDevelopmentBuild').orNull == 'true' &&
+        providers.gradleProperty('bilisailSurfaceProbe').orNull == 'true'
 project(':media_kit_video') {
     plugins.withId('com.android.library') {
         def java = android.sourceSets.getByName('main').java
@@ -7,6 +10,8 @@ project(':media_kit_video') {
         def output = layout.buildDirectory.dir('bilisail-video')
         def prepare = tasks.register('prepareBilisailVideoFrames', Sync) {
             inputs.file(patch)
+            inputs.property('traceFrames', traceFrames)
+            if (traceFrames) inputs.file(probePatch)
             from(upstream) { into 'android/src/main/java' }
             from(rootProject.file('patches/media_kit/VideoFrameCapture.java')) {
                 into 'android/src/main/java/com/alexmercerind/media_kit_video'
@@ -14,11 +19,13 @@ project(':media_kit_video') {
             into(output)
             doLast {
                 def directory = destinationDir
-                def process = new ProcessBuilder('git', 'apply', '--ignore-space-change',
-                        '--whitespace=nowarn', patch.absolutePath).directory(directory)
-                process.environment().put('GIT_CEILING_DIRECTORIES', directory.parentFile.absolutePath)
-                if (process.inheritIO().start().waitFor() != 0)
-                    throw new GradleException('Could not apply the Android video frame patch')
+                (traceFrames ? [patch, probePatch] : [patch]).each { input ->
+                    def process = new ProcessBuilder('git', 'apply', '--ignore-space-change',
+                            '--whitespace=nowarn', input.absolutePath).directory(directory)
+                    process.environment().put('GIT_CEILING_DIRECTORIES', directory.parentFile.absolutePath)
+                    if (process.inheritIO().start().waitFor() != 0)
+                        throw new GradleException("Could not apply ${input.name}")
+                }
             }
         }
         java.setSrcDirs([prepare.map { new File(it.destinationDir, 'android/src/main/java') }])

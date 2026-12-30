@@ -734,3 +734,13 @@ Linux 按用户选择同样使用 Skia。[GTK Runner](../linux/runner/my_applica
 Android 的 mpv 补丁与依赖配方由[独立仓库](https://github.com/CKopoer/bilisail-mpv-android)维护。每次变更通过 GitHub Actions 构建三个 ABI，验证后发布版本化 JAR 和对应源码。独立仓库的附件不参与应用 Release 的数量清理，旧的应用提交可以继续按原版本重建。
 
 应用和 CI 通过 media_kit Native Assets 按架构下载并核对 SHA-256，保留缓存校验。Gradle 不再覆盖 libmpv.so。打包检查保留音频补丁特征、ELF 与 ABI 验证，并核对最终 APK 与 Flutter 提供的播放器库和 JNI helper。预编译库校验失败时终止构建，避免悄悄失去音频能力。[更新流程](dolby-atmos-playback.md)
+
+## D106 Android 独立视频层作为可选输出
+
+普通构建保留 Skia 和兼容渲染默认值。Android 11 及以上可为符合条件的 SDR 分轨点播选择独立 SurfaceView，只有播放画面可见时才将 Flutter 前景设为透明置顶。播放器持有解码目标，内嵌和全屏只交接位置。HDR、杜比视界与全景声继续按原有能力选路。单机[性能对照](validation/android-layered-output-2026-12-30.md)显示合成开销下降，跨设备、动态画面增强与生命周期验证仍有限，暂不更改默认输出。详见[实机验证](validation/android-layered-playback-2026-12-30.md)。
+
+[第三阶段](validation/android-layered-hdr-2026-12-30.md)将宿主选择与解码输出分开。已存在的 mpv HDR 或 Media3 视频面可以挂到同一独立宿主。宿主不可用时保留 PlatformView，原后端继续管理颜色协商、音频、截图权限和视频面释放。只有普通 SDR 直出需要绑定专用的 MediaCodec 解码目标。
+
+[第四阶段](validation/android-hdr-direct-2026-12-30.md)为同一播放页加入显式、单引擎的本地 HDR 对照入口。mpv 和 Media3 分别验证独立直出，探测失败时先释放候选后端，再按原计划打开。保留普通播放的 gpu-next 色彩处理、杜比选路与现有设置，待跨设备验证后再决定正式选路。
+
+[第五阶段](validation/android-layered-hdr-release-2026-12-30.md)将已验证的 HEVC HDR 直出接入普通构建。保持兼容渲染默认值，仅在选择原生独立分层、硬解优先和可验证的设备及分轨上启用。mpv 继续管理 DASH、时钟与音频。杜比视界和 E-AC-3/JOC 继续走原选路。直出能力或首帧验证失败时回到原渲染计划，线路及音频错误交给各自的恢复流程。分层下的非杜比 HDR 截图优先由系统读取实际视频面，HLG 源优先协商 HLG，保留 PQ 回退。

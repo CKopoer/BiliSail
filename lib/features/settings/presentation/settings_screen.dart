@@ -1481,6 +1481,7 @@ final class _SettingsCategoryPageState
           const {
             AndroidVideoOutputPreference.renderedTexture: '兼容渲染（默认）',
             AndroidVideoOutputPreference.directTexture: '解码直出纹理（实验）',
+            AndroidVideoOutputPreference.layeredSurface: '原生独立分层（实验）',
           },
           controller.setAndroidVideoOutput,
           enabled: s.videoDecoding == VideoDecodingPreference.automatic,
@@ -1488,6 +1489,9 @@ final class _SettingsCategoryPageState
         Text(
           s.videoDecoding == VideoDecodingPreference.software
               ? '软件解码使用兼容渲染；切回硬件解码后恢复已保存的输出偏好。'
+              : s.androidVideoOutput ==
+                    AndroidVideoOutputPreference.layeredSurface
+              ? '下次打开视频时生效。Android 11 及以上支持点播视频与弹幕分层显示。Android 14 及以上支持 HEVC HDR 直出，设备不支持时使用兼容渲染。杜比、超分和插帧沿用原有处理。'
               : '保留弹幕、字幕和控件。解码直出需要设备硬解支持；HDR／杜比视界自动使用兼容渲染，其他画面异常时也可切回。',
           style: const TextStyle(fontSize: 12),
         ),

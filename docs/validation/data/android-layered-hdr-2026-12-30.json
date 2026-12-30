@@ -1,0 +1,1257 @@
+{
+  "device": "Xiaomi 13 / Android 16 API 36 / 120 Hz",
+  "build": "arm64 Profile / Skia / 1.3.4+9",
+  "apkSha256": "cd1b1c26d5392bc2acbbff9fd3c0fe7aa7877efbd671f9f77a86671470e309a0",
+  "displayChecks": {
+    "hdr10": {
+      "features": {
+        "backend": "media_kit / libmpv",
+        "vo": "gpu-next",
+        "decoder": "mediacodec-copy",
+        "video": "hevc",
+        "audio": "aac",
+        "audioDecoder": "aac",
+        "atmos": false,
+        "output": "floatp",
+        "transfer": "pq",
+        "dataSpaces": [
+          "0x09c60000",
+          "0x9c60000",
+          "BT2020_PQ"
+        ],
+        "exportAvailable": true,
+        "layerType": "HDR",
+        "androidFormat": "RGBA_1010102",
+        "composition": "Device/Client",
+        "compositorSpace": "0x09c60000"
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 625,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3916,
+          "returned": 5041
+        },
+        "presentationsAtStartup": 41,
+        "exportBytes": 10363
+      },
+      "fullDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 1
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 666,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3958,
+          "returned": 5041
+        },
+        "presentationsAtStartup": 36,
+        "exportBytes": 10363
+      },
+      "frameSha256": {
+        "layered": "e97a4052ca0fc6385e0227b446858033cede7205fa064e55f6a005ca641166fa",
+        "compat": "e97a4052ca0fc6385e0227b446858033cede7205fa064e55f6a005ca641166fa"
+      }
+    },
+    "hlg": {
+      "features": {
+        "backend": "media_kit / libmpv",
+        "vo": "gpu-next",
+        "decoder": "mediacodec-copy",
+        "video": "hevc",
+        "audio": "aac",
+        "audioDecoder": "aac",
+        "atmos": false,
+        "output": "floatp",
+        "transfer": "hlg",
+        "dataSpaces": [
+          "0x09c60000",
+          "0x9c60000",
+          "BT2020_PQ"
+        ],
+        "exportAvailable": true,
+        "layerType": "HDR",
+        "androidFormat": "RGBA_1010102",
+        "composition": "Device/Client",
+        "compositorSpace": "0x09c60000"
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 625,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3916,
+          "returned": 5041
+        },
+        "presentationsAtStartup": 36,
+        "exportBytes": 8723
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 625,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3916,
+          "returned": 5000
+        },
+        "presentationsAtStartup": 34,
+        "exportBytes": 8723
+      },
+      "fullDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 1
+      },
+      "frameSha256": {
+        "layered": "7ca34a7acfa4df7cb3474be718810010ceba7455ee858d40cef20a912706312d",
+        "compat": "7ca34a7acfa4df7cb3474be718810010ceba7455ee858d40cef20a912706312d"
+      }
+    },
+    "p5": {
+      "features": {
+        "backend": "Android Media3",
+        "decoder": "c2.dolby.decoder.hevc",
+        "video": "video/dolby-vision",
+        "audio": "audio/mp4a-latm",
+        "audioDecoder": "c2.android.aac.decoder",
+        "atmos": false,
+        "output": "PCM 16-bit",
+        "dataSpaces": [
+          "0x108a0000",
+          "0x10ca0000"
+        ],
+        "exportAvailable": false,
+        "layerType": "codec",
+        "androidFormat": "Y_CBCR_420_P010_UBWC",
+        "composition": "Device/Device",
+        "compositorSpace": "0x108a0000"
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 682,
+          "paused": 3000,
+          "full": 3000,
+          "zoom": 3000,
+          "resumed": 4077,
+          "returned": 5076
+        },
+        "presentationsAtStartup": 83,
+        "exportBytes": null
+      },
+      "fullDiff": {
+        "mae": 1.625,
+        "p95": 2,
+        "max": 3
+      },
+      "zoomDiff": {
+        "mae": 1.788,
+        "p95": 2,
+        "max": 3
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 790,
+          "paused": 3000,
+          "full": 3000,
+          "zoom": 3000,
+          "resumed": 4037,
+          "returned": 5037
+        },
+        "presentationsAtStartup": 86,
+        "exportBytes": null
+      }
+    },
+    "p84": {
+      "features": {
+        "backend": "Android Media3",
+        "decoder": "c2.dolby.decoder.hevc",
+        "video": "video/dolby-vision",
+        "audio": "audio/mp4a-latm",
+        "audioDecoder": "c2.android.aac.decoder",
+        "atmos": false,
+        "output": "PCM 16-bit",
+        "dataSpaces": [
+          "0x108a0000",
+          "0x10ca0000"
+        ],
+        "exportAvailable": false,
+        "layerType": "codec",
+        "androidFormat": "Y_CBCR_420_P010_UBWC",
+        "composition": "Device/Device",
+        "compositorSpace": "0x108a0000"
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 616,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3944,
+          "returned": 4946
+        },
+        "presentationsAtStartup": 36,
+        "exportBytes": null
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 605,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3960,
+          "returned": 4961
+        },
+        "presentationsAtStartup": 38,
+        "exportBytes": null
+      },
+      "fullDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 1
+      }
+    },
+    "p5-joc": {
+      "features": {
+        "backend": "Android Media3",
+        "decoder": "c2.dolby.decoder.hevc",
+        "video": "video/dolby-vision",
+        "audio": "audio/eac3-joc",
+        "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+        "atmos": true,
+        "output": "PCM 16-bit",
+        "dataSpaces": [
+          "0x108a0000",
+          "0x10ca0000"
+        ],
+        "exportAvailable": false,
+        "layerType": "codec",
+        "androidFormat": "Y_CBCR_420_P010_UBWC",
+        "composition": "Device/Device",
+        "compositorSpace": "0x108a0000"
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 684,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3938,
+          "returned": 4938
+        },
+        "presentationsAtStartup": 87,
+        "exportBytes": null
+      },
+      "fullDiff": {
+        "mae": 1.495,
+        "p95": 2,
+        "max": 3
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 788,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3984,
+          "returned": 4983
+        },
+        "presentationsAtStartup": 90,
+        "exportBytes": null
+      }
+    },
+    "sdr-joc": {
+      "features": {
+        "backend": "Android Media3",
+        "decoder": "c2.qti.avc.decoder",
+        "video": "video/avc",
+        "audio": "audio/eac3-joc",
+        "audioDecoder": "c2.dolby.eac3.decoder.eac3-joc",
+        "atmos": true,
+        "output": "PCM 16-bit",
+        "dataSpaces": [
+          "0x10810000",
+          "0x10c10000"
+        ],
+        "exportAvailable": true,
+        "layerType": "codec",
+        "androidFormat": "Y_CBCR_420_VENUS_UBWC",
+        "composition": "Device/Device",
+        "compositorSpace": "0x10810000"
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 631,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3986,
+          "returned": 4989
+        },
+        "presentationsAtStartup": 93,
+        "exportBytes": 510699
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 669,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 4044,
+          "returned": 5051
+        },
+        "presentationsAtStartup": 89,
+        "exportBytes": 510699
+      },
+      "fullDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "frameSha256": {
+        "layered": "93b77e1c909de110db3955cfc666c33ee578d0279a52c0f1f46e6c6647f91ce8",
+        "compat": "93b77e1c909de110db3955cfc666c33ee578d0279a52c0f1f46e6c6647f91ce8"
+      }
+    },
+    "pq4k": {
+      "features": {
+        "backend": "media_kit / libmpv",
+        "vo": "gpu-next",
+        "decoder": "mediacodec-copy",
+        "video": "hevc",
+        "audio": "aac",
+        "audioDecoder": "aac",
+        "atmos": false,
+        "output": "floatp",
+        "transfer": "pq",
+        "dataSpaces": [
+          "0x09c60000",
+          "0x9c60000",
+          "BT2020_PQ"
+        ],
+        "exportAvailable": true,
+        "layerType": "HDR",
+        "androidFormat": "RGBA_1010102",
+        "composition": "Device/Client",
+        "compositorSpace": "0x09c60000"
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 616,
+          "paused": 3000,
+          "full": 3000,
+          "zoom": 3000,
+          "resumed": 3916,
+          "returned": 5100
+        },
+        "presentationsAtStartup": 84,
+        "exportBytes": 1751378
+      },
+      "fullDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "zoomDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 1
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 650,
+          "paused": 3000,
+          "full": 3000,
+          "zoom": 3000,
+          "resumed": 3949,
+          "returned": 5116
+        },
+        "presentationsAtStartup": 83,
+        "exportBytes": 1751378
+      },
+      "frameSha256": {
+        "layered": "3809cb5bed17d150ec6499f8e9fe3399a67bb527c7119891b23a6791f3fbec8f",
+        "compat": "3809cb5bed17d150ec6499f8e9fe3399a67bb527c7119891b23a6791f3fbec8f"
+      }
+    },
+    "hlg4k": {
+      "features": {
+        "backend": "media_kit / libmpv",
+        "vo": "gpu-next",
+        "decoder": "mediacodec-copy",
+        "video": "hevc",
+        "audio": "aac",
+        "audioDecoder": "aac",
+        "atmos": false,
+        "output": "floatp",
+        "transfer": "hlg",
+        "dataSpaces": [
+          "0x09c60000",
+          "0x9c60000",
+          "BT2020_PQ"
+        ],
+        "exportAvailable": true,
+        "layerType": "HDR",
+        "androidFormat": "RGBA_1010102",
+        "composition": "Device/Client",
+        "compositorSpace": "0x09c60000"
+      },
+      "compat": {
+        "positionsMs": {
+          "playing": 666,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3916,
+          "returned": 5033
+        },
+        "presentationsAtStartup": 90,
+        "exportBytes": 1673804
+      },
+      "layered": {
+        "positionsMs": {
+          "playing": 650,
+          "paused": 3000,
+          "full": 3000,
+          "resumed": 3966,
+          "returned": 5083
+        },
+        "presentationsAtStartup": 84,
+        "exportBytes": 1673804
+      },
+      "fullDiff": {
+        "mae": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "frameSha256": {
+        "layered": "5ff6ca5c5e770d09e4727fbb5b781debc2ac789997355cd83968f775b3204ee5",
+        "compat": "5ff6ca5c5e770d09e4727fbb5b781debc2ac789997355cd83968f775b3204ee5"
+      }
+    }
+  },
+  "displayCheckSources": {
+    "hdr10": "256x144 24 fps loop",
+    "hlg": "256x144 24 fps loop",
+    "p84": "256x144 24 fps loop",
+    "pq4k": "3840x2160 60 fps",
+    "hlg4k": "3840x2160 60 fps",
+    "sdr-joc": "3840x2160 60 fps",
+    "p5": "1920x1080 60000/1001 fps",
+    "p5-joc": "1920x1080 60000/1001 fps"
+  },
+  "benchmarkSources": {
+    "pq4k": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_transfer": "smpte2084",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "26158105",
+      "sha256": "ba50036ad97f42ccefa66fe39647a5643127fbbfa0e0b15bec674a3f44525740",
+      "audio": "AAC"
+    },
+    "hlg4k": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 3840,
+      "height": 2160,
+      "color_transfer": "arib-std-b67",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "26158105",
+      "sha256": "1aae9ed63512e598b8982d7e67d8307bd5559b41ee64ed2904a2ae1efe219fac",
+      "audio": "AAC"
+    },
+    "p5": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 1920,
+      "height": 1080,
+      "avg_frame_rate": "60000/1001",
+      "bit_rate": "14273335",
+      "side_data_list": [
+        {}
+      ],
+      "sha256": "0d418c09b9fc3576d82222f0d83d5b42a5d89352632c5dd8c08f371dec822f57",
+      "audio": "AAC"
+    },
+    "p84": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 256,
+      "height": 144,
+      "color_transfer": "arib-std-b67",
+      "avg_frame_rate": "24/1",
+      "bit_rate": "106818",
+      "side_data_list": [
+        {}
+      ],
+      "sha256": "00e95d29f1b0fac2231fff22ed276c08c12169725a3de29c11c098d2aced955c",
+      "audio": "AAC"
+    },
+    "p5-joc": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 1920,
+      "height": 1080,
+      "avg_frame_rate": "60000/1001",
+      "bit_rate": "14273335",
+      "side_data_list": [
+        {}
+      ],
+      "sha256": "0d418c09b9fc3576d82222f0d83d5b42a5d89352632c5dd8c08f371dec822f57",
+      "audio": "E-AC-3 JOC"
+    },
+    "sdr-joc": {
+      "codec_name": "h264",
+      "profile": "High",
+      "width": 3840,
+      "height": 2160,
+      "avg_frame_rate": "60/1",
+      "bit_rate": "25571434",
+      "sha256": "1205f1e1cc0b72cba8f150af56b5c425628fe1b4b57d22b66800406d8e1b5966",
+      "audio": "E-AC-3 JOC"
+    },
+    "hdr10": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 1920,
+      "height": 1080,
+      "color_transfer": "smpte2084",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "12261005",
+      "sha256": "f880fb75c2b2780dad3cbf033c854cb2726eb4c0a790a5cbb69d51c42c4aba0e",
+      "audio": "AAC"
+    },
+    "hlg": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "width": 1920,
+      "height": 1080,
+      "color_transfer": "arib-std-b67",
+      "avg_frame_rate": "60/1",
+      "bit_rate": "12240473",
+      "sha256": "fa7ad65b5aa6f4658a50639a4fb5fbb308a8f9e76096a6b5ffa6a1d37e8607e7",
+      "audio": "AAC"
+    }
+  },
+  "runs": [
+    {
+      "run": "A",
+      "case": "pq4k",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5183,
+        12183
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 196.173,
+      "gpuPercent": 71.508,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 9.965,
+        "seconds": 6.021,
+        "frames": 61,
+        "p95Ms": 132.161,
+        "p99Ms": 140.409,
+        "maxMs": 140.409
+      },
+      "front": {
+        "fps": 101.728,
+        "seconds": 5.996,
+        "frames": 611,
+        "p95Ms": 16.52,
+        "p99Ms": 16.521,
+        "maxMs": 24.781,
+        "over12_5msPercent": 18.525
+      }
+    },
+    {
+      "run": "A",
+      "case": "pq4k",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5183,
+        12133
+      ],
+      "wallSeconds": 5.99,
+      "cpuPercent": 137.73,
+      "gpuPercent": 66.634,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 9.673,
+        "seconds": 5.996,
+        "frames": 59,
+        "p95Ms": 148.645,
+        "p99Ms": 148.671,
+        "maxMs": 148.671
+      },
+      "front": {
+        "fps": 121.084,
+        "seconds": 5.988,
+        "frames": 726,
+        "p95Ms": 8.26,
+        "p99Ms": 8.26,
+        "maxMs": 8.261,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "hlg4k",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5133,
+        12150
+      ],
+      "wallSeconds": 6.0,
+      "cpuPercent": 141.5,
+      "gpuPercent": 69.843,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 9.679,
+        "seconds": 6.095,
+        "frames": 60,
+        "p95Ms": 140.411,
+        "p99Ms": 148.676,
+        "maxMs": 148.676
+      },
+      "front": {
+        "fps": 121.074,
+        "seconds": 5.98,
+        "frames": 725,
+        "p95Ms": 8.261,
+        "p99Ms": 8.261,
+        "maxMs": 8.261,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "hlg4k",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5183,
+        12183
+      ],
+      "wallSeconds": 6.02,
+      "cpuPercent": 205.15,
+      "gpuPercent": 70.135,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 9.879,
+        "seconds": 5.972,
+        "frames": 60,
+        "p95Ms": 140.407,
+        "p99Ms": 140.426,
+        "maxMs": 140.426
+      },
+      "front": {
+        "fps": 107.906,
+        "seconds": 6.005,
+        "frames": 649,
+        "p95Ms": 16.521,
+        "p99Ms": 16.523,
+        "maxMs": 24.782,
+        "over12_5msPercent": 12.037
+      }
+    },
+    {
+      "run": "A",
+      "case": "p5",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5167,
+        12162
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 128.286,
+      "gpuPercent": 38.437,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.963,
+        "seconds": 6.02,
+        "frames": 362,
+        "p95Ms": 16.519,
+        "p99Ms": 24.774,
+        "maxMs": 24.776
+      },
+      "front": {
+        "fps": 120.756,
+        "seconds": 6.012,
+        "frames": 727,
+        "p95Ms": 8.26,
+        "p99Ms": 8.26,
+        "maxMs": 16.518,
+        "over12_5msPercent": 0.275
+      }
+    },
+    {
+      "run": "A",
+      "case": "p5",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5258,
+        12263
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 88.186,
+      "gpuPercent": 18.157,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.96,
+        "seconds": 6.021,
+        "frames": 362,
+        "p95Ms": 16.52,
+        "p99Ms": 24.778,
+        "maxMs": 24.78
+      },
+      "front": {
+        "fps": 121.082,
+        "seconds": 6.021,
+        "frames": 730,
+        "p95Ms": 8.26,
+        "p99Ms": 8.26,
+        "maxMs": 8.261,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "p84",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5193,
+        12189
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 79.035,
+      "gpuPercent": 14.275,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 24.012,
+        "seconds": 5.997,
+        "frames": 145,
+        "p95Ms": 41.307,
+        "p99Ms": 49.565,
+        "maxMs": 49.566
+      },
+      "front": {
+        "fps": 121.062,
+        "seconds": 6.005,
+        "frames": 728,
+        "p95Ms": 8.261,
+        "p99Ms": 8.262,
+        "maxMs": 8.425,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "p84",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5128,
+        12123
+      ],
+      "wallSeconds": 6.02,
+      "cpuPercent": 130.233,
+      "gpuPercent": 34.977,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 23.98,
+        "seconds": 6.005,
+        "frames": 145,
+        "p95Ms": 41.306,
+        "p99Ms": 49.561,
+        "maxMs": 49.563
+      },
+      "front": {
+        "fps": 121.068,
+        "seconds": 6.03,
+        "frames": 731,
+        "p95Ms": 8.261,
+        "p99Ms": 8.261,
+        "maxMs": 8.262,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "p5-joc",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5199,
+        12202
+      ],
+      "wallSeconds": 6.0,
+      "cpuPercent": 129.0,
+      "gpuPercent": 38.601,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.95,
+        "seconds": 5.988,
+        "frames": 360,
+        "p95Ms": 16.522,
+        "p99Ms": 24.779,
+        "maxMs": 24.783
+      },
+      "front": {
+        "fps": 120.902,
+        "seconds": 5.997,
+        "frames": 726,
+        "p95Ms": 8.261,
+        "p99Ms": 8.261,
+        "maxMs": 16.519,
+        "over12_5msPercent": 0.138
+      }
+    },
+    {
+      "run": "A",
+      "case": "p5-joc",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5126,
+        12117
+      ],
+      "wallSeconds": 6.0,
+      "cpuPercent": 82.167,
+      "gpuPercent": 18.099,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.951,
+        "seconds": 6.022,
+        "frames": 362,
+        "p95Ms": 16.523,
+        "p99Ms": 24.781,
+        "maxMs": 24.783
+      },
+      "front": {
+        "fps": 121.064,
+        "seconds": 6.013,
+        "frames": 729,
+        "p95Ms": 8.261,
+        "p99Ms": 8.262,
+        "maxMs": 8.427,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "sdr-joc",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5271,
+        12271
+      ],
+      "wallSeconds": 6.0,
+      "cpuPercent": 83.167,
+      "gpuPercent": 13.839,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.933,
+        "seconds": 5.99,
+        "frames": 360,
+        "p95Ms": 16.527,
+        "p99Ms": 24.788,
+        "maxMs": 24.789
+      },
+      "front": {
+        "fps": 121.034,
+        "seconds": 5.99,
+        "frames": 726,
+        "p95Ms": 8.263,
+        "p99Ms": 8.264,
+        "maxMs": 8.265,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "A",
+      "case": "sdr-joc",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5282,
+        12284
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 128.619,
+      "gpuPercent": 34.446,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 60.013,
+        "seconds": 6.015,
+        "frames": 362,
+        "p95Ms": 16.528,
+        "p99Ms": 24.788,
+        "maxMs": 24.79
+      },
+      "front": {
+        "fps": 120.526,
+        "seconds": 6.024,
+        "frames": 727,
+        "p95Ms": 8.264,
+        "p99Ms": 8.265,
+        "maxMs": 16.527,
+        "over12_5msPercent": 0.413
+      }
+    },
+    {
+      "run": "B",
+      "case": "hdr10",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5116,
+        12116
+      ],
+      "wallSeconds": 5.99,
+      "cpuPercent": 89.816,
+      "gpuPercent": 62.619,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 60.01,
+        "seconds": 5.982,
+        "frames": 360,
+        "p95Ms": 16.528,
+        "p99Ms": 24.789,
+        "maxMs": 24.794
+      },
+      "front": {
+        "fps": 121.023,
+        "seconds": 5.991,
+        "frames": 726,
+        "p95Ms": 8.264,
+        "p99Ms": 8.265,
+        "maxMs": 8.265,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "B",
+      "case": "hdr10",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5183,
+        12200
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 150.25,
+      "gpuPercent": 68.625,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.93,
+        "seconds": 6.007,
+        "frames": 361,
+        "p95Ms": 16.528,
+        "p99Ms": 24.79,
+        "maxMs": 24.79
+      },
+      "front": {
+        "fps": 117.362,
+        "seconds": 6.007,
+        "frames": 706,
+        "p95Ms": 8.264,
+        "p99Ms": 16.526,
+        "maxMs": 24.79,
+        "over12_5msPercent": 2.979
+      }
+    },
+    {
+      "run": "B",
+      "case": "hlg",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5133,
+        12150
+      ],
+      "wallSeconds": 5.99,
+      "cpuPercent": 148.915,
+      "gpuPercent": 72.293,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 60.006,
+        "seconds": 5.983,
+        "frames": 360,
+        "p95Ms": 16.529,
+        "p99Ms": 24.791,
+        "maxMs": 24.793
+      },
+      "front": {
+        "fps": 112.026,
+        "seconds": 6.008,
+        "frames": 674,
+        "p95Ms": 16.527,
+        "p99Ms": 16.529,
+        "maxMs": 24.792,
+        "over12_5msPercent": 7.875
+      }
+    },
+    {
+      "run": "B",
+      "case": "hlg",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5116,
+        12116
+      ],
+      "wallSeconds": 6.0,
+      "cpuPercent": 96.833,
+      "gpuPercent": 63.844,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 60.01,
+        "seconds": 5.999,
+        "frames": 361,
+        "p95Ms": 16.529,
+        "p99Ms": 24.788,
+        "maxMs": 24.792
+      },
+      "front": {
+        "fps": 121.021,
+        "seconds": 5.999,
+        "frames": 727,
+        "p95Ms": 8.264,
+        "p99Ms": 8.265,
+        "maxMs": 8.265,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "B",
+      "case": "sdr-joc",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5246,
+        12254
+      ],
+      "wallSeconds": 6.02,
+      "cpuPercent": 133.223,
+      "gpuPercent": 34.491,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 60.005,
+        "seconds": 6.016,
+        "frames": 362,
+        "p95Ms": 16.53,
+        "p99Ms": 24.792,
+        "maxMs": 24.794
+      },
+      "front": {
+        "fps": 119.843,
+        "seconds": 6.008,
+        "frames": 721,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 16.53,
+        "over12_5msPercent": 0.972
+      }
+    },
+    {
+      "run": "B",
+      "case": "sdr-joc",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5288,
+        12290
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 89.684,
+      "gpuPercent": 13.925,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 60.005,
+        "seconds": 6.016,
+        "frames": 362,
+        "p95Ms": 16.53,
+        "p99Ms": 24.792,
+        "maxMs": 24.794
+      },
+      "front": {
+        "fps": 121.007,
+        "seconds": 6.016,
+        "frames": 729,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 8.266,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "B",
+      "case": "p5-joc",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5233,
+        12228
+      ],
+      "wallSeconds": 6.02,
+      "cpuPercent": 85.382,
+      "gpuPercent": 17.939,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.939,
+        "seconds": 6.006,
+        "frames": 361,
+        "p95Ms": 16.525,
+        "p99Ms": 24.783,
+        "maxMs": 24.787
+      },
+      "front": {
+        "fps": 121.043,
+        "seconds": 6.023,
+        "frames": 730,
+        "p95Ms": 8.263,
+        "p99Ms": 8.263,
+        "maxMs": 8.263,
+        "over12_5msPercent": 0.0
+      }
+    },
+    {
+      "run": "B",
+      "case": "p5-joc",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5224,
+        12224
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 132.779,
+      "gpuPercent": 38.487,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 59.93,
+        "seconds": 5.99,
+        "frames": 360,
+        "p95Ms": 16.527,
+        "p99Ms": 24.787,
+        "maxMs": 24.789
+      },
+      "front": {
+        "fps": 119.859,
+        "seconds": 5.99,
+        "frames": 719,
+        "p95Ms": 8.264,
+        "p99Ms": 8.265,
+        "maxMs": 16.526,
+        "over12_5msPercent": 0.975
+      }
+    },
+    {
+      "run": "B",
+      "case": "hlg4k",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5200,
+        12166
+      ],
+      "wallSeconds": 6.02,
+      "cpuPercent": 213.289,
+      "gpuPercent": 68.334,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 9.754,
+        "seconds": 6.049,
+        "frames": 60,
+        "p95Ms": 140.482,
+        "p99Ms": 173.534,
+        "maxMs": 173.534
+      },
+      "front": {
+        "fps": 107.031,
+        "seconds": 6.008,
+        "frames": 644,
+        "p95Ms": 16.528,
+        "p99Ms": 16.53,
+        "maxMs": 24.792,
+        "over12_5msPercent": 12.753
+      }
+    },
+    {
+      "run": "B",
+      "case": "hlg4k",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5133,
+        12200
+      ],
+      "wallSeconds": 6.0,
+      "cpuPercent": 147.333,
+      "gpuPercent": 68.462,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 8.667,
+        "seconds": 6.0,
+        "frames": 53,
+        "p95Ms": 157.016,
+        "p99Ms": 165.285,
+        "maxMs": 165.285
+      },
+      "front": {
+        "fps": 120.839,
+        "seconds": 6.0,
+        "frames": 726,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 16.527,
+        "over12_5msPercent": 0.138
+      }
+    },
+    {
+      "run": "B",
+      "case": "pq4k",
+      "mode": "layered",
+      "mediaWindowMs": [
+        5100,
+        12166
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 156.24,
+      "gpuPercent": 65.51,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 7.764,
+        "seconds": 5.925,
+        "frames": 47,
+        "p95Ms": 173.549,
+        "p99Ms": 181.802,
+        "maxMs": 181.802
+      },
+      "front": {
+        "fps": 120.844,
+        "seconds": 5.999,
+        "frames": 726,
+        "p95Ms": 8.265,
+        "p99Ms": 8.266,
+        "maxMs": 16.526,
+        "over12_5msPercent": 0.138
+      }
+    },
+    {
+      "run": "B",
+      "case": "pq4k",
+      "mode": "compat",
+      "mediaWindowMs": [
+        5116,
+        12083
+      ],
+      "wallSeconds": 6.01,
+      "cpuPercent": 218.802,
+      "gpuPercent": 68.587,
+      "gpuIntervals": 6,
+      "video": {
+        "fps": 8.032,
+        "seconds": 5.976,
+        "frames": 49,
+        "p95Ms": 181.828,
+        "p99Ms": 223.155,
+        "maxMs": 223.155
+      },
+      "front": {
+        "fps": 88.248,
+        "seconds": 6.017,
+        "frames": 532,
+        "p95Ms": 16.533,
+        "p99Ms": 24.798,
+        "maxMs": 99.194,
+        "over12_5msPercent": 32.203
+      }
+    }
+  ]
+}

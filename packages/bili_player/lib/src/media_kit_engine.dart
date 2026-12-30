@@ -7,10 +7,14 @@ import 'android_dolby_backend.dart';
 import 'media_kit_video_output.dart';
 import 'native_video_frame_queue.dart';
 import 'player_diagnostics.dart';
+import 'player_contract.dart';
 import 'shared_player_engine.dart';
 
 /// Call at application startup before creating an engine.
 void initializePlayerBackend() => mk.MediaKit.ensureInitialized();
+
+/// Explicit comparison paths. The mpv trial now matches normal layered HDR.
+enum AndroidHdrExperiment { mpv, media3, gpuNext }
 
 /// Fixed mpv entrypoint. Playback decisions live in SharedPlayerEngine.
 final class MediaKitEngine extends SharedPlayerEngine {
@@ -19,6 +23,8 @@ final class MediaKitEngine extends SharedPlayerEngine {
     void Function(PlayerDiagnosticEvent)? onDiagnostic,
     bool? experimentalVideoFrameQueue,
     bool? experimentalAndroidViewport,
+    VideoDimensions? androidBenchmarkSize,
+    AndroidHdrExperiment? experimentalAndroidHdr,
     int? experimentalAudioAutosync,
   }) {
     if (experimentalAudioAutosync != null &&
@@ -54,21 +60,38 @@ final class MediaKitEngine extends SharedPlayerEngine {
       }
     }
 
+    MediaKitBackend createMpv() => MediaKitBackend(
+      snapshot: () => engine.currentSnapshot,
+      onDiagnostic: onDiagnostic == null ? null : report,
+      experimentalVideoFrameQueue: queue,
+      experimentalAndroidViewport: experimentalAndroidViewport,
+      androidBenchmarkSize: androidBenchmarkSize,
+      experimentalAudioAutosync: experimentalAudioAutosync,
+    );
     engine = MediaKitEngine._(
       diagnosticId: ++_nextDiagnosticId,
-      createSourceBackend: Platform.isAndroid
-          ? AndroidDolbyBackend.tryOpen
-          : null,
+      createSourceBackend: !Platform.isAndroid
+          ? null
+          : (plan, operation) async {
+              if (experimentalAndroidHdr == AndroidHdrExperiment.media3 &&
+                  plan.canProbeAndroidHdr) {
+                return AndroidDolbyBackend.tryOpen(
+                  plan,
+                  operation,
+                  directHdr: true,
+                );
+              }
+              if ((experimentalAndroidHdr == null ||
+                      experimentalAndroidHdr == AndroidHdrExperiment.mpv) &&
+                  plan.canDirectAndroidHdr) {
+                return createMpv().tryDirectHdr(plan, operation);
+              }
+              return AndroidDolbyBackend.tryOpen(plan, operation);
+            },
       idleVideoOutput: MediaKitVideoOutput(
         limitAndroidOutputToViewport: experimentalAndroidViewport,
       ),
-      createBackend: () => MediaKitBackend(
-        snapshot: () => engine.currentSnapshot,
-        onDiagnostic: onDiagnostic == null ? null : report,
-        experimentalVideoFrameQueue: queue,
-        experimentalAndroidViewport: experimentalAndroidViewport,
-        experimentalAudioAutosync: experimentalAudioAutosync,
-      ),
+      createBackend: createMpv,
       onDiagnostic: onDiagnostic == null ? null : report,
       experimentalVideoFrameQueue: queue,
       experimentalAudioAutosync: experimentalAudioAutosync,
@@ -119,8 +142,13 @@ final class MediaKitEngine extends SharedPlayerEngine {
       );
   Future<String?> inspectHardwareDecoder() async =>
       _native?.inspectHardwareDecoder();
-  Future<Map<String, Object?>> inspectNativeOutputConfiguration() async =>
-      await _native?.inspectNativeOutputConfiguration() ?? const {};
+  Future<Map<String, Object?>> inspectNativeOutputConfiguration() async {
+    if (activeBackend case AndroidDolbyBackend backend) {
+      return {'layeredSurface': backend.hasLayeredSurface};
+    }
+    return await _native?.inspectNativeOutputConfiguration() ?? const {};
+  }
+
   Future<
     ({
       double? avsyncSeconds,
@@ -143,11 +171,4 @@ final class MediaKitEngine extends SharedPlayerEngine {
         audioPositionSeconds: null,
         videoPositionSeconds: null,
       );
-  Future<void> replaceAndroidSurfaceForBenchmark(int surface) async {
-    final native = _native;
-    if (native == null) {
-      throw StateError('The surface experiment requires paused playback.');
-    }
-    await native.replaceAndroidSurfaceForBenchmark(surface);
-  }
 }

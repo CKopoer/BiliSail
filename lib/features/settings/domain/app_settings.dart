@@ -136,7 +136,11 @@ enum SponsorBlockMode { disabled, manual, automatic }
 
 enum PlaybackBackendPreference { mediaKit }
 
-enum AndroidVideoOutputPreference { renderedTexture, directTexture }
+enum AndroidVideoOutputPreference {
+  renderedTexture,
+  directTexture,
+  layeredSurface,
+}
 
 enum WindowsHdrSwitch {
   off,

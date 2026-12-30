@@ -69,6 +69,16 @@ try {
   $python = (Get-Command python).Source
   $collector = Join-Path $PSScriptRoot 'validation/android_4k60_collector.py'
   $config = Join-Path $folder 'config.json'
+  $scenarios = @(Get-Content -LiteralPath $config -Raw | ConvertFrom-Json)
+  $layered = @($scenarios | Where-Object { $_.layered -eq $true })
+  $layerArgs = @()
+  if ($layered.Count -gt 0) {
+    if ($layered.Count -ne $scenarios.Count -or
+        @($layered | Where-Object { !$_.surfaceView -or $_.hcpp }).Count -gt 0) {
+      throw 'The Flutter surface is created once per launch. Run layered cases separately.'
+    }
+    $layerArgs = @('--ez', 'bilisail-layered', 'true')
+  }
   $server = Start-Process -FilePath $python -ArgumentList @('"'+$collector+'"','--device',$DeviceId,'--output','"'+$folder+'"','--config','"'+$config+'"') -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $folder 'collector.log') -RedirectStandardError (Join-Path $folder 'collector.stderr.log')
   $wait = [Diagnostics.Stopwatch]::StartNew()
@@ -82,7 +92,7 @@ try {
   Install-AndroidDevelopmentApk $DeviceId $profile $probeMode
   $installed = $true
   & adb -s $DeviceId shell am force-stop $AndroidDevelopmentPackageId
-  & adb -s $DeviceId shell am start -n "$AndroidDevelopmentPackageId/dev.bilisail.bilisail.MainActivity" --ez trace-systrace true --ez enable-dart-profiling true
+  & adb -s $DeviceId shell am start -n "$AndroidDevelopmentPackageId/dev.bilisail.bilisail.MainActivity" --ez trace-systrace true --ez enable-dart-profiling true @layerArgs
   if ($LASTEXITCODE -ne 0) { throw 'Probe launch failed' }
   $pidWait = [Diagnostics.Stopwatch]::StartNew()
   do {
@@ -93,7 +103,6 @@ try {
   if ($probeId -notmatch '^\d+$') { throw 'Probe PID unavailable' }
   $logcat = Start-Process -FilePath (Get-Command adb).Source -ArgumentList @('-s',$DeviceId,'logcat',"--pid=$probeId",'-T','1','-v','threadtime') -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $folder 'device-logcat.log') -RedirectStandardError (Join-Path $folder 'logcat.stderr.log')
-  $scenarios = @(Get-Content -LiteralPath $config -Raw | ConvertFrom-Json)
   $timeoutSeconds = 100 + ($scenarios | ForEach-Object { $_.seconds + 25 } | Measure-Object -Sum).Sum
   $runWatch = [Diagnostics.Stopwatch]::StartNew()
   $completed = $false
