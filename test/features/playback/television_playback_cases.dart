@@ -105,6 +105,25 @@ void _televisionPlaybackCases() {
     await tester.pump();
   }
 
+  testWidgets('TV shows video settings guidance until remote retry', (
+    tester,
+  ) async {
+    await mount(tester);
+    engine._failures.add(
+      PlayerFailure(
+        PlayerFailureKind.nativePlayback,
+        '测试播放错误',
+        engine.currentSnapshot.generation,
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(find.text('测试播放错误'), findsOneWidget);
+    expect(find.textContaining('切换视频编码或视频输出方式'), findsOneWidget);
+    await key(tester, select);
+    expect(engine.opens, 2);
+    expect(find.textContaining('切换视频编码或视频输出方式'), findsNothing);
+  });
+
   testWidgets('TV economy toggles retain playback ownership and manual pause', (
     tester,
   ) async {

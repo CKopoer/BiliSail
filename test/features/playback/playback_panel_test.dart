@@ -13932,6 +13932,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await _pumpFrames(tester);
   });
+  for (final (target, hint, scale)
+      in <(ContentPlaybackTarget?, String?, double)>[
+        (null, '切换视频编码或视频输出方式', 1),
+        (null, '切换视频编码或视频输出方式', 2),
+        (const OfflinePlaybackTarget('local-task'), '切换视频输出方式', 1),
+        (const LivePlaybackTarget('12'), null, 1),
+      ]) {
+    testWidgets(
+      'compact video playback error guidance for ${target?.key ?? "video"} at $scale',
+      (tester) async {
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        addTearDown(session.close);
+        await tester.pumpWidget(
+          _app(
+            session,
+            _FakeWindowService(desktop: false),
+            const AppSettings.defaults(),
+            width: 320,
+            textScale: scale,
+            target: target,
+          ),
+        );
+        await _pumpFrames(tester);
+        engine._failures.add(
+          PlayerFailure(
+            PlayerFailureKind.nativePlayback,
+            '音视频播放失败，请重新加载或切换线路',
+            engine.currentSnapshot.generation,
+          ),
+        );
+        await _pumpFrames(tester);
+        expect(findMaterialTooltip('播放错误选项').hitTestable(), findsOneWidget);
+        if (hint == null) {
+          expect(find.textContaining('画质与声音'), findsNothing);
+        } else {
+          final guidance = find.text('可在「设置 → 画质与声音」$hint');
+          expect(guidance, findsOneWidget);
+          expect(
+            tester.getBottomLeft(guidance).dy,
+            lessThanOrEqualTo(
+              tester
+                  .getTopLeft(find.byKey(const ValueKey('player-controls')))
+                  .dy,
+            ),
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
   testWidgets(
     'failed playback reloads from its overflow menu and keeps pause',
     (tester) async {
@@ -13962,6 +14017,8 @@ void main() {
       );
       await _pumpFrames(tester);
       expect(find.byKey(const ValueKey('player-controls')), findsOneWidget);
+      expect(find.text('测试播放错误'), findsOneWidget);
+      expect(find.textContaining('切换视频编码或视频输出方式'), findsOneWidget);
       expect(findMaterialTooltip('音量').hitTestable(), findsOneWidget);
       expect(find.byKey(const ValueKey('player-back')), findsNothing);
       expect(find.byKey(const ValueKey('player-home')), findsNothing);
@@ -13972,6 +14029,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('重新加载'));
       await _pumpFrames(tester);
+      expect(find.textContaining('切换视频编码或视频输出方式'), findsNothing);
       expect(engine.opens, 2);
       expect(engine.currentSnapshot.position, const Duration(seconds: 12));
       expect(engine.currentSnapshot.phase, isNot(PlaybackPhase.playing));
@@ -14526,6 +14584,7 @@ void main() {
           interrupt();
           await tester.pump();
           expectLoading();
+          expect(find.textContaining('切换视频编码或视频输出方式'), findsNothing);
           await tester.pump(const Duration(milliseconds: 2999));
           expect(engine.opens, 1);
           engine.nextPlay = playing;
@@ -14548,6 +14607,7 @@ void main() {
           interrupt(PlayerFailureKind.nativePlayback);
           await tester.pump();
           expect(session.error, 'fixture stream interrupted');
+          expect(find.textContaining('切换视频编码或视频输出方式'), findsOneWidget);
           expect(message, findsNothing);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());

@@ -1479,9 +1479,9 @@ final class _SettingsCategoryPageState
           'Android 视频输出',
           s.androidVideoOutput,
           const {
-            AndroidVideoOutputPreference.renderedTexture: '兼容渲染（默认）',
+            AndroidVideoOutputPreference.renderedTexture: '兼容渲染',
             AndroidVideoOutputPreference.directTexture: '解码直出纹理（实验）',
-            AndroidVideoOutputPreference.layeredSurface: '原生独立分层（实验）',
+            AndroidVideoOutputPreference.layeredSurface: '原生独立分层（默认）',
           },
           controller.setAndroidVideoOutput,
           enabled: s.videoDecoding == VideoDecodingPreference.automatic,
@@ -1502,7 +1502,7 @@ final class _SettingsCategoryPageState
         _choices(
           '视频输出',
           s.nativeVideoLayer,
-          const {false: '兼容渲染（默认）', true: '原生独立分层（实验）'},
+          const {false: '兼容渲染', true: '原生独立分层（默认）'},
           controller.setNativeVideoLayer,
           enabled: s.videoDecoding == VideoDecodingPreference.automatic,
         ),

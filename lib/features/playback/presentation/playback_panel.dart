@@ -3199,6 +3199,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                         hasOverlayToggle: overlayToggle != null,
                       );
                       final smallWindow = layout.compact && !widget.fullScreen;
+                      // Make room for guidance in place of the disabled timeline.
+                      final compactError =
+                          smallWindow && session.hasVideoPlaybackError;
                       Widget restorePicture() => ValueListenableBuilder(
                         valueListenable: widget.picture,
                         builder: (context, value, _) =>
@@ -3542,13 +3545,10 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                             ),
                                             const SizedBox(width: 8),
                                             Expanded(
-                                              child: Text(
+                                              child: _PlaybackErrorMessage(
                                                 error,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                ),
+                                                session,
+                                                compact: compactError,
                                               ),
                                             ),
                                             PopupMenuButton<String>(
@@ -3922,7 +3922,8 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                                       ),
                                                     ),
                                                   ),
-                                                if (!session.isLive)
+                                                if (!session.isLive &&
+                                                    !compactError)
                                                   ValueListenableBuilder(
                                                     valueListenable:
                                                         session.highEnergy,
@@ -4131,6 +4132,59 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         ),
       ),
     );
+  }
+}
+
+class _PlaybackErrorMessage extends StatelessWidget {
+  const _PlaybackErrorMessage(
+    this.message,
+    this.session, {
+    this.tv = false,
+    this.compact = false,
+  });
+
+  final String message;
+  final PlaybackSession session;
+  final bool tv;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final alignment = tv ? TextAlign.center : TextAlign.start;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: tv
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          message,
+          textAlign: alignment,
+          maxLines: tv ? 3 : 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: compact ? 13 : null,
+            height: compact ? 1.2 : null,
+          ),
+        ),
+        if (session.hasVideoPlaybackError)
+          Text(
+            session.contentTarget is OfflinePlaybackTarget
+                ? '可在「设置 → 画质与声音」切换视频输出方式'
+                : '可在「设置 → 画质与声音」切换视频编码或视频输出方式',
+            textAlign: alignment,
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: tv ? 16 : 12,
+              height: 1.2,
+            ),
+          ),
+      ],
+    );
+    return compact
+        ? MediaQuery.withClampedTextScaling(maxScaleFactor: 1.1, child: content)
+        : content;
   }
 }
 

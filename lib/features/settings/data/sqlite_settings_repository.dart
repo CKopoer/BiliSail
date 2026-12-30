@@ -447,12 +447,15 @@ class SqliteSettingsRepository
               .firstOrNull ??
           PlaybackBackendPreference.mediaKit,
       androidAudioOutput: _androidAudioOutput(decoded),
-      nativeVideoLayer: boolean('nativeVideoLayer', false),
+      nativeVideoLayer: boolean(
+        'nativeVideoLayer',
+        AppSettings.defaultNativeVideoLayer,
+      ),
       androidVideoOutput:
           AndroidVideoOutputPreference.values
               .where((item) => item.name == decoded['androidVideoOutput'])
               .firstOrNull ??
-          AndroidVideoOutputPreference.renderedTexture,
+          AppSettings.defaultAndroidVideoOutput,
       playbackCache: (
         videoForwardMiB: integer(
           'videoForwardCacheMiB',

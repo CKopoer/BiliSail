@@ -6,7 +6,7 @@
 
 ## 普通构建的行为
 
-沿用设置中的「Android 视频输出 → 原生独立分层（实验）」。新安装、缺失偏好和恢复默认仍使用兼容渲染。已选分层的用户下次打开符合条件的视频时自动尝试直出。无需构建参数、数据库迁移或重设偏好。
+「Android 视频输出」默认选择「原生独立分层」，升级保留已有的有效偏好。选用分层时，下次打开符合条件的视频会自动尝试直出。无需构建参数、数据库迁移或重设偏好。
 
 1. [播放会话](../../lib/features/playback/application/playback_session.dart)沿用原有增强、预览和预载限制。[分轨判断](../../packages/bili_player/lib/src/validated_source.dart)使用实际选中的 HEVC HDR 视频轨与独立音轨。杜比视界及 E-AC-3/JOC 保留原 Media3 资格判断，软件解码、未知编码、合并文件和直播保留原处理。
 2. [Android 宿主](../../android/app/src/main/kotlin/dev/bilisail/bilisail/HdrVideoSurfaces.kt)检查独立视频层和硬件解码类型。为保留 HDR 截图能力，直出要求 Android 14 及以上。绑定前还不知道片源的传递函数，当前保守要求显示器同时支持 HDR10 和 HLG。

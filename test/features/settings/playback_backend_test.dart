@@ -16,14 +16,24 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/memory_settings_repository.dart';
 
 void main() {
+  test('both settings constructors prefer native video layers', () {
+    for (final settings in [AppSettings(), const AppSettings.defaults()]) {
+      expect(settings.nativeVideoLayer, isTrue);
+      expect(
+        settings.androidVideoOutput,
+        AndroidVideoOutputPreference.layeredSurface,
+      );
+    }
+  });
+
   test(
-    'native video layers preserve old, invalid and saved preferences',
+    'native video layers default on and preserve valid saved preferences',
     () async {
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
       final repository = SqliteSettingsRepository(database);
-      expect((await repository.load()).nativeVideoLayer, isFalse);
-      for (final value in [null, 'true', 1, false, true]) {
+      expect((await repository.load()).nativeVideoLayer, isTrue);
+      for (final value in [null, 'true', 1, 'false', 0, false, true]) {
         await database.writeSetting(
           'preferences.v1',
           jsonEncode({
@@ -34,7 +44,7 @@ void main() {
           }),
         );
         final loaded = await repository.load();
-        expect(loaded.nativeVideoLayer, value == true);
+        expect(loaded.nativeVideoLayer, value != false);
         expect(loaded.defaultVolume, 37);
       }
       final container = ProviderContainer(
@@ -43,7 +53,7 @@ void main() {
       addTearDown(container.dispose);
       await container.read(settingsControllerProvider.future);
       final controller = container.read(settingsControllerProvider.notifier);
-      for (final value in [false, true]) {
+      for (final value in [false, true, false]) {
         await controller.setNativeVideoLayer(value);
         final saved = await SqliteSettingsRepository(database).load();
         expect(saved.copyWith(defaultVolume: 46).nativeVideoLayer, value);
@@ -53,7 +63,7 @@ void main() {
         );
       }
       await controller.resetToDefaults();
-      expect((await repository.load()).nativeVideoLayer, isFalse);
+      expect((await repository.load()).nativeVideoLayer, isTrue);
     },
   );
 
@@ -73,7 +83,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final layered = find.text('原生独立分层（实验）');
+      final layered = find.text('原生独立分层（默认）');
       await tester.scrollUntilVisible(
         layered,
         280,
@@ -82,20 +92,23 @@ void main() {
       await tester.ensureVisible(layered);
       await tester.pumpAndSettle();
       expect(find.text('解码直出纹理（实验）'), findsNothing);
-      await tester.tap(layered);
-      await tester.pumpAndSettle();
       expect(repository.value.nativeVideoLayer, isTrue);
-      repository.failWrites = true;
-      final compatible = find.text('兼容渲染（默认）');
+      final compatible = find.text('兼容渲染');
       await tester.ensureVisible(compatible);
       await tester.pumpAndSettle();
       await tester.tap(compatible);
       await tester.pumpAndSettle();
-      expect(repository.value.nativeVideoLayer, isTrue);
+      expect(repository.value.nativeVideoLayer, isFalse);
+      repository.failWrites = true;
+      await tester.ensureVisible(layered);
+      await tester.pumpAndSettle();
+      await tester.tap(layered);
+      await tester.pumpAndSettle();
+      expect(repository.value.nativeVideoLayer, isFalse);
       expect(
         tester
             .widget<ChoiceChip>(
-              find.ancestor(of: layered, matching: find.byType(ChoiceChip)),
+              find.ancestor(of: compatible, matching: find.byType(ChoiceChip)),
             )
             .selected,
         isTrue,
@@ -375,7 +388,7 @@ void main() {
       repository.value.androidVideoOutput,
       AndroidVideoOutputPreference.directTexture,
     );
-    final layered = find.text('原生独立分层（实验）');
+    final layered = find.text('原生独立分层（默认）');
     await tester.ensureVisible(layered);
     await tester.pumpAndSettle();
     await tester.tap(layered);
@@ -385,9 +398,9 @@ void main() {
       AndroidVideoOutputPreference.layeredSurface,
     );
     repository.failWrites = true;
-    await tester.ensureVisible(find.text('兼容渲染（默认）'));
+    await tester.ensureVisible(find.text('兼容渲染'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('兼容渲染（默认）'));
+    await tester.tap(find.text('兼容渲染'));
     await tester.pumpAndSettle();
     expect(
       repository.value.androidVideoOutput,
@@ -406,19 +419,23 @@ void main() {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final repository = SqliteSettingsRepository(database);
+    expect(
+      (await repository.load()).androidVideoOutput,
+      AndroidVideoOutputPreference.layeredSurface,
+    );
     for (final value in [null, 'future', 123]) {
       await database.writeSetting(
         'preferences.v1',
         jsonEncode({
           'schemaVersion': 41,
-          'androidVideoOutput': value,
+          'androidVideoOutput': ?value,
           'defaultVolume': 37,
         }),
       );
       final settings = await repository.load();
       expect(
         settings.androidVideoOutput,
-        AndroidVideoOutputPreference.renderedTexture,
+        AndroidVideoOutputPreference.layeredSurface,
       );
       expect(settings.defaultVolume, 37);
     }
@@ -450,10 +467,17 @@ void main() {
       AndroidVideoOutputPreference.layeredSurface,
     );
     expect(reopened.defaultVolume, 37);
-    await controller.resetToDefaults();
+    await controller.setAndroidVideoOutput(
+      AndroidVideoOutputPreference.renderedTexture,
+    );
     expect(
       (await repository.load()).androidVideoOutput,
       AndroidVideoOutputPreference.renderedTexture,
+    );
+    await controller.resetToDefaults();
+    expect(
+      (await repository.load()).androidVideoOutput,
+      AndroidVideoOutputPreference.layeredSurface,
     );
   });
   test('backend defaults, migration, persistence and reset retain unrelated settings', () async {

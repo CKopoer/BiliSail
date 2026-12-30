@@ -167,6 +167,9 @@ final class AppSettings {
   static const defaultPlaybackTabLimit = 16;
   static const maxPlaybackTabLimit = 64;
   static const defaultFeaturedOverlayBackgroundOpacity = 54.0;
+  static const defaultAndroidVideoOutput =
+      AndroidVideoOutputPreference.layeredSurface;
+  static const defaultNativeVideoLayer = true;
 
   static const defaultPlaybackCache = (
     videoForwardMiB: defaultForwardCacheMiB,
@@ -268,8 +271,8 @@ final class AppSettings {
     this.videoDecoding = VideoDecodingPreference.automatic,
     this.windowsHdrSwitch = WindowsHdrSwitch.off,
     this.playbackBackend = PlaybackBackendPreference.mediaKit,
-    this.androidVideoOutput = AndroidVideoOutputPreference.renderedTexture,
-    this.nativeVideoLayer = false,
+    this.androidVideoOutput = defaultAndroidVideoOutput,
+    this.nativeVideoLayer = defaultNativeVideoLayer,
     this.androidAudioOutput = defaultAndroidAudioOutput,
     this.playbackCache = defaultPlaybackCache,
     this.defaultPlaybackRate = 1.0,
@@ -420,8 +423,8 @@ final class AppSettings {
        videoDecoding = VideoDecodingPreference.automatic,
        windowsHdrSwitch = WindowsHdrSwitch.off,
        playbackBackend = PlaybackBackendPreference.mediaKit,
-       androidVideoOutput = AndroidVideoOutputPreference.renderedTexture,
-       nativeVideoLayer = false,
+       androidVideoOutput = defaultAndroidVideoOutput,
+       nativeVideoLayer = defaultNativeVideoLayer,
        androidAudioOutput = defaultAndroidAudioOutput,
        playbackCache = defaultPlaybackCache,
        defaultPlaybackRate = 1.0,

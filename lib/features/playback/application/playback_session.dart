@@ -153,11 +153,7 @@ class PlaybackSession extends ChangeNotifier {
           return;
         }
         unawaited(_releaseAudioFocus());
-        error =
-            contentTarget is OfflinePlaybackTarget &&
-                failure.kind != PlayerFailureKind.audioOutput
-            ? '本地视频播放失败，文件可能无法解码或已不可访问'
-            : failure.message;
+        _setPlayerError(failure, offlineMessage: '本地视频播放失败，文件可能无法解码或已不可访问');
         _notify();
       }),
     );
@@ -711,7 +707,7 @@ class PlaybackSession extends ChangeNotifier {
           sourceMatchesAccount &&
           playbackModeRevision == modeRevision) {
         _desiredPlaying = false;
-        error = failure.message;
+        _setCommandError(failure);
         _notify();
       }
     } finally {
@@ -725,7 +721,41 @@ class PlaybackSession extends ChangeNotifier {
       (media?.audio?.urls.isNotEmpty ?? false);
   String get title => contentTitle ?? detail?.summary.title ?? '播放器';
   PlaybackMedia? media;
-  String? error;
+  ({String message, bool video})? _error;
+  String? get error => _error?.message;
+  set error(String? message) =>
+      _error = message == null ? null : (message: message, video: false);
+
+  bool get hasVideoPlaybackError =>
+      _error?.video == true && !isLive && !audioOnly;
+
+  // A terminal failure can arrive on both the engine stream and the command
+  // future. An isolated command error doesn't imply the video stopped.
+  void _setCommandError(PlayerFailure failure) {
+    _error = (
+      message: failure.message,
+      video:
+          engine.currentSnapshot.phase == PlaybackPhase.failed &&
+          failure.kind != PlayerFailureKind.audioOutput,
+    );
+  }
+
+  void _setPlayerError(
+    PlayerFailure failure, {
+    required String offlineMessage,
+  }) {
+    if (failure.kind == PlayerFailureKind.audioOutput) {
+      error = failure.message;
+      return;
+    }
+    _error = (
+      message: contentTarget is OfflinePlaybackTarget
+          ? offlineMessage
+          : failure.message,
+      video: true,
+    );
+  }
+
   String? auxiliaryMessage;
   List<SubtitleTrack> subtitleTracks = const [];
   List<SubtitleCue> _subtitleCues = const [];
@@ -2128,7 +2158,10 @@ class PlaybackSession extends ChangeNotifier {
       unawaited(_loadSponsorSegments());
     } on AppFailure catch (failure) {
       if (isCurrent() && failure.kind != AppFailureKind.cancelled) {
-        error = failure.message;
+        _error = (
+          message: failure.message,
+          video: failure.kind == AppFailureKind.playback,
+        );
         _resolving = false;
         _notify();
       }
@@ -2186,7 +2219,7 @@ class PlaybackSession extends ChangeNotifier {
               ((startupNow?.call() ?? _clock.elapsed) -
                   (nativeOpenStarted ?? Duration.zero));
           if (remaining <= Duration.zero) {
-            error = failure.message;
+            _error = (message: failure.message, video: true);
             _resolving = false;
             _notify();
             return;
@@ -2217,14 +2250,16 @@ class PlaybackSession extends ChangeNotifier {
           }
           return;
         }
-        error = failure.kind == PlayerFailureKind.unsupportedVideoColor
-            ? target is OfflinePlaybackTarget
-                  ? '当前设备无法正确显示此离线视频的杜比视界格式'
-                  : '当前设备无法正确显示此视频格式，未取得兼容视频流'
-            : contentTarget is OfflinePlaybackTarget &&
-                  failure.kind != PlayerFailureKind.audioOutput
-            ? '无法播放本地视频，文件可能无法解码或已不可访问'
-            : failure.message;
+        if (failure.kind == PlayerFailureKind.unsupportedVideoColor) {
+          _error = (
+            message: target is OfflinePlaybackTarget
+                ? '当前设备无法正确显示此离线视频的杜比视界格式'
+                : '当前设备无法正确显示此视频格式，未取得兼容视频流',
+            video: true,
+          );
+        } else {
+          _setPlayerError(failure, offlineMessage: '无法播放本地视频，文件可能无法解码或已不可访问');
+        }
         _resolving = false;
         // A reconnect can itself reach EOF before the first frame. Each such
         // open goes through the same rolling live-read budget.
@@ -2239,9 +2274,12 @@ class PlaybackSession extends ChangeNotifier {
       }
     } catch (_) {
       if (isCurrent()) {
-        error = contentTarget is OfflinePlaybackTarget
-            ? '无法打开本地视频，请确认文件存在且格式受支持'
-            : '播放准备失败，请检查网络后重试';
+        _error = (
+          message: contentTarget is OfflinePlaybackTarget
+              ? '无法打开本地视频，请确认文件存在且格式受支持'
+              : '播放准备失败，请检查网络后重试',
+          video: nativeOpenStarted != null,
+        );
         _resolving = false;
         _notify();
       }
@@ -3490,7 +3528,7 @@ class PlaybackSession extends ChangeNotifier {
         await _saveProgress();
       } on PlayerFailure catch (failure) {
         if (generation == _generation && !_disposed) {
-          error = failure.message;
+          _setCommandError(failure);
           _notify();
         }
       }
@@ -4008,7 +4046,7 @@ class PlaybackSession extends ChangeNotifier {
       await action();
     } on PlayerFailure catch (failure) {
       if (generation == _generation && !_disposed) {
-        error = failure.message;
+        _setCommandError(failure);
         _notify();
       }
     }

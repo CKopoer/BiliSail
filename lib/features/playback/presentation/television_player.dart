@@ -517,11 +517,10 @@ class _TelevisionPlayerState extends State<_TelevisionPlayer>
                                   color: Colors.black87,
                                   child: Padding(
                                     padding: const EdgeInsets.all(8),
-                                    child: Text(
+                                    child: _PlaybackErrorMessage(
                                       status,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
+                                      session,
+                                      tv: true,
                                     ),
                                   ),
                                 ),
