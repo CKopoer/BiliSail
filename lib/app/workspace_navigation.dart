@@ -66,10 +66,15 @@ WorkspaceSection sectionForLocation(Uri location, {required bool compact}) {
 
 /// One layout decision for the header, primary destinations and swipe pages.
 final class HomeNavigation {
-  const HomeNavigation({required this.compact, this.hidden = const {}});
+  const HomeNavigation({
+    required this.compact,
+    this.hidden = const {},
+    this.order = const HomeTabOrder(),
+  });
 
   final bool compact;
   final Set<HomeTab> hidden;
+  final HomeTabOrder order;
 
   // Direct links such as "我的关注" can still open a standalone live page.
   bool get liveInHome => compact && !hidden.contains(HomeTab.live);
@@ -77,40 +82,23 @@ final class HomeNavigation {
   WorkspaceSection sectionFor(Uri location) =>
       sectionForLocation(location, compact: liveInHome);
 
-  List<WorkspaceSection> get primary => [
-    WorkspaceSection.home,
-    if (!hidden.contains(HomeTab.featured)) WorkspaceSection.featured,
-    WorkspaceSection.dynamic,
-    if (!compact && !hidden.contains(HomeTab.live)) WorkspaceSection.live,
-    WorkspaceSection.mine,
+  Iterable<HomeTab> _visible(HomeTabBar bar) =>
+      order.visible(bar, compact: compact, hidden: hidden);
+
+  List<WorkspaceSection> _sections(HomeTabBar bar) => [
+    for (final tab in _visible(bar)) WorkspaceSection.values.byName(tab.name),
   ];
 
-  List<WorkspaceSection> get utilities => [
-    if (!hidden.contains(HomeTab.messages)) WorkspaceSection.messages,
-    if (!hidden.contains(HomeTab.downloads)) WorkspaceSection.downloads,
-    if (!hidden.contains(HomeTab.settings)) WorkspaceSection.settings,
-  ];
+  List<WorkspaceSection> get bottom => _sections(HomeTabBar.bottom);
+  List<WorkspaceSection> get sidebar => _sections(HomeTabBar.sidebar);
 
-  List<WorkspaceSection> get bottom => [
-    ...primary,
-    if (!compact && !hidden.contains(HomeTab.settings))
-      WorkspaceSection.settings,
+  List<HomeChannel> _channelsFor(HomeTabBar bar) => [
+    for (final tab in _visible(bar)) HomeChannel.values.byName(tab.name),
   ];
 
   List<HomeChannel> channels(WorkspaceSection section) => switch (section) {
-    WorkspaceSection.home => [
-      HomeChannel.recommended,
-      if (!hidden.contains(HomeTab.popular)) HomeChannel.popular,
-      if (liveInHome) HomeChannel.live,
-      if (!hidden.contains(HomeTab.bangumi)) HomeChannel.bangumi,
-      if (!hidden.contains(HomeTab.guochuang)) HomeChannel.guochuang,
-      if (!hidden.contains(HomeTab.cinema)) HomeChannel.cinema,
-      if (!hidden.contains(HomeTab.categories)) HomeChannel.categories,
-    ],
-    WorkspaceSection.dynamic => [
-      HomeChannel.dynamic,
-      if (!hidden.contains(HomeTab.videoDynamic)) HomeChannel.videoDynamic,
-    ],
+    WorkspaceSection.home => _channelsFor(HomeTabBar.home),
+    WorkspaceSection.dynamic => _channelsFor(HomeTabBar.dynamic),
     WorkspaceSection.live => [HomeChannel.live],
     WorkspaceSection.mine => [HomeChannel.watchLater, HomeChannel.favorites],
     WorkspaceSection.featured ||
@@ -133,10 +121,14 @@ final class HomeNavigation {
     final channel = requested == HomeChannel.ranking
         ? HomeChannel.popular
         : requested;
-    final visible = channels(sectionFor(location));
-    return channel != null && visible.contains(channel)
-        ? channel
-        : visible.firstOrNull ?? HomeChannel.recommended;
+    final section = sectionFor(location);
+    final visible = channels(section);
+    if (channel != null && visible.contains(channel)) return channel;
+    return switch (section) {
+      WorkspaceSection.home => HomeChannel.recommended,
+      WorkspaceSection.dynamic => HomeChannel.dynamic,
+      _ => visible.firstOrNull ?? HomeChannel.recommended,
+    };
   }
 
   /// Returning from settings must not reopen the channel just hidden.

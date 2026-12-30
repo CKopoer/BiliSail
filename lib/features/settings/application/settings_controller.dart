@@ -225,6 +225,10 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(navigationBarMode: value));
   Future<void> setHomeTabVisible(HomeTab tab, bool visible) =>
       update((current) => current.withHomeTabVisible(tab, visible));
+  Future<void> setHomeTabOrders(HomeTabOrders changes) => update(
+    (current) =>
+        current.copyWith(homeTabOrder: current.homeTabOrder.updated(changes)),
+  );
   Future<void> setShowSidebarInPlaybackTabs(bool value) =>
       update((current) => current.copyWith(showSidebarInPlaybackTabs: value));
   Future<void> setFullTextTooltips(bool value) =>

@@ -50,7 +50,7 @@ void main() {
       (await database.readSetting('preferences.v1')) ?? '{}',
     ) as Map<String, Object?>;
     expect(saved['theme'], 'darkNeutral');
-    expect(saved['schemaVersion'], 101);
+    expect(saved['schemaVersion'], 102);
     final reloaded = await SqliteSettingsRepository(database).load();
     expect(reloaded.theme, AppThemePreference.darkNeutral);
     expect(reloaded.autoPlay, isFalse);
@@ -334,7 +334,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 101);
+          expect(saved['schemaVersion'], 102);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -629,7 +629,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 101);
+        expect(snapshot['schemaVersion'], 102);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1743,7 +1743,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 101);
+          expect(snapshot['schemaVersion'], 102);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1989,7 +1989,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 101);
+      expect(snapshot['schemaVersion'], 102);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -2047,7 +2047,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 101,
+        'schemaVersion': 102,
         'font': 'douyinSans',
       });
 

@@ -4,7 +4,9 @@
 
 ## 首页标签管理
 
-在「设置 → 导航与布局 → 首页标签管理」勾选要显示的入口。首页的推荐、动态和我的始终保留。其余入口沿用原有顺序，快速设置中的同名选项先预览，确认后保存。
+在「设置 → 导航与布局 → 首页标签管理」勾选要显示的入口，点「调整标签顺序」可拖动左侧手柄或用上下箭头移动。首页、推荐、动态和我的始终显示，也可以移动。快速设置中的调整先记入草稿，确认后保存。
+
+窄屏和宽屏共用显示开关，分别保存首页顶部、动态顶部、底栏和侧边栏的顺序。可以在同一个弹窗中切换布局和位置，点「重置本组」只恢复当前列表，点「取消」放弃这次调整。隐藏的标签仍可排序，再次显示时沿用保存的位置。侧栏末尾的消息、下载和设置保持靠下，移到首页等入口之前时随上方列表滚动。
 
 | 可选入口 | 显示位置 |
 | --- | --- |
@@ -15,11 +17,11 @@
 | 消息、下载 | 侧边栏 |
 | 设置 | 侧边栏或宽屏底栏。隐藏时仍可从「我的」打开设置 |
 
-[导航规则](../../lib/app/workspace_navigation.dart)让顶部和左右滑动使用同一组可见频道。手机旋转后仍按设备尺寸和安全区内的可用宽度判断布局。隐藏上次浏览的首页频道后，返回首页会选中推荐。隐藏入口不影响账号菜单里的直播关注、我的下载和首页 Story 卡。
+[导航规则](../../lib/app/workspace_navigation.dart)让顶部标签和左右滑动使用相同的可见频道顺序。手机旋转后仍按设备尺寸和安全区内的可用宽度判断布局。排序不改变首页启动时选中的推荐或动态页的默认标签偏好。隐藏上次浏览的首页频道后，返回首页会选中推荐。隐藏入口不影响账号菜单里的直播关注、我的下载和首页 Story 卡。
 
-`preferences.v1` 快照版本 101 用 `hiddenHomeTabs` 保存隐藏项。旧版关闭 `showFeaturedNavigation` 的用户继续隐藏精选，其他新增选项默认显示。未知项和固定入口会被忽略，恢复默认后显示所有可选项。数据库表结构不变。
+`preferences.v1` 快照版本 101 用 `hiddenHomeTabs` 保存隐藏项。旧版关闭 `showFeaturedNavigation` 的用户继续隐藏精选。版本 102 新增 [`homeTabOrder`](../../lib/features/settings/domain/home_tab_order.dart)，升级时保留已有隐藏项，缺少排序时沿用原顺序。读取时忽略重复、未知和不属于本组的标签，缺项按默认顺序补到末尾。恢复全部默认设置后显示所有可选项并恢复原顺序。数据库表结构不变。
 
-[导航规则测试](../../test/app/workspace_navigation_test.dart)、[路由组件测试](../../test/app/workspace_router_test.dart)、[设置持久化测试](../../test/features/settings/navigation_bar_mode_test.dart)和[快速设置测试](../../test/features/settings/quick_setup_test.dart)覆盖单项和全部隐藏、旋转、跨布局恢复、滑动跳过、保存失败回退和升级。未构建或进行实机验收。
+[排序测试](../../test/features/settings/home_tab_order_test.dart)覆盖拖动、窄屏大字号、取消、分组重置、保存失败回退和旧快照升级。[导航规则测试](../../test/app/workspace_navigation_test.dart)、[路由组件测试](../../test/app/workspace_router_test.dart)、[设置持久化测试](../../test/features/settings/navigation_bar_mode_test.dart)和[快速设置测试](../../test/features/settings/quick_setup_test.dart)覆盖单项和全部隐藏、旋转、跨布局恢复、滑动跳过和预览确认。未构建或进行实机验收。
 
 ## 一体式顶栏
 

@@ -198,6 +198,7 @@ final class BiliAppShell extends StatefulWidget {
     this.sidebarExpandedWidth = 1600,
     this.navigationBarMode = NavigationBarMode.automatic,
     this.hiddenHomeTabs = const {},
+    this.homeTabOrder = const HomeTabOrder(),
     this.showSidebarInPlaybackTabs = false,
     this.sidebarCollapsed,
     this.defaultDynamicTab = DynamicPageTab.dynamic,
@@ -222,6 +223,7 @@ final class BiliAppShell extends StatefulWidget {
   final int sidebarExpandedWidth;
   final NavigationBarMode navigationBarMode;
   final Set<HomeTab> hiddenHomeTabs;
+  final HomeTabOrder homeTabOrder;
   final bool showSidebarInPlaybackTabs;
   final bool? sidebarCollapsed;
   final DynamicPageTab defaultDynamicTab;
@@ -350,6 +352,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   HomeNavigation get _navigation => HomeNavigation(
     compact: _compactLayout(_navigationWidth),
     hidden: widget.hiddenHomeTabs,
+    order: widget.homeTabOrder,
   );
   bool get _centerWideTabs =>
       widget.wideTabAlignment == WideTabAlignment.center;
@@ -2160,7 +2163,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         _selectChannel(
           previous != null && channels.contains(previous)
               ? previous
-              : channels.first,
+              : HomeChannel.recommended,
         );
       case WorkspaceSection.dynamic:
         final preferred =
@@ -2322,7 +2325,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   Widget _sideNavigation(BuildContext context, {required bool extended}) {
     final colors = Theme.of(context).colorScheme;
     final navigation = _navigation;
-    final utilities = navigation.utilities;
+    final sidebar = navigation.sidebar;
     final section = navigation.sectionFor(_frameTab(context).location);
     if (_television) {
       final tv = TelevisionWorkspace.of(context);
@@ -2339,7 +2342,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 semanticLabel: '哔帆',
               ),
             ),
-            for (final item in [...navigation.primary, ...utilities])
+            for (final item in sidebar)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                 child: Material(
@@ -2385,6 +2388,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
         ),
       );
     }
+    // Keep only trailing tools anchored at the bottom. A tool moved above a
+    // primary destination scrolls with it, preserving the chosen order.
+    final split =
+        sidebar.lastIndexWhere(
+          (item) => switch (item) {
+            WorkspaceSection.messages ||
+            WorkspaceSection.downloads ||
+            WorkspaceSection.settings => false,
+            _ => true,
+          },
+        ) +
+        1;
+    final utilities = sidebar.skip(split);
     Widget entry(
       String label,
       IconData icon,
@@ -2522,7 +2538,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                       ],
                     ),
                   ),
-                  for (final item in navigation.primary)
+                  for (final item in sidebar.take(split))
                     entry(
                       item.label,
                       _sectionIcon(

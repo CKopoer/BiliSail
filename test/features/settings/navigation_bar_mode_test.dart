@@ -188,7 +188,7 @@ void main() {
     hidden.clear();
     expect(allHidden.hiddenHomeTabs.clear, throwsUnsupportedError);
     await repository.save(allHidden);
-    expect((await repository.load()).hiddenHomeTabs, HomeTab.values.toSet());
+    expect((await repository.load()).hiddenHomeTabs, HomeTab.optional.toSet());
 
     await controller.resetToDefaults();
     expect((await repository.load()).hiddenHomeTabs, isEmpty);
@@ -222,7 +222,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final toggle = find.byKey(const ValueKey('home-tab-featured'));
-    for (final tab in HomeTab.values) {
+    for (final tab in HomeTab.optional) {
       expect(find.byKey(ValueKey('home-tab-${tab.name}')), findsOneWidget);
     }
     final bottom = find.byKey(const ValueKey('workspace-bottom-featured'));

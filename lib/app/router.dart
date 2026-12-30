@@ -175,6 +175,7 @@ GoRouter createBiliRouter({
             appIcon: settings.appIcon,
             navigationBarMode: settings.navigationBarMode,
             hiddenHomeTabs: settings.hiddenHomeTabs,
+            homeTabOrder: settings.homeTabOrder,
             showSidebarInPlaybackTabs: settings.showSidebarInPlaybackTabs,
             predictiveBackEnabled: settings.predictiveBackEnabled,
             sidebarStyle: settings.sidebarStyle,

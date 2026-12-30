@@ -1241,6 +1241,9 @@ final class _SettingsCategoryPageState
     SettingsGroup('首页标签管理', [
       HomeTabSettings(
         hidden: s.hiddenHomeTabs,
+        order: s.homeTabOrder,
+        onReorder: (changes) =>
+            _save(() => controller.setHomeTabOrders(changes)),
         onChanged: (tab, visible) =>
             _save(() => controller.setHomeTabVisible(tab, visible)),
       ),

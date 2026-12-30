@@ -29,15 +29,11 @@ void main() {
     'each optional destination can be hidden independently at both widths',
     () {
       for (final compact in [false, true]) {
-        for (final tab in HomeTab.values) {
+        for (final tab in HomeTab.optional) {
           final normal = HomeNavigation(compact: compact);
           final filtered = HomeNavigation(compact: compact, hidden: {tab});
           List<String> names(HomeNavigation navigation) => [
-            for (final section in [
-              ...navigation.primary,
-              ...navigation.utilities,
-            ])
-              section.name,
+            for (final section in navigation.sidebar) section.name,
             for (final channel
                 in navigation
                     .groups(HomeChannel.recommended)
@@ -63,13 +59,12 @@ void main() {
         compact: compact,
         hidden: HomeTab.values.toSet(),
       );
-      expect(navigation.primary, [
+      expect(navigation.sidebar, [
         WorkspaceSection.home,
         WorkspaceSection.dynamic,
         WorkspaceSection.mine,
       ]);
-      expect(navigation.bottom, navigation.primary);
-      expect(navigation.utilities, isEmpty);
+      expect(navigation.bottom, navigation.sidebar);
       expect(navigation.channels(WorkspaceSection.home), [
         HomeChannel.recommended,
       ]);

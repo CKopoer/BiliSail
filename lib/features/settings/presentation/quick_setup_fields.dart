@@ -313,6 +313,22 @@ class QuickSetupFields extends StatelessWidget {
         const Text('首页标签管理'),
         HomeTabSettings(
           hidden: s.hiddenHomeTabs,
+          order: s.homeTabOrder,
+          onReorder: (changes) {
+            for (final MapEntry(key: group, value: tabs) in changes.entries) {
+              draft.set(
+                step,
+                '${group.label}顺序',
+                (a) => a.homeTabOrder[group],
+                tabs,
+                (a, x) => a.copyWith(
+                  homeTabOrder: a.homeTabOrder.withOrder(group, x),
+                ),
+                (x) => x.map((tab) => tab.label).join(' → '),
+              );
+            }
+            changed();
+          },
           onChanged: (tab, visible) => _set(
             '显示${tab.label}入口',
             (a) => !a.hiddenHomeTabs.contains(tab),

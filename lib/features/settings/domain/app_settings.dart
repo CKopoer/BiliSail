@@ -23,6 +23,8 @@ export '../../../domain/video_continuation.dart';
 import '../../../domain/playback_network.dart';
 import '../../../domain/playback_progress_reporting.dart';
 import 'shortcut_settings.dart';
+import 'home_tab_order.dart';
+export 'home_tab_order.dart';
 import 'app_update.dart' show normalizeUpdateMirror;
 import '../../../domain/content_filter.dart';
 import '../../../domain/recommendation_settings.dart';
@@ -60,40 +62,6 @@ enum TvResourceMode { automatic, standard, economy }
 enum WorkspaceNavigationMode { singlePage, multipleTabs, dualTabs }
 
 enum NavigationBarMode { automatic, bottom, sidebar }
-
-/// Only optional destinations are representable in the hidden set.
-enum HomeTab {
-  popular('热门'),
-  live('直播'),
-  bangumi('番剧'),
-  guochuang('国创'),
-  cinema('放映厅'),
-  categories('分区'),
-  featured('精选'),
-  videoDynamic('视频动态'),
-  messages('消息'),
-  downloads('下载'),
-  settings('设置');
-
-  const HomeTab(this.label);
-  final String label;
-
-  static const channels = [
-    popular,
-    live,
-    bangumi,
-    guochuang,
-    cinema,
-    categories,
-  ];
-  static const navigation = [
-    featured,
-    videoDynamic,
-    messages,
-    downloads,
-    settings,
-  ];
-}
 
 enum SidebarStyle { automatic, expanded, compact }
 
@@ -222,6 +190,7 @@ final class AppSettings {
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
     Set<HomeTab> hiddenHomeTabs = const {},
+    this.homeTabOrder = const HomeTabOrder(),
     this.showSidebarInPlaybackTabs = false,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
@@ -332,7 +301,9 @@ final class AppSettings {
     this.sponsorBlockServerUrl = '',
     this.sponsorBlockBottomPadding = 120.0,
     List<String> sponsorBlockCategories = supportedSponsorCategories,
-  }) : hiddenHomeTabs = Set.unmodifiable(hiddenHomeTabs),
+  }) : hiddenHomeTabs = Set.unmodifiable(
+         hiddenHomeTabs.where(HomeTab.optional.contains),
+       ),
        playbackMode =
            playbackMode ??
            (continuousPlayback == true || continuousRelatedPlayback
@@ -369,6 +340,7 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
+    this.homeTabOrder = const HomeTabOrder(),
     this.showSidebarInPlaybackTabs = false,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
@@ -500,6 +472,7 @@ final class AppSettings {
   final bool closeTabOnDoubleClick;
   final NavigationBarMode navigationBarMode;
   final Set<HomeTab> hiddenHomeTabs;
+  final HomeTabOrder homeTabOrder;
   final bool showSidebarInPlaybackTabs;
   final bool fullTextTooltips;
   final SidebarStyle sidebarStyle;
@@ -700,6 +673,7 @@ final class AppSettings {
     bool? closeTabOnDoubleClick,
     NavigationBarMode? navigationBarMode,
     Set<HomeTab>? hiddenHomeTabs,
+    HomeTabOrder? homeTabOrder,
     bool? showSidebarInPlaybackTabs,
     bool? fullTextTooltips,
     SidebarStyle? sidebarStyle,
@@ -828,6 +802,7 @@ final class AppSettings {
     closeTabOnDoubleClick: closeTabOnDoubleClick ?? this.closeTabOnDoubleClick,
     navigationBarMode: navigationBarMode ?? this.navigationBarMode,
     hiddenHomeTabs: hiddenHomeTabs ?? this.hiddenHomeTabs,
+    homeTabOrder: homeTabOrder ?? this.homeTabOrder,
     showSidebarInPlaybackTabs:
         showSidebarInPlaybackTabs ?? this.showSidebarInPlaybackTabs,
     fullTextTooltips: fullTextTooltips ?? this.fullTextTooltips,

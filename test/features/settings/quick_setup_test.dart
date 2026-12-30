@@ -476,13 +476,29 @@ void main() {
     await _tap(tester, _key('home-tab-popular'));
     expect(live(), findsNothing);
     await _tap(tester, _key('home-tab-popular'));
+    await _tap(tester, _key('home-tab-order'));
+    await _tap(tester, findMaterialTooltip('下移推荐'));
+    await _tap(tester, find.text('确定'));
+    expect(
+      find.descendant(
+        of: preview,
+        matching: find.textContaining('热门　推荐', findRichText: true),
+      ),
+      findsOneWidget,
+    );
     await _tap(tester, _key('quick-review'));
+    expect(find.textContaining('宽屏首页顶部顺序'), findsOneWidget);
     expect(find.textContaining('显示直播入口'), findsOneWidget);
     expect(find.textContaining('显示热门入口'), findsNothing);
     expect(repo.settings.hiddenHomeTabs, isEmpty);
+    expect(repo.settings.homeTabOrder.toJson(), isEmpty);
     expect(repo.writes, 0);
     await _tap(tester, _key('quick-next'));
     expect(repo.settings.hiddenHomeTabs, {HomeTab.live});
+    expect(
+      repo.settings.homeTabOrder[(compact: false, bar: HomeTabBar.home)].first,
+      HomeTab.popular,
+    );
     expect(repo.writes, 1);
   });
 
