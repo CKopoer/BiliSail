@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../video_enhancements.dart';
-import 'mobile_screen_wake_lock.dart';
+import 'video_screen_wake_lock.dart';
 import 'player_contract.dart';
 import 'video_composition.dart';
 import 'video_output.dart';
@@ -111,7 +111,7 @@ final class _VideoSurfaceState extends State<VideoSurface> {
     _stopWatchingWakeLock();
     final engine = widget.engine;
     if (!widget.keepScreenOn ||
-        !MobileScreenWakeLock.isSupported ||
+        !VideoScreenWakeLock.managedBySurface ||
         engine == null ||
         _output == null) {
       return;
@@ -127,7 +127,7 @@ final class _VideoSurfaceState extends State<VideoSurface> {
       PlaybackPhase.buffering => snapshot.desiredPlaying,
       _ => false,
     };
-    MobileScreenWakeLock.instance.update(_owner, playing: playing);
+    VideoScreenWakeLock.instance.update(_owner, playing: playing);
   }
 
   void _stopWatchingWakeLock() {
@@ -135,7 +135,7 @@ final class _VideoSurfaceState extends State<VideoSurface> {
     if (subscription == null) return;
     _wakeLockSubscription = null;
     unawaited(subscription.cancel());
-    MobileScreenWakeLock.instance.update(_owner, playing: false);
+    VideoScreenWakeLock.instance.update(_owner, playing: false);
   }
 
   @override

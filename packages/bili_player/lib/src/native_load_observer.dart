@@ -7,6 +7,8 @@ import 'package:media_kit/generated/libmpv/bindings.dart' as mpv;
 import 'package:media_kit/media_kit.dart' as mk;
 
 import 'native_readiness.dart';
+import 'native_player_properties.dart';
+import 'windows_layer_start.dart';
 import 'player_contract.dart';
 
 enum NativeOutputProperty { colorMatrix, driver }
@@ -153,6 +155,7 @@ final class NativeLoadObserver {
   static Future<NativeLoadObserver> attach(
     mk.NativePlayer player, {
     required void Function(int errorCode) onFailure,
+    bool? windowsLayerHdrHint,
   }) async {
     final observer = NativeLoadObserver._(onFailure);
     observer._messages.listen(observer._receive);
@@ -160,6 +163,7 @@ final class NativeLoadObserver {
       await player.handle,
       player.nativeLibraryPath,
       observer._messages.sendPort,
+      windowsLayerHdrHint,
     );
     observer._worker = _runEventReader(args);
     unawaited(
@@ -252,7 +256,8 @@ final class NativeLoadObserver {
   }
 }
 
-typedef _ReaderArgs = (int, String, SendPort);
+const _windowsLayerHook = 4;
+typedef _ReaderArgs = (int, String, SendPort, bool?);
 
 Future<void> _runEventReader(_ReaderArgs args) => Isolate.run(
   () => _readNativeEvents(args),
@@ -276,7 +281,7 @@ final class _WeakClient implements Finalizable {
 }
 
 Future<void> _readNativeEvents(_ReaderArgs args) async {
-  final (address, path, target) = args;
+  final (address, path, target, windowsLayerHdrHint) = args;
   final library = DynamicLibrary.open(path);
   final api = mpv.MPV(library);
   final handle = api.mpv_create_weak_client(
@@ -309,7 +314,19 @@ Future<void> _readNativeEvents(_ReaderArgs args) async {
         calloc.free(key);
       }
     }
-    await readNativeLoadEvents(api, handle, target);
+    var hint = windowsLayerHdrHint;
+    if (hint != null) {
+      final name = 'on_preloaded'.toNativeUtf8();
+      try {
+        // A rejected hook leaves the safe null VO selected.
+        if (api.mpv_hook_add(handle, _windowsLayerHook, name.cast(), 0) < 0) {
+          hint = null;
+        }
+      } finally {
+        calloc.free(name);
+      }
+    }
+    await readNativeLoadEvents(api, handle, target, windowsLayerHdrHint: hint);
   } finally {
     client.close();
   }
@@ -319,8 +336,9 @@ Future<void> _readNativeEvents(_ReaderArgs args) async {
 Future<void> readNativeLoadEvents(
   mpv.MPV api,
   Pointer<mpv.mpv_handle> handle,
-  SendPort target,
-) async {
+  SendPort target, {
+  bool? windowsLayerHdrHint,
+}) async {
   final control = ReceivePort();
   final port = control.sendPort;
   // A blocking FFI wait holds a Dart mutator slot even on a worker isolate.
@@ -349,7 +367,27 @@ Future<void> readNativeLoadEvents(
         final event = api.mpv_wait_event(handle, 0).ref;
         if (event.event_id == mpv.mpv_event_id.MPV_EVENT_NONE) break;
         if (event.event_id == mpv.mpv_event_id.MPV_EVENT_SHUTDOWN) return;
-        _sendLoadEvent(event, target);
+        if (event.event_id == mpv.mpv_event_id.MPV_EVENT_HOOK &&
+            event.data != nullptr) {
+          final id = event.data.cast<mpv.mpv_event_hook>().ref.id;
+          try {
+            if (windowsLayerHdrHint != null &&
+                event.reply_userdata == _windowsLayerHook) {
+              prepareWindowsLayer(
+                read: (key) => readNativeString(api, handle, key),
+                write: (key, value) =>
+                    writeNativeString(api, handle, key, value),
+                hdr: windowsLayerHdrHint,
+              );
+            }
+          } on StateError {
+            // Missing optional D3D11 options must not abort the media load.
+          } finally {
+            api.mpv_hook_continue(handle, id);
+          }
+        } else {
+          _sendLoadEvent(event, target);
+        }
         remaining--;
       }
       if (remaining == 0) queueRead();

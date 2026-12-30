@@ -165,3 +165,79 @@ Remove-Item Env:BILI_LAYER_MODE
 ### 测试窗口和复现
 
 回归中发现，上次保存主窗为 420×815 时，客户区仅 404 像素宽。首次显示前的缩放请求被 [Windows runner](../../windows/runner/playback_window_geometry_win32.h) 保留的初始尺寸覆盖，视频纹理仅宽 64 像素，工作区首页标签的点击位置落在客户区左侧。`windows_video_resize_test` 先等首帧再调整主窗，`windows_playback_test` 在窄窗中临时最大化以显示并排标签。两项测试退出前均恢复原窗口状态并等待几何信息写入，保留原有像素阈值、点击和标题断言。未调整应用窗口策略。
+
+## Windows 独立层直接起播与按需纹理（2026-12-30）
+
+本节取代上文对 Windows 分层起播顺序的说明。用户设置、默认值和 [前台点播选路](../../lib/features/playback/application/playback_session.dart)不变。预览、预加载、直播、软解和起播前已开启画面增强的来源仍遵循[原有策略](../../packages/bili_player/lib/src/validated_source.dart)。纯音频不创建视频输出。
+
+### 输出和回退
+
+- [加载观察器](../../packages/bili_player/lib/src/native_load_observer.dart)复用当前播放器的 mpv 弱客户端和事件线程，仅对 Windows 分层点播注册 `on_preloaded`。在解封装之后、创建 VO 之前，用有上限的轨道尺寸、像素宽高比和旋转信息[设置当前文件的输出](../../packages/bili_player/lib/src/windows_layer_start.dart)。最后才写 `vo=gpu-next,null`。空闲期 `vo=null` 是未配置完成时的保护，正常匹配时仅初始化一次视频输出。已知 HDR 使用 10 位目标，解码后的矩阵和传递函数仍决定实际输出。未标记来源的色彩与预设不同或显示能力发生变化时重新协商。
+- [原生层](../../packages/bili_player/lib/src/native_hdr_output.dart)匹配现有交换链，沿用原有色彩、设备、显示目标、提交和可见性检查。处理器仍只接收符合原条件的画面。普通 SDK、非 BT.709 等场景仍可用纯 GPU 层。确认已经提交的纯 GPU 帧无需额外发送空字幕命令重绘。相同尺寸和传递函数的纯 GPU SDR 层跨窗口只重绑视觉对象，绑定失败会尝试新输出。已注册处理器的设备不复用。
+- [输出适配器](../../packages/bili_player/lib/src/media_kit_video_output.dart)沿用 SDK 的 `video-sync=audio`、`video-timing-offset=0` 和自动解码。无法直接初始化、宿主拒绝、显示失效、需要 SDR 纹理映射或播放中开启增强时，复用同一播放器，恢复纹理选项，等待控制器和渲染上下文创建后启用 `libmpv`。并发请求共享初始化，销毁时等待在途操作。保留原来的杜比视界映射和帧准入检查。Windows 播放输出按画面挂载状态和播放器实际播放事件管理保持亮屏，兼容纹理与原生层共用同一持有者。
+- [探针](../../tool/validation/windows_layered_probe.dart)检查纹理创建状态和音频时钟。分层样本从首帧到分离窗返回均要求 `textureCreated=false`。兼容模式要求为 `true`。[汇总脚本](../../tool/validation/windows_layered_summary.py)兼容没有该字段的历史样本，并给出纯 GPU 在暂停定位、分离窗、主窗三个时点的 DXGI 提交计数。
+
+### 同机对照
+
+基线为 `efa625f8` 的完整 Profile 目录。硬件、SDK、1920×1080 165 Hz SDR 桌面与前述 4K 对照一致。片源为 30 秒 3840×2160 / 60 Hz、约 116 Mbit/s、BT.709 有限范围 H.264 + AAC 本地色卡，SHA-256 为 `f22984c2524aea3f2baac9bc4242deecc19224999514653d307b9684e76a997e`。各进程独立启动。首帧统计从调用 `engine.open` 到 `frameReady` 成立，包含解码和图层确认，未测量显示器发光时间。每档各两次，执行顺序为旧 B/C、新 C/B、新 B/C、旧 C/B，下表给出均值。每次分别测纯视频和密集弹幕各 10 秒，弹幕约 117 条同时可见。
+
+| 路径 | 首帧 ms | 纯视频单核 CPU | 纯视频 3D | 弹幕单核 CPU | 弹幕百万周期/秒 | 弹幕 3D |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 旧 C 处理器 | 438.5 | 7.81% | 0.157% | 32.21% | 1038.0 | 1.160% |
+| 新 C 处理器 | 233.5 | 6.87% | 0.162% | 25.35% | 998.8 | 1.231% |
+| 旧 B 纯 GPU | 457.5 | 11.07% | 7.364% | 30.61% | 1052.5 | 8.592% |
+| 新 B 纯 GPU | 243.5 | 10.21% | 7.775% | 25.97% | 1016.3 | 7.353% |
+
+以上新版本测于直接起播生效后、纯 GPU 跨窗复用加入前。两条路径的首帧均缩短约 46.8%。各段均无新增解码和呈现掉帧，交换链约 60 次提交/秒。短样本下 CPU 时间受调频和调度影响较明显。B 的纯视频 3D 甚至上升 0.411 个百分点，不能据此承诺持续播放时 3D 占用下降。没有采用 `d3d11va-zero-copy` 实验选项，避免解码面填充区域采样和驱动兼容风险。
+
+### 纯 GPU 起播和窗口往返开销
+
+加入跨窗复用后，以旧、新、新、旧顺序另跑四个纯 GPU 进程。使用相同的 4K 文件，`BILI_GPU_SECONDS=0`，保留预热、暂停定位、截图和切窗步骤。按探针 PID 在 `first`、`seek`、`detached`、`inline` 各条记录之后约 200 ms 取样（实测 201–223 ms）。用 `QueryProcessCycleTime`、进程 CPU 时间和 Windows `GPU Engine` 的 `Running Time` 原始计数，按 PID 汇总 3D、VideoDecode 引擎，100 ns 单位换算为毫秒。启动值包含进程启动和 Flutter 首屏，往返值为 `inline` 减 `seek`，含截图和窗口过渡。两次均值如下。
+
+| 阶段 | 进程 CPU ms | 百万周期 | GPU 3D ms | 视频解码 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 旧启动至首帧后 | 804.7 | 3044.6 | 17.00 | 142.49 |
+| 新启动至首帧后 | 531.3 | 2026.1 | 6.28 | 33.99 |
+| 旧窗口往返 | 1609.4 | 5852.9 | 31.96 | 1115.82 |
+| 新窗口往返 | 257.8 | 978.9 | 0.96 | 0.00 |
+
+此组首帧均值为 428 → 213.5 ms。旧版两次提交计数都是 182 → 4 → 4，新版均为 182 → 182 → 182。新版本窗口往返期间无额外视频解码，仍会验证目的窗口是否成功显示。GPU 时间为该进程的引擎累计工作时间，各引擎可能并行，不能加总为墙钟耗时。
+
+### 最终构建复测
+
+用同一版 Profile 依次跑 B、C、A，每档一次。三档从首帧、全屏到分离窗和主窗的六点桌面采色均通过。纯视频、弹幕两段均未新增解码或输出掉帧，进度比为 0.999–1.000。暂停定位后可导出截图，关闭后无残留目标。B 的三次累计提交读数为 783、783、783，恢复播放后每秒提交 59.97 次。
+
+| 路径 | 首帧 ms | 输出 | 纯视频百万周期/秒 | 弹幕百万周期/秒 | 弹幕单核 CPU | 弹幕 3D | 弹幕 raster P95 ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| B 纯 GPU | 231 | 3840×2160 | 417.8 | 1010.1 | 29.12% | 8.025% | 0.689 |
+| C 处理器 | 218 | 3840×2160 | 384.5 | 990.1 | 22.03% | 1.002% | 0.734 |
+| A 兼容纹理 | 339 | 1920×1080 | 608.0 | 1121.6 | 32.53% | 5.122% | 0.993 |
+
+兼容模式沿用视口尺寸限制。纯 GPU 层仍按 4K 输出，3D 占用高于本轮兼容模式。没有降低输出分辨率、采样质量、播放帧率或弹幕密度。另跑 1080p60 P010，首帧 232 ms，纯视频和弹幕的硬件处理、交换链提交分别为每秒 59.98 和 59.97 次，没有新增掉帧。
+
+补齐截图状态和 Windows 防息屏后，用同一片源与 SDK 重建 Profile，按 B、C 顺序各复测一次。B 首帧 196 ms，C 首帧 213 ms。两档从首帧到切窗均未创建兼容纹理，四个阶段的桌面采色通过，输出为 3840×2160，纯视频和密集弹幕均无新增掉帧。B 的窗口往返提交读数仍为 783 → 783 → 783，纯视频 3D 占用 7.756%，弹幕 3D 占用 6.835%。这两次独立复测未计入前面的交错对照均值。
+
+复测可沿用本文前述 SDK 配置，以新的标签运行。旧版对照给 `test-windows-layered.ps1` 传入 `-ExePath` 指向单独保存的旧版同模式完整探针目录内的可执行文件。
+
+```powershell
+flutter build windows --profile --no-pub --target tool/validation/windows_layered_probe.dart
+./tool/test-windows-layered.ps1 -Label ws-final -Uhd -Modes layeredGpu,layered,compatible
+python tool/validation/windows_layered_summary.py ws-final layeredGpu layered compatible
+./tool/test-windows-layered.ps1 -Label ws-p010 -P010 -Modes layered
+python tool/validation/windows_layered_summary.py ws-p010 layered
+```
+
+### 保真与故障路径
+
+- 在隔离的 Profile 探针副本中，仅把 DLL 换为 [锁定的普通 Windows x64 SDK](../../windows/native/PREDIDIT_SOURCE.md)（DLL SHA-256 为 `f3d31ef2b972393adae98e8f760d355bb847052e94d4618ecb2b5dbfad9432dc`）。请求 `layered`，由于不含处理器扩展，自动使用纯 GPU。首帧 230 ms，实际为 D3D11VA、`gpu-next` 和音频时钟，未创建纹理。只跑预热、暂停定位、分离窗、返回主窗、换源和清理。三次提交计数均为 182，恢复播放后达到 361，硬件处理计数为零。此项仅确认回退功能。
+- [启动选项](../../packages/bili_player/test/windows_layer_start_test.dart)覆盖无效尺寸、旋转、非方形像素、SDR 和 10 位目标、缺少配置能力。[事件测试](../../packages/bili_player/test/native_load_observer_test.dart)确认异常后仍释放 mpv 钩子。[真实 DLL 测试](../../packages/bili_player/test/native_edl_playback_test.dart)验证文件级参数在同一播放器打开下一文件前已复原，未改变音频和解码策略。
+- [Windows 输出测试](../../packages/bili_player/test/media_kit_video_output_test.dart)覆盖没有 SDK 视频组件时的亮屏交接、暂停和释放。保留[桌面通用画面不订阅播放事件](../../packages/bili_player/test/video_surface_wake_lock_test.dart)的约束。
+- [窗口集成测试](../../integration_test/windows_video_resize_test.dart)真实使用 mpv、D3D11 与 Flutter 视频纹理插件，模拟宿主绑定失败、显示能力消失、打开插帧。均只释放一次原目标，恢复到单个纹理，保持暂停定位和源代次，继续播放后音视频推进，关闭插帧恢复音频时钟。模拟故障不等同于真实驱动重置。
+- 分轨依次切换 320 宽和 160 宽 BT.601、无预填色彩标签的 HDR10、HLG、Dolby Vision 8.4、普通 SDR。当前 SDR 桌面仅在三种 HDR 来源时建立纹理。Profile 5 的 SDR 参考色测试遇到窄窗时临时最大化，保留 640×360 原图和误差阈值，结束恢复窗口。自动和软解 MAE 为 10.214、10.208，确认可导出当前帧，切回 SDR 恢复 D3D11VA。
+- DASH、MKV、回环 HTTP 分轨、纯音频的 DD+ JOC 均为 WASAPI 六声道浮点，普通 DD+ 和 AAC 无误报。IEC 61937 离线载波回读 250 个 burst，640,000 个原始字节完全一致。未验证真实 HDR 显示器亮度和色彩、Dolby Vision 终端、功放 Atmos 指示或扬声器听感，也未覆盖 ARM64 和其他显卡。
+
+### 本机回归
+
+- [全仓检查](../../tool/check.ps1)使用 `-SkipPub`，启用本地 mpv、回环 HTTP、TLS 与原生 mux 夹具。根应用及四个包共 9,396 项通过，18 项跳过。
+- [窗口与释放](../../tool/test-windows-video-dispose.ps1)共 5 项通过。[Windows 媒体](../../tool/test-windows-media.ps1)共 83 项通过，跳过在线无声视频和交互桌面用例。两份脚本的预览缓冲用例有重叠。未访问线上账号。
+- [杜比视界](../../tool/test-windows-dolby-vision.ps1)与[杜比全景声](../../tool/test-dolby-atmos.ps1)独立执行，验证范围见上节。

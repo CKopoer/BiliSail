@@ -38,6 +38,8 @@ def summarize(label, mode):
     layered = mode != 'compatible'
     if any(r['mode'] != mode or r['generation'] != first['generation']
            or r['hwdec'] != 'd3d11va' or not r['audioDecoded']
+           or ('textureCreated' in r and r['textureCreated'] == layered)
+           or r['videoSync'] != 'audio'
            or r['layeredSurface'] != layered or len(r['planes']) != int(layered)
            or r['videoOutput'] != ('gpu-next' if layered else 'libmpv')
            or (layered and (r['targetTransfer'] != 'srgb' or not r['planes'][0]['sdr']))
@@ -47,6 +49,13 @@ def summarize(label, mode):
         raise ValueError(f'{name}: missing window handoff')
     counters = rows(f'windows-gpu-engine-{name}.jsonl')
     result = {'mode': mode, 'firstFrameMs': first['readyMs']}
+    if 'textureCreated' in first:
+        result['textureCreated'] = first['textureCreated']
+    if mode == 'layeredGpu':
+        result['handoffSubmissions'] = [
+            r['planes'][0]['submitted'] for r in run
+            if r['stage'] in ('seek', 'detached', 'inline')
+        ]
     for stage in ['video', 'danmaku']:
         start, = [r for r in run if r['stage'] == stage + '-warmup']
         sample = [r for r in run if r['stage'] == stage]

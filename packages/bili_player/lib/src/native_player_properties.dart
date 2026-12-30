@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:media_kit/generated/libmpv/bindings.dart' as mpv;
 import 'package:media_kit/media_kit.dart' as mk;
 
 import 'native_playback_policy.dart';
@@ -27,27 +28,12 @@ extension NativePlayerProperties on mk.Player {
   void setProperty(String name, String value) {
     final player = native;
     if (player.disposed) throw StateError('Native player is disposed.');
-    final key = name.toNativeUtf8();
-    final data = value.toNativeUtf8();
-    try {
-      final result = player.mpv.mpv_set_property_string(
-        player.ctx,
-        key.cast(),
-        data.cast(),
-      );
-      if (result < 0) {
-        throw StateError('Native property $name failed ($result).');
-      }
-    } finally {
-      calloc.free(key);
-      calloc.free(data);
-    }
+    writeNativeString(player.mpv, player.ctx, name, value);
   }
 
   /// mpv restores file-local options when the playlist entry ends.
   Future<void> Function() registerFileOptions(
     Map<String, String> options, {
-    Map<String, String> optional = const {},
     bool Function()? isCurrent,
     void Function(Object error)? onFailure,
   }) {
@@ -56,14 +42,6 @@ extension NativePlayerProperties on mk.Player {
       try {
         for (final entry in options.entries) {
           setProperty('file-local-options/${entry.key}', entry.value);
-        }
-        for (final entry in optional.entries) {
-          try {
-            setProperty('file-local-options/${entry.key}', entry.value);
-          } on StateError {
-            // An older SDK can still open the file with the texture renderer.
-            break;
-          }
         }
       } on Object catch (error) {
         if (onFailure == null) rethrow;
@@ -78,18 +56,43 @@ extension NativePlayerProperties on mk.Player {
   String getProperty(String name) {
     final player = native;
     if (player.disposed) throw StateError('Native player is disposed.');
-    final key = name.toNativeUtf8();
+    return readNativeString(player.mpv, player.ctx, name);
+  }
+}
+
+void writeNativeString(
+  mpv.MPV api,
+  Pointer<mpv.mpv_handle> handle,
+  String name,
+  String value,
+) {
+  final key = name.toNativeUtf8();
+  final data = value.toNativeUtf8();
+  try {
+    final result = api.mpv_set_property_string(handle, key.cast(), data.cast());
+    if (result < 0) throw StateError('Native property $name failed ($result).');
+  } finally {
+    calloc.free(key);
+    calloc.free(data);
+  }
+}
+
+String readNativeString(
+  mpv.MPV api,
+  Pointer<mpv.mpv_handle> handle,
+  String name,
+) {
+  final key = name.toNativeUtf8();
+  try {
+    final data = api.mpv_get_property_string(handle, key.cast());
+    if (data == nullptr) return '';
     try {
-      final data = player.mpv.mpv_get_property_string(player.ctx, key.cast());
-      if (data == nullptr) return '';
-      try {
-        return data.cast<Utf8>().toDartString();
-      } finally {
-        player.mpv.mpv_free(data.cast());
-      }
+      return data.cast<Utf8>().toDartString();
     } finally {
-      calloc.free(key);
+      api.mpv_free(data.cast());
     }
+  } finally {
+    calloc.free(key);
   }
 }
 

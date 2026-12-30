@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bili_player/bili_player.dart'
     show VideoDecodingMode, VideoDimensions;
@@ -11,6 +12,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
+
+final class _ScreenLock extends WakelockPlusPlatformInterface {
+  final requests = <bool>[];
+
+  @override
+  Future<void> toggle({required bool enable}) async => requests.add(enable);
+}
 
 final class _Player extends mk.PlatformPlayer {
   _Player() : super(configuration: const mk.PlayerConfiguration());
@@ -396,6 +406,54 @@ void main() {
       expect(await output.exportFrame(), isNull);
       expect(sdk.captures, 2);
     },
+  );
+
+  testWidgets(
+    'Windows keeps one screen lock across surface handoff without a Video widget',
+    (tester) async {
+      final previous = wakelockPlusPlatformInstance;
+      final lock = _ScreenLock();
+      wakelockPlusPlatformInstance = lock;
+      final player = _Player();
+      final controller = _Controller(player, 1);
+      final harness = _Harness()..controllers.value = controller;
+      final output = harness.output;
+      addTearDown(() async {
+        output.dispose();
+        controller.dispose();
+        await player.dispose();
+        wakelockPlusPlatformInstance = previous;
+      });
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await output.bindPlayer(
+        controller.player,
+        generation: 1,
+        decoding: VideoDecodingMode.automatic,
+      );
+      await player.play();
+      await tester.idle();
+      expect(lock.requests, isEmpty);
+      final first = Object(), second = Object();
+      output.attach(first);
+      await tester.idle();
+      output.attach(second);
+      output.detach(first);
+      await tester.idle();
+      expect(lock.requests, [true]);
+      await player.pause();
+      await tester.idle();
+      await player.play();
+      await tester.idle();
+      output.detach(second);
+      await tester.idle();
+      expect(lock.requests, [true, false, true, false]);
+      output.attach(first);
+      await tester.idle();
+      output.clearPlayer();
+      await tester.idle();
+      expect(lock.requests, [true, false, true, false, true, false]);
+    },
+    skip: !Platform.isWindows,
   );
 
   testWidgets(

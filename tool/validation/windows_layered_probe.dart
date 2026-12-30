@@ -178,6 +178,9 @@ Future<void> main() async {
     };
     await file.writeAsString('${jsonEncode(data)}\n', mode: FileMode.append);
     if (windowError != null ||
+        output['textureCreated'] !=
+            (mode == NativeVideoOutputMode.compatible) ||
+        output['videoSync'] != 'audio' ||
         output['layeredSurface'] !=
             (mode != NativeVideoOutputMode.compatible) ||
         (stage == 'video' || stage == 'danmaku') &&
@@ -241,6 +244,8 @@ Future<void> main() async {
           (!hdr && diag.videoWidth != (name == 'video' ? 320 : 160)) ||
           (hdr && output['directVideo'] == true) ||
           output['nativeHdrSurface'] != (native && hdr) ||
+          output['textureCreated'] != !native ||
+          output['videoSync'] != 'audio' ||
           planes?.length != (native ? 1 : 0)) {
         throw StateError('Unexpected output on $name: $output, planes=$planes');
       }

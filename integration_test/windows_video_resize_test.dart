@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:bili_player/bili_player.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -202,6 +203,127 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
     }
   });
+  // Use the actual demuxer, decoder, swapchain and texture plugin. Only the
+  // host's acceptance of the plane is controlled to exercise driver failures.
+  for (final failure in ['bind', 'display', 'enhancements']) {
+    testWidgets('Windows lazy texture preserves the DASH pair on $failure', (
+      tester,
+    ) async {
+      initializePlayerBackend();
+      final engine = MediaKitEngine();
+      const channel = MethodChannel('bilisail/hdr_video');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var creates = 0, releases = 0, binds = 0;
+      var available = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'supported':
+            return available ? 'srgb' : null;
+          case 'create':
+            return ++creates;
+          case 'bind':
+            binds++;
+            return failure != 'bind';
+          case 'matches':
+          case 'place':
+            return available;
+          case 'release':
+            releases++;
+          case 'refreshRate':
+            return 60.0;
+        }
+        return null;
+      });
+      if (tester.binding.lifecycleState == null) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      final policy = MediaRequestPolicy();
+      MediaTrack track(String name) => MediaTrack(
+        uri: File('test/fixtures/media/$name').absolute.uri,
+        requestPolicy: policy,
+      );
+      Future<void> mount({bool enhance = false}) => tester.pumpWidget(
+        MaterialApp(
+          home: VideoSurface(
+            engine: engine,
+            enhancements: (
+              superResolution: SuperResolution.off,
+              interpolation: enhance,
+            ),
+          ),
+        ),
+      );
+      try {
+        await mount();
+        await _withFrames(
+          tester,
+          engine.open(
+            DashPairSource(
+              video: track('video.mp4'),
+              audio: track('audio.m4a'),
+            ),
+            OpenOptions(
+              volume: 0,
+              nativeVideoOutput: NativeVideoOutputMode.layeredGpu,
+            ),
+          ),
+        );
+        final generation = engine.currentSnapshot.generation;
+        final readiness = engine.videoOutput as VideoFrameReadiness;
+        final initial = await engine.inspectNativeOutputConfiguration();
+        expect(initial['textureCreated'], failure == 'bind');
+        expect(initial['layeredSurface'], failure != 'bind');
+        expect(initial['videoSync'], 'audio');
+        await _withFrames(tester, engine.seek(const Duration(seconds: 2)));
+        if (failure == 'display') available = false;
+        if (failure == 'enhancements') await mount(enhance: true);
+        for (var i = 0; i < 100; i++) {
+          final state = await engine.inspectNativeOutputConfiguration();
+          if (state['videoOutput'] == 'libmpv' &&
+              readiness.frameReady.value &&
+              (failure != 'enhancements' || state['interpolation'] == true)) {
+            break;
+          }
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        final output = await engine.inspectNativeOutputConfiguration();
+        expect(output['textureCreated'], isTrue);
+        expect(output['layeredSurface'], isFalse);
+        expect(output['videoOutput'], 'libmpv');
+        expect(output['interpolation'], failure == 'enhancements');
+        expect(readiness.frameReady.value, isTrue);
+        expect(find.byType(Texture), findsOneWidget);
+        expect(creates, 1);
+        expect(binds, 1);
+        expect(releases, 1);
+        expect(
+          engine.currentSnapshot.position.inMilliseconds,
+          closeTo(2000, 250),
+        );
+        expect(engine.currentSnapshot.desiredPlaying, isFalse);
+        await mount();
+        await _withFrames(tester, engine.play());
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(engine.inspectDiagnostics().hasDecodedAudio, isTrue);
+        expect(
+          engine.currentSnapshot.position.inMilliseconds,
+          greaterThan(2200),
+        );
+        expect(engine.currentSnapshot.generation, generation);
+        expect(
+          (await engine.inspectNativeOutputConfiguration())['videoSync'],
+          'audio',
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _withFrames(tester, engine.dispose());
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+  }
 }
 
 Future<void> _withFrames(WidgetTester tester, Future<void> operation) async {

@@ -31,7 +31,12 @@ void main() {
       api = _EventQueue()..pending.add(seek);
       final target = ReceivePort();
       messages = StreamIterator<Object?>(target);
-      worker = readNativeLoadEvents(api, api.handle, target.sendPort);
+      worker = readNativeLoadEvents(
+        api,
+        api.handle,
+        target.sendPort,
+        windowsLayerHdrHint: false,
+      );
       stop = await receive() as SendPort;
       addTearDown(() async {
         stop.send(null);
@@ -42,6 +47,20 @@ void main() {
       });
       // The initial event predates callback registration.
       expect(await receive(), seek);
+    });
+
+    test('resumes a failed preloaded hook before delivering restart', () async {
+      final hook = calloc<mpv.mpv_event_hook>();
+      addTearDown(() => calloc.free(hook));
+      hook.ref.id = 77;
+      api.event.ref
+        ..data = hook.cast()
+        ..reply_userdata = 4;
+      api.pending.addAll([mpv.mpv_event_id.MPV_EVENT_HOOK, restart]);
+      api.wakeup!(nullptr);
+      expect(await receive(), restart);
+      expect(api.hookReads, ['track-list/count']);
+      expect(api.continued, [77]);
     });
 
     test(
@@ -438,6 +457,27 @@ final class _EventQueue implements mpv.MPV {
         ? mpv.mpv_event_id.MPV_EVENT_NONE
         : pending.removeFirst();
     return event;
+  }
+
+  final hookReads = <String>[];
+  final continued = <int>[];
+
+  @override
+  // ignore: non_constant_identifier_names
+  Pointer<Int8> mpv_get_property_string(
+    Pointer<mpv.mpv_handle> ctx,
+    Pointer<Int8> name,
+  ) {
+    hookReads.add(name.cast<Utf8>().toDartString());
+    throw StateError('property unavailable');
+  }
+
+  @override
+  // ignore: non_constant_identifier_names
+  int mpv_hook_continue(Pointer<mpv.mpv_handle> ctx, int id) {
+    expect(ctx, handle);
+    continued.add(id);
+    return 0;
   }
 
   @override

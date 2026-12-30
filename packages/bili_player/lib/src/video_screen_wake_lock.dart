@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-/// Shares the window-wide screen lock across mobile video surfaces.
-final class MobileScreenWakeLock with WidgetsBindingObserver {
-  MobileScreenWakeLock._();
+/// Shares the window-wide screen lock across mobile and Windows video surfaces.
+final class VideoScreenWakeLock with WidgetsBindingObserver {
+  VideoScreenWakeLock._();
 
-  static final instance = MobileScreenWakeLock._();
+  static final instance = VideoScreenWakeLock._();
 
-  static bool get isSupported =>
+  static bool get managedBySurface =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);

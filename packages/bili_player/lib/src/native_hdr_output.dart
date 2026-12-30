@@ -103,17 +103,6 @@ bool isNativeHdrSource({
 /// The target owns the display surface. The same mpv clock and audio track
 /// continue running when the surface moves between inline and fullscreen.
 final class NativeHdrOutput {
-  // Apply these VO options while mpv is loading the file. Changing each
-  // option on a running VO can reinitialize video. Keep the texture VO and
-  // its color pipeline until the decoded frame and display are identified.
-  static const windowsCompositionOptions = {
-    'd3d11-output-mode': 'composition',
-    'gpu-api': 'd3d11',
-    'gpu-context': 'd3d11',
-    // tryOpen always selects the actual format again, including untagged HDR.
-    'd3d11-output-format': 'bgra8',
-  };
-
   NativeHdrOutput._(
     this.id,
     this.viewId,
@@ -189,6 +178,7 @@ final class NativeHdrOutput {
     bool layered = false,
     bool direct = false,
     bool sdrSource = false,
+    bool windowsStart = false,
     required VideoDecodingMode decoding,
     required String profile,
     required bool Function() isCurrent,
@@ -255,9 +245,12 @@ final class NativeHdrOutput {
       return null;
     }
     late final bool fromTexture;
+    late final bool adopted;
     void set(String key, String value) {
       final previous = original[key] ?? player.getProperty(key);
-      if (fromTexture && !original.containsKey(key) && previous == value) {
+      if ((fromTexture || windowsStart) &&
+          !original.containsKey(key) &&
+          previous == value) {
         return;
       }
       player.setProperty(key, value);
@@ -273,7 +266,20 @@ final class NativeHdrOutput {
           sdrSource &&
           !dolby &&
           player.getProperty('current-vo') == 'libmpv';
-      if (fromTexture) {
+      adopted =
+          windowsStart &&
+          player.getProperty('current-vo') == 'gpu-next' &&
+          player.getProperty('d3d11-composition-size') ==
+              '${size.width}x${size.height}' &&
+          player.getProperty('target-trc') == transfer;
+      if (windowsStart) {
+        // No render context exists. Restore to the inert driver until a
+        // replacement layer or a fully initialized texture can take over.
+        original['vo'] = 'null';
+        if (!adopted && player.getProperty('current-vo') != 'null') {
+          player.setProperty('vo', 'null');
+        }
+      } else if (fromTexture) {
         // Switching via vo=null rebuilds the video chain even for a paused
         // first frame. Save the rollback target before changing any option.
         original['vo'] = player.getProperty('vo');
@@ -307,6 +313,7 @@ final class NativeHdrOutput {
         set('d3d11-output-mode', 'composition');
         set('d3d11-output-format', sdrSource ? 'bgra8' : 'rgb10_a2');
         if (sdrSource) set('d3d11-output-csp', 'srgb');
+        if (windowsStart && !sdrSource) set('d3d11-output-csp', 'auto');
         set('d3d11-composition-size', '${size.width}x${size.height}');
       }
       set(
@@ -353,7 +360,7 @@ final class NativeHdrOutput {
         if (!attached) throw StateError('The Metal layer has no window');
       }
       final driver = sampleBuffer ? 'apple-samplebuffer' : 'gpu-next';
-      set('vo', driver);
+      if (!adopted) set('vo', windowsStart ? 'gpu-next,null' : driver);
       // The VO publishes the VideoToolbox device. Switching the decoder while
       // vo=null can strand it on a software frame before the device exists.
       if (sampleBuffer) set('hwdec', 'videotoolbox');
@@ -463,7 +470,16 @@ final class NativeHdrOutput {
               onTimeout: () {},
             );
           }
-          if (!sampleBuffer &&
+          // DComposition retains the GPU swapchain's paused frame. Only
+          // redraw if it has not reached the view, or to activate a newly
+          // attached processor that did not receive the original frame.
+          final presented =
+              windowsStart &&
+              !direct &&
+              revealing &&
+              await target.stillPresented();
+          if (!presented &&
+              !sampleBuffer &&
               (revealing || (Platform.isLinux && i % 8 == 0)) &&
               player.getProperty('pause') == 'yes') {
             // A newly placed Wayland buffer can be discarded. Repaint the
@@ -477,7 +493,7 @@ final class NativeHdrOutput {
             ]);
             await player.native.command(['osd-overlay', overlay, 'none', '']);
           }
-          if (feedback && !await target.stillPresented()) {
+          if (feedback && !presented && !await target.stillPresented()) {
             await Future<void>.delayed(const Duration(milliseconds: 25));
             continue;
           }
@@ -532,7 +548,9 @@ final class NativeHdrOutput {
           }
         }
       } finally {
-        if (_original['vo'] case final vo?) player.setProperty('vo', vo);
+        if (_original['vo'] case final vo? when vo != 'null') {
+          player.setProperty('vo', vo);
+        }
       }
     } finally {
       await release();

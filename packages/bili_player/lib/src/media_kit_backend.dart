@@ -86,7 +86,7 @@ final class MediaKitBackend
   bool _requiresVideoColorMapping = false;
   bool _embeddedGpuNext = false;
   bool _hdrHint = false;
-  String? _appleCodecHint;
+  String? _videoCodecHint;
   OpenOptions? _lastOptions;
   final _audioRoute = MobileAudioRoute();
   AndroidAudioOutput _androidOutput = defaultAndroidAudioOutput;
@@ -359,6 +359,7 @@ final class MediaKitBackend
     return {
       'audioOutput': ao,
       'videoOutput': vo,
+      if (Platform.isWindows) 'textureCreated': _videoOutput.hasTexture,
       'layeredSurface': _videoOutput.hasLayeredSurface,
       'directVideo': directVideo,
       'superResolution': _videoOutput.appliedSuperResolution.name,
@@ -560,7 +561,7 @@ final class MediaKitBackend
       _ => plan.live,
     };
     _hdrHint = video.isHdr;
-    _appleCodecHint = video.codec;
+    _videoCodecHint = video.codec;
     final audio = plan.audio;
     _lastOptions = options;
     final watch = Stopwatch()..start();
@@ -589,10 +590,14 @@ final class MediaKitBackend
     final player = _player!;
     _networkOpenError = false;
     _fatalLiveRead = null;
+    final audioOnly = source is ProgressiveSource && source.isAudioOnly;
     if (_nativeLoad == null) {
+      final windowsStart =
+          !audioOnly && _videoOutput.planWindowsStart(_configureTextureColor);
       final attaching = _attachingLoad =
           NativeLoadObserver.attach(
             player.native,
+            windowsLayerHdrHint: windowsStart ? video.isHdr : null,
             onFailure: (code) {
               _diagnose(
                 PlayerDiagnosticKind.openTerminated,
@@ -637,7 +642,6 @@ final class MediaKitBackend
             (track) => const {'http', 'https'}.contains(track.uri.scheme),
           ),
     );
-    final audioOnly = source is ProgressiveSource && source.isAudioOnly;
     if (!audioOnly) {
       await waitForNativeSignal(
         signal: _videoOutput.bindPlayer(
@@ -738,13 +742,6 @@ final class MediaKitBackend
     if (previousHook != null) player.native.onLoadHooks.remove(previousHook);
     _sourceOptionsHook = player.registerFileOptions(
       fileOptions,
-      optional:
-          Platform.isWindows &&
-              !audioOnly &&
-              !video.isHdr &&
-              options.nativeVideoOutput != NativeVideoOutputMode.compatible
-          ? NativeHdrOutput.windowsCompositionOptions
-          : const {},
       isCurrent: () => generation == _generation && !_disposed,
       onFailure: (error) => _nativeLoad?.state.failPreparation(error: error),
     );
@@ -895,31 +892,8 @@ final class MediaKitBackend
       );
       await operation.wait(output.start());
     }
-    if (requireVideoOutput) {
-      // Track metadata is available through the SDK before presentation is
-      // admitted. Configure the output, then verify its converted frame.
-      try {
-        // mpv exposes a user-data node as JSON, including string quotes.
-        _embeddedGpuNext =
-            (Platform.isWindows || Platform.isLinux) &&
-            player.getProperty('user-data/bilisail-renderer') == '"gpu-next"';
-        _requiresVideoColorMapping =
-            !usesAppleMetalOutput &&
-            configureNativeVideoColor(
-              embeddedGpuNext: _embeddedGpuNext,
-              read: player.getProperty,
-              write: player.setProperty,
-              isAndroid: Platform.isAndroid,
-              onAndroidDolbyVision: _videoOutput.enableAndroidGpuNext,
-              codecHint: video.codec,
-            );
-      } on Object {
-        throw PlayerFailure(
-          PlayerFailureKind.unsupportedVideoColor,
-          '当前播放后端无法正确显示此视频色彩',
-          generation,
-        );
-      }
+    if (requireVideoOutput && !_videoOutput.windowsStart) {
+      _configureTextureColor();
       await operation.wait(
         _videoOutput.prepareAndroidSurface(player.getProperty),
       );
@@ -962,6 +936,34 @@ final class MediaKitBackend
     );
   }
 
+  // The embedded renderer is known only after the controller exists.
+  // A Windows layer may need this for the first time during playback.
+  bool _configureTextureColor() {
+    final player = _player!;
+    try {
+      // mpv exposes a user-data node as JSON, including string quotes.
+      _embeddedGpuNext =
+          (Platform.isWindows || Platform.isLinux) &&
+          player.getProperty('user-data/bilisail-renderer') == '"gpu-next"';
+      return _requiresVideoColorMapping =
+          !usesAppleMetalOutput &&
+          configureNativeVideoColor(
+            embeddedGpuNext: _embeddedGpuNext,
+            read: player.getProperty,
+            write: player.setProperty,
+            isAndroid: Platform.isAndroid,
+            onAndroidDolbyVision: _videoOutput.enableAndroidGpuNext,
+            codecHint: _videoCodecHint,
+          );
+    } on Object {
+      throw PlayerFailure(
+        PlayerFailureKind.unsupportedVideoColor,
+        '当前播放后端无法正确显示此视频色彩',
+        _generation,
+      );
+    }
+  }
+
   @override
   Future<VideoDimensions?> confirmVideo(PlaybackOperation operation) async {
     final player = _player!;
@@ -998,6 +1000,10 @@ final class MediaKitBackend
     _enterStage(NativeReadinessStage.videoOutput);
     // Decoder metadata alone does not establish a native video output.
     // mpv renders a video frame while paused; no audio probe is needed.
+    if (_videoOutput.windowsStart) {
+      _videoOutput.identifyHdrSource(hinted: _hdrHint);
+      await operation.wait(_videoOutput.prepareWindowsOutput());
+    }
     if (usesAppleMetalOutput && !_videoOutput.hasNativeSurface) {
       _videoOutput.identifyHdrSource(hinted: _hdrHint);
       await operation.wait(_videoOutput.presentHdrIfSupported());
@@ -1005,7 +1011,7 @@ final class MediaKitBackend
         try {
           _requiresVideoColorMapping = _videoOutput.configureAppleTextureColor(
             player,
-            codecHint: _appleCodecHint,
+            codecHint: _videoCodecHint,
           );
         } on Object {
           throw PlayerFailure(
@@ -1066,7 +1072,7 @@ final class MediaKitBackend
 
     _videoOutput.identifyHdrSource(hinted: _hdrHint);
     _videoOutput.confirmSourceFrame(
-      appleTextureMapped: _requiresVideoColorMapping,
+      textureColorMapped: _requiresVideoColorMapping,
       androidDriver: Platform.isAndroid
           ? player.getProperty('current-vo')
           : null,

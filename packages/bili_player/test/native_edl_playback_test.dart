@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:bili_player/src/native_hdr_output.dart';
 import 'package:bili_player/src/native_load_observer.dart';
 import 'package:bili_player/src/native_media_options.dart';
 import 'package:bili_player/src/native_player_properties.dart';
 import 'package:bili_player/src/native_playback_policy.dart';
 import 'package:bili_player/src/native_readiness.dart';
+import 'package:bili_player/src/windows_layer_start.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
@@ -16,8 +16,7 @@ void main() {
   final library = Platform.environment['BILI_TEST_NATIVE_MPV'];
   final directory = Platform.environment['BILI_TEST_MEDIA_DIR'];
   test(
-    'Windows layer hints expire with the file and leave the original VO, '
-    'color and audio options intact',
+    'Windows preload selects a file-local layer and restores the original options',
     () async {
       mk.MediaKit.ensureInitialized(libmpv: library);
       final player = await createNativePlayer();
@@ -25,26 +24,25 @@ void main() {
       player.setProperty('vo', 'null');
       player.setProperty('ao', 'null');
       player.setProperty('vid', 'auto');
-      const options = NativeHdrOutput.windowsCompositionOptions;
+      final options = {
+        ...windowsLayerOptions(hdr: false),
+        'd3d11-composition-size': '320x180',
+        'vo': 'gpu-next,null',
+      };
       final defaults = {
         for (final key in options.keys) key: player.getProperty(key),
       };
       final unchanged = {
-        for (final key in [
-          'vo',
-          'ao',
-          'target-prim',
-          'target-trc',
-          'd3d11-output-csp',
-        ])
+        for (final key in ['ao', 'video-sync', 'audio-spdif', 'hwdec'])
           key: player.getProperty(key),
       };
-      final failures = <Object>[];
-      final hook = player.registerFileOptions(
-        const {'force-media-title': 'layer-test'},
-        optional: const {...options, 'unknown-layer-option': 'no'},
+      final failures = <int>[];
+      final observer = await NativeLoadObserver.attach(
+        player.native,
+        windowsLayerHdrHint: false,
         onFailure: failures.add,
       );
+      addTearDown(observer.dispose);
       for (final name in ['video', 'hdr10']) {
         await player.open(
           mk.Media(File('$directory/$name.mp4').uri.toString()),
@@ -62,7 +60,7 @@ void main() {
           expect(player.getProperty(entry.key), entry.value, reason: entry.key);
         }
         await player.stop();
-        player.native.onLoadHooks.remove(hook);
+        await observer.dispose();
       }
     },
     skip: !Platform.isWindows || library == null || directory == null
