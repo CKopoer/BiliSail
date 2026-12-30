@@ -1,4 +1,5 @@
 import '../features/feed/domain/home_channel.dart';
+import '../features/settings/domain/app_settings.dart';
 import 'workspace_tabs.dart';
 
 /// Native window and task names are independent of the short tab labels.
@@ -63,38 +64,99 @@ WorkspaceSection sectionForLocation(Uri location, {required bool compact}) {
   };
 }
 
-List<HomeChannel> channelsForSection(
-  WorkspaceSection section, {
-  required bool compact,
-}) => switch (section) {
-  WorkspaceSection.home => [
-    HomeChannel.recommended,
-    HomeChannel.popular,
-    if (compact) HomeChannel.live,
-    HomeChannel.bangumi,
-    HomeChannel.guochuang,
-    HomeChannel.cinema,
-    HomeChannel.categories,
-  ],
-  WorkspaceSection.dynamic => [HomeChannel.dynamic, HomeChannel.videoDynamic],
-  WorkspaceSection.live => [HomeChannel.live],
-  WorkspaceSection.mine => [HomeChannel.watchLater, HomeChannel.favorites],
-  WorkspaceSection.featured ||
-  WorkspaceSection.messages ||
-  WorkspaceSection.downloads ||
-  WorkspaceSection.settings => [],
-};
+/// One layout decision for the header, primary destinations and swipe pages.
+final class HomeNavigation {
+  const HomeNavigation({required this.compact, this.hidden = const {}});
 
-/// The header and retained pager share one order, with explicit swipe groups.
-List<List<HomeChannel>> channelGroupsForNavigation({required bool compact}) => [
-  for (final section in [
+  final bool compact;
+  final Set<HomeTab> hidden;
+
+  // Direct links such as "我的关注" can still open a standalone live page.
+  bool get liveInHome => compact && !hidden.contains(HomeTab.live);
+
+  WorkspaceSection sectionFor(Uri location) =>
+      sectionForLocation(location, compact: liveInHome);
+
+  List<WorkspaceSection> get primary => [
     WorkspaceSection.home,
+    if (!hidden.contains(HomeTab.featured)) WorkspaceSection.featured,
     WorkspaceSection.dynamic,
-    if (!compact) WorkspaceSection.live,
+    if (!compact && !hidden.contains(HomeTab.live)) WorkspaceSection.live,
     WorkspaceSection.mine,
-  ])
-    channelsForSection(section, compact: compact),
-];
+  ];
+
+  List<WorkspaceSection> get utilities => [
+    if (!hidden.contains(HomeTab.messages)) WorkspaceSection.messages,
+    if (!hidden.contains(HomeTab.downloads)) WorkspaceSection.downloads,
+    if (!hidden.contains(HomeTab.settings)) WorkspaceSection.settings,
+  ];
+
+  List<WorkspaceSection> get bottom => [
+    ...primary,
+    if (!compact && !hidden.contains(HomeTab.settings))
+      WorkspaceSection.settings,
+  ];
+
+  List<HomeChannel> channels(WorkspaceSection section) => switch (section) {
+    WorkspaceSection.home => [
+      HomeChannel.recommended,
+      if (!hidden.contains(HomeTab.popular)) HomeChannel.popular,
+      if (liveInHome) HomeChannel.live,
+      if (!hidden.contains(HomeTab.bangumi)) HomeChannel.bangumi,
+      if (!hidden.contains(HomeTab.guochuang)) HomeChannel.guochuang,
+      if (!hidden.contains(HomeTab.cinema)) HomeChannel.cinema,
+      if (!hidden.contains(HomeTab.categories)) HomeChannel.categories,
+    ],
+    WorkspaceSection.dynamic => [
+      HomeChannel.dynamic,
+      if (!hidden.contains(HomeTab.videoDynamic)) HomeChannel.videoDynamic,
+    ],
+    WorkspaceSection.live => [HomeChannel.live],
+    WorkspaceSection.mine => [HomeChannel.watchLater, HomeChannel.favorites],
+    WorkspaceSection.featured ||
+    WorkspaceSection.messages ||
+    WorkspaceSection.downloads ||
+    WorkspaceSection.settings => [],
+  };
+
+  List<List<HomeChannel>> groups(HomeChannel selected) => [
+    channels(WorkspaceSection.home),
+    channels(WorkspaceSection.dynamic),
+    if (!liveInHome &&
+        (selected == HomeChannel.live || !hidden.contains(HomeTab.live)))
+      channels(WorkspaceSection.live),
+    channels(WorkspaceSection.mine),
+  ];
+
+  HomeChannel channelFor(Uri location) {
+    final requested = _channels[location.queryParameters['channel']];
+    final channel = requested == HomeChannel.ranking
+        ? HomeChannel.popular
+        : requested;
+    final visible = channels(sectionFor(location));
+    return channel != null && visible.contains(channel)
+        ? channel
+        : visible.firstOrNull ?? HomeChannel.recommended;
+  }
+
+  /// Returning from settings must not reopen the channel just hidden.
+  Uri settingsReturnLocation(Uri origin) {
+    final name = origin.queryParameters['channel'];
+    if (origin.path != '/' || name == null) return origin;
+    final channel = channelFor(origin);
+    if (channel.name == name &&
+        !(channel == HomeChannel.live && hidden.contains(HomeTab.live))) {
+      return origin;
+    }
+    return Uri(
+      path: '/',
+      queryParameters: {
+        'tab': ?origin.queryParameters['tab'],
+        'channel': channel == HomeChannel.dynamic ? 'dynamic' : 'recommended',
+      },
+    );
+  }
+}
 
 /// Primary destinations switch immediately; their inner channels still page.
 bool shouldAnimateChannelSelection(

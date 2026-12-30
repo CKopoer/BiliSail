@@ -95,6 +95,125 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  _workspaceTestWidgets(
+    'home tab visibility follows rotation, swipes and retained selections',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.display.resetSize);
+      void resize(Size size) {
+        tester.view.display.size = size;
+        tester.view.physicalSize = size;
+      }
+
+      resize(const Size(390, 844));
+      final auth = _AuthRepository();
+      addTearDown(auth.dispose);
+      final settings = _SettingsRepository()
+        ..settings = AppSettings(
+          defaultDynamicTab: DynamicPageTab.videoDynamic,
+          hiddenHomeTabs: {HomeTab.popular, HomeTab.videoDynamic},
+        );
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(auth),
+          settingsRepositoryProvider.overrideWithValue(settings),
+          feedRepositoryProvider.overrideWithValue(_FeedRepository()),
+          homeRepositoryProvider.overrideWithValue(_HomeRepository()),
+          libraryRepositoryProvider.overrideWithValue(_HistoryRepository()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      final controller = container.read(settingsControllerProvider.notifier);
+      final router = createBiliRouter(
+        playerBuilder: (_, _, _) => const SizedBox(),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: InputTestApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder key(String name) => find.byKey(ValueKey(name));
+      FeedScreen feed() => tester.widget<FeedScreen>(find.byType(FeedScreen));
+      final original = tester.state(find.byType(FeedScreen));
+      Future<void> tap(String name) async {
+        await tester.ensureVisible(key(name));
+        await tester.pumpAndSettle();
+        await tester.tap(key(name));
+        await tester.pumpAndSettle();
+      }
+
+      expect(key('channel-popular'), findsNothing);
+      expect(key('channel-live'), findsOneWidget);
+      resize(const Size(844, 390));
+      await tester.pumpAndSettle();
+      expect(feed().showLiveSectionTabs, isTrue);
+      await tester.drag(key('home-channel-swipe'), const Offset(-520, 0));
+      await tester.pumpAndSettle();
+      expect(feed().channel, HomeChannel.live);
+      resize(const Size(390, 844));
+      router.go('/settings?section=layout');
+      await tester.pumpAndSettle();
+      await tap('home-tab-live');
+      await tap('workspace-bottom-home');
+      expect(feed().channel, HomeChannel.recommended);
+      expect(key('channel-live'), findsNothing);
+      router.go('/?channel=live&section=我的关注');
+      await tester.pumpAndSettle();
+      expect(feed().channel, HomeChannel.live);
+      expect(feed().initialSection, '我的关注');
+      expect(key('channel-live'), findsNothing);
+      await tap('workspace-bottom-home');
+      expect(feed().channel, HomeChannel.recommended);
+      await tester.drag(key('home-channel-swipe'), const Offset(-260, 0));
+      await tester.pumpAndSettle();
+      expect(feed().channel, HomeChannel.bangumi);
+      expect(router.state.uri.queryParameters['channel'], 'bangumi');
+
+      resize(const Size(1280, 850));
+      await tester.pumpAndSettle();
+      expect(key('workspace-nav-live'), findsNothing);
+      expect(feed().channel, HomeChannel.bangumi);
+      await tap('workspace-nav-dynamic');
+      expect(feed().channel, HomeChannel.dynamic);
+      expect(key('channel-videoDynamic'), findsNothing);
+      await tap('workspace-nav-settings');
+      for (final tab in HomeTab.values) {
+        if (!settings.settings.hiddenHomeTabs.contains(tab)) {
+          await controller.setHomeTabVisible(tab, false);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(key('workspace-utility-navigation'), findsNothing);
+      await tap('workspace-nav-home');
+      expect(feed().channel, HomeChannel.recommended);
+      expect(feed().channelGroups?.first, [HomeChannel.recommended]);
+      expect(tester.state(find.byType(FeedScreen)), same(original));
+      await tap('workspace-nav-mine');
+      await tap('account-open-settings');
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await controller.setNavigationBarMode(NavigationBarMode.bottom);
+      await tester.pumpAndSettle();
+      expect(key('workspace-bottom-live'), findsNothing);
+      expect(key('workspace-bottom-settings'), findsNothing);
+      await controller.setHomeTabVisible(HomeTab.live, true);
+      await tester.pumpAndSettle();
+      expect(key('workspace-bottom-live'), findsOneWidget);
+      await tap('workspace-bottom-home');
+      resize(const Size(390, 844));
+      await tester.pumpAndSettle();
+      expect(key('channel-live'), findsOneWidget);
+      expect(key('workspace-bottom-live'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    platform: TargetPlatform.android,
+  );
+
   for (final location in ['/featured', '/story/BV1234567890?cid=1']) {
     _workspaceTestWidgets(
       'only the featured guest preference replaces the feed at $location',
@@ -2157,10 +2276,8 @@ void main() {
                 .showLiveSectionTabs,
             compact,
           );
-          final home = channelsForSection(
-            WorkspaceSection.home,
-            compact: compact,
-          );
+          final home = HomeNavigation(compact: compact)
+              .channels(WorkspaceSection.home);
           final dx = width * .65;
           void expectChannel(HomeChannel channel) {
             expect(

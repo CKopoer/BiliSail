@@ -61,6 +61,40 @@ enum WorkspaceNavigationMode { singlePage, multipleTabs, dualTabs }
 
 enum NavigationBarMode { automatic, bottom, sidebar }
 
+/// Only optional destinations are representable in the hidden set.
+enum HomeTab {
+  popular('热门'),
+  live('直播'),
+  bangumi('番剧'),
+  guochuang('国创'),
+  cinema('放映厅'),
+  categories('分区'),
+  featured('精选'),
+  videoDynamic('视频动态'),
+  messages('消息'),
+  downloads('下载'),
+  settings('设置');
+
+  const HomeTab(this.label);
+  final String label;
+
+  static const channels = [
+    popular,
+    live,
+    bangumi,
+    guochuang,
+    cinema,
+    categories,
+  ];
+  static const navigation = [
+    featured,
+    videoDynamic,
+    messages,
+    downloads,
+    settings,
+  ];
+}
+
 enum SidebarStyle { automatic, expanded, compact }
 
 enum WideTabAlignment { left, center }
@@ -187,7 +221,7 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
-    this.showFeaturedNavigation = true,
+    Set<HomeTab> hiddenHomeTabs = const {},
     this.showSidebarInPlaybackTabs = false,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
@@ -298,7 +332,8 @@ final class AppSettings {
     this.sponsorBlockServerUrl = '',
     this.sponsorBlockBottomPadding = 120.0,
     List<String> sponsorBlockCategories = supportedSponsorCategories,
-  }) : playbackMode =
+  }) : hiddenHomeTabs = Set.unmodifiable(hiddenHomeTabs),
+       playbackMode =
            playbackMode ??
            (continuousPlayback == true || continuousRelatedPlayback
                ? PlaybackMode.continuous
@@ -334,7 +369,6 @@ final class AppSettings {
     this.closeTabOnRightClick = false,
     this.closeTabOnDoubleClick = false,
     this.navigationBarMode = NavigationBarMode.automatic,
-    this.showFeaturedNavigation = true,
     this.showSidebarInPlaybackTabs = false,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
@@ -444,6 +478,7 @@ final class AppSettings {
        sponsorBlockServerUrl = '',
        autoSkipPgcIntroOutro = false,
        sponsorBlockBottomPadding = 120.0,
+       hiddenHomeTabs = const {},
        _danmakuBlockedWords = const [],
        _sponsorBlockCategories = supportedSponsorCategories;
 
@@ -464,7 +499,7 @@ final class AppSettings {
   final bool closeTabOnRightClick;
   final bool closeTabOnDoubleClick;
   final NavigationBarMode navigationBarMode;
-  final bool showFeaturedNavigation;
+  final Set<HomeTab> hiddenHomeTabs;
   final bool showSidebarInPlaybackTabs;
   final bool fullTextTooltips;
   final SidebarStyle sidebarStyle;
@@ -639,6 +674,12 @@ final class AppSettings {
   final List<String> _sponsorBlockCategories;
   List<String> get sponsorBlockCategories => _sponsorBlockCategories;
 
+  AppSettings withHomeTabVisible(HomeTab tab, bool visible) => copyWith(
+    hiddenHomeTabs: visible
+        ? hiddenHomeTabs.difference({tab})
+        : {...hiddenHomeTabs, tab},
+  );
+
   AppSettings copyWith({
     RecommendationSettings? recommendations,
     ContentFilter? commentFilter,
@@ -658,7 +699,7 @@ final class AppSettings {
     bool? closeTabOnRightClick,
     bool? closeTabOnDoubleClick,
     NavigationBarMode? navigationBarMode,
-    bool? showFeaturedNavigation,
+    Set<HomeTab>? hiddenHomeTabs,
     bool? showSidebarInPlaybackTabs,
     bool? fullTextTooltips,
     SidebarStyle? sidebarStyle,
@@ -786,8 +827,7 @@ final class AppSettings {
     closeTabOnRightClick: closeTabOnRightClick ?? this.closeTabOnRightClick,
     closeTabOnDoubleClick: closeTabOnDoubleClick ?? this.closeTabOnDoubleClick,
     navigationBarMode: navigationBarMode ?? this.navigationBarMode,
-    showFeaturedNavigation:
-        showFeaturedNavigation ?? this.showFeaturedNavigation,
+    hiddenHomeTabs: hiddenHomeTabs ?? this.hiddenHomeTabs,
     showSidebarInPlaybackTabs:
         showSidebarInPlaybackTabs ?? this.showSidebarInPlaybackTabs,
     fullTextTooltips: fullTextTooltips ?? this.fullTextTooltips,

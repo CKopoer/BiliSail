@@ -10,6 +10,7 @@ import '../../../shared/ui/settings_group.dart';
 import '../../../shared/ui/television_step_slider.dart';
 import '../../../shared/ui/video_continuation_setting.dart';
 import '../domain/app_settings.dart';
+import 'home_tab_settings.dart';
 import 'quick_setup_draft.dart';
 import 'responsive_layout_settings_controls.dart';
 import 'settings_theme_picker.dart';
@@ -309,10 +310,16 @@ class QuickSetupFields extends StatelessWidget {
             (a, x) => a.copyWith(sidebarStyle: x),
             menu: true,
           ),
-        _toggle(
-          '显示精选入口',
-          (a) => a.showFeaturedNavigation,
-          (a, x) => a.copyWith(showFeaturedNavigation: x),
+        const Text('首页标签管理'),
+        HomeTabSettings(
+          hidden: s.hiddenHomeTabs,
+          onChanged: (tab, visible) => _set(
+            '显示${tab.label}入口',
+            (a) => !a.hiddenHomeTabs.contains(tab),
+            visible,
+            (a, x) => a.withHomeTabVisible(tab, x),
+            (x) => x ? '显示' : '隐藏',
+          ),
         ),
         if (s.navigationMode == WorkspaceNavigationMode.multipleTabs)
           _toggle(

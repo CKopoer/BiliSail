@@ -240,13 +240,14 @@ class _FeedPreview extends StatelessWidget {
     final tv = TelevisionScope.active(context);
     final mobile = WindowSizePolicy.isMobile(theme.platform);
     final layout = s.responsiveLayout;
-    final protect =
-        mobile &&
+    final compactChannels =
+        !tv &&
         WindowSizePolicy.compactLayout(
           mobile: mobile,
           displaySize: WindowSizePolicy.displaySize(View.of(context)),
           availableWidth: width,
         );
+    final protect = mobile && compactChannels;
     final side =
         tv ||
         (!protect &&
@@ -286,12 +287,25 @@ class _FeedPreview extends StatelessWidget {
     final caption = filter
         ? '${setupSources[rec.source]} · ${rec.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${rec.reportInteractions ? '开启' : '关闭'}\n4 条示例中保留 ${filtered.length} 条，实际内容由所选来源提供。'
         : '示例网格宽度 ${gridWidth.floor()} · $columns 列\n${protect && s.navigationBarMode == NavigationBarMode.sidebar ? '手机小屏优先使用底栏' : explanation}';
+    final hidden = s.hiddenHomeTabs;
+    final channels = [
+      for (final tab in HomeTab.channels)
+        if (!hidden.contains(tab) && (tab != HomeTab.live || compactChannels))
+          tab.label,
+    ];
     final destinations = [
       (Icons.home_outlined, '首页'),
-      if (s.showFeaturedNavigation) (Icons.star_outline, '精选'),
+      if (!hidden.contains(HomeTab.featured)) (Icons.star_outline, '精选'),
       (Icons.dynamic_feed, '动态'),
-      if (side) (Icons.live_tv, '直播'),
+      if (!compactChannels && !hidden.contains(HomeTab.live))
+        (Icons.live_tv, '直播'),
       (Icons.person_outline, '我的'),
+      if (side && !hidden.contains(HomeTab.messages))
+        (Icons.chat_outlined, '消息'),
+      if (side && !hidden.contains(HomeTab.downloads))
+        (Icons.download_outlined, '下载'),
+      if ((side || !compactChannels) && !hidden.contains(HomeTab.settings))
+        (Icons.settings_outlined, '设置'),
     ];
     final navigation = [
       for (final (icon, name) in destinations)
@@ -299,7 +313,7 @@ class _FeedPreview extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 5),
           child: Flex(
             mainAxisSize: MainAxisSize.min,
-            direction: side && !expanded ? Axis.vertical : Axis.horizontal,
+            direction: !side || !expanded ? Axis.vertical : Axis.horizontal,
             children: [
               Icon(
                 icon,
@@ -368,7 +382,10 @@ class _FeedPreview extends StatelessWidget {
                                 ),
                                 Expanded(
                                   child: Text(
-                                    side ? '　热门　番剧　国创' : '　热门　直播　番剧',
+                                    [
+                                      for (final channel in channels)
+                                        '　$channel',
+                                    ].join(),
                                     maxLines: 1,
                                     overflow: TextOverflow.fade,
                                     style: const TextStyle(fontSize: 12),

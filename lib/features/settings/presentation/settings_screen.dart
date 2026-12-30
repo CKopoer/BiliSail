@@ -42,6 +42,7 @@ import 'app_icon_settings.dart';
 import 'app_update_host.dart';
 import 'update_download_panel.dart';
 import 'cdn_settings_tile.dart';
+import 'home_tab_settings.dart';
 import 'keyword_filter_tile.dart';
 import 'log_export_button.dart';
 import 'playback_cache_settings_tile.dart';
@@ -1221,12 +1222,6 @@ final class _SettingsCategoryPageState
         '自动模式根据窗口宽度切换底栏和侧边栏；也可固定使用底栏或侧边栏。',
         style: TextStyle(fontSize: 12),
       ),
-      _toggle(
-        '显示精选入口',
-        s.showFeaturedNavigation,
-        controller.setShowFeaturedNavigation,
-        '在底栏和侧边栏显示精选入口。',
-      ),
       _choices('侧栏样式', s.sidebarStyle, const {
         SidebarStyle.automatic: '随窗口宽度',
         SidebarStyle.expanded: '完整侧栏',
@@ -1242,14 +1237,23 @@ final class _SettingsCategoryPageState
       }, controller.setWideTabAlignment),
 
       _breakpoint(s, controller, LayoutBreakpoint.navigation),
-      _choices('动态页默认标签', s.defaultDynamicTab, const {
-        DynamicPageTab.dynamic: '动态',
-        DynamicPageTab.videoDynamic: '视频动态',
-      }, controller.setDefaultDynamicTab),
-      const Text(
-        '首次进入动态页时打开所选标签，本次运行内保留手动切换；修改此设置后，下次进入动态页生效。',
-        style: TextStyle(fontSize: 12),
+    ]),
+    SettingsGroup('首页标签管理', [
+      HomeTabSettings(
+        hidden: s.hiddenHomeTabs,
+        onChanged: (tab, visible) =>
+            _save(() => controller.setHomeTabVisible(tab, visible)),
       ),
+      if (!s.hiddenHomeTabs.contains(HomeTab.videoDynamic)) ...[
+        _choices('动态页默认标签', s.defaultDynamicTab, const {
+          DynamicPageTab.dynamic: '动态',
+          DynamicPageTab.videoDynamic: '视频动态',
+        }, controller.setDefaultDynamicTab),
+        const Text(
+          '首次进入动态页时打开所选标签，本次运行内保留手动切换。修改此设置后，下次进入动态页生效。',
+          style: TextStyle(fontSize: 12),
+        ),
+      ],
     ]),
     SettingsGroup('卡片布局', [
       for (final (group, label, description) in const [

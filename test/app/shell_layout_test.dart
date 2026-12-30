@@ -1136,10 +1136,8 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          for (final channel in channelsForSection(
-            WorkspaceSection.home,
-            compact: width < 600,
-          )) {
+          final navigation = HomeNavigation(compact: width < 600);
+          for (final channel in navigation.channels(WorkspaceSection.home)) {
             final tab = find.byKey(ValueKey('channel-${channel.name}'));
             final label = find.descendant(
               of: find.descendant(of: tab, matching: find.text(channel.label)),

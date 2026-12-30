@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 100;
+  static const _snapshotVersion = 101;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
@@ -230,7 +230,13 @@ class SqliteSettingsRepository
               .where((item) => item.name == decoded['navigationBarMode'])
               .firstOrNull ??
           NavigationBarMode.automatic,
-      showFeaturedNavigation: boolean('showFeaturedNavigation', true),
+      hiddenHomeTabs: switch (decoded['hiddenHomeTabs']) {
+        final List<Object?> names => {
+          for (final tab in HomeTab.values)
+            if (names.contains(tab.name)) tab,
+        },
+        _ => {if (!boolean('showFeaturedNavigation', true)) HomeTab.featured},
+      },
       showSidebarInPlaybackTabs: boolean('showSidebarInPlaybackTabs', false),
       fullTextTooltips: boolean('fullTextTooltips', defaultFullTextTooltips),
       sidebarCollapsed: boolean('sidebarCollapsed', false),
@@ -561,7 +567,7 @@ class SqliteSettingsRepository
         'commentFilter': value.commentFilter.toJson(),
         'dynamicFilter': value.dynamicFilter.toJson(),
         'navigationBarMode': value.navigationBarMode.name,
-        'showFeaturedNavigation': value.showFeaturedNavigation,
+        'hiddenHomeTabs': [for (final tab in value.hiddenHomeTabs) tab.name],
         'showSidebarInPlaybackTabs': value.showSidebarInPlaybackTabs,
         'fullTextTooltips': value.fullTextTooltips,
         'sidebarStyle': value.sidebarStyle.name,

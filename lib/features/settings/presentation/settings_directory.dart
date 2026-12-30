@@ -7,7 +7,7 @@ import '../domain/settings_category.dart';
 const _groups = {
   '界面与浏览': [
     (SettingsCategory.appearance, Icons.palette_outlined, '主题、字体、缩放、应用方向'),
-    (SettingsCategory.layout, Icons.web_outlined, '标签页、导航栏、卡片布局'),
+    (SettingsCategory.layout, Icons.web_outlined, '首页标签、导航栏、卡片布局'),
     (
       SettingsCategory.recommendation,
       Icons.grid_view_rounded,

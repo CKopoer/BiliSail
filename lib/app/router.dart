@@ -21,7 +21,6 @@ import '../features/downloads/presentation/offline_screen.dart';
 import '../domain/user.dart';
 import '../core/platform/external_links.dart';
 import '../core/platform/bilibili_webview.dart';
-import '../core/platform/window_size_policy.dart';
 import '../core/platform/macos_application_window.dart';
 import '../features/profile/domain/profile_repository.dart';
 import '../features/messages/application/messages_controller.dart';
@@ -175,7 +174,7 @@ GoRouter createBiliRouter({
             defaultDynamicTab: settings.defaultDynamicTab,
             appIcon: settings.appIcon,
             navigationBarMode: settings.navigationBarMode,
-            showFeaturedNavigation: settings.showFeaturedNavigation,
+            hiddenHomeTabs: settings.hiddenHomeTabs,
             showSidebarInPlaybackTabs: settings.showSidebarInPlaybackTabs,
             predictiveBackEnabled: settings.predictiveBackEnabled,
             sidebarStyle: settings.sidebarStyle,
@@ -397,27 +396,18 @@ final class _WorkspacePage extends ConsumerWidget {
   final bool observeAccount;
   final bool allowConcurrentPlayback;
 
-  HomeChannel _channelFor(Uri location) =>
-      HomeChannel.values
-          .where(
-            (channel) => channel.name == location.queryParameters['channel'],
-          )
-          .firstOrNull ??
-      HomeChannel.recommended;
-
   // Feature controllers keep their tab owner. Repeating family overrides here
   // would invalidate retained queries; AccountContent isolates its own queries.
   Widget _rootBranch({
     required WorkspaceRootSection section,
-    required Uri location,
+    bool refreshFeed = false,
     required WidgetBuilder builder,
   }) => ProviderScope(
     key: ValueKey(section),
     child: Builder(
       builder: (context) => _PageCommandTarget(
         commands: {
-          if ((section == WorkspaceRootSection.feed &&
-                  _channelFor(location).hasVideoFeed) ||
+          if (refreshFeed ||
               section == WorkspaceRootSection.messages ||
               section == WorkspaceRootSection.downloads)
             ShortcutAction.refresh: (stroke) => _refresh(context, stroke),
@@ -427,22 +417,29 @@ final class _WorkspacePage extends ConsumerWidget {
     ),
   );
 
-  Widget _rootPage(BuildContext context, bool signedIn) => WorkspaceRootPage(
+  Widget _rootPage(
+    HomeNavigation navigation,
+    bool signedIn,
+  ) => WorkspaceRootPage(
     location: tab.location,
     feedBuilder: (context, location) => _rootBranch(
       section: WorkspaceRootSection.feed,
-      location: location,
+      refreshFeed: navigation.channelFor(location).hasVideoFeed,
       builder: (context) {
-        final channel = _channelFor(location);
-        final compact = MediaQuery.sizeOf(context).width < 600;
+        final channel = navigation.channelFor(location);
         return FeedScreen(
           key: PageStorageKey('feed-${tab.id}'),
           channel: channel,
-          initialSection: location.queryParameters['section'],
-          showLiveSectionTabs: compact,
-          channelGroups: channelGroupsForNavigation(compact: compact),
-          animateChannelSelection: (from, to) =>
-              shouldAnimateChannelSelection(from, to, compact: compact),
+          initialSection: location.queryParameters['channel'] == channel.name
+              ? location.queryParameters['section']
+              : null,
+          showLiveSectionTabs: navigation.liveInHome,
+          channelGroups: navigation.groups(channel),
+          animateChannelSelection: (from, to) => shouldAnimateChannelSelection(
+            from,
+            to,
+            compact: navigation.liveInHome,
+          ),
           onSectionChanged: (section) => context.go(
             Uri(
               path: '/',
@@ -472,7 +469,6 @@ final class _WorkspacePage extends ConsumerWidget {
     ),
     featuredBuilder: (context, location) => _rootBranch(
       section: WorkspaceRootSection.featured,
-      location: location,
       builder: (context) => Consumer(
         builder: (context, ref, _) {
           final manager = ref.watch(playbackManagerProvider);
@@ -504,7 +500,6 @@ final class _WorkspacePage extends ConsumerWidget {
     ),
     accountBuilder: (context, location) => _rootBranch(
       section: WorkspaceRootSection.account,
-      location: location,
       builder: (context) {
         void login() => showAppDialog<void>(
           context: context,
@@ -521,13 +516,9 @@ final class _WorkspacePage extends ConsumerWidget {
               queryParameters: {'section': section.name, 'tab': tab.id},
             ).toString(),
           ),
-          showSettings: WindowSizePolicy.compactLayout(
-            mobile: WindowSizePolicy.isMobile(Theme.of(context).platform),
-            displaySize: WindowSizePolicy.displaySize(View.of(context)),
-            availableWidth:
-                MediaQuery.sizeOf(context).width -
-                MediaQuery.paddingOf(context).horizontal,
-          ),
+          showSettings:
+              navigation.compact ||
+              navigation.hidden.contains(HomeTab.settings),
           onNavigate: (path) => context.go(
             path == '/settings' ? settingsFromLocation(location) : path,
           ),
@@ -539,18 +530,15 @@ final class _WorkspacePage extends ConsumerWidget {
     ),
     messagesBuilder: (context, location) => _rootBranch(
       section: WorkspaceRootSection.messages,
-      location: location,
       builder: (context) => _messagesPage(context, location),
     ),
     downloadsBuilder: (context, location) => _rootBranch(
       section: WorkspaceRootSection.downloads,
-      location: location,
       builder: (context) => _downloadsPage(context),
     ),
     settingsBuilder: (context, location) => _rootBranch(
       section: WorkspaceRootSection.settings,
-      location: location,
-      builder: (context) => _settingsPage(context, location),
+      builder: (context) => _settingsPage(context, location, navigation),
     ),
   );
 
@@ -715,7 +703,11 @@ final class _WorkspacePage extends ConsumerWidget {
     return container.read(messagePageOpenerProvider)(context, uri);
   }
 
-  Widget _settingsPage(BuildContext context, Uri uri) {
+  Widget _settingsPage(
+    BuildContext context,
+    Uri uri,
+    HomeNavigation navigation,
+  ) {
     final origin = Uri.tryParse(uri.queryParameters['returnTo'] ?? '');
     final canReturn =
         origin != null &&
@@ -723,7 +715,9 @@ final class _WorkspacePage extends ConsumerWidget {
         !origin.hasAuthority &&
         const {'/', '/me'}.contains(origin.path);
     void back() {
-      if (canReturn) context.go(origin.toString());
+      if (canReturn) {
+        context.go(navigation.settingsReturnLocation(origin).toString());
+      }
     }
 
     final section = uri.queryParameters['section'];
@@ -949,7 +943,13 @@ final class _WorkspacePage extends ConsumerWidget {
         child: Builder(
           builder: (context) {
             final uri = tab.location;
-            if (tab.isRoot) return _rootPage(context, account.$1);
+            if (tab.isRoot) {
+              final navigation = WorkspacePageNavigation.maybeOf(context);
+              if (navigation == null) {
+                throw StateError('Missing workspace navigation');
+              }
+              return _rootPage(navigation.homeNavigation, account.$1);
+            }
             if (tab.isStory) return _featuredPage(context, uri);
             switch (uri.path) {
               case '/search':
