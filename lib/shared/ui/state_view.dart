@@ -10,6 +10,7 @@ final class StateView extends StatelessWidget {
     : icon = Icons.hourglass_empty_rounded,
       actionLabel = null,
       onAction = null,
+      actionBuilder = null,
       isLoading = true;
 
   const StateView.empty({
@@ -18,53 +19,73 @@ final class StateView extends StatelessWidget {
     this.icon = Icons.inbox_outlined,
     this.actionLabel,
     this.onAction,
+    this.actionBuilder,
   }) : isLoading = false;
 
-  const StateView.error({super.key, this.message = '加载失败，请稍后再试', this.onAction})
-    : icon = Icons.wifi_off_rounded,
-      actionLabel = '重试',
-      isLoading = false;
+  const StateView.error({
+    super.key,
+    this.message = '加载失败，请稍后再试',
+    this.onAction,
+    this.actionBuilder,
+  }) : icon = Icons.wifi_off_rounded,
+       actionLabel = '重试',
+       isLoading = false;
 
   final String message;
   final IconData icon;
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// May add actions around the default button, or return null to keep it.
+  final Widget? Function(BuildContext context, Widget? action)? actionBuilder;
   final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final content = Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isLoading)
-                const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
-                Icon(icon, size: 36, color: muted),
-              const SizedBox(height: 14),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: muted, height: 1.5),
-              ),
-              if (actionLabel != null && onAction != null) ...[
-                const SizedBox(height: 16),
-                OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
-              ],
-            ],
-          ),
+    final button = actionLabel != null && onAction != null
+        ? OutlinedButton(onPressed: onAction, child: Text(actionLabel!))
+        : null;
+    final customActions = actionBuilder?.call(context, button);
+    final actions = customActions ?? button;
+    final body = Padding(
+      padding: customActions == null
+          ? const EdgeInsets.symmetric(horizontal: 24, vertical: 32)
+          : const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isLoading)
+              const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(icon, size: 36, color: muted),
+            const SizedBox(height: 14),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: muted, height: 1.5),
+            ),
+            if (actions != null) ...[const SizedBox(height: 16), actions],
+          ],
         ),
       ),
     );
+    if (customActions != null) {
+      // This view can replace a dark video surface or occupy a short split pane.
+      return Material(
+        color: Theme.of(context).colorScheme.surface,
+        child: Center(
+          child: SingleChildScrollView(primary: false, child: body),
+        ),
+      );
+    }
+    final content = Center(child: body);
     return isLoading ? _LoadingHint(child: content) : content;
   }
 }

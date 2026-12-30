@@ -2201,7 +2201,7 @@ void main() {
   );
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets(
-      'iOS playback navigation stays reachable and fullscreen Back preserves ${mode.name}',
+      'mobile playback navigation stays reachable and fullscreen Back preserves ${mode.name}',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 844);
@@ -2315,7 +2315,8 @@ void main() {
         Navigator.of(fullScreenContext).pop();
         await _pumpFrames(tester);
         expect(window.fullScreen, isTrue);
-        if (mode == WorkspaceNavigationMode.singlePage) {
+        if (mode == WorkspaceNavigationMode.singlePage ||
+            defaultTargetPlatform == TargetPlatform.android) {
           await tester.tap(back);
         } else {
           await tester.flingFrom(
@@ -2343,12 +2344,21 @@ void main() {
           expect(back.hitTestable(), findsOneWidget);
           expect(home.hitTestable(), findsOneWidget);
           expect(close.hitTestable(), findsOneWidget);
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(router.routeInformationProvider.value.uri.path, '/');
+          expect(find.byType(PlaybackPanel, skipOffstage: false), findsNothing);
+          expect(findMaterialTooltip('返回播放'), findsNothing);
         }
         await tester.pumpWidget(const SizedBox());
         await _pumpFrames(tester);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: TargetPlatformVariant({
+        TargetPlatform.iOS,
+        if (mode != WorkspaceNavigationMode.multipleTabs)
+          TargetPlatform.android,
+      }),
     );
   }
   for (final fullScreen in [false, true]) {
@@ -5117,10 +5127,11 @@ void main() {
   );
 
   testWidgets(
-    'playback keeps navigation while loading and after failed detail without a header',
+    'detail failure groups mobile actions and keeps detached window controls',
     (tester) async {
       final pending = Completer<VideoDetail>();
       final id = _detail.summary.id;
+      final detached = defaultTargetPlatform == TargetPlatform.macOS;
       var backs = 0, homes = 0;
       await tester.pumpWidget(
         ProviderScope(
@@ -5135,9 +5146,8 @@ void main() {
           child: InputTestApp(
             home: Scaffold(
               body: PlaybackNavigation(
-                replacesWindowButtons:
-                    defaultTargetPlatform == TargetPlatform.macOS,
-                showOnPlaceholder: defaultTargetPlatform == TargetPlatform.iOS,
+                replacesWindowButtons: detached,
+                mobilePlayback: !detached,
                 onBack: () => backs++,
                 onHome: () => homes++,
                 child: VideoScreen(
@@ -5149,16 +5159,51 @@ void main() {
           ),
         ),
       );
-      final back = find.byKey(const ValueKey('player-back'));
-      final home = find.byKey(const ValueKey('player-home'));
+      final back = detached
+          ? find.byKey(const ValueKey('player-back'))
+          : find.text('返回');
+      final home = detached
+          ? find.byKey(const ValueKey('player-home'))
+          : find.text('回到主页');
       expect(find.text('正在加载视频详情…'), findsOneWidget);
-      await tester.tap(home);
-      expect(homes, 1);
+      expect(back, detached ? findsOneWidget : findsNothing);
+      expect(home, detached ? findsOneWidget : findsNothing);
+      if (!detached) {
+        expect(find.byType(PlaybackNavigationButtons), findsNothing);
+      }
       pending.completeError(StateError('offline'));
       await tester.pumpAndSettle();
       expect(find.text('视频详情加载失败'), findsOneWidget);
+      if (!detached) {
+        expect(find.byType(PlaybackNavigationButtons), findsNothing);
+        final retry = tester.getCenter(find.text('重试'));
+        expect(tester.getCenter(back).dy, retry.dy);
+        expect(tester.getCenter(home).dy, retry.dy);
+        expect(tester.getCenter(back).dx, lessThan(retry.dx));
+        expect(tester.getCenter(home).dx, greaterThan(retry.dx));
+        // A short split pane and large text must leave every action reachable.
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(260, 180);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getCenter(home).dy,
+          greaterThan(tester.getCenter(back).dy),
+        );
+        await tester.ensureVisible(home);
+      }
+      await tester.tap(home);
+      expect(homes, 1);
+      if (!detached) await tester.ensureVisible(back);
       await tester.tap(back);
       expect(backs, 1);
+      if (!detached) {
+        tester.view.reset();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(find.text('ready'), findsOneWidget);
@@ -5168,6 +5213,7 @@ void main() {
     variant: const TargetPlatformVariant({
       TargetPlatform.macOS,
       TargetPlatform.iOS,
+      TargetPlatform.android,
     }),
   );
 

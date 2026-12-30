@@ -253,7 +253,10 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
     if (_locator.seasonId == null && _locator.episodeId == null) {
       return PlaybackNavigation.placeholder(
         context,
-        StateView.empty(message: widget.course ? '缺少课程或课时编号' : '缺少剧集或作品编号'),
+        StateView.empty(
+          message: widget.course ? '缺少课程或课时编号' : '缺少剧集或作品编号',
+          actionBuilder: PlaybackNavigation.placeholderActions,
+        ),
       );
     }
     final state = ref.watch(pgcControllerProvider(_locator));
@@ -265,6 +268,7 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
             ? StateView.loading(message: '正在加载$_kind详情…')
             : StateView.error(
                 message: state.message ?? '$_kind详情暂时无法加载',
+                actionBuilder: PlaybackNavigation.placeholderActions,
                 onAction: () =>
                     ref.read(pgcControllerProvider(_locator).notifier).load(),
               ),
@@ -534,12 +538,14 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
                   child: episode == null
                       ? StateView.empty(
                           message: widget.course ? '这门课程暂无课时' : '这个作品暂无可选择的剧集',
+                          actionBuilder: PlaybackNavigation.placeholderActions,
                           icon: widget.course
                               ? Icons.school_outlined
                               : Icons.movie_outlined,
                         )
                       : StateView.empty(
                           message: episode.unavailableReason,
+                          actionBuilder: PlaybackNavigation.placeholderActions,
                           icon: Icons.lock_outline,
                           actionLabel: '登录已购账号',
                           onAction:

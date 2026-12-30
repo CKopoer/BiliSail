@@ -1362,7 +1362,13 @@ final class _WorkspacePage extends ConsumerWidget {
 }
 
 Widget _unavailablePlayback(BuildContext context, String message) =>
-    PlaybackNavigation.placeholder(context, StateView.empty(message: message));
+    PlaybackNavigation.placeholder(
+      context,
+      StateView.empty(
+        message: message,
+        actionBuilder: PlaybackNavigation.placeholderActions,
+      ),
+    );
 
 Widget _workspacePlayer(
   BuildContext context,

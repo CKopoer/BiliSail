@@ -291,8 +291,12 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
           error: (error, _) => StateView.error(
             message: _failure(error, '视频详情加载失败'),
             onAction: () => ref.invalidate(videoDetailProvider(widget.id)),
+            actionBuilder: PlaybackNavigation.placeholderActions,
           ),
-          data: (_) => const StateView.empty(message: '视频详情不可用'),
+          data: (_) => const StateView.empty(
+            message: '视频详情不可用',
+            actionBuilder: PlaybackNavigation.placeholderActions,
+          ),
         ),
       );
     }
@@ -302,6 +306,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         const StateView.empty(
           message: '这个视频没有可播放的分 P',
           icon: Icons.videocam_off_outlined,
+          actionBuilder: PlaybackNavigation.placeholderActions,
         ),
       );
     }

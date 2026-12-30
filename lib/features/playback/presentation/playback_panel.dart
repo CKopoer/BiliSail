@@ -2275,6 +2275,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     _HeaderConstraints space,
     List<Widget> leading,
     List<Widget> buttons,
+    Widget? close,
     Widget more, {
     required bool smallWindow,
     required bool compact,
@@ -2323,11 +2324,12 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
           padding: const EdgeInsets.symmetric(vertical: 4),
           children: items,
         ),
-        more:
-            smallWindow ||
-                (!compact && capture != null && !geometry.showCapture)
-            ? more
-            : null,
+        trailing: [
+          ?close,
+          if (smallWindow ||
+              (!compact && capture != null && !geometry.showCapture))
+            more,
+        ],
         onLock:
             editing ||
                 completed ||
@@ -3220,11 +3222,12 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                           child: _PlayerTopBar(
                             mobileBuilder: space == null
                                 ? null
-                                : (leading, buttons, more) {
+                                : (leading, buttons, close, more) {
                                     return _mobileHeader(
                                       space,
                                       leading,
                                       buttons,
+                                      close,
                                       more,
                                       smallWindow: smallWindow,
                                       compact: layout.compact,
@@ -5316,7 +5319,8 @@ class _PlayerRateButton extends StatelessWidget {
 }
 
 class _PlayerTopBar extends StatelessWidget {
-  final Widget Function(List<Widget>, List<Widget>, Widget)? mobileBuilder;
+  final Widget Function(List<Widget>, List<Widget>, Widget?, Widget)?
+  mobileBuilder;
   const _PlayerTopBar({
     this.mobileBuilder,
     required this.navigation,
@@ -5409,6 +5413,15 @@ class _PlayerTopBar extends StatelessWidget {
             () => onNavigate(openDetails),
           ),
       ];
+      // Keep Close outside the scrolling tools even when Cast is available.
+      final close = switch (actions?.onClose) {
+        final callback? when !fullScreen => _action(
+          '关闭播放',
+          Icons.close,
+          () => onNavigate(callback),
+        ),
+        _ => null,
+      };
       final buttons = <Widget>[
         if (MiniPlayerActions.maybeOf(context) case final mini?
             when mini.enabled)
@@ -5451,8 +5464,6 @@ class _PlayerTopBar extends StatelessWidget {
         if (!smallWindow && !session.isLive)
           _action('字幕样式', Icons.text_fields, () => unawaited(onSettings(2))),
         _action('播放配置', BiliIcons.settings, () => unawaited(onSettings(0))),
-        if (actions?.onClose case final close? when !fullScreen)
-          _action('关闭播放', Icons.close, () => onNavigate(close)),
         if (smallWindow && mobileBuilder == null)
           _action('更多播放选项', Icons.more_horiz, onMore),
       ];
@@ -5460,6 +5471,7 @@ class _PlayerTopBar extends StatelessWidget {
         return buildMobile(
           leading,
           buttons,
+          close,
           _action('更多播放选项', Icons.more_horiz, onMore),
         );
       }
@@ -5481,7 +5493,8 @@ class _PlayerTopBar extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final navigationWidth =
-                  leading.length * _ControlsLayout.buttonWidth;
+                  (leading.length + (close == null ? 0 : 1)) *
+                  _ControlsLayout.buttonWidth;
               final toolsWidth = (constraints.maxWidth - navigationWidth).clamp(
                 0.0,
                 buttons.length * _ControlsLayout.buttonWidth,
@@ -5512,6 +5525,7 @@ class _PlayerTopBar extends StatelessWidget {
                     width: toolsWidth,
                     child: _ScrollablePlayerTools(children: buttons),
                   ),
+                  ?close,
                 ],
               );
             },

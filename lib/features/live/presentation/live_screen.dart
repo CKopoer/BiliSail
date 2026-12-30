@@ -19,6 +19,7 @@ import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../domain/user.dart';
 import '../../../shared/ui/playback_disclosure.dart';
+import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
@@ -302,6 +303,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
       return const StateView.empty(
         message: '直播间号无效',
         icon: Icons.live_tv_outlined,
+        actionBuilder: PlaybackNavigation.placeholderActions,
       );
     }
     final page = ref.watch(
@@ -522,6 +524,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                                 final message? => StateView.error(
                                   message: message,
                                   onAction: controller.load,
+                                  actionBuilder:
+                                      PlaybackNavigation.placeholderActions,
                                 ),
                                 null => const StateView.loading(
                                   message: '正在加载直播间…',
@@ -586,13 +590,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           )
         : Builder(
             builder: (context) => PlaybackInfoPlaceholder(
-              child: Center(
-                child: Text(
-                  '主播尚未开播',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: Colors.white),
-                ),
-              ),
+              child: PlaybackNavigation.maybeOf(context)?.mobilePlayback == true
+                  ? const StateView.empty(
+                      message: '主播尚未开播',
+                      icon: Icons.live_tv_outlined,
+                      actionBuilder: PlaybackNavigation.placeholderActions,
+                    )
+                  : Center(
+                      child: Text(
+                        '主播尚未开播',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: Colors.white),
+                      ),
+                    ),
             ),
           ),
   );

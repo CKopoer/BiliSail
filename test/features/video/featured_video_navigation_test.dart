@@ -1798,6 +1798,45 @@ void main() {
     );
   }
 
+  for (final seeded in [false, true]) {
+    testWidgets(
+      'mobile detail failure adds playback actions only to Story (seeded: $seeded)',
+      (tester) async {
+        _size(tester, 320);
+        final videos = _Videos()..unavailableCid = '1';
+        await tester.pumpWidget(
+          _withVideos(
+            videos,
+            InputTestApp(
+              home: BiliAppShell(
+                location: seeded ? '/story/1' : '/featured',
+                navigationMode: WorkspaceNavigationMode.dualTabs,
+                pageBuilder: (_, tab) => tab.isStory || tab.isFeatured
+                    ? _screen(videos, seeded: seeded)
+                    : const SizedBox(),
+                child: const SizedBox(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('找不到此视频分 P'), findsOneWidget);
+        final expected = seeded ? findsOneWidget : findsNothing;
+        expect(find.text('返回').hitTestable(), expected);
+        expect(find.text('回到主页').hitTestable(), expected);
+        expect(findMaterialTooltip('关闭播放'), findsNothing);
+        videos.unavailableCid = null;
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('playing-1')), findsOneWidget);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
   testWidgets('failed featured details still let the user restore navigation', (
     tester,
   ) async {
@@ -2053,9 +2092,12 @@ void main() {
     testWidgets(
       'featured player navigation (seeded: $seeded, return: $hasReturn, detached: $detached)',
       (tester) async {
-        final iosDual =
-            seeded && hasReturn && defaultTargetPlatform == TargetPlatform.iOS;
-        _size(tester, iosDual ? 320 : 390);
+        final mobileDual =
+            seeded &&
+            hasReturn &&
+            (defaultTargetPlatform == TargetPlatform.iOS ||
+                defaultTargetPlatform == TargetPlatform.android);
+        _size(tester, mobileDual ? 320 : 390);
         final showWorkspaceNavigation =
             seeded &&
             (defaultTargetPlatform == TargetPlatform.android ||
@@ -2097,9 +2139,8 @@ void main() {
                   body: PlaybackNavigation(
                     onBack: () => backs++,
                     onHome: () => homes++,
-                    onClose: iosDual ? () => closes++ : null,
-                    showInPlayer: iosDual || !showWorkspaceNavigation,
-                    showOnPlaceholder: iosDual,
+                    onClose: mobileDual ? () => closes++ : null,
+                    showInPlayer: mobileDual || !showWorkspaceNavigation,
                     replacesWindowButtons: detached,
                     child: _screen(
                       videos,
@@ -2152,7 +2193,7 @@ void main() {
           );
           expect(backButton, navigationCount);
           expect(homeButton, navigationCount);
-          expect(close, iosDual ? findsOneWidget : findsNothing);
+          expect(close, mobileDual ? findsOneWidget : findsNothing);
         }
 
         await openControls();
@@ -2175,14 +2216,14 @@ void main() {
 
         await session.setAudioOnly(true);
         await tester.pumpAndSettle();
-        if (iosDual) {
+        if (mobileDual) {
           await tester.tap(close);
           expect(closes, 1);
         }
         expect(details, findsOneWidget);
         expect(backButton, navigationCount);
         expect(homeButton, navigationCount);
-        if (iosDual) {
+        if (mobileDual) {
           session.startSleepTimer(const Duration(minutes: 120));
           await tester.pumpAndSettle();
           final timer = find.byKey(const ValueKey('listening-sleep-timer'));

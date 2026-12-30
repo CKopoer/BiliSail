@@ -472,9 +472,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   bool _playerShowsNavigation(WorkspaceTab tab) =>
       switch (Theme.of(context).platform) {
         TargetPlatform.android => _singlePage || _dualTabs,
-        // Only the wide sidebar has a shared toolbar for these actions on iOS.
-        TargetPlatform.iOS =>
-          _multipleTabs || (tab.isPlayback && !_wideSidebar(_navigationWidth)),
+        TargetPlatform.iOS => _multipleTabs || tab.isPlayback,
         _ => false,
       };
 
@@ -1656,7 +1654,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     // account, so the search animation keeps the toolbar's true center.
     final actions = [
       _sidebarToggle(),
-      if (embeddedDual && !_ios)
+      if (embeddedDual)
         IconButton(
           tooltip: '返回上一视频',
           onPressed: _playbackWindowBack,
@@ -2088,14 +2086,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                     widget.pageBuilder?.call(context, view) ??
                                     widget.child;
                                 final inPlayer = _playerShowsNavigation(view);
-                                final replacesHeader =
-                                    _ios && !_multipleTabs && inPlayer;
+                                final mobilePlayback =
+                                    _mobile && !_television && view.isPlayback;
                                 return PlaybackNavigation(
-                                  mobile:
-                                      _mobile &&
-                                          !_television &&
-                                          tab.isPlayback &&
-                                          !tab.isStory
+                                  mobilePlayback: mobilePlayback,
+                                  mobile: mobilePlayback && !view.isStory
                                       ? (
                                           tab: tab.id,
                                           coordinator: _mobileMiniPlayer,
@@ -2107,7 +2102,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                       ? _gestureBack
                                       : _goBack,
                                   onHome: _playbackHome,
-                                  onClose: replacesHeader && _dualTabs
+                                  onClose: mobilePlayback && _dualTabs
                                       ? _closePlaybackWindow
                                       : null,
                                   onHistory: ({required backwards}) =>
@@ -2116,7 +2111,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                         backwards: backwards,
                                       ),
                                   showInPlayer: inPlayer,
-                                  showOnPlaceholder: replacesHeader,
                                   replacesWindowButtons:
                                       detached &&
                                       playbackWindowUsesPlayerNavigation(

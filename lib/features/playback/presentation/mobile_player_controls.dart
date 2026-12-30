@@ -74,7 +74,7 @@ class MobilePlayerControls extends ConsumerStatefulWidget {
     required this.leading,
     required this.tools,
     required this.buttons,
-    required this.more,
+    required this.trailing,
     required this.onLock,
     required this.onCapture,
     required this.captureKey,
@@ -88,9 +88,8 @@ class MobilePlayerControls extends ConsumerStatefulWidget {
   final Widget? rateFeedback;
   final String title;
   final String? viewers;
-  final List<Widget> leading, buttons;
+  final List<Widget> leading, buttons, trailing;
   final Widget Function(List<Widget>) tools;
-  final Widget? more;
   final VoidCallback? onLock, onCapture;
   final Key captureKey;
   final bool sidebar, active, editing;
@@ -134,8 +133,7 @@ class _MobilePlayerControlsState extends ConsumerState<MobilePlayerControls> {
     }
 
     final width = layout.size.width;
-    final fixed =
-        (widget.leading.length + (widget.more == null ? 0 : 1)) * 40.0;
+    final fixed = (widget.leading.length + widget.trailing.length) * 40.0;
     final free = math.max(0.0, width - fixed - 6);
     final toolWidth = math.min(free, widget.buttons.length * 40.0);
     final inlineWidth = free - toolWidth - 16;
@@ -313,7 +311,7 @@ class _MobilePlayerControlsState extends ConsumerState<MobilePlayerControls> {
                           width: toolWidth,
                           child: widget.tools(widget.buttons),
                         ),
-                      ?widget.more,
+                      ...widget.trailing,
                       const SizedBox(width: 6),
                     ],
                   ),

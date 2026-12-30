@@ -215,18 +215,25 @@ final class _OfflineScreenState extends ConsumerState<OfflineScreen> {
       }
       final reason =
           _error ?? task?.failure?.message ?? '这项离线下载已不可用，可能已删除或切换了账号';
+      final mobile =
+          PlaybackNavigation.maybeOf(context)?.mobilePlayback == true;
       final unavailable = Column(
         children: [
           Flexible(
             child: StateView.empty(
               icon: Icons.video_file_outlined,
               message: reason,
+              actionBuilder: PlaybackNavigation.placeholderActions,
               onAction: available
                   ? () => setState(() {
                       _error = null;
                     })
                   : _back,
-              actionLabel: available ? '重试' : '返回下载',
+              actionLabel: available
+                  ? '重试'
+                  : mobile
+                  ? null
+                  : '返回下载',
             ),
           ),
           if (library.groups.isNotEmpty)
