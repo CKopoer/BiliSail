@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "hdr_display.cpp"
   "hdr_video.cpp"
+  "video_processor.cpp"
   "audio_passthrough.cpp"
   "app_icon.cpp"
   "app_update.cpp"

@@ -21,6 +21,13 @@ final class SwitchingVideoOutput
         VideoFrameExporter,
         NativeVideoFrameCapture {
   @override
+  Future<void> preparePictureInPicture() async {
+    if (_output.value case PictureInPictureOutput output) {
+      await output.preparePictureInPicture();
+    }
+  }
+
+  @override
   int? get pictureInPictureHandle => switch (_output.value) {
     PictureInPictureOutput output => output.pictureInPictureHandle,
     _ => null,

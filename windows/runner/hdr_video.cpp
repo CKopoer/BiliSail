@@ -1,5 +1,6 @@
 #include "hdr_video.h"
 #include "hdr_display.h"
+#include "video_processor.h"
 
 #include <commctrl.h>
 #include <dcomp.h>
@@ -33,6 +34,17 @@ int64_t Field(const Map* args, const char* name) {
   return it == args->end() ? 0 : Integer(&it->second);
 }
 
+bool Equals(const Map* args, const char* key, const Value& expected) {
+  if (!args) return false;
+  const auto it = args->find(Value(key));
+  return it != args->end() && it->second == expected;
+}
+
+bool LayeredSdr(const Map* args) {
+  return Equals(args, "layered", Value(true)) &&
+         Equals(args, "transfer", Value("srgb"));
+}
+
 bool HdrEnabled(HWND view, ComPtr<IDXGIFactory1>& factory) {
   const auto monitor = MonitorFromWindow(view, MONITOR_DEFAULTTONEAREST);
   if (!factory || !factory->IsCurrent()) {
@@ -57,7 +69,7 @@ bool HdrEnabled(HWND view, ComPtr<IDXGIFactory1>& factory) {
 
 // Flutter and its child HWND draw into the same SDR redirection bitmap. A
 // composition target on either HWND covers translucent Flutter controls.
-// Keep the HDR planes immediately behind the host and let DWM blend them.
+// Keep the video planes immediately behind the host and let DWM blend them.
 struct ViewLayers {
   HWND view{};
   HWND host{};
@@ -76,7 +88,7 @@ struct ViewLayers {
     underlay =
         CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
                             WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT,
-                        L"STATIC", L"BiliSail HDR video", WS_POPUP, 0, 0, 0, 0,
+                        L"STATIC", L"BiliSail video", WS_POPUP, 0, 0, 0, 0,
                         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!underlay ||
         !SetWindowSubclass(host, HostMessage, reinterpret_cast<UINT_PTR>(this),
@@ -167,9 +179,15 @@ struct Video {
   std::map<int64_t, Bounds> placements;
   std::shared_ptr<ViewLayers> layers;
   ComPtr<IDCompositionVisual> plane;
+  ComPtr<IDXGISwapChain3> chain;
+  ComPtr<VideoProcessor> processor;
   UINT width{}, height{};
   bool shown = false;
+  bool committed = false;
+  bool sdr = false;
+  bool direct = false;
   bool Bind(mpv_handle* player) {
+    if (chain) return false;
     const HMODULE module = GetModuleHandleW(L"libmpv-2.dll");
     const auto symbol =
         module ? GetProcAddress(module, "mpv_get_property") : nullptr;
@@ -182,21 +200,57 @@ struct Video {
             0)
       return false;
     auto* pointer = reinterpret_cast<IUnknown*>(address);
-    ComPtr<IDXGISwapChain3> chain;
     DXGI_SWAP_CHAIN_DESC1 desc{};
     UINT support{};
-    constexpr auto pq = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    const auto space = sdr ? DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709
+                           : DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
     if (!pointer || FAILED(pointer->QueryInterface(IID_PPV_ARGS(&chain))) ||
         FAILED(chain->GetDesc1(&desc)) ||
-        desc.Format != DXGI_FORMAT_R10G10B10A2_UNORM ||
-        FAILED(chain->CheckColorSpaceSupport(pq, &support)) ||
+        (sdr ? desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM &&
+                   desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM
+             : desc.Format != DXGI_FORMAT_R10G10B10A2_UNORM) ||
+        FAILED(chain->CheckColorSpaceSupport(space, &support)) ||
         !(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) ||
-        FAILED(chain->SetColorSpace1(pq)))
+        FAILED(chain->SetColorSpace1(space)))
       return false;
     width = desc.Width;
     height = desc.Height;
+    if (direct) processor = VideoProcessor::Attach(chain.Get());
     return width && height && SUCCEEDED(layers->device->CreateVisual(&plane)) &&
            SUCCEEDED(plane->SetContent(chain.Get()));
+  }
+  UINT Presented() const {
+    UINT count = 0;
+    return chain && SUCCEEDED(chain->GetLastPresentCount(&count)) ? count : 0;
+  }
+  bool Matches() const {
+    ComPtr<ID3D11Device> device;
+    return shown && committed && IsWindow(layers->host) && Presented() != 0 &&
+           SUCCEEDED(chain->GetDevice(IID_PPV_ARGS(&device))) &&
+           SUCCEEDED(device->GetDeviceRemovedReason());
+  }
+  Map Statistics() const {
+    DXGI_FRAME_STATISTICS stats{};
+    const auto format =
+        processor ? processor->input_format() : DXGI_FORMAT_UNKNOWN;
+    Map result{
+        {Value("shown"),
+         Value(shown && committed && IsWindowVisible(layers->underlay))},
+        {Value("sdr"), Value(sdr)},
+        {Value("width"), Value(static_cast<int64_t>(width))},
+        {Value("height"), Value(static_cast<int64_t>(height))},
+        {Value("submitted"), Value(static_cast<int64_t>(Presented()))},
+        {Value("blits"),
+         Value(static_cast<int64_t>(processor ? processor->frames() : 0))},
+        {Value("input"), Value(format == DXGI_FORMAT_NV12   ? "nv12"
+                               : format == DXGI_FORMAT_P010 ? "p010"
+                                                            : "none")},
+    };
+    if (chain && SUCCEEDED(chain->GetFrameStatistics(&stats))) {
+      result[Value("displayedId")] =
+          Value(static_cast<int64_t>(stats.PresentCount));
+    }
+    return result;
   }
   void Hide() {
     if (shown) {
@@ -206,6 +260,9 @@ struct Video {
     }
   }
   bool UpdatePlacement() {
+    // AddVisual only queues a change. A failed Commit must not confirm a
+    // first frame or make a stale placement appear healthy during a retry.
+    committed = false;
     if (!plane) return false;
     if (placements.empty()) {
       Hide();
@@ -228,7 +285,8 @@ struct Video {
       }
     }
     layers->SyncWindow();
-    return SUCCEEDED(layers->device->Commit());
+    committed = SUCCEEDED(layers->device->Commit());
+    return committed;
   }
   ~Video() {
     Hide();
@@ -290,7 +348,9 @@ struct HdrVideoChannel::State {
             break;
           }
         }
-        if (view && HdrEnabled(view, factory))
+        if (view && method == "supported" && LayeredSdr(args))
+          result->Success(Value("srgb"));
+        else if (view && HdrEnabled(view, factory))
           result->Success(Value("pq"));
         else if (pending)
           result->Success(Value("pending"));
@@ -300,7 +360,11 @@ struct HdrVideoChannel::State {
       }
       if (method == "create") {
         const HWND view = resolve(Field(args, "view"));
-        if (!view || !HdrEnabled(view, factory)) {
+        const bool sdr = LayeredSdr(args);
+        const bool direct = Equals(args, "direct", Value(true));
+        if (!view || (!sdr && (!Equals(args, "transfer", Value("pq")) ||
+                              !HdrEnabled(view, factory))) ||
+            (direct && (!sdr || !VideoProcessor::Available()))) {
           result->Success();
           return;
         }
@@ -319,8 +383,18 @@ struct HdrVideoChannel::State {
           }
         }
         const auto id = ++next_id;
-        videos[id].layers = std::move(layers);
+        auto& video = videos[id];
+        video.layers = std::move(layers);
+        video.sdr = sdr;
+        video.direct = direct;
         result->Success(Value(id));
+        return;
+      }
+      if (method == "windowsVideoStats") {
+        flutter::EncodableList stats;
+        for (const auto& entry : videos)
+          stats.emplace_back(entry.second.Statistics());
+        result->Success(Value(std::move(stats)));
         return;
       }
       const auto id = args ? Field(args, "id") : Integer(call.arguments());
@@ -329,6 +403,12 @@ struct HdrVideoChannel::State {
         result->Success(Value(video != videos.end() &&
                               video->second.Bind(reinterpret_cast<mpv_handle*>(
                                   Field(args, "player")))));
+      } else if (method == "matches") {
+        result->Success(Value(video != videos.end() && video->second.Matches()));
+      } else if (method == "direct") {
+        result->Success(Value(video != videos.end() && video->second.Matches() &&
+                              video->second.processor &&
+                              video->second.processor->active()));
       } else if (method == "place") {
         if (video != videos.end()) {
           video->second.placements[Field(args, "owner")] = {

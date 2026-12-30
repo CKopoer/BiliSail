@@ -1,4 +1,4 @@
-"""Build the patched iOS Mpv slice before Flutter embeds it."""
+"""Build patched iOS and macOS Mpv slices before Flutter embeds them."""
 
 import hashlib
 import json
@@ -12,6 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "ios/native/mpv"
+SHARED = ROOT / "apple/mpv"
 # Same inputs as apple-native.yml and the locked media_kit Darwin bundle.
 SOURCES = {
     "recipe": ("CKopoer/libmpv-darwin-build", "2c868b307e361711f705843dd27e842a275a4f11",
@@ -22,18 +23,22 @@ SOURCES = {
             "d91f12c910816002fb58c5e20ed1feb8084fcfd8c97e62fbaccd759d2765314f"),
 }
 TARGETS = {
+    ("macosx", "arm64"): "mac-arm",
+    ("macosx", "x86_64"): "mac-intel",
     ("iphoneos", "arm64"): "iphone",
     ("iphonesimulator", "arm64"): "sim-arm",
     ("iphonesimulator", "x86_64"): "sim-intel",
 }
 
 
-def apply_ios_patches(mpv):
+def apply_apple_patches(mpv):
     subprocess.run([
         "git", "apply", PATCHES / "shared-session.patch", PATCHES / "screenshot-hardware-frame.patch",
+        SHARED / "samplebuffer.patch",
     ], cwd=mpv, env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(mpv.parent)), check=True)
     for file in ("ios_audio_session.c", "ios_audio_session.h"):
         shutil.copyfile(PATCHES / file, mpv / "audio/out" / file)
+    shutil.copyfile(SHARED / "vo_apple_samplebuffer.m", mpv / "video/out/vo_apple_samplebuffer.m")
 
 
 def prepare_sources(work, cache):
@@ -57,16 +62,20 @@ def prepare_sources(work, cache):
         "joc-packet-probe", "embedded-cocoa", "apple-joc-output", "macos-coreaudio",
         "ios-audiounit", "videotoolbox-dovi"))
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work))
+    # Xcode's temporary build path can exceed the load-command headroom
+    # of the recipe's two host tools when install_name_tool runs.
+    subprocess.run(["git", "apply", SHARED / "recipe-headerpad.patch"],
+                   cwd=work / "recipe", env=env, check=True)
     for patch in patches:
         subprocess.run(["git", "apply", patch], cwd=mpv, env=env, check=True)
     for file in ("ao_apple_joc.m", "joc_dependent.h"):
         shutil.copyfile(recipe / file, mpv / "audio/out" / file)
-    apply_ios_patches(mpv)
+    apply_apple_patches(mpv)
 
 
 def build_slice(cache, target, sdk):
     key = hashlib.sha256(sdk.encode())
-    for source in (Path(__file__), *sorted(PATCHES.glob("*"))):
+    for source in (Path(__file__), *sorted(PATCHES.glob("*")), *sorted(SHARED.glob("*"))):
         key.update(source.read_bytes())
     output = cache / key.hexdigest() / target / "Mpv"
     checksum = output.with_suffix(".sha256")
@@ -75,8 +84,8 @@ def build_slice(cache, target, sdk):
         return output
     missing = [name for name in ("meson", "ninja", "pkg-config") if not shutil.which(name)]
     if missing:
-        raise RuntimeError(f"Missing iOS libmpv build tools. Run: brew install {' '.join(missing)}")
-    print(f"Building iOS Mpv with shared audio session for {target}", flush=True)
+        raise RuntimeError(f"Missing Apple libmpv build tools. Run: brew install {' '.join(missing)}")
+    print(f"Building Apple Mpv with VideoToolbox presentation for {target}", flush=True)
     with tempfile.TemporaryDirectory(dir=cache) as temp:
         work = Path(temp)
         prepare_sources(work, cache)
@@ -102,7 +111,9 @@ def build_slice(cache, target, sdk):
 def stage(framework, platform, cache):
     import fcntl
 
-    binary = framework / "Mpv"
+    # macOS frameworks can use a versioned executable behind a symlink.
+    binary = (framework / "Mpv").resolve(strict=True)
+    binary.relative_to(framework.resolve())
     archs = subprocess.check_output(["xcrun", "lipo", "-archs", binary], text=True).split()
     targets = [TARGETS[platform, arch] for arch in archs]
     sdk = subprocess.check_output(["xcrun", "--sdk", platform, "--show-sdk-build-version"], text=True)
@@ -125,11 +136,11 @@ def stage(framework, platform, cache):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--patch-only"]:
-        apply_ios_patches(Path.cwd() / "mpv")
-    elif (os.environ["PLATFORM_NAME"] == "iphonesimulator" and
+        apply_apple_patches(Path.cwd() / "mpv")
+    elif (os.environ["PLATFORM_NAME"] in ("iphonesimulator", "macosx") and
           os.environ.get("BILISAIL_MPV_CANDIDATE") == "YES"):
         # apple-playback.yml supplies a specific XCFramework to test via media_kit.
-        print("Using the selected iOS simulator Mpv candidate")
+        print("Using the selected Darwin Mpv candidate")
     else:
         # Xcode launched from Finder does not inherit Homebrew's shell profile.
         os.environ["PATH"] += ":/opt/homebrew/bin:/usr/local/bin"

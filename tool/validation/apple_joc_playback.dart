@@ -99,7 +99,14 @@ Future<void> verifyAppleJoc(MediaKitEngine engine, Uri base) async {
       // Fixtures already exist. Simulate a sandbox with no usable temp directory
       // during playback, as reported on repeated launches in #287.
       await IOOverrides.runZoned(
-        () => engine.open(source, OpenOptions(play: focus == null, volume: 28)),
+        () => engine.open(
+          source,
+          OpenOptions(
+            play: focus == null,
+            volume: 28,
+            nativeVideoOutput: NativeVideoOutputMode.layered,
+          ),
+        ),
         getSystemTempDirectory: () =>
             throw StateError('Opening media must not require a temp directory'),
       );

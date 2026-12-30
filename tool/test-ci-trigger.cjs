@@ -89,11 +89,31 @@ test('platform builds overlap root tests while the required quality gate still w
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   const needs = (job) => new RegExp(`^  ${job}:\\r?\\n[\\s\\S]*?^    needs: \\[([^\\]]+)\\]`, 'm')
     .exec(workflow)?.[1].split(',').map((name) => name.trim());
-  assert.deepEqual(needs('build'), ['prepare', 'lint', 'package-tests', 'native-mux']);
+  assert.deepEqual(needs('build'), ['prepare', 'lint', 'package-tests', 'native-mux', 'windows-sdk']);
   assert.ok(needs('check').includes('root-tests'));
   assert.ok(needs('check').includes('native-mux'));
   const mux = readFileSync('.github/actions/restore-mux/action.yml', 'utf8');
   assert.doesNotMatch(mux, /restore-keys:/);
+});
+
+test('build requires a successful SDK only for Windows and still respects the quality gates', () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const expression = /^  build:\r?\n[\s\S]*?    if: >-\r?\n([\s\S]*?)    runs-on:/m.exec(workflow)[1];
+  const run = new Function('needs', 'contains', 'cancelled',
+    `return (${expression.replace(/\.([a-z]+(?:-[a-z]+)+)/g, '["$1"]')});`);
+  for (const target of ['linux-x64', 'windows-x64', 'windows-arm64']) {
+    for (const sdk of ['skipped', 'success', 'failure']) {
+      const needs = {
+        prepare: { outputs: { 'run-ci': 'true', matrix: JSON.stringify({ include: [{ target }] }) } },
+        'windows-sdk': { result: sdk }, lint: { result: 'success' },
+        'package-tests': { result: 'success' }, 'native-mux': { result: 'success' },
+      };
+      const evaluate = () => run(needs, (value, match) => value.includes(match), () => false);
+      assert.equal(evaluate(), target === 'linux-x64' || sdk === 'success');
+      needs.lint.result = 'failure';
+      assert.equal(evaluate(), false);
+    }
+  }
 });
 
 test('Windows compiler installation follows validated mux restore and skips warm builds', () => {

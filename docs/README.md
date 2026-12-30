@@ -96,6 +96,7 @@
 | [Android 独立视频层第一阶段与 HCPP 复测](validation/android-surface-output-2026-12-30.md) | 小米 13 上对照三种 mpv 输出、Skia 与 Impeller、HC 与 HCPP，分开测量视频和弹幕前景呈现、应用 CPU 与整机 GPU |
 | [Android 原生视频底层与透明 Flutter 前景](validation/android-layered-output-2026-12-30.md) | 小米 13 上绕开 PlatformView，对照独立分层、直出纹理和 HC，验证全屏前后画面、弹幕呈现与资源占用 |
 | [Android 独立分层接入实际播放页](validation/android-layered-playback-2026-12-30.md) | 普通构建的可选输出、适用范围、缩放和截图对照，HDR、杜比视界与全景声实机回归 |
+| [Windows、Apple 和 Linux 独立视频层](validation/native-video-layers.md) | 设置、直出条件、回退、实测结果与实体设备验收范围。分平台记录见 [Windows](validation/windows-layered-video.md)、[iOS 和 macOS](validation/apple-layered-video.md)、[Linux](validation/linux-video-layers.md) |
 | [Android HDR 与杜比共用独立分层](validation/android-layered-hdr-2026-12-30.md) | 第三阶段切换显示宿主，对照系统颜色信息、视频层与弹幕前景呈现、应用 CPU 和整机 GPU |
 | [Android 4K60 HDR 三路实测](validation/android-hdr-direct-2026-12-30.md) | 第四阶段对照 mpv 直出、Media3 直出与 gpu-next，检查 HDR10、HLG、色阶、实际呈现和合成开销 |
 | [Android 独立分层 HDR 直出](validation/android-layered-hdr-release-2026-12-30.md) | 第五阶段接入普通构建，验证公开在线 4K60、画质切换、截图色阶和连续播放 |

@@ -16,6 +16,99 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/memory_settings_repository.dart';
 
 void main() {
+  test(
+    'native video layers preserve old, invalid and saved preferences',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repository = SqliteSettingsRepository(database);
+      expect((await repository.load()).nativeVideoLayer, isFalse);
+      for (final value in [null, 'true', 1, false, true]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 102,
+            'nativeVideoLayer': ?value,
+            'androidVideoOutput': 'directTexture',
+            'defaultVolume': 37,
+          }),
+        );
+        final loaded = await repository.load();
+        expect(loaded.nativeVideoLayer, value == true);
+        expect(loaded.defaultVolume, 37);
+      }
+      final container = ProviderContainer(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(settingsControllerProvider.future);
+      final controller = container.read(settingsControllerProvider.notifier);
+      for (final value in [false, true]) {
+        await controller.setNativeVideoLayer(value);
+        final saved = await SqliteSettingsRepository(database).load();
+        expect(saved.copyWith(defaultVolume: 46).nativeVideoLayer, value);
+        expect(
+          saved.androidVideoOutput,
+          AndroidVideoOutputPreference.directTexture,
+        );
+      }
+      await controller.resetToDefaults();
+      expect((await repository.load()).nativeVideoLayer, isFalse);
+    },
+  );
+
+  testWidgets(
+    'native video choices persist and failed writes restore the selection',
+    (tester) async {
+      final repository = MemorySettingsRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            builder: AppNoticeHost.builder,
+            home: Scaffold(
+              body: SettingsScreen(category: SettingsCategory.quality),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final layered = find.text('原生独立分层（实验）');
+      await tester.scrollUntilVisible(
+        layered,
+        280,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(layered);
+      await tester.pumpAndSettle();
+      expect(find.text('解码直出纹理（实验）'), findsNothing);
+      await tester.tap(layered);
+      await tester.pumpAndSettle();
+      expect(repository.value.nativeVideoLayer, isTrue);
+      repository.failWrites = true;
+      final compatible = find.text('兼容渲染（默认）');
+      await tester.ensureVisible(compatible);
+      await tester.pumpAndSettle();
+      await tester.tap(compatible);
+      await tester.pumpAndSettle();
+      expect(repository.value.nativeVideoLayer, isTrue);
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.ancestor(of: layered, matching: find.byType(ChoiceChip)),
+            )
+            .selected,
+        isTrue,
+      );
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    }),
+  );
+
   test('Windows HDR mode controls only the selected presentations', () {
     for (final mode in WindowsHdrSwitch.values) {
       expect(mode.allows(fullScreen: false), mode == WindowsHdrSwitch.always);

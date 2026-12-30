@@ -148,6 +148,52 @@ void main() {
     expect(calls, ['requestWindowsHdr', 'releaseWindowsHdr', 'supported']);
   });
 
+  testWidgets('SDR support and failed direct creation preserve the view', (
+    tester,
+  ) async {
+    final requests = <MethodCall>[];
+    mock(tester, (call) async {
+      requests.add(call);
+      return call.method == 'supported' ? 'srgb' : null;
+    });
+    expect(
+      await NativeHdrOutput.supportedTransfer(
+        41,
+        sourceTransfer: 'srgb',
+        layered: true,
+      ),
+      'srgb',
+    );
+    for (final direct in [true, false]) {
+      final target = await NativeHdrOutput.tryOpen(
+        _Player(),
+        const VideoDimensions(3840, 2160),
+        41,
+        'srgb',
+        dolby: false,
+        direct: direct,
+        layered: true,
+        sdrSource: true,
+        decoding: VideoDecodingMode.automatic,
+        isCurrent: () => true,
+        profile: '',
+      );
+      expect(target, isNull);
+    }
+    expect(requests.map((call) => call.method), [
+      'supported',
+      'create',
+      'create',
+    ]);
+    const base = {'view': 41, 'transfer': 'srgb', 'layered': true};
+    const size = {...base, 'width': 3840, 'height': 2160};
+    expect(requests.map((call) => call.arguments), [
+      base,
+      {...size, 'direct': true},
+      size,
+    ]);
+  }, skip: usesAppleMetalOutput);
+
   testWidgets('a stale create releases the layer before touching mpv', (
     tester,
   ) async {
@@ -180,6 +226,34 @@ void main() {
   Widget layer(double width) => Center(
     child: SizedBox(width: width, height: 90, child: buildDesktopHdrSurface(8)),
   );
+
+  testWidgets('placement follows the transformed video in physical pixels', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(1600, 1200);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final calls = <Map<Object?, Object?>>[];
+    mock(tester, (call) async {
+      calls.add(call.arguments as Map<Object?, Object?>);
+      return call.method == 'place' ? true : null;
+    });
+    await tester.pumpWidget(
+      Transform.translate(offset: const Offset(12, -10), child: layer(160)),
+    );
+    expect(calls.single, {
+      'id': 8,
+      'owner': isA<int>(),
+      'view': tester.view.viewId,
+      'x': 664,
+      'y': 490,
+      'width': 320,
+      'height': 180,
+    });
+    await tester.pumpWidget(const SizedBox());
+    expect(calls.last, {'id': 8, 'owner': calls.first['owner']});
+  });
 
   testWidgets('retries a failed commit without another paint, then stops', (
     tester,

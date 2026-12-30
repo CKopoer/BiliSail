@@ -352,13 +352,15 @@ final class MediaKitBackend
     final androidSize = Platform.isAndroid
         ? await read('android-surface-size')
         : null;
+    final directVideo = await _videoOutput.directVideo;
     if (_disposed || generation != _generation || !identical(_player, player)) {
       return const {};
     }
     return {
       'audioOutput': ao,
       'videoOutput': vo,
-      if (Platform.isAndroid) 'layeredSurface': _videoOutput.hasLayeredSurface,
+      'layeredSurface': _videoOutput.hasLayeredSurface,
+      'directVideo': directVideo,
       'superResolution': _videoOutput.appliedSuperResolution.name,
       'interpolation': interpolation,
       'displaySyncActive': displaySyncActive,
@@ -567,6 +569,7 @@ final class MediaKitBackend
       preview: source is DashVideoSource,
       live: plan.live,
       preferAndroidUnderlay: plan.preferAndroidUnderlay,
+      nativeVideoOutput: options.nativeVideoOutput,
     );
     _videoOutput.advanceGeneration(generation);
     final mediaTrack = await _mediaLeases.open(video);
@@ -1512,7 +1515,9 @@ final class MediaKitBackend
         () async {
           // Keep mpv and its published DXGI swapchain alive until the native
           // compositor has taken its own reference.
-          if (_videoOutput.hasHdrSource) await _videoOutput.retireHdr();
+          if (_videoOutput.usesNativePresentation) {
+            await _videoOutput.retireHdr();
+          }
           if (!player.native.disposed) await player.native.command(['stop']);
         }().catchError((Object _) {}),
       );
@@ -1526,10 +1531,11 @@ final class MediaKitBackend
       !_videoOutput.hasDirectLayer &&
       !(Platform.isAndroid &&
           (plan.canDirectAndroidHdr || AndroidDolbyBackend.candidate(plan))) &&
-      !_videoOutput.hasHdrSource &&
+      !_videoOutput.usesNativePresentation &&
       _player != null &&
       !_requiresVideoColorMapping &&
       _lastOptions?.videoDecoding == plan.options.videoDecoding &&
+      _lastOptions?.nativeVideoOutput == plan.options.nativeVideoOutput &&
       _lastOptions?.androidVideoOutput == plan.options.androidVideoOutput;
 
   @override

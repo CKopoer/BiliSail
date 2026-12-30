@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'apple_joc_playback.dart';
+import 'apple_layered_playback.dart';
 
 const _hdrChannel = MethodChannel('bilisail/hdr_video');
 const _inlineSize = Size(320, 180);
@@ -15,11 +16,13 @@ const _inlineSize = Size(320, 180);
 /// window bootstrap. HTTPS fixtures also work on a physical iPhone.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  reportAppleOutputErrors();
   initializePlayerBackend();
   final engine = MediaKitEngine(
     onDiagnostic: (event) => stdout.writeln('APPLE_MEDIA ${event.toJson()}'),
   );
   final viewport = ValueNotifier(_inlineSize);
+  final marker = ValueNotifier(false);
   final viewportKey = GlobalKey();
   var success = false;
   try {
@@ -38,7 +41,25 @@ Future<void> main() async {
             return SizedBox.fromSize(
               key: viewportKey,
               size: size,
-              child: VideoSurface(engine: engine),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: Color(0xff181818)),
+                  VideoSurface(engine: engine),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: marker,
+                    builder: (_, show, _) => show
+                        ? const Center(
+                            child: SizedBox(
+                              width: 48,
+                              height: 36,
+                              child: ColoredBox(color: Color(0xffec7d35)),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
             );
           },
         ),
@@ -50,6 +71,7 @@ Future<void> main() async {
       window.present(surface);
     }
     final view = await mounted.future.timeout(const Duration(seconds: 15));
+    await checkAppleHost(view);
     final transfer = await _hdrChannel.invokeMethod<String>('supported', {
       'view': view,
     });
@@ -67,12 +89,35 @@ Future<void> main() async {
       'hlg': String.fromEnvironment('APPLE_HLG'),
     };
     const jocBase = String.fromEnvironment('APPLE_JOC_BASE');
-    if (jocBase.isEmpty && samples.values.every((uri) => uri.isEmpty)) {
+    const layered = String.fromEnvironment('APPLE_LAYERED');
+    const lowRate = String.fromEnvironment('APPLE_LAYERED_24');
+    if (jocBase.isEmpty &&
+        layered.isEmpty &&
+        lowRate.isEmpty &&
+        samples.values.every((uri) => uri.isEmpty)) {
       throw ArgumentError('No test source');
     }
     final policy = MediaRequestPolicy();
     const audio = String.fromEnvironment('APPLE_COMPANION_AUDIO');
     success = true;
+    if (layered.isNotEmpty) {
+      success = await verifyAppleLayers(
+        engine,
+        Uri.parse(layered),
+        viewport,
+        marker,
+      );
+    }
+    if (lowRate.isNotEmpty) {
+      final passed = await verifyAppleLayers(
+        engine,
+        Uri.parse(lowRate),
+        viewport,
+        marker,
+        fps: 24,
+      );
+      success = passed && success;
+    }
     if (jocBase.isNotEmpty) {
       await verifyAppleJoc(engine, Uri.parse(jocBase));
     }
@@ -99,19 +144,39 @@ Future<void> main() async {
           ]) {
             await engine.open(
               source,
-              OpenOptions(play: false, volume: 0, videoDecoding: mode),
+              OpenOptions(
+                play: false,
+                volume: 0,
+                videoDecoding: mode,
+                nativeVideoOutput: NativeVideoOutputMode.layered,
+              ),
             );
             await _verifyDolbyFrames(engine, entry.key, mode);
           }
         } else {
-          await engine.open(source, const OpenOptions(play: false, volume: 0));
+          await engine.open(
+            source,
+            const OpenOptions(
+              play: false,
+              volume: 0,
+              nativeVideoOutput: NativeVideoOutputMode.layered,
+            ),
+          );
         }
         final config = await engine.inspectNativeOutputConfiguration();
         stdout.writeln('APPLE_MEDIA output=$config');
-        if (config['videoOutput'] != 'gpu-next' ||
+        final direct = config['directVideo'] == true;
+        final expected = direct && entry.key == 'hlg' ? 'hlg' : transfer;
+        if (config['layeredSurface'] != true ||
+            (direct &&
+                (dolby ||
+                    transfer != 'pq' ||
+                    await engine.inspectHardwareDecoder() != 'videotoolbox')) ||
+            config['videoOutput'] !=
+                (direct ? 'apple-samplebuffer' : 'gpu-next') ||
             config['nativeHdrSurface'] != (transfer == 'pq') ||
-            config['targetTransfer'] != transfer) {
-          throw StateError('Unverified Metal output');
+            config['targetTransfer'] != expected) {
+          throw StateError('Unverified Apple output');
         }
         if ((entry.key == 'p5' || entry.key == 'p8') &&
             config['videoOutputMatrix'] != 'dolbyvision') {
@@ -160,7 +225,11 @@ Future<void> main() async {
           video: MediaTrack(uri: Uri.parse(missing), requestPolicy: policy),
           audio: MediaTrack(uri: Uri.parse(audio), requestPolicy: policy),
         ),
-        const OpenOptions(play: false, volume: 0),
+        const OpenOptions(
+          play: false,
+          volume: 0,
+          nativeVideoOutput: NativeVideoOutputMode.layered,
+        ),
       );
       final before = await engine.inspectHardwareDecoder();
       await engine.seek(const Duration(seconds: 1));
@@ -201,6 +270,7 @@ Future<void> main() async {
     stderr.writeln('APPLE_MEDIA_FAILED $error\n$stack');
   } finally {
     viewport.dispose();
+    marker.dispose();
     await engine.dispose().timeout(const Duration(seconds: 15));
   }
   if (success) stdout.writeln('APPLE_MEDIA_PASSED');

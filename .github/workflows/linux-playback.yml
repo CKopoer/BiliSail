@@ -1,4 +1,4 @@
-name: Linux HDR and Atmos
+name: Linux video layers, HDR and Atmos
 on:
   push:
     branches: [codex/linux-hdr-atmos]
@@ -6,6 +6,10 @@ on:
     inputs:
       physical:
         description: '在已登录 Wayland 桌面且连接 HDR 屏与 Atmos 功放的自托管 runner 上运行'
+        type: boolean
+        default: false
+      require_direct:
+        description: '在实体设备上要求 VA-API NV12 DMA-BUF 直出已实际呈现'
         type: boolean
         default: false
 
@@ -23,7 +27,10 @@ jobs:
           bash tool/setup-linux-build.sh --media-only
           sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri pulseaudio-utils
       - name: Build the pinned player and generated Wayland protocols
-        run: bash linux/native/mpv/build.sh build/linux-media
+        run: |
+          bash linux/native/mpv/build.sh build/linux-media
+          clang -Wall -Werror -std=c11 -Ilinux/native/mpv tool/validation/linux_dmabuf_test.c -o build/linux-dmabuf-test
+          build/linux-dmabuf-test
       - name: Verify backward seeks across indexed MP4 fragments
         run: python3 tool/validation/linux_fragmented_mp4_seek.py build/linux-media/libmpv.so.2
       - name: Fetch the checked Dolby Vision and Atmos sample
@@ -47,16 +54,65 @@ jobs:
           mkdir -p build/fixtures
           cp test/fixtures/media/{hdr10.mp4,hlg.mp4,p84.mp4,audio.m4a} build/fixtures/
           cp build/sample-prefix.mp4 build/fixtures/p5-joc.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30:duration=12 \
+            -an -c:v libx264 -preset veryfast -g 30 -pix_fmt yuv420p -color_range tv \
+            -colorspace bt709 -color_primaries bt709 -color_trc bt709 -chroma_sample_location left \
+            -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709:chromaloc=0 \
+            -movflags +faststart -y build/fixtures/bt709.mp4
+          python3 - <<'PY'
+          import json, subprocess
+          expected = dict(color_space="bt709", color_transfer="bt709", color_primaries="bt709",
+                          color_range="tv", chroma_location="left")
+          keys = ",".join(expected)
+          probe = json.loads(subprocess.check_output([
+              "ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1",
+              "-show_entries", f"frame={keys}:stream={keys}", "-of", "json", "build/fixtures/bt709.mp4"]))
+          for key in ("streams", "frames"):
+              values = {k: probe[key][0].get(k) for k in expected}
+              print(key, values)
+              if values != expected:
+                  raise RuntimeError(f"Bad {key} colors")
+          PY
       - if: ${{ !inputs.physical }}
-        name: Verify application playback and SDR/PCM fallback
+        name: Verify X11 texture and PCM fallback
+        shell: bash
         run: |
-          sudo apt-get install -y pulseaudio
+          sudo apt-get install -y pulseaudio weston
           python3 tool/validation/linux_pulse_passthrough.py build/linux-media/libmpv.so.2
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/bilisail-runtime"
+          mkdir -m 700 -p "$XDG_RUNTIME_DIR"
           pulseaudio --start --exit-idle-time=-1
           export BILISAIL_MEDIA_FIXTURES="$PWD/build/fixtures"
-          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- timeout 180 build/linux/x64/release/bundle/bilisail
+          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- timeout 240 build/linux/x64/release/bundle/bilisail | tee build/linux-x11.log
+      - if: ${{ !inputs.physical }}
+        name: Compare texture and Wayland GPU layers on Weston llvmpipe
+        shell: bash
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/bilisail-runtime"
+          export WAYLAND_DISPLAY=bilisail-wayland LIBGL_ALWAYS_SOFTWARE=1
+          weston --no-config --backend=headless --renderer=gl --shell=kiosk-shell.so \
+            --idle-time=0 --socket="$WAYLAND_DISPLAY" --log="$PWD/build/linux-weston.log" &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            test ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" || break
+            sleep .1
+          done
+          cat build/linux-weston.log
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          grep -qi llvmpipe build/linux-weston.log
+          export BILISAIL_MEDIA_FIXTURES="$PWD/build/fixtures"
+          GDK_BACKEND=wayland dbus-run-session -- timeout 240 build/linux/x64/release/bundle/bilisail | tee build/linux-wayland.log
       - if: ${{ inputs.physical }}
         name: Require hardware decoding, Wayland HDR presentation and HDMI JOC transport
+        shell: bash
         run: |
           export BILISAIL_MEDIA_FIXTURES="$PWD/build/fixtures"
-          GDK_BACKEND=wayland BILISAIL_REQUIRE_HDR_HDMI=1 timeout 180 build/linux/x64/release/bundle/bilisail
+          export BILISAIL_REQUIRE_DMABUF="${{ inputs.require_direct && '1' || '0' }}"
+          GDK_BACKEND=wayland BILISAIL_REQUIRE_HDR_HDMI=1 timeout 240 build/linux/x64/release/bundle/bilisail | tee build/linux-physical.log
+      - if: always()
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: linux-layer-probes
+          path: build/linux-*.log
+          if-no-files-found: warn

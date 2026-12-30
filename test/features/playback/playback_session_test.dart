@@ -2290,6 +2290,7 @@ void main() {
         session.configureSettings(
           const AppSettings.defaults().copyWith(
             androidVideoOutput: AndroidVideoOutputPreference.directTexture,
+            nativeVideoLayer: true,
           ),
         );
         await session.open(_detail('one'), _part('one'), target: target);
@@ -2303,6 +2304,10 @@ void main() {
           );
           expect(source.audio?.isHdr, isFalse);
           expect(source.video.isDolbyVision, quality == 126);
+          expect(
+            engine.openOptions.last.nativeVideoOutput,
+            NativeVideoOutputMode.layered,
+          );
           expect(
             engine.openOptions.last.androidVideoOutput,
             AndroidVideoOutputMode.directTexture,

@@ -1,0 +1,16 @@
+--- a/bilisail/build.py
++++ b/bilisail/build.py
+@@ -139,5 +139,5 @@
+         "-fsyntax-only", HERE / "joc_probe.m")
+     if key=="mac-arm":
+-        run("clang","-I","mpv/include","-x","c",HERE/"smoke.c","-x","none",out,"-o","smoke")
++        run("clang","-I","mpv/include","-x","c",HERE/"smoke.c","-x","none",out,"-Wl,-headerpad_max_install_names","-o","smoke")
+         run("install_name_tool","-change","@rpath/Mpv.framework/Mpv",out.resolve(),"smoke")
+         run("codesign","--force","--sign","-",out)
+@@ -146,5 +146,5 @@
+         run("clang", "-fobjc-arc", "-I", "mpv/include", HERE/"joc_probe.m", out,
+             "-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "Foundation",
+-            "-o", "joc-probe")
++            "-Wl,-headerpad_max_install_names", "-o", "joc-probe")
+         run("install_name_tool", "-change", "@rpath/Mpv.framework/Mpv", out.resolve(), "joc-probe")
+         run("codesign", "--force", "--sign", "-", "joc-probe")

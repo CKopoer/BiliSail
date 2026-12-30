@@ -551,6 +551,7 @@ bool _sameOptions(OpenOptions prepared, OpenOptions actual) =>
     prepared.audioGainDb == actual.audioGainDb &&
     prepared.videoDecoding == actual.videoDecoding &&
     prepared.androidVideoOutput == actual.androidVideoOutput &&
+    prepared.nativeVideoOutput == actual.nativeVideoOutput &&
     prepared.androidAudioOutput == actual.androidAudioOutput &&
     prepared.cacheLimits == actual.cacheLimits &&
     prepared.requestedBufferAhead == actual.requestedBufferAhead;

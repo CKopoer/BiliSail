@@ -212,8 +212,17 @@ final class ValidatedSource {
     final androidOutput = (!audioOnly && media.isHdr) || unsupportedLayer
         ? AndroidVideoOutputMode.renderedTexture
         : options.androidVideoOutput;
+    final nativeOutput =
+        audioOnly ||
+            live ||
+            source is DashVideoSource ||
+            options.preload ||
+            options.videoDecoding == VideoDecodingMode.software
+        ? NativeVideoOutputMode.compatible
+        : options.nativeVideoOutput;
     final effectiveOptions =
         live ||
+            nativeOutput != options.nativeVideoOutput ||
             androidOutput != options.androidVideoOutput ||
             (source is DashVideoSource &&
                 options.maxBufferAhead > previewWindow)
@@ -225,6 +234,7 @@ final class ValidatedSource {
             audioGainDb: options.audioGainDb,
             videoDecoding: options.videoDecoding,
             androidVideoOutput: androidOutput,
+            nativeVideoOutput: nativeOutput,
             openTimeout: options.openTimeout,
             hasNetworkAlternative: options.hasNetworkAlternative,
             androidAudioOutput: options.androidAudioOutput,

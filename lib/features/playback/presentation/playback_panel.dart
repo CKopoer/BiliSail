@@ -1675,6 +1675,21 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                 !service.apple &&
                 await service.isSupported();
       if (!mounted || !_active || !identical(_miniRequest, request)) return;
+      if (systemPip && service.apple) {
+        final generation = _session.sourceGeneration;
+        final engine = _session.engine;
+        if (engine case VideoOutputSource(:final videoOutput)) {
+          if (videoOutput case PictureInPictureOutput pip) {
+            await pip.preparePictureInPicture();
+          }
+        }
+        if (!mounted || !_active || !identical(_miniRequest, request)) return;
+        if (generation != _session.sourceGeneration ||
+            !identical(engine, _session.engine)) {
+          await _exitMiniPlayer();
+          return;
+        }
+      }
       final box = context.findRenderObject();
       final rect = box is RenderBox && box.hasSize
           ? Rect.fromPoints(

@@ -2,6 +2,7 @@
 #include "linux_media.h"
 #include "presentation-time.h"
 #include "viewporter.h"
+#include "wayland_dmabuf.h"
 #include "wayland_target.h"
 #include <algorithm>
 #include <atomic>
@@ -22,8 +23,8 @@ using Info = wp_image_description_info_v1;
 using Description = wp_image_description_v1;
 using Feedback = struct wp_presentation_feedback;
 
-// All protocol objects are on GTK's Wayland connection. Only feedback for
-// a particular EGL swap is armed on the VO thread, immediately before commit.
+// GTK owns the window and dispatches events. The VO arms feedback for the
+// same EGL swap or DMA-BUF commit that it will submit at mpv's deadline.
 struct Plane {
   int64_t id, owner = 0;
   wl_display *display;
@@ -32,15 +33,19 @@ struct Plane {
   wp_viewport *viewport = nullptr;
   wp_color_management_surface_v1 *color = nullptr;
   wp_presentation *presentation = nullptr;
-  std::set<Feedback *> pending;
+  std::map<Feedback *, uint64_t> pending;
+  std::unique_ptr<DirectPlane> direct;
   int width, height;
-  bool use_hlg, has_drm;
+  bool use_hlg, has_drm, sdr = false;
+  bool swapping = false, pending_place = false, direct_mode = false;
+  uint64_t sequence = 0;
   std::atomic<bool> placed{false}, presented{false}, swapped{false},
-      failed{false};
+      failed{false}, direct_presented{false};
   std::mutex feedback_lock;
   ~Plane() {
-    for (auto *f : pending)
-      wp_presentation_feedback_destroy(f);
+    for (auto &f : pending)
+      wp_presentation_feedback_destroy(f.first);
+    direct.reset();
     if (color)
       wp_color_management_surface_v1_destroy(color);
     if (viewport)
@@ -50,11 +55,47 @@ struct Plane {
     if (surface)
       wl_surface_destroy(surface);
   }
-  void Arm() {
+  void BeginSwap() {
     std::lock_guard<std::mutex> lock(feedback_lock);
+    swapping = true;
+    if (direct)
+      direct->RestoreRgb(color);
+    Arm(false);
+  }
+  void EndSwap(bool ok) {
+    std::lock_guard<std::mutex> lock(feedback_lock);
+    swapping = false;
+    if (!ok)
+      failed = true;
+    else {
+      swapped = true;
+      if (pending_place && !failed)
+        wl_surface_commit(surface);
+    }
+    pending_place = false;
+  }
+  void Present() {
+    std::lock_guard<std::mutex> lock(feedback_lock);
+    if (failed) {
+      direct->next.reset();
+      return;
+    }
+    direct->Attach(surface, color);
+    Arm(true);
+    wl_surface_commit(surface);
+    wl_display_flush(display);
+    swapped = true;
+  }
+  void Arm(bool dmabuf) {
+    if (direct_mode != dmabuf) {
+      ++sequence;
+      direct_mode = dmabuf;
+      direct_presented = false;
+    }
     // A compositor can discard one swap while already presenting its
     // successor. Track each candidate until GTK dispatches its feedback.
-    if (!placed || pending.size() >= 8 || presented || failed)
+    if (!placed || pending.size() >= 8 ||
+        (presented && (!dmabuf || direct_presented)) || failed)
       return;
     auto *f = wp_presentation_feedback(presentation, surface);
     static const wp_presentation_feedback_listener listener = {
@@ -65,15 +106,18 @@ struct Plane {
         [](void *data, Feedback *f) {
           static_cast<Plane *>(data)->Finish(f, false);
         }};
-    pending.insert(f);
+    pending.emplace(f, sequence);
     wp_presentation_feedback_add_listener(f, &listener, this);
   }
   void Finish(Feedback *f, bool visible) {
     std::lock_guard<std::mutex> lock(feedback_lock);
+    bool current = pending.at(f) == sequence;
     pending.erase(f);
     wp_presentation_feedback_destroy(f);
-    if (visible)
+    if (visible && current && placed && !failed) {
       presented = true;
+      direct_presented = direct_mode;
+    }
   }
 };
 std::mutex planes_lock;
@@ -90,7 +134,7 @@ struct Color {
 };
 
 struct Host {
-  FlView *view;
+  GtkWidget *view;
   wl_display *display = nullptr;
   wl_registry *registry = nullptr;
   wl_compositor *compositor = nullptr;
@@ -105,8 +149,9 @@ struct Host {
   uint32_t preferred_tf = 0, pending_tf = 0, max_lum = 0, reference = 0;
   bool headroom = false, parametric = false, rec2020 = false, transfers[2] = {};
   bool has_drm = false;
+  std::shared_ptr<ImportSupport> import = std::make_shared<ImportSupport>();
   std::map<int64_t, std::shared_ptr<Plane>> planes;
-  explicit Host(FlView *v) : view(v) {}
+  explicit Host(GtkWidget *v) : view(v) {}
   wl_surface *Parent() const {
     GtkWidget *window = gtk_widget_get_toplevel(GTK_WIDGET(view));
     auto *gdk = gtk_widget_get_window(window);
@@ -202,6 +247,8 @@ struct Host {
     wp_image_description_info_v1_add_listener(info, &listener, this);
   }
   void InitColors() {
+    if (parametric)
+      import->InitColor(manager);
     if (!parametric || !rec2020 || !Parent())
       return;
     for (int i = 0; i < 2; i++) {
@@ -230,6 +277,7 @@ struct Host {
   }
   void Global(wl_registry *r, uint32_t name, const char *type,
               uint32_t version) {
+    import->Global(r, name, type, version);
     if (!strcmp(type, "wl_drm") || !strcmp(type, "zwp_linux_dmabuf_v1"))
       has_drm = true;
     else if (!strcmp(type, "wl_compositor"))
@@ -260,10 +308,14 @@ struct Host {
             auto *h = static_cast<Host *>(d);
             if (t == pq || t == hlg)
               h->transfers[t == hlg] = true;
+            if (t == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_BT1886)
+              h->import->transfer = true;
           },
           [](void *d, wp_color_manager_v1 *, uint32_t p) {
             if (p == bt2020)
               static_cast<Host *>(d)->rec2020 = true;
+            if (p == WP_COLOR_MANAGER_V1_PRIMARIES_SRGB)
+              static_cast<Host *>(d)->import->rec709 = true;
           },
           [](void *d, wp_color_manager_v1 *) {
             static_cast<Host *>(d)->InitColors();
@@ -271,9 +323,12 @@ struct Host {
       wp_color_manager_v1_add_listener(manager, &listener, this);
     }
   }
-  const char *Supported(bool prefer_hlg = false) const {
-    if (!Parent() || !compositor || !sub || !presentation || !viewporter ||
-        (preferred_tf != pq && preferred_tf != hlg && !headroom))
+  const char *Supported(bool prefer_hlg = false, bool sdr = false) const {
+    if (!Parent() || !compositor || !sub || !presentation || !viewporter)
+      return nullptr;
+    if (sdr)
+      return "srgb";
+    if (preferred_tf != pq && preferred_tf != hlg && !headroom)
       return nullptr;
     if (prefer_hlg && colors[1].ready)
       return "hlg";
@@ -281,10 +336,11 @@ struct Host {
       return "pq";
     return colors[1].ready ? "hlg" : nullptr;
   }
-  int64_t Create(int w, int h, bool use_hlg) {
+  int64_t Create(int w, int h, bool use_hlg, bool sdr, bool direct) {
     auto *parent = Parent();
-    if (!Supported() || !colors[use_hlg].ready || w < 2 || h < 2 || w > 16384 ||
-        h > 16384)
+    if (!Supported(use_hlg, sdr) || (!sdr && !colors[use_hlg].ready) ||
+        (direct && (!sdr || !import->Supported())) ||
+        w < 2 || h < 2 || w > 16384 || h > 16384)
       return 0;
     auto plane = std::make_shared<Plane>();
     plane->id = ++next_id;
@@ -292,6 +348,7 @@ struct Host {
     plane->width = w;
     plane->height = h;
     plane->use_hlg = use_hlg;
+    plane->sdr = sdr;
     plane->has_drm = has_drm;
     plane->presentation = presentation;
     plane->surface = wl_compositor_create_surface(compositor);
@@ -303,10 +360,14 @@ struct Host {
     auto *empty = wl_compositor_create_region(compositor);
     wl_surface_set_input_region(plane->surface, empty);
     wl_region_destroy(empty);
-    plane->color = wp_color_manager_v1_get_surface(manager, plane->surface);
-    wp_color_management_surface_v1_set_image_description(
-        plane->color, colors[use_hlg].desc,
-        WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
+    if (!sdr || direct)
+      plane->color = wp_color_manager_v1_get_surface(manager, plane->surface);
+    if (direct)
+      plane->direct = std::make_unique<DirectPlane>(import);
+    if (!sdr)
+      wp_color_management_surface_v1_set_image_description(
+          plane->color, colors[use_hlg].desc,
+          WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
     planes.emplace(plane->id, plane);
     {
       std::lock_guard<std::mutex> lock(planes_lock);
@@ -323,6 +384,13 @@ int64_t Integer(FlValue *map, const char *key) {
   return v && fl_value_get_type(v) == FL_VALUE_TYPE_INT ? fl_value_get_int(v)
                                                         : 0;
 }
+bool Enabled(FlValue *map, const char *key) {
+  auto *value = map && fl_value_get_type(map) == FL_VALUE_TYPE_MAP
+                    ? fl_value_lookup_string(map, key)
+                    : nullptr;
+  return value && fl_value_get_type(value) == FL_VALUE_TYPE_BOOL &&
+         fl_value_get_bool(value);
+}
 void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
   auto *host = static_cast<Host *>(data);
   auto *args = fl_method_call_get_args(call);
@@ -335,18 +403,24 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
     bool prefer_hlg = requested &&
                       fl_value_get_type(requested) == FL_VALUE_TYPE_STRING &&
                       !strcmp(fl_value_get_string(requested), "hlg");
-    const char *transfer = Integer(args, "view") == fl_view_get_id(host->view)
-                               ? host->Supported(prefer_hlg)
+    bool sdr = Enabled(args, "layered") && requested &&
+               fl_value_get_type(requested) == FL_VALUE_TYPE_STRING &&
+               !strcmp(fl_value_get_string(requested), "srgb");
+    const char *transfer = Integer(args, "view") == fl_view_get_id(FL_VIEW(host->view))
+                               ? host->Supported(prefer_hlg, sdr)
                                : nullptr;
     if (transfer && !strcmp(name, "supported"))
       result = fl_value_new_string(transfer);
     if (transfer && !strcmp(name, "create")) {
       auto *t = fl_value_lookup_string(args, "transfer");
       if (t && fl_value_get_type(t) == FL_VALUE_TYPE_STRING &&
-          !strcmp(fl_value_get_string(t), transfer))
-        result = fl_value_new_int(host->Create(Integer(args, "width"),
-                                               Integer(args, "height"),
-                                               !strcmp(transfer, "hlg")));
+          !strcmp(fl_value_get_string(t), transfer)) {
+        auto id = host->Create(Integer(args, "width"), Integer(args, "height"),
+                               !strcmp(transfer, "hlg"), sdr,
+                               Enabled(args, "direct"));
+        if (id)
+          result = fl_value_new_int(id);
+      }
     }
   } else {
     auto id = args && fl_value_get_type(args) == FL_VALUE_TYPE_INT
@@ -360,6 +434,8 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
         host->planes.erase(iter);
       } else if (!strcmp(name, "matches")) {
         result = fl_value_new_bool(p.presented && p.swapped && !p.failed);
+      } else if (!strcmp(name, "direct")) {
+        result = fl_value_new_bool(p.direct_presented && p.placed && !p.failed);
       } else if (!strcmp(name, "place") && Integer(args, "owner") >= p.owner) {
         p.owner = Integer(args, "owner");
         GtkWidget *view = GTK_WIDGET(host->view);
@@ -367,6 +443,7 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
         gtk_widget_translate_coordinates(view, gtk_widget_get_toplevel(view), 0,
                                          0, &x, &y);
         const double scale = gtk_widget_get_scale_factor(view);
+        std::lock_guard<std::mutex> lock(p.feedback_lock);
         wl_subsurface_set_position(p.sub,
                                    x + lround(Integer(args, "x") / scale),
                                    y + lround(Integer(args, "y") / scale));
@@ -374,9 +451,16 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
             p.viewport, std::max(1L, lround(Integer(args, "width") / scale)),
             std::max(1L, lround(Integer(args, "height") / scale)));
         p.placed = true;
-        wl_surface_commit(p.surface);
+        // A placement must never apply YUV/RGB state to the previous buffer.
+        if (p.swapping)
+          p.pending_place = true;
+        else
+          wl_surface_commit(p.surface);
         gtk_widget_queue_draw(view);
       } else if (!strcmp(name, "hide") && Integer(args, "owner") == p.owner) {
+        std::lock_guard<std::mutex> lock(p.feedback_lock);
+        ++p.sequence;
+        p.direct_presented = false;
         p.placed = false;
         wl_subsurface_set_position(p.sub, -20000, -20000);
         gtk_widget_queue_draw(GTK_WIDGET(host->view));
@@ -388,7 +472,7 @@ void Method(FlMethodChannel *, FlMethodCall *call, gpointer data) {
 } // namespace
 
 extern "C" __attribute__((visibility("default"))) bool
-bilisail_acquire_wayland_target(int64_t id, bilisail_wayland_target *out) {
+bilisail_acquire_wayland_target_v2(int64_t id, bilisail_wayland_target *out) {
   std::lock_guard<std::mutex> lock(planes_lock);
   auto it = available.find(id);
   if (it == available.end())
@@ -404,13 +488,9 @@ bilisail_acquire_wayland_target(int64_t id, bilisail_wayland_target *out) {
           plane->use_hlg,
           plane->has_drm,
           new Lease(plane),
-          [](void *l) { (*static_cast<Lease *>(l))->Arm(); },
+          [](void *l) { (*static_cast<Lease *>(l))->BeginSwap(); },
           [](void *l, bool ok) {
-            auto &p = **static_cast<Lease *>(l);
-            if (ok)
-              p.swapped = true;
-            else
-              p.failed = true;
+            (*static_cast<Lease *>(l))->EndSwap(ok);
           },
           [](void *l) {
             g_idle_add(
@@ -419,12 +499,20 @@ bilisail_acquire_wayland_target(int64_t id, bilisail_wayland_target *out) {
                   return G_SOURCE_REMOVE;
                 },
                 l);
-          }};
+          },
+          plane->sdr,
+          nullptr,
+          [](void *l) { (*static_cast<Lease *>(l))->Present(); }};
+  if (plane->direct)
+    out->prepare = [](void *l, const bilisail_dmabuf *image) {
+      auto &p = **static_cast<Lease *>(l);
+      return !p.failed && p.direct->Prepare(p.display, *image);
+    };
   return true;
 }
 
 void register_wayland_hdr(FlView *view) {
-  auto *host = new Host(view);
+  auto *host = new Host(GTK_WIDGET(view));
   GdkDisplay *gdk = gtk_widget_get_display(GTK_WIDGET(view));
   if (GDK_IS_WAYLAND_DISPLAY(gdk)) {
     host->display = gdk_wayland_display_get_wl_display(gdk);

@@ -76,8 +76,8 @@ jobs:
           target: macos-arm64
       - name: Prepare application dependencies
         run: |
+          brew install meson ninja pkg-config
           if [[ -n "$APPLE_SIMULATOR" ]]; then
-            brew install meson ninja pkg-config
             bash packages/bili_mux/tool/build.sh ios-simulator-arm64
           else
             pwsh -NoProfile -File tool/build-download-mux.ps1 -Target macos-arm64
@@ -97,6 +97,8 @@ jobs:
           tar -xf "build/candidate/bilisail-edr-$platform.tar.gz" -C build/candidate/framework
           if [[ "$platform" == ios ]]; then
             echo 'BILISAIL_MPV_CANDIDATE = YES' >> ios/Flutter/Debug.xcconfig
+          else
+            echo 'BILISAIL_MPV_CANDIDATE = YES' >> macos/Flutter/Flutter-Release.xcconfig
           fi
           cat >> pubspec.yaml <<'YAML'
           hooks:
@@ -119,16 +121,31 @@ jobs:
             ffmpeg -v error -i joc.mkv -c copy joc.mp4
             ffmpeg -v error -i audio.m4a -c:a eac3 -b:a 192k -f mp4 ddp.m4a
             ffmpeg -v error -i audio.m4a -ac 2 -ar 48000 -c:a aac stereo48.m4a
+            ffmpeg -v error -f lavfi -i 'testsrc2=size=1920x1080:rate=60:duration=10' \
+              -f lavfi -i 'anullsrc=r=48000:cl=stereo' -t 10 -pix_fmt yuv420p \
+              -c:v libx264 -preset veryfast -crf 21 -color_range tv -colorspace bt709 \
+              -x264-params 'colorprim=bt709:transfer=bt709:colormatrix=bt709' \
+              -color_trc bt709 -color_primaries bt709 -g 60 -c:a aac -movflags +faststart layered.mp4
+            ffprobe -v error -select_streams v:0 -show_entries stream=color_space,color_transfer,color_primaries \
+              -of csv=p=0 layered.mp4 | grep -x 'bt709,bt709,bt709'
+            ffmpeg -v error -i layered.mp4 -vf fps=24 -pix_fmt yuv420p \
+              -c:v libx264 -preset veryfast -crf 21 -color_range tv -colorspace bt709 \
+              -x264-params 'colorprim=bt709:transfer=bt709:colormatrix=bt709' \
+              -color_trc bt709 -color_primaries bt709 -g 24 -c:a copy -movflags +faststart layered24.mp4
+            ffprobe -v error -select_streams v:0 -show_entries stream=color_space,color_transfer,color_primaries,r_frame_rate \
+              -of csv=p=0 layered24.mp4 | grep -x 'bt709,bt709,bt709,24/1'
             ffprobe -v error -select_streams a:0 -show_entries stream=profile -of csv=p=0 joc.m4a | grep 'Dolby Atmos'
           )
           python3 tool/validation/apple_dovi_rpu.py prepare build/fixtures
           base=http://127.0.0.1:18085
           args=(--target tool/validation/apple_hdr_probe.dart --dart-define=APPLE_REQUIRE_VT=true
+                --dart-define=APPLE_LAYERED=$base/layered.mp4
+                --dart-define=APPLE_LAYERED_24=$base/layered24.mp4
                 --dart-define=APPLE_JOC_BASE=$base/ --dart-define=APPLE_P5=$base/p5-joc.mp4 --dart-define=APPLE_P8=$base/p84.mp4
                 --dart-define=APPLE_P8_MISSING=$base/p84-missing.mp4 --dart-define=APPLE_HDR10=$base/hdr10.mp4 --dart-define=APPLE_HLG=$base/hlg.mp4
                 --dart-define=APPLE_COMPANION_AUDIO=$base/audio.m4a)
           if [[ -n "$APPLE_SIMULATOR" ]]; then
-            flutter build ios --simulator --debug "${args[@]}"
+            flutter build ios --simulator --debug --dart-define=APPLE_SIMULATOR_CAPTURE=true "${args[@]}"
           else
             flutter build macos --release "${args[@]}"
           fi
@@ -145,7 +162,7 @@ jobs:
               app = next(pathlib.Path("build/macos/Build/Products/Release").glob("*.app"))
               command = [str(next((app/"Contents/MacOS").iterdir()))]
           try:
-              result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=240)
+              result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=480)
           except subprocess.TimeoutExpired as exc:
               print((exc.stdout or b"").decode(errors="replace"))
               raise
@@ -157,10 +174,25 @@ jobs:
               raise SystemExit(f"Apple presentation probe exited with {result.returncode}")
           PY
           python3 tool/validation/apple_dovi_rpu.py verify build/fixtures build/apple-playback.log
+      - name: Preserve playback and layer measurements
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: apple-media-${{ matrix.platform }}
+          path: |
+            build/apple-playback.log
+            build/apple-*.png
+          if-no-files-found: ignore
       - name: Apple process diagnostics
         if: failure()
         run: |
-          find ~/Library/Logs/DiagnosticReports -maxdepth 1 -iname '*BiliSail*' -print -exec tail -c 18000 {} \; 2>/dev/null || true
+          tail -n 40 /tmp/bilisail-fixture-server.log || true
+          find ~/Library/Logs/DiagnosticReports -maxdepth 1 \( -iname '*BiliSail*' -o -iname 'Runner*.ips' \) -print -exec head -c 18000 {} \; 2>/dev/null || true
+          if [[ -n "$APPLE_SIMULATOR" ]]; then
+            xcrun simctl spawn "$APPLE_SIMULATOR" log show --last 4m --style compact \
+              --predicate '(process == "Runner" OR process == "BiliSail" OR eventMessage CONTAINS "dev.bilisail.bilisail") AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "exited")' \
+              | tail -n 60 || true
+          fi
       - name: Compare JOC and PCM at the macOS audio output
         if: matrix.platform == 'macos'
         run: |

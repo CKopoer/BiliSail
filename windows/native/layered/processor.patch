@@ -1,0 +1,18 @@
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -31,3 +31,4 @@
+ #include "gpu/context.h"
+ #include "gpu_next/context.h"
++#include "bilisail_processor.h"
+ #include "gpu_next/video.h"
+@@ -100,3 +101,10 @@
+     struct mp_image_params target_params;
++    // Keep the regular first frame and its negotiated color/size. A successful
++    // blit fills the current DXGI buffer. Retire the texture queue normally.
++    if (vo->target_params && bilisail_render(p->ra_ctx, frame)) {
++        mppl_video_skip_frame(p->renderer, frame);
++        p->frame_pending = true;
++        return VO_TRUE;
++    }
+     bool ok = mppl_video_render_frame(p->renderer, frame, &swframe, fb_depth,
+                                       hint_mode == MPPL_VIDEO_HINT_NONE ? NULL : &hint,

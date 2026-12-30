@@ -28,6 +28,21 @@ final class _Output implements FlutterVideoOutput, VideoFrameReadiness {
   Widget buildVideoSurface() => ColoredBox(color: color);
 }
 
+final class _PipOutput extends _Output implements PictureInPictureOutput {
+  _PipOutput(this.id) : super(const Color(0xff000000));
+  final int id;
+  final readyForPip = Completer<void>();
+  int requests = 0;
+  @override
+  Future<void> preparePictureInPicture() {
+    requests++;
+    return readyForPip.future;
+  }
+
+  @override
+  int? get pictureInPictureHandle => readyForPip.isCompleted ? id : null;
+}
+
 final class _ExportOutput extends _Output implements VideoFrameExporter {
   _ExportOutput() : super(const Color(0xFF000000));
   final result = Completer<Uint8List?>();
@@ -38,6 +53,27 @@ final class _ExportOutput extends _Output implements VideoFrameExporter {
 }
 
 void main() {
+  test('preparing PiP cannot expose a handle from an old source', () async {
+    final first = _PipOutput(1);
+    final second = _PipOutput(2);
+    final child = SwitchingVideoOutput()..bind(first);
+    final output = SwitchingVideoOutput()..bind(child);
+    addTearDown(child.dispose);
+    addTearDown(output.dispose);
+    final request = output.preparePictureInPicture();
+    expect(first.requests, 1);
+    child.bind(second);
+    first.readyForPip.complete();
+    await request;
+    expect(output.pictureInPictureHandle, isNull);
+    expect(second.requests, 0);
+    final next = output.preparePictureInPicture();
+    second.readyForPip.complete();
+    await next;
+    expect(second.requests, 1);
+    expect(output.pictureInPictureHandle, 2);
+  });
+
   test(
     'nested outputs export only the current binding and never a late frame',
     () async {

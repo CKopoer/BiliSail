@@ -257,10 +257,19 @@ jobs:
             exit 1
           fi
 
+  windows-sdk:
+    needs: prepare
+    if: needs.prepare.outputs.run-ci == 'true' && contains(needs.prepare.outputs.matrix, 'windows-')
+    uses: ./.github/workflows/windows-layered.yml
+
   build:
     name: Build ${{ matrix.target }}
-    needs: [prepare, lint, package-tests, native-mux]
-    if: needs.prepare.outputs.run-ci == 'true'
+    needs: [prepare, lint, package-tests, native-mux, windows-sdk]
+    if: >-
+      !cancelled() && needs.prepare.outputs.run-ci == 'true' &&
+      needs.lint.result == 'success' && needs.package-tests.result == 'success' &&
+      needs.native-mux.result == 'success' &&
+      (!contains(needs.prepare.outputs.matrix, 'windows-') || needs.windows-sdk.result == 'success')
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -307,8 +316,8 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           xcrun --sdk iphoneos --show-sdk-version
           pod --version
-      - name: Install iOS libmpv build tools
-        if: matrix.target == 'ios-arm64'
+      - name: Install Apple libmpv build tools
+        if: startsWith(matrix.target, 'macos-') || matrix.target == 'ios-arm64'
         shell: bash
         run: brew install meson ninja pkg-config
       - uses: ./.github/actions/restore-flutter
@@ -413,6 +422,25 @@ jobs:
           cache: ${{ needs.prepare.outputs.cache-write == 'true' }}
           msystem: ${{ steps.mux-cache.outputs.msystem }}
           install: ${{ steps.mux-cache.outputs.install }}
+      - name: Download the native Windows video SDK for this architecture
+        if: startsWith(matrix.target, 'windows-')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-layered-${{ matrix.arch }}
+          path: ${{ runner.temp }}/layered-sdk
+      - name: Verify the Windows video SDK before configuring CMake
+        if: startsWith(matrix.target, 'windows-')
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP "layered-sdk/mpv-dev-$env:BUILD_TARGET.zip"
+          $digest = (Get-Content -LiteralPath "$sdk.sha256" -Raw).Trim()
+          if ($digest -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $sdk -Algorithm SHA256).Hash -ne $digest) {
+            throw 'Windows video SDK digest mismatch.'
+          }
+          "BILISAIL_WINDOWS_LAYERED_SDK=$sdk" >> $env:GITHUB_ENV
+          "BILISAIL_WINDOWS_LAYERED_SHA256=$digest" >> $env:GITHUB_ENV
       - name: Build and package preview
         id: package
         timeout-minutes: ${{ startsWith(matrix.target, 'macos-') && 30 || 90 }}

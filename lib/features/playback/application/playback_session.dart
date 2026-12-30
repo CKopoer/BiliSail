@@ -1853,6 +1853,15 @@ class PlaybackSession extends ChangeNotifier {
               : oldVolume,
           audioGainDb: _audioGainFor(resolved),
           videoDecoding: videoDecoding,
+          nativeVideoOutput:
+              _settings.nativeVideoLayer &&
+                  videoDecoding == VideoDecodingMode.automatic &&
+                  videoEnhancements == noVideoEnhancements &&
+                  !openingFeatured &&
+                  !isLive &&
+                  !_audioOnly
+              ? NativeVideoOutputMode.layered
+              : NativeVideoOutputMode.compatible,
           androidVideoOutput: switch (_settings.androidVideoOutput) {
             AndroidVideoOutputPreference.renderedTexture =>
               AndroidVideoOutputMode.renderedTexture,

@@ -444,6 +444,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   );
   Future<void> setAndroidVideoOutput(AndroidVideoOutputPreference value) =>
       update((current) => current.copyWith(androidVideoOutput: value));
+
+  Future<void> setNativeVideoLayer(bool value) =>
+      update((current) => current.copyWith(nativeVideoLayer: value));
   Future<void> setDefaultPlaybackRate(double value) =>
       update((current) => current.copyWith(defaultPlaybackRate: value));
   Future<void> setPlaybackRates(List<double> values) => update(

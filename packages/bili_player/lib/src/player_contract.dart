@@ -94,6 +94,10 @@ enum VideoDecodingMode { automatic, software }
 /// Android decoder output; foreground widgets keep using Flutter composition.
 enum AndroidVideoOutputMode { renderedTexture, directTexture, layeredSurface }
 
+/// Apple and desktop presentation. [layeredGpu] isolates the compositor in
+/// playback probes. The user-facing layered mode also tries decoder surfaces.
+enum NativeVideoOutputMode { compatible, layeredGpu, layered }
+
 final class OpenOptions {
   static const maximumBufferAhead = Duration(minutes: 2);
 
@@ -105,6 +109,7 @@ final class OpenOptions {
     this.audioGainDb = 0,
     this.videoDecoding = VideoDecodingMode.automatic,
     this.androidVideoOutput = AndroidVideoOutputMode.renderedTexture,
+    this.nativeVideoOutput = NativeVideoOutputMode.compatible,
     this.openTimeout = const Duration(seconds: 35),
     this.hasNetworkAlternative = false,
     Duration? maxBufferAhead,
@@ -122,6 +127,7 @@ final class OpenOptions {
   final double audioGainDb;
   final VideoDecodingMode videoDecoding;
   final AndroidVideoOutputMode androidVideoOutput;
+  final NativeVideoOutputMode nativeVideoOutput;
   final Duration openTimeout;
 
   /// The caller can switch to an alternate URI if this network input

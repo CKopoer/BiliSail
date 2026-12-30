@@ -33,10 +33,10 @@ jobs:
           ref: d9194243bdc68b87d8989376ab52aee7da6c8e0b
           path: kit
       - uses: actions/checkout@v7
-        if: startsWith(matrix.target, 'mac-') == false
         with:
           path: app
           sparse-checkout: |
+            apple/mpv
             ios/native/mpv
             tool
       - uses: actions/cache@v6
@@ -53,9 +53,7 @@ jobs:
           git -C mpv apply ../bilisail/macos-coreaudio.patch ../bilisail/ios-audiounit.patch
           git -C mpv apply ../bilisail/videotoolbox-dovi.patch
           cp bilisail/ao_apple_joc.m bilisail/joc_dependent.h mpv/audio/out/
-          if [[ "${{ matrix.target }}" != mac-* ]]; then
-            python3 app/tool/prepare_ios_mpv.py --patch-only
-          fi
+          python3 app/tool/prepare_ios_mpv.py --patch-only
           python3 bilisail/build.py build ${{ matrix.target }}
       - name: Exercise compressed JOC renderer
         if: matrix.target == 'mac-arm'
@@ -97,6 +95,7 @@ jobs:
         with:
           path: app
           sparse-checkout: |
+            apple/mpv
             ios/native/mpv
             tool
       - uses: actions/download-artifact@v8
@@ -107,10 +106,11 @@ jobs:
         run: |
           mkdir slices
           for f in downloads/slice-*; do mv "$f" "slices/${f#downloads/slice-}"; done
-          python3 bilisail/build.py package macos
-          mkdir -p bilisail/app/ios/native bilisail/app/tool
+          mkdir -p bilisail/app/ios/native bilisail/app/apple bilisail/app/tool
           cp -R app/ios/native/mpv bilisail/app/ios/native/
+          cp -R app/apple/mpv bilisail/app/apple/
           cp app/tool/prepare_ios_mpv.py bilisail/app/tool/
+          python3 bilisail/build.py package macos
           python3 bilisail/build.py package ios
           shasum -a 256 bilisail-edr-*.tar.gz
       - uses: actions/upload-artifact@v7

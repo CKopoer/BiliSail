@@ -135,9 +135,7 @@ endif()
 file(READ "${BILISAIL_NATIVE_BUNDLE_CATALOG}" BILISAIL_MPV_CATALOG)
 string(JSON BILISAIL_MPV_DIGEST GET "${BILISAIL_MPV_CATALOG}" bundles "${BILISAIL_MPV_TARGET}" sha256)
 set(BILISAIL_MPV_CACHE "${CMAKE_CURRENT_SOURCE_DIR}/../.dart_tool/hooks_runner/shared/media_kit/build/prebuilt")
-install(DIRECTORY "${BILISAIL_MPV_CACHE}/${BILISAIL_MPV_DIGEST}/files/provenance/"
-  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/licenses/mpv/provenance"
-  COMPONENT Runtime)
+set(BILISAIL_MPV_FILES "${BILISAIL_MPV_CACHE}/${BILISAIL_MPV_DIGEST}/files")
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../THIRD_PARTY_NOTICES.md"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
@@ -179,6 +177,16 @@ set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime)
+
+# Select at install time so an incremental build cannot retain the last
+# environment's optional SDK or substitute its notices for the active DLL.
+install(CODE "
+  set(mpv_target \"${BILISAIL_MPV_TARGET}\")
+  set(mpv_files \"${BILISAIL_MPV_FILES}\")
+  set(mpv_bundle \"${INSTALL_BUNDLE_LIB_DIR}\")
+  set(mpv_work \"${CMAKE_BINARY_DIR}/layered-sdk\")
+  include(\"${CMAKE_CURRENT_SOURCE_DIR}/native/install-layered-sdk.cmake\")
+" COMPONENT Runtime)
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.

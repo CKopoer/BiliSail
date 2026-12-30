@@ -34,6 +34,8 @@ abstract interface class VideoOutputSource {
 /// Optional identity of a native output that can supply completed video frames.
 /// Consumers must recheck it after a source change. No ownership is transferred.
 abstract interface class PictureInPictureOutput {
+  /// Restore a compatible video producer before the system takes its first frame.
+  Future<void> preparePictureInPicture();
   int? get pictureInPictureHandle;
 }
 

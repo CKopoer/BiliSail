@@ -1,0 +1,49 @@
+name: Windows layered video SDK
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            image: ghcr.io/btbn/ffmpeg-builds/win64-lgpl@sha256:f0fd165f48e52858310ef59e06430ec8a7d88da7adf5a5860d23865a20650772
+          - arch: arm64
+            image: ghcr.io/btbn/ffmpeg-builds/winarm64-lgpl@sha256:89654f951ec4d8ee804a2cb7a68b78f50dd9effc5184965229fff5d065f0e11a
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: CKopoer/libmpv-win32-video-cmake
+          ref: ff27455342b1908224fe10119dd880fa806bceb8
+          path: recipe
+          persist-credentials: false
+      - name: Build and verify DLL
+        working-directory: recipe
+        run: |
+          git config --global --add safe.directory "$PWD"
+          bash ../windows/native/layered/build.sh
+          archive="mpv-dev-windows-$SDK_ARCH.zip"
+          sha256sum "$archive" | cut -d' ' -f1 > "$archive.sha256"
+        env:
+          SDK_ARCH: ${{ matrix.arch }}
+          BUILD_IMAGE: ${{ matrix.image }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-layered-${{ matrix.arch }}
+          path: |
+            recipe/mpv-dev-windows-${{ matrix.arch }}.zip
+            recipe/mpv-dev-windows-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error

@@ -6,10 +6,13 @@ import 'package:bilisail/core/platform/picture_in_picture_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'apple_layered_playback.dart';
+
 /// Exercise the shipping plugin and real decoded samples on the simulator.
 /// A simulator without a PiP compositor must still render AVFoundation frames.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  reportAppleOutputErrors();
   initializePlayerBackend();
   final engine = MediaKitEngine();
   final pip = PictureInPictureService.instance;
@@ -30,13 +33,33 @@ Future<void> main() async {
       ),
     );
     await WidgetsBinding.instance.endOfFrame;
-    final track = MediaTrack(
-      uri: Uri.parse('http://127.0.0.1:18085/video.mp4'),
-      requestPolicy: MediaRequestPolicy(),
+    await checkAppleHost(
+      WidgetsBinding.instance.platformDispatcher.views.single.viewId,
     );
-    await engine.open(ProgressiveSource(track), const OpenOptions(play: true));
-    final handle =
-        (engine.videoOutput as PictureInPictureOutput).pictureInPictureHandle;
+    final track = MediaTrack(
+      uri: Uri.parse('http://127.0.0.1:18085/dash/video.mp4'),
+      requestPolicy: MediaRequestPolicy(
+        headers: const {'Referer': 'https://fixture.example/'},
+      ),
+    );
+    await engine.open(
+      ProgressiveSource(track),
+      const OpenOptions(
+        play: true,
+        nativeVideoOutput: NativeVideoOutputMode.layered,
+      ),
+    );
+    final beforeHandoff = await engine.inspectNativeOutputConfiguration();
+    stdout.writeln('APPLE_PIP before=$beforeHandoff');
+    if (beforeHandoff['layeredSurface'] != true) {
+      throw StateError('Expected a native plane before system PiP');
+    }
+    final output = engine.videoOutput as PictureInPictureOutput;
+    await output.preparePictureInPicture();
+    stdout.writeln(
+      'APPLE_PIP after=${await engine.inspectNativeOutputConfiguration()}',
+    );
+    final handle = output.pictureInPictureHandle;
     if (handle == null) throw StateError('Missing native output');
     final supported = await pip.isSupported();
     const channel = MethodChannel('bilisail/picture_in_picture');

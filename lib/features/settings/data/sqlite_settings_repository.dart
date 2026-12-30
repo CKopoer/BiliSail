@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 102;
+  static const _snapshotVersion = 103;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
@@ -447,6 +447,7 @@ class SqliteSettingsRepository
               .firstOrNull ??
           PlaybackBackendPreference.mediaKit,
       androidAudioOutput: _androidAudioOutput(decoded),
+      nativeVideoLayer: boolean('nativeVideoLayer', false),
       androidVideoOutput:
           AndroidVideoOutputPreference.values
               .where((item) => item.name == decoded['androidVideoOutput'])
@@ -689,6 +690,7 @@ class SqliteSettingsRepository
         'androidAudioDriver': value.androidAudioOutput.driver.name,
         'androidAudioPerformanceMode': value.androidAudioOutput.mode.name,
         'androidVideoOutput': value.androidVideoOutput.name,
+        'nativeVideoLayer': value.nativeVideoLayer,
         'videoForwardCacheMiB': value.playbackCache.videoForwardMiB,
         'videoBackwardCacheMiB': value.playbackCache.videoBackwardMiB,
         'liveForwardCacheMiB': value.playbackCache.liveForwardMiB,

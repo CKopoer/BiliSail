@@ -12,6 +12,12 @@ Android 在 [media_kit_video 的构建副本](https://github.com/CKopoer/media-k
 
 仅 Android 开发包的独立视频层性能探针额外应用[纹理时间戳追踪补丁](tool/media-kit-patches/android-surface-probe.patch)，通过系统 Trace 记录新纹理的消费时刻。普通构建不应用这份补丁。
 
+## 独立视频层
+
+Windows CI 使用[固定构建配方](https://github.com/CKopoer/libmpv-win32-video-cmake/tree/ff27455342b1908224fe10119dd880fa806bceb8)和[分架构容器](.github/workflows/windows-layered.yml)，在 mpv `1eb941fdb974fe25dc0ac68a33652c145ff41f9d` 中应用[处理器接口](windows/native/layered/processor.h)与[补丁](windows/native/layered/processor.patch)。接口和补丁沿用 LGPL-2.1-or-later。FFmpeg 9.1、依赖、构建脚本和各组件许可随对应 DLL 的 `data/licenses/mpv/provenance` 分发。未指定该 SDK 的本机构建仍使用锁定的 media_kit Native Assets。
+
+Linux 将 Wayland DMA-BUF 导出接入[现有 mpv 配方](linux/native/mpv/SOURCE.md)，沿用随包源码、补丁与许可归档。协议绑定由构建脚本从固定的 wayland-protocols 生成，包含 linux-dmabuf、color-management 和 color-representation。
+
 ## Anime4K 实时超分辨率
 
 [Anime4K](https://github.com/bloc97/Anime4K) 由 bloc97 开发。播放器内置的[九个 GLSL 文件](packages/bili_player/assets/anime4k)取自 [PiliPlus 217fb54f 的 Anime4K 资源](https://github.com/bggRGjQaUbCoE/PiliPlus/tree/217fb54f51f6764176319bbdedab2a7522d75401/assets/shaders)，仅规范行尾和空白。保留各文件的 MIT 版权声明、两个 AutoDownscalePre 文件的公有领域声明及[随包许可](packages/bili_player/assets/anime4k/LICENSE)。播放控制与尺寸适配由本项目独立实现。资源随 Flutter 资产分发，无额外推理库。
@@ -144,6 +150,8 @@ PiliPlus 应用为 GPLv3，本次仅参考其配置与职责，未复制应用�
 media_kit 的 Dart 包许可不能替代 mpv、FFmpeg、ANGLE 和其子依赖的分发条件。当前仅生成用户本机可运行预览，尚未对外发布、签名或宣称许可审核完成。Android/macOS 原生来源及预期校验在 [媒体包验证](docs/validation/media-packages.md)；未构建下载的资产不能记为已校验。
 
 ## Apple HDR 视频与 JOC 验证依赖
+
+iOS 和 macOS 通过[构建脚本](tool/prepare_ios_mpv.py)在固定 Darwin 配方中加入共享的 [VideoToolbox 视频输出](apple/mpv/vo_apple_samplebuffer.m)和[驱动注册补丁](apple/mpv/samplebuffer.patch)，均按 LGPL-2.1-or-later 分发。视频帧交由 AVFoundation 显示，沿用原有音频驱动和框架替换方式。
 
 iOS 在 [Darwin 构建配方 2c868b30](https://github.com/CKopoer/libmpv-darwin-build/tree/2c868b307e361711f705843dd27e842a275a4f11/bilisail) 的基础上重建 [mpv 41f6a645](https://github.com/mpv-player/mpv/tree/41f6a645068483470267271e1d09966ca3b9f413)。[共享会话补丁](ios/native/mpv/shared-session.patch)使 AudioUnit 与 JOC 均沿用应用配置的混音选项。[硬件帧截图补丁](ios/native/mpv/screenshot-hardware-frame.patch)来自 [mpv 上游提交 c66204b6](https://github.com/mpv-player/mpv/commit/c66204b69ba201cf6611daae7e515442eed4b9cd)。两份补丁均按 LGPL-2.1-or-later 分发。[构建脚本](tool/prepare_ios_mpv.py)固定源码提交和 SHA-256，静态依赖沿用配方中的清单。分发时保留对应版本的脚本、补丁、上游源码和许可。
 

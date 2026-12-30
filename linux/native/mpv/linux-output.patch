@@ -240,10 +240,22 @@ index ab2b30c..878ccb1 100644
  static int mp_property_ao_volume(void *ctx, struct m_property *prop,
                                   int action, void *arg)
  {
-@@ -2774,6 +2785,32 @@ static int mp_property_vd_imgparams(void *ctx, struct m_property *prop,
+@@ -2774,6 +2785,44 @@ static int mp_property_vd_imgparams(void *ctx, struct m_property *prop,
      return M_PROPERTY_UNAVAILABLE;
  }
  
++// The pinned mpv has audio-pts but no video-pts. Read the retained VO
++// frame, including on a paused seek. This is not a presentation timestamp.
++static int mp_property_bilisail_video_pts(void *ctx, struct m_property *prop,
++                                         int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    struct mp_image *img = mpctx->video_out ? vo_get_current_frame(mpctx->video_out) : NULL;
++    double pts = img ? img->pts : MP_NOPTS_VALUE;
++    talloc_free(img);
++    return property_time(action, arg, pts);
++}
++
 +// Hash on explicit diagnostic reads only. The PTS and the RPU must come
 +// from the same retained VO frame, including when playback is paused.
 +static int mp_property_bilisail_dovi_frame(void *ctx, struct m_property *prop,
@@ -273,7 +285,7 @@ index ab2b30c..878ccb1 100644
  static int mp_property_video_frame_info(void *ctx, struct m_property *prop,
                                          int action, void *arg)
  {
-@@ -4793,6 +4830,7 @@ static const struct m_property mp_properties_base[] = {
+@@ -4793,6 +4842,7 @@ static const struct m_property mp_properties_base[] = {
      {"mixer-active", mp_property_mixer_active},
      {"volume", mp_property_volume},
      {"volume-gain", mp_property_volume_gain},
@@ -281,11 +293,12 @@ index ab2b30c..878ccb1 100644
      {"ao-volume", mp_property_ao_volume},
      {"ao-mute", mp_property_ao_mute},
      {"audio-delay", mp_property_audio_delay},
-@@ -4811,6 +4849,7 @@ static const struct m_property mp_properties_base[] = {
+@@ -4811,6 +4861,8 @@ static const struct m_property mp_properties_base[] = {
      {"video-dec-params", mp_property_dec_imgparams},
      {"video-params", mp_property_vd_imgparams},
      {"video-frame-info", mp_property_video_frame_info},
 +    {"bilisail-dovi-frame", mp_property_bilisail_dovi_frame},
++    {"video-pts", mp_property_bilisail_video_pts},
      M_PROPERTY_ALIAS("video-format", "current-tracks/video/codec"),
      M_PROPERTY_ALIAS("video-codec", "current-tracks/video/codec-desc"),
      M_PROPERTY_ALIAS("dwidth", "video-out-params/dw"),
@@ -397,3 +410,90 @@ index 60c0641..72fb732 100644
  #endif
  #if HAVE_EGL_X11
      &ra_ctx_x11_egl,
+diff --git a/video/mp_image.h b/video/mp_image.h
+--- a/video/mp_image.h
++++ b/video/mp_image.h
+@@ -100,4 +100,5 @@
+     int pict_type; // 0->unknown, 1->I, 2->P, 3->B
+     int fields;
++    bool bilisail_bt709; // explicit source metadata, before mp_image_params_guess_csp
+ 
+     /* only inside filter chain */
+diff --git a/video/mp_image.c b/video/mp_image.c
+--- a/video/mp_image.c
++++ b/video/mp_image.c
+@@ -1151,4 +1151,13 @@
+     dst->params.chroma_location = pl_chroma_from_av(src->chroma_location);
+ 
++    dst->bilisail_bt709 =
++        src->colorspace == AVCOL_SPC_BT709 &&
++        src->color_primaries == AVCOL_PRI_BT709 &&
++        src->color_trc == AVCOL_TRC_BT709 &&
++        (src->color_range == AVCOL_RANGE_MPEG || src->color_range == AVCOL_RANGE_JPEG) &&
++        (src->chroma_location == AVCHROMA_LOC_LEFT || src->chroma_location == AVCHROMA_LOC_CENTER) &&
++        !av_frame_get_side_data(src, AV_FRAME_DATA_DOVI_RPU_BUFFER) &&
++        !av_frame_get_side_data(src, AV_FRAME_DATA_DOVI_METADATA);
++
+     sd = av_frame_get_side_data(src, AV_FRAME_DATA_STEREO3D);
+     if (sd)
+diff --git a/video/out/gpu/context.h b/video/out/gpu/context.h
+--- a/video/out/gpu/context.h
++++ b/video/out/gpu/context.h
+@@ -44,4 +44,7 @@
+     // display size etc. are determined by it.
+     bool (*reconfig)(struct ra_ctx *ctx);
++
++    // Optional. On success the regular swap callback commits this image.
++    bool (*prepare_direct)(struct ra_ctx *ctx, struct vo_frame *frame);
+ 
+     // This behaves exactly like vo_driver.control().
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -77,4 +77,16 @@
+     float display_ref_luma = sw->fns->target_ref_luma ? sw->fns->target_ref_luma(sw) : 0;
+     mppl_video_begin_frame(p->renderer, frame, display_csp, display_ref_luma);
++
++    if (p->ra_ctx->fns->prepare_direct &&
++        p->ra_ctx->fns->prepare_direct(p->ra_ctx, frame)) {
++        // Keep screenshots and the fallback queue on the frame selected by
++        // mpv. flip_page still waits for its normal audio-clock deadline.
++        mppl_video_skip_frame(p->renderer, frame);
++        mp_mutex_lock(&vo->params_mutex);
++        p->target_params = frame->current->params;
++        vo->target_params = &p->target_params;
++        mp_mutex_unlock(&vo->params_mutex);
++        return VO_TRUE;
++    }
+ 
+     struct pl_color_space hint = {0};
+diff --git a/video/out/gpu_next/video.c b/video/out/gpu_next/video.c
+--- a/video/out/gpu_next/video.c
++++ b/video/out/gpu_next/video.c
+@@ -1570,4 +1570,5 @@
+         );
+         pl_queue_update(p->queue, NULL, &qparams);
++        p->last_pts = qparams.pts;
+     }
+ }
+diff --git a/video/out/hwdec/hwdec_vaapi.c b/video/out/hwdec/hwdec_vaapi.c
+--- a/video/out/hwdec/hwdec_vaapi.c
++++ b/video/out/hwdec/hwdec_vaapi.c
+@@ -17,4 +17,5 @@
+ 
+ #include <stddef.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <assert.h>
+@@ -53,4 +54,11 @@
+ {
+     struct wl_display *wl = ra_get_native_resource(ra, "wl");
++
++    // Headless compositors can advertise dmabuf but no usable DRM device.
++    // Explicit llvmpipe runs must not initialize libva-wayland, even for the
++    // initial libmpv texture which probes interop before loading a source.
++    const char *forced = getenv("LIBGL_ALWAYS_SOFTWARE");
++    if (forced && !strcmp(forced, "1"))
++        return NULL;
+ 
+     return wl ? vaGetDisplayWl(wl) : NULL;

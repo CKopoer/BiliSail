@@ -76,7 +76,9 @@ cp "$src/protocols/COPYING" "$dest/licenses/wayland-protocols-COPYING"
 for project in recipe mpv ffmpeg placebo scanner protocols placebo/3rdparty/glad; do
   printf '%s %s\n' "$(git -C "$src/$project" rev-parse HEAD)" "$project"
 done > "$dest/licenses/revisions"
-for protocol in staging/color-management/color-management-v1 stable/viewporter/viewporter stable/presentation-time/presentation-time; do
+for protocol in staging/color-management/color-management-v1 \
+    staging/color-representation/color-representation-v1 stable/linux-dmabuf/linux-dmabuf-v1 \
+    stable/viewporter/viewporter stable/presentation-time/presentation-time; do
   xml="$src/protocols/$protocol.xml"
   name=${protocol##*/}
   wayland-scanner client-header "$xml" "$dest/$name.h"

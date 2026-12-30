@@ -1495,6 +1495,23 @@ final class _SettingsCategoryPageState
               : '保留弹幕、字幕和控件。解码直出需要设备硬解支持；HDR／杜比视界自动使用兼容渲染，其他画面异常时也可切回。',
           style: const TextStyle(fontSize: 12),
         ),
+      ] else if (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux) ...[
+        _choices(
+          '视频输出',
+          s.nativeVideoLayer,
+          const {false: '兼容渲染（默认）', true: '原生独立分层（实验）'},
+          controller.setNativeVideoLayer,
+          enabled: s.videoDecoding == VideoDecodingPreference.automatic,
+        ),
+        Text(
+          s.videoDecoding == VideoDecodingPreference.software
+              ? '软件解码使用兼容渲染。切回硬件解码后恢复已保存的输出偏好。'
+              : '下次打开点播视频时生效。将画面与弹幕、字幕和控件分层显示。开启超分、插帧或设备不支持时使用兼容渲染。',
+          style: const TextStyle(fontSize: 12),
+        ),
       ],
       const Text(
         '解码设置适用于视频、影视、直播、课程、离线播放和悬停预览，下次打开或重新加载播放源时生效。',

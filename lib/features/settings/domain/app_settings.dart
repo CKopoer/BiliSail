@@ -269,6 +269,7 @@ final class AppSettings {
     this.windowsHdrSwitch = WindowsHdrSwitch.off,
     this.playbackBackend = PlaybackBackendPreference.mediaKit,
     this.androidVideoOutput = AndroidVideoOutputPreference.renderedTexture,
+    this.nativeVideoLayer = false,
     this.androidAudioOutput = defaultAndroidAudioOutput,
     this.playbackCache = defaultPlaybackCache,
     this.defaultPlaybackRate = 1.0,
@@ -420,6 +421,7 @@ final class AppSettings {
        windowsHdrSwitch = WindowsHdrSwitch.off,
        playbackBackend = PlaybackBackendPreference.mediaKit,
        androidVideoOutput = AndroidVideoOutputPreference.renderedTexture,
+       nativeVideoLayer = false,
        androidAudioOutput = defaultAndroidAudioOutput,
        playbackCache = defaultPlaybackCache,
        defaultPlaybackRate = 1.0,
@@ -587,6 +589,7 @@ final class AppSettings {
   final PlaybackBackendPreference playbackBackend;
 
   final AndroidVideoOutputPreference androidVideoOutput;
+  final bool nativeVideoLayer;
   final AndroidAudioOutput androidAudioOutput;
   final PlaybackCacheSettings playbackCache;
 
@@ -749,6 +752,7 @@ final class AppSettings {
     WindowsHdrSwitch? windowsHdrSwitch,
     PlaybackBackendPreference? playbackBackend,
     AndroidVideoOutputPreference? androidVideoOutput,
+    bool? nativeVideoLayer,
     AndroidAudioOutput? androidAudioOutput,
     PlaybackCacheSettings? playbackCache,
     double? defaultPlaybackRate,
@@ -917,6 +921,7 @@ final class AppSettings {
     windowsHdrSwitch: windowsHdrSwitch ?? this.windowsHdrSwitch,
     playbackBackend: playbackBackend ?? this.playbackBackend,
     androidVideoOutput: androidVideoOutput ?? this.androidVideoOutput,
+    nativeVideoLayer: nativeVideoLayer ?? this.nativeVideoLayer,
     androidAudioOutput: androidAudioOutput ?? this.androidAudioOutput,
     playbackCache: playbackCache ?? this.playbackCache,
     defaultPlaybackRate: defaultPlaybackRate ?? this.defaultPlaybackRate,
