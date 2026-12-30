@@ -85,6 +85,7 @@ extension NativePlayerProperties on mk.Player {
 }
 
 Future<mk.Player> createNativePlayer({int? experimentalAudioAutosync}) async {
+  mk.MediaKit.ensureInitialized();
   final player = mk.Player(
     configuration: const mk.PlayerConfiguration(logLevel: mk.MPVLogLevel.warn),
   );

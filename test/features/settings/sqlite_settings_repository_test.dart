@@ -10,6 +10,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/settings_snapshot.dart';
+
 void main() {
   late AppDatabase database;
   late SqliteSettingsRepository repository;
@@ -50,7 +52,7 @@ void main() {
       (await database.readSetting('preferences.v1')) ?? '{}',
     ) as Map<String, Object?>;
     expect(saved['theme'], 'darkNeutral');
-    expect(saved['schemaVersion'], 102);
+    expect(saved['schemaVersion'], expectedSettingsSnapshotVersion);
     final reloaded = await SqliteSettingsRepository(database).load();
     expect(reloaded.theme, AppThemePreference.darkNeutral);
     expect(reloaded.autoPlay, isFalse);
@@ -334,7 +336,7 @@ void main() {
           final saved = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(saved['schemaVersion'], 102);
+          expect(saved['schemaVersion'], expectedSettingsSnapshotVersion);
           expect(saved['androidInterfaceMode'], mode.name);
           expect(saved['tvResourceMode'], resources.name);
           expect(saved['tvSafeInsetPercent'], inset);
@@ -629,7 +631,7 @@ void main() {
         final snapshot = jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         ) as Map<String, Object?>;
-        expect(snapshot['schemaVersion'], 102);
+        expect(snapshot['schemaVersion'], expectedSettingsSnapshotVersion);
         expect(snapshot['wheelScrollAnimation'], mode.name);
       }
       expect(database.schemaVersion, 4);
@@ -1743,7 +1745,7 @@ void main() {
           final snapshot = jsonDecode(
             (await database.readSetting('preferences.v1'))!,
           ) as Map<String, Object?>;
-          expect(snapshot['schemaVersion'], 102);
+          expect(snapshot['schemaVersion'], expectedSettingsSnapshotVersion);
           expect(snapshot['playerDoubleTapAction'], action.name);
         }
         expect(database.schemaVersion, 4);
@@ -1989,7 +1991,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       );
-      expect(snapshot['schemaVersion'], 102);
+      expect(snapshot['schemaVersion'], expectedSettingsSnapshotVersion);
       expect(snapshot['playbackTabLimit'], expected);
     }
   });
@@ -2047,7 +2049,7 @@ void main() {
       expect(migrated.systemFontFamily, 'Microsoft YaHei');
       expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
         ...legacy,
-        'schemaVersion': 102,
+        'schemaVersion': expectedSettingsSnapshotVersion,
         'font': 'douyinSans',
       });
 

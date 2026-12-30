@@ -575,7 +575,6 @@ final class MediaKitBackend
       await _mediaLeases.close();
       throw const SourceSuperseded();
     }
-    mk.MediaKit.ensureInitialized();
     if (_player == null) {
       final creating = _creating = _createPlayer().then((player) {
         _player = player;

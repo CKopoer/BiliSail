@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/memory_settings_repository.dart';
+import '../../support/settings_snapshot.dart';
 
 void main() {
   test(
@@ -270,7 +271,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       ) as Map<String, Object?>;
-      expect(snapshot['schemaVersion'], 102);
+      expect(snapshot['schemaVersion'], expectedSettingsSnapshotVersion);
       expect(snapshot['orientation'], 'landscape');
       await container
           .read(settingsControllerProvider.notifier)

@@ -1,4 +1,5 @@
 import '../../support/settings_choice.dart';
+import '../../support/settings_snapshot.dart';
 
 import 'dart:convert';
 
@@ -271,7 +272,7 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        100,
+        expectedSettingsSnapshotVersion,
       );
     },
   );

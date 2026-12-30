@@ -10,6 +10,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/settings_snapshot.dart';
+
 void main() {
   Iterable<PlaybackSplitStyle> splitStyles(ResponsiveLayoutSettings settings) =>
       PlaybackSplitPage.values.map(settings.playbackSplitStyleFor);
@@ -376,7 +378,7 @@ void main() {
           isA<Map<String, Object?>>().having(
             (map) => map['schemaVersion'],
             'schema version',
-            100,
+            expectedSettingsSnapshotVersion,
           ),
         );
         expect(database.schemaVersion, 4);
