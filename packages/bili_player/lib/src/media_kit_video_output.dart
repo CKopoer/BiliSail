@@ -19,6 +19,7 @@ import 'native_hdr_output.dart';
 import 'native_video_color.dart';
 import 'native_video_enhancements.dart';
 import 'native_player_properties.dart';
+import 'pixel_aligned_video.dart';
 import 'playback_backend.dart';
 import '../video_enhancements.dart';
 import 'video_composition.dart';
@@ -1113,22 +1114,7 @@ final class MediaKitVideoOutput
                   }
                   return hdr.build();
                 },
-                child: IgnorePointer(
-                  child: mkv.Video(
-                    // VideoState subscribes to its initial player's dimensions. A
-                    // same-frame clear/rebind must not retain the old subscriptions.
-                    key: ObjectKey(controller),
-                    controller: controller,
-                    controls: mkv.NoVideoControls,
-                    // On mobile the shared surface owns the screen lock for
-                    // every backend and follows foreground visibility.
-                    wakelock: !MobileScreenWakeLock.isSupported,
-                    // PlaybackSession owns lifecycle and the user's pause intent.
-                    // The old surface may still be mounted while switching to audio.
-                    pauseUponEnteringBackgroundMode: false,
-                    resumeUponEnteringForegroundMode: false,
-                  ),
-                ),
+                child: _buildTexture(controller),
               ),
               builder: (_, ready, child) => usesPresentationFeedback
                   ? ValueListenableBuilder<bool>(
@@ -1156,6 +1142,32 @@ final class MediaKitVideoOutput
                     ),
             );
     },
+  );
+
+  Widget _buildTexture(mkv.VideoController controller) => IgnorePointer(
+    // Keep the black viewport and its clip fixed when shifting the picture.
+    child: ColoredBox(
+      color: const Color(0xff000000),
+      child: ClipRect(
+        child: PixelAlignedVideo(
+          // A custom Android buffer can differ from the SDK's rect.
+          textureSize: () =>
+              _usesAndroidViewport ? null : controller.rect.value?.size,
+          child: mkv.Video(
+            // VideoState subscribes to the initial player's dimensions.
+            key: ObjectKey(controller),
+            controller: controller,
+            controls: mkv.NoVideoControls,
+            fill: const Color(0x00000000),
+            // On mobile the shared surface owns the screen lock.
+            wakelock: !MobileScreenWakeLock.isSupported,
+            // PlaybackSession owns lifecycle and the user's pause intent.
+            pauseUponEnteringBackgroundMode: false,
+            resumeUponEnteringForegroundMode: false,
+          ),
+        ),
+      ),
+    ),
   );
 
   @override

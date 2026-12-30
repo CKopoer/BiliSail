@@ -50,6 +50,31 @@ final class _ViewportEngine
 }
 
 void main() {
+  testWidgets(
+    'viewport includes interface scale when reserving texture pixels',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.physicalSize = const Size(1920, 1080);
+      addTearDown(tester.view.resetPhysicalSize);
+      final engine = _ViewportEngine();
+      await tester.pumpWidget(
+        FittedBox(
+          fit: BoxFit.fill,
+          child: MediaQuery(
+            data: const MediaQueryData(devicePixelRatio: 1.25),
+            child: SizedBox(
+              width: 1536,
+              height: 864,
+              child: VideoSurface(engine: engine),
+            ),
+          ),
+        ),
+      );
+      expect(engine.updates.single, (width: 1536.0, height: 864.0, dpr: 1.25));
+    },
+  );
+
   testWidgets('surface reports physical-pixel layout and transfers ownership', (
     tester,
   ) async {

@@ -145,7 +145,151 @@ final class _Harness {
   Widget build() => MaterialApp(home: output.buildVideoSurface());
 }
 
+// The rasterizer samples this rectangle, including retained ancestor layers
+// and the view's device pixel ratio. Widget layout alone omits both.
+Rect _physicalTextureRect(WidgetTester tester) {
+  final texture = tester
+      .layerListOf(find.byType(Texture))
+      .whereType<TextureLayer>()
+      .single;
+  final path = <Layer>[];
+  for (Layer? layer = texture; layer != null; layer = layer.parent) {
+    path.add(layer);
+  }
+  final transform = Matrix4.identity();
+  for (final layer in path.reversed) {
+    layer.parent?.applyTransform(layer, transform);
+  }
+  return MatrixUtils.transformRect(transform, texture.rect);
+}
+
 void main() {
+  testWidgets('1:1 texture snaps at both axes and responds to output resize', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final player = _Player()..publishDimensions(1920, 1080);
+    final controller = _Controller(player, 44);
+    final harness = _Harness()..controllers.value = controller;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      harness.output.dispose();
+      controller.dispose();
+      await player.dispose();
+    });
+    tester.view.physicalSize = const Size(1920, 1181);
+    await tester.pumpWidget(harness.build());
+    await tester.pump();
+    final video = tester.state(find.byType(mkv.Video));
+    expect(
+      _physicalTextureRect(tester),
+      const Rect.fromLTWH(0, 51, 1920, 1080),
+    );
+    tester.view.physicalSize = const Size(1920, 1180);
+    await tester.pump();
+    expect(
+      _physicalTextureRect(tester),
+      const Rect.fromLTWH(0, 50, 1920, 1080),
+    );
+
+    // A real resize is still bilinear, with the original fractional placement.
+    tester.view.physicalSize = const Size(1921, 1181);
+    await tester.pump();
+    expect(
+      _physicalTextureRect(tester),
+      const Rect.fromLTWH(0, 50.21875, 1921, 1080.5625),
+    );
+    expect(
+      tester.widget<Texture>(find.byType(Texture)).filterQuality,
+      FilterQuality.low,
+    );
+
+    tester.view.physicalSize = const Size(1181, 1920);
+    controller.rect.value = const Rect.fromLTWH(0, 0, 1080, 1920);
+    await tester.pump();
+    expect(
+      _physicalTextureRect(tester),
+      const Rect.fromLTWH(51, 0, 1080, 1920),
+    );
+    controller.rect.value = const Rect.fromLTWH(0, 0, 540, 960);
+    await tester.pump();
+    expect(
+      _physicalTextureRect(tester),
+      const Rect.fromLTWH(50.5, 0, 1080, 1920),
+    );
+    expect(tester.state(find.byType(mkv.Video)), same(video));
+  });
+
+  testWidgets(
+    'pixel alignment follows the view and retained parent transforms',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.25;
+      tester.view.physicalSize = const Size(2200, 1400);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final player = _Player()..publishDimensions(1920, 1080);
+      final controller = _Controller(player, 44);
+      final harness = _Harness()..controllers.value = controller;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        harness.output.dispose();
+        controller.dispose();
+        await player.dispose();
+      });
+      final retained = RepaintBoundary(
+        child: SizedBox(width: 1280, height: 787, child: harness.surface),
+      );
+      Widget build(double y, {double zoom = 1, double skew = 0}) => MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: Transform.translate(
+            offset: Offset(0.2, y),
+            child: Transform(
+              transform: Matrix4.diagonal3Values(1.2 * zoom, 1.2 * zoom, 1)
+                ..setEntry(0, 1, skew),
+              child: MediaQuery(
+                data: const MediaQueryData(devicePixelRatio: 1.5),
+                child: retained,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+      final retainedLayer = tester
+          .renderObject<RenderRepaintBoundary>(find.byWidget(retained))
+          .debugLayer;
+      expect(
+        _physicalTextureRect(tester),
+        rectMoreOrLessEquals(const Rect.fromLTWH(0, 50, 1920, 1080)),
+      );
+      await tester.pumpWidget(build(1.2));
+      expect(
+        tester
+            .renderObject<RenderRepaintBoundary>(find.byWidget(retained))
+            .debugLayer,
+        same(retainedLayer),
+      );
+      expect(
+        _physicalTextureRect(tester),
+        rectMoreOrLessEquals(const Rect.fromLTWH(0, 52, 1920, 1080)),
+      );
+      await tester.pumpWidget(build(1.2, zoom: 1.5));
+      final zoomed = _physicalTextureRect(tester);
+      expect(zoomed.left, closeTo(0.25, 1e-7));
+      expect(zoomed.top, closeTo(76.875, 1e-7));
+      expect(zoomed.width, closeTo(2880, 1e-7));
+      await tester.pumpWidget(build(0, skew: 0.1));
+      expect(_physicalTextureRect(tester).top, closeTo(50.25, 1e-7));
+      await tester.pumpWidget(build(0));
+      expect(_physicalTextureRect(tester).top, closeTo(50, 1e-7));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    },
+  );
+
   testWidgets(
     'direct output reads only the current Android surface and discards pre-seek pixels',
     (tester) async {

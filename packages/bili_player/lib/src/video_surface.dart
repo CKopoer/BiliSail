@@ -157,7 +157,11 @@ final class _VideoSurfaceState extends State<VideoSurface> {
           height.isFinite &&
           width > 0 &&
           height > 0) {
-        final dpr = View.of(context).devicePixelRatio;
+        // The host may scale its whole interface, including the player.
+        // Size the render target for the pixels the video will actually use.
+        final dpr =
+            MediaQuery.maybeDevicePixelRatioOf(context) ??
+            View.of(context).devicePixelRatio;
         final layout = (width: width, height: height, dpr: dpr);
         if (layout != _lastLayout) {
           _lastLayout = layout;
