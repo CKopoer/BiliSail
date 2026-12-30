@@ -314,8 +314,20 @@ class QuickSetupFields extends StatelessWidget {
         HomeTabSettings(
           hidden: s.hiddenHomeTabs,
           order: s.homeTabOrder,
-          onReorder: (changes) {
-            for (final MapEntry(key: group, value: tabs) in changes.entries) {
+          onChanged: (changes) {
+            for (final MapEntry(key: tab, value: visible)
+                in changes.visibility.entries) {
+              draft.set(
+                step,
+                '显示${tab.label}入口',
+                (a) => !a.hiddenHomeTabs.contains(tab),
+                visible,
+                (a, x) => a.withHomeTabVisible(tab, x),
+                (x) => x ? '显示' : '隐藏',
+              );
+            }
+            for (final MapEntry(key: group, value: tabs)
+                in changes.orders.entries) {
               draft.set(
                 step,
                 '${group.label}顺序',
@@ -329,13 +341,6 @@ class QuickSetupFields extends StatelessWidget {
             }
             changed();
           },
-          onChanged: (tab, visible) => _set(
-            '显示${tab.label}入口',
-            (a) => !a.hiddenHomeTabs.contains(tab),
-            visible,
-            (a, x) => a.withHomeTabVisible(tab, x),
-            (x) => x ? '显示' : '隐藏',
-          ),
         ),
         if (s.navigationMode == WorkspaceNavigationMode.multipleTabs)
           _toggle(

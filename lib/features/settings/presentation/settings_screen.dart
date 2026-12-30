@@ -1242,10 +1242,7 @@ final class _SettingsCategoryPageState
       HomeTabSettings(
         hidden: s.hiddenHomeTabs,
         order: s.homeTabOrder,
-        onReorder: (changes) =>
-            _save(() => controller.setHomeTabOrders(changes)),
-        onChanged: (tab, visible) =>
-            _save(() => controller.setHomeTabVisible(tab, visible)),
+        onChanged: (changes) => _save(() => controller.setHomeTabs(changes)),
       ),
       if (!s.hiddenHomeTabs.contains(HomeTab.videoDynamic)) ...[
         _choices('动态页默认标签', s.defaultDynamicTab, const {

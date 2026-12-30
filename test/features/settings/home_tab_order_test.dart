@@ -95,9 +95,12 @@ void main() {
                 .reversed
                 .toList(),
       };
-      await controller.setHomeTabOrders(changes);
-      await controller.setHomeTabVisible(HomeTab.live, false);
+      await controller.setHomeTabs((
+        visibility: {HomeTab.live: false, HomeTab.mine: false},
+        orders: changes,
+      ));
       final saved = await SqliteSettingsRepository(db).load();
+      expect(saved.hiddenHomeTabs, {HomeTab.live});
       for (final entry in changes.entries) {
         expect(saved.homeTabOrder[entry.key], entry.value);
       }
@@ -122,7 +125,10 @@ void main() {
         expect(nav.channelFor(Uri.parse('/')), HomeChannel.recommended);
         expect(nav.channelFor(Uri.parse('/me')), HomeChannel.watchLater);
       }
-      await controller.setHomeTabVisible(HomeTab.live, true);
+      await controller.setHomeTabs((
+        visibility: {HomeTab.live: true},
+        orders: {},
+      ));
       final restored = (await repo.load()).homeTabOrder;
       expect(restored[narrow], changes[narrow]);
       expect(restored[rail], changes[rail]);
@@ -132,6 +138,55 @@ void main() {
     },
   );
 
+  testWidgets('each tab has one shared switch across the bars it belongs to', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 960);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final changes = <HomeTabChanges>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeTabSettings(
+            order: const HomeTabOrder(),
+            hidden: const {},
+            onChanged: changes.add,
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byKey(const ValueKey('home-tab-editor')));
+    final hidden = <HomeTab>{};
+    for (final compact in [true, false]) {
+      await tap(find.text(compact ? '窄屏' : '宽屏'));
+      for (final bar in HomeTabBar.values) {
+        await tap(find.text(bar.label));
+        for (final tab in bar.defaults(compact)) {
+          final toggle = find.byKey(ValueKey('home-tab-${tab.name}'));
+          final control = tester.widget<Switch>(toggle);
+          expect(control.value, !hidden.contains(tab));
+          if (HomeTab.optional.contains(tab)) {
+            expect(control.onChanged, isNotNull);
+            if (hidden.add(tab)) await tap(toggle);
+          } else {
+            expect(control.onChanged, isNull);
+          }
+        }
+      }
+    }
+    expect(hidden, HomeTab.optional.toSet());
+    await tap(find.text('确定'));
+    expect(changes.single.visibility, {for (final tab in hidden) tab: false});
+    expect(changes.single.orders, isEmpty);
+  });
+
   testWidgets('a narrow large-text editor can reach and move the last tab', (
     tester,
   ) async {
@@ -139,7 +194,7 @@ void main() {
     tester.view.physicalSize = const Size(320, 560);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    final changes = <HomeTabOrders>[];
+    final changes = <HomeTabChanges>[];
     await tester.pumpWidget(
       MaterialApp(
         builder: (context, child) => MediaQuery.withClampedTextScaling(
@@ -152,14 +207,13 @@ void main() {
             child: HomeTabSettings(
               order: const HomeTabOrder(),
               hidden: const {HomeTab.categories},
-              onChanged: (_, _) {},
-              onReorder: changes.add,
+              onChanged: changes.add,
             ),
           ),
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('home-tab-order')));
+    await tester.tap(find.byKey(const ValueKey('home-tab-editor')));
     await tester.pumpAndSettle();
     final move = findMaterialTooltip('上移分区');
     await tester.scrollUntilVisible(
@@ -171,11 +225,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('home-tab-categories'));
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(tester.getCenter(toggle).dx, greaterThan(tester.getCenter(move).dx));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
     await tester.tap(move);
     await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
-    expect(changes.single[narrow]?.last, HomeTab.cinema);
+    expect(changes.single.orders[narrow]?.last, HomeTab.cinema);
+    expect(changes.single.visibility, {HomeTab.categories: true});
     expect(tester.takeException(), isNull);
   });
 
@@ -186,7 +246,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 900);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final repo = MemorySettingsRepository()
+      final repo = _CountingRepository()
         ..value = AppSettings(hiddenHomeTabs: {HomeTab.popular});
       final router = createBiliRouter(
         initialLocation: '/settings?section=layout',
@@ -211,10 +271,12 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      final open = find.byKey(const ValueKey('home-tab-order'));
+      final open = find.byKey(const ValueKey('home-tab-editor'));
       Finder inDialog(String text) =>
           find.descendant(of: find.byType(Dialog), matching: find.text(text));
       Finder handle(String name) => find.byKey(ValueKey('home-tab-drag-$name'));
+      Finder toggle(String name) => find.byKey(ValueKey('home-tab-$name'));
+      Switch control(String name) => tester.widget<Switch>(toggle(name));
       Future<void> drag(String from, String to) async {
         final start = tester.getCenter(handle(from));
         final delta = tester.getCenter(handle(to)) - start;
@@ -227,18 +289,36 @@ void main() {
       }
 
       await tap(open);
-      expect(inDialog('热门（已隐藏）'), findsOneWidget);
+      expect(control('popular').value, isFalse);
+      expect(control('recommended').value, isTrue);
+      expect(control('recommended').onChanged, isNull);
+      await tap(toggle('live'));
+      expect(control('live').value, isFalse);
       await drag('live', 'recommended');
+      expect(control('live').value, isFalse);
       expect(
         tester.getTopLeft(handle('live')).dy,
         lessThan(tester.getTopLeft(handle('recommended')).dy),
       );
       await tap(inDialog('宽屏'));
       expect(handle('live'), findsNothing);
+      expect(control('popular').value, isFalse);
+      await tap(inDialog('侧边栏'));
+      expect(control('live').value, isFalse);
+      for (final fixed in ['home', 'dynamic', 'mine']) {
+        expect(control(fixed).value, isTrue);
+        expect(control(fixed).onChanged, isNull);
+      }
+      await tap(inDialog('底栏'));
+      expect(control('live').value, isFalse);
       await tap(inDialog('侧边栏'));
       await drag('home', 'dynamic');
+      expect(repo.writes, 0);
+      expect(repo.value.hiddenHomeTabs, {HomeTab.popular});
       expect(repo.value.homeTabOrder.toJson(), isEmpty);
       await tap(inDialog('确定'));
+      expect(repo.writes, 1);
+      expect(repo.value.hiddenHomeTabs, {HomeTab.popular, HomeTab.live});
       expect(repo.value.homeTabOrder[narrow].first, HomeTab.live);
       expect(repo.value.homeTabOrder[wide].first, HomeTab.recommended);
       expect(repo.value.homeTabOrder[rail].take(3), [
@@ -247,20 +327,33 @@ void main() {
         HomeTab.home,
       ]);
       await tap(open);
-      await tap(inDialog('重置本组'));
+      await tap(toggle('live'));
+      await tap(inDialog('重置顺序'));
       await tap(inDialog('取消'));
+      expect(repo.writes, 1);
+      expect(repo.value.hiddenHomeTabs, contains(HomeTab.live));
       expect(repo.value.homeTabOrder[narrow].first, HomeTab.live);
       await tap(open);
-      await tap(inDialog('重置本组'));
+      await tap(inDialog('重置顺序'));
+      expect(control('live').value, isFalse);
       await tap(inDialog('确定'));
       expect(repo.value.homeTabOrder[narrow].first, HomeTab.recommended);
       expect(repo.value.homeTabOrder[rail].first, HomeTab.featured);
+      expect(repo.value.hiddenHomeTabs, contains(HomeTab.live));
+      await tap(open);
+      await tap(toggle('live'));
+      await tap(toggle('live'));
+      await tap(inDialog('确定'));
+      expect(repo.writes, 2);
       repo.failWrites = true;
       await tap(open);
+      await tap(toggle('live'));
       await tap(findMaterialTooltip('下移推荐'));
       await tap(inDialog('确定'));
+      expect(repo.writes, 3);
       expect(find.text('设置保存失败，请重试'), findsOneWidget);
       await tap(open);
+      expect(control('live').value, isFalse);
       expect(
         tester.getTopLeft(handle('recommended')).dy,
         lessThan(tester.getTopLeft(handle('popular')).dy),
@@ -269,4 +362,14 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+}
+
+class _CountingRepository extends MemorySettingsRepository {
+  int writes = 0;
+
+  @override
+  Future<void> save(AppSettings settings) {
+    writes++;
+    return super.save(settings);
+  }
 }

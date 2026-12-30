@@ -26,14 +26,14 @@ enum HomeTab {
     cinema,
     categories,
   ];
-  static const navigation = [
+  static const optional = [
+    ...channels,
     featured,
     videoDynamic,
     messages,
     downloads,
     settings,
   ];
-  static const optional = [...channels, ...navigation];
 }
 
 enum HomeTabBar {
@@ -80,6 +80,10 @@ enum HomeTabBar {
 
 typedef HomeTabGroup = ({bool compact, HomeTabBar bar});
 typedef HomeTabOrders = Map<HomeTabGroup, List<HomeTab>>;
+typedef HomeTabChanges = ({
+  Map<HomeTab, bool> visibility,
+  HomeTabOrders orders,
+});
 
 extension HomeTabGroupLabel on HomeTabGroup {
   String get label => '${compact ? '窄屏' : '宽屏'}${bar.label}';

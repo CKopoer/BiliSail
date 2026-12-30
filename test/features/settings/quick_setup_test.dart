@@ -472,13 +472,17 @@ void main() {
     final preview = _key('quick-preview-frame');
     Finder live() => find.descendant(of: preview, matching: find.text('直播'));
     expect(live(), findsOneWidget);
-    await _tap(tester, _key('home-tab-live'));
+    await _tap(tester, _key('home-tab-editor'));
     await _tap(tester, _key('home-tab-popular'));
-    expect(live(), findsNothing);
     await _tap(tester, _key('home-tab-popular'));
-    await _tap(tester, _key('home-tab-order'));
     await _tap(tester, findMaterialTooltip('下移推荐'));
+    await _tap(
+      tester,
+      find.descendant(of: find.byType(Dialog), matching: find.text('侧边栏')),
+    );
+    await _tap(tester, _key('home-tab-live'));
     await _tap(tester, find.text('确定'));
+    expect(live(), findsNothing);
     expect(
       find.descendant(
         of: preview,

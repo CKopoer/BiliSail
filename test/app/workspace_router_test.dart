@@ -241,7 +241,10 @@ void main() {
       resize(const Size(390, 844));
       router.go('/settings?section=layout');
       await tester.pumpAndSettle();
+      await tap('home-tab-editor');
       await tap('home-tab-live');
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
       await tap('workspace-bottom-home');
       expect(feed().channel, HomeChannel.recommended);
       expect(key('channel-live'), findsNothing);
@@ -265,11 +268,10 @@ void main() {
       expect(feed().channel, HomeChannel.dynamic);
       expect(key('channel-videoDynamic'), findsNothing);
       await tap('workspace-nav-settings');
-      for (final tab in HomeTab.optional) {
-        if (!settings.settings.hiddenHomeTabs.contains(tab)) {
-          await controller.setHomeTabVisible(tab, false);
-        }
-      }
+      await controller.setHomeTabs((
+        visibility: {for (final tab in HomeTab.optional) tab: false},
+        orders: {},
+      ));
       await tester.pumpAndSettle();
       expect(key('workspace-utility-navigation'), findsNothing);
       await tap('workspace-nav-home');
@@ -283,7 +285,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('workspace-bottom-live'), findsNothing);
       expect(key('workspace-bottom-settings'), findsNothing);
-      await controller.setHomeTabVisible(HomeTab.live, true);
+      await controller.setHomeTabs((
+        visibility: {HomeTab.live: true},
+        orders: {},
+      ));
       await tester.pumpAndSettle();
       expect(key('workspace-bottom-live'), findsOneWidget);
       await tap('workspace-bottom-home');
