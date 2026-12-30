@@ -27,6 +27,16 @@
 
 平台入口见[适配器](../../lib/core/platform/app_update_platform.dart)、[Windows 通道](../../windows/runner/app_update.cpp)和 [Android 安装会话](../../android/app/src/main/kotlin/dev/bilisail/bilisail/AppUpdateHandler.kt)。打开外部安装程序不代表安装完成，下次检查以实际启动版本为准。
 
+### Windows 10 侧载 MSIX 更新
+
+在 Win10 上，应用内直接打开更新包可能提示“解析应用包时出错”，同一包另存后可以安装。旧流程将应用缓存路径转成 `file:` URI 交给外部程序。[Windows 的 AppData 虚拟化](https://learn.microsoft.com/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)可能将文件写入包的 LocalCache，外部应用安装程序无法依赖 BiliSail 进程看到的路径。
+
+直接安装 MSIX 时，先拒绝被替换为链接的文件，再通过 Dart 的 `resolveSymbolicLinks()` 获取文件句柄对应的实际路径。重新核对该文件的名称、大小和 SHA-256 后，Windows 通道复核当前侧载包身份、签名信任和发布者，用 `ShellExecuteExW` 将同一个本地路径交给应用安装程序。不会自动退出、导入证书或在下载目录创建副本。另存为、仅导出、EXE 和 MSI 沿用原流程。
+
+在 Linux 上用[更新文件测试](../../test/features/settings/update_files_test.dart)模拟目录重定向，旧逻辑传出了别名，修复后传出实际路径。另用 x64 的 `1.3.4+7` 和 `1.3.5+0` 发布包核对摘要和传出的路径。以上验证未启动系统安装器。
+
+从旧版首次升级到含修复的版本时，若仍报错，可点「另存为」后手动安装。实机回归需要从含修复的侧载版本发起下一次更新，Win10 和 Win11 分别确认应用安装程序显示正确版本、允许升级，重启后版本已更新。
+
 ### 本次验证范围
 
 - Flutter 3.50.2、Dart 3.14.2，Windows x64。定向测试 162 项通过。配置本地 mux 和 ffprobe 后运行 `./tool/check.ps1 -SkipPub`，格式及分析通过，根应用与四个包共通过 9,186 项、跳过 34 项。

@@ -8,6 +8,7 @@ import 'package:bilisail/features/settings/data/update_files.dart';
 import 'package:bilisail/features/settings/domain/app_update.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 const target = (arch: 'arm64', formats: [UpdateFormat.apk], saveOnly: false);
 const bytes = [1, 2, 3, 4];
@@ -178,6 +179,70 @@ void main() {
     );
   });
   tearDown(() => temp.delete(recursive: true));
+
+  final msix = GitHubUpdateRepository.parseReleases(
+    jsonEncode([release('1.3.5+0', suffix: 'windows-x64.msix')]),
+    target: (arch: 'x64', formats: [UpdateFormat.msix], saveOnly: false),
+  )!.assets.single;
+
+  Future<Link?> createLink(String name, String target) async {
+    try {
+      return await Link(p.join(temp.path, name)).create(target);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      markTestSkipped(
+        'Creating symbolic links requires Windows Developer Mode.',
+      );
+      return null;
+    }
+  }
+
+  test(
+    'MSIX opens the verified physical file outside the cache view',
+    () async {
+      // Model the packaged process's AppData view with a directory alias.
+      final physical = await Directory(p.join(temp.path, '包缓存 #1')).create();
+      final alias = await createLink('Local', physical.path);
+      if (alias == null) return;
+      final file = await File(p.join(physical.path, msix.name))
+          .writeAsBytes(bytes);
+      final logical = p.join(alias.path, msix.name);
+      final calls = <(String, bool)>[];
+      final updates = GitHubUpdateFiles(
+        cache: () async => temp,
+        handoff: (asset, path, save) async {
+          calls.add((path, save));
+          return null;
+        },
+      );
+
+      await updates.open(msix, logical, save: false);
+      await updates.open(msix, logical, save: true);
+      expect(calls, [
+        (await file.resolveSymbolicLinks(), false),
+        (logical, true),
+      ]);
+      await file.writeAsBytes([4, 3, 2, 1]);
+      await expectLater(
+        updates.open(msix, logical, save: false),
+        throwsA(isA<AppFailure>()),
+      );
+      expect(calls, hasLength(2));
+    },
+  );
+
+  test('MSIX rejects a linked package before resolving its path', () async {
+    final file = await File(p.join(temp.path, 'other', msix.name))
+        .create(recursive: true);
+    await file.writeAsBytes(bytes);
+    final link = await createLink(msix.name, file.path);
+    if (link == null) return;
+    await expectLater(
+      files.open(msix, link.path, save: false),
+      throwsA(isA<AppFailure>()),
+    );
+    expect(opened, 0);
+  });
 
   test(
     'stream, reuse, reverify immediately before opening and recover corruption',

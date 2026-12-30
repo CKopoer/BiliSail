@@ -14,6 +14,10 @@ import '../../domain/update_package.dart';
 final class AppUpdatePlatform {
   const AppUpdatePlatform();
   static const _channel = MethodChannel('bilisail/app_update');
+  static const _untrusted = AppFailure(
+    AppFailureKind.permission,
+    '发布者签名未通过系统信任检查，请到 Release 核对证书',
+  );
 
   bool get supported =>
       Platform.isAndroid ||
@@ -103,25 +107,27 @@ final class AppUpdatePlatform {
     switch (asset.format) {
       case UpdateFormat.apk:
         return _channel.invokeMethod<String>('install', path);
+      case UpdateFormat.msix:
+        // App Installer needs the native path, without a file URI round trip.
+        try {
+          if (await _channel.invokeMethod<bool>('openMsix', path) == true) {
+            return '已打开应用安装程序，请按系统提示完成更新';
+          }
+        } on PlatformException catch (error) {
+          if (error.code == 'untrusted') throw _untrusted;
+          rethrow;
+        }
       case UpdateFormat.exe:
       case UpdateFormat.msi:
-      case UpdateFormat.msix:
         final trusted = await _channel.invokeMethod<bool>('verify', path);
-        if (trusted != true) {
-          throw const AppFailure(
-            AppFailureKind.permission,
-            '发布者签名未通过系统信任检查，请到 Release 核对证书',
-          );
-        }
+        if (trusted != true) throw _untrusted;
         if (await launchUrl(
           Uri.file(path),
           mode: LaunchMode.externalApplication,
         )) {
-          if (asset.format != UpdateFormat.msix) {
-            await ServicesBinding.instance.exitApplication(
-              AppExitType.cancelable,
-            );
-          }
+          await ServicesBinding.instance.exitApplication(
+            AppExitType.cancelable,
+          );
           return '已打开安装程序，请按系统提示完成更新';
         }
       case UpdateFormat.dmg:

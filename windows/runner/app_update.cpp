@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <appmodel.h>
 #include <msi.h>
+#include <shellapi.h>
+#include <shlwapi.h>
 #include <softpub.h>
 #include <wintrust.h>
 #include <winrt/Windows.ApplicationModel.h>
@@ -101,6 +103,30 @@ RegisterAppUpdate(flutter::BinaryMessenger* messenger) {
   channel->SetMethodCallHandler([](const auto& call, auto result) {
     if (call.method_name() == "installation") {
       result->Success(EncodableValue(Installation()));
+    } else if (call.method_name() == "openMsix" && call.arguments()) {
+      const auto* path = std::get_if<std::string>(call.arguments());
+      if (!path || path->find('\0') != std::string::npos ||
+          Installation() != "msix") {
+        result->Success(EncodableValue(false));
+        return;
+      }
+      const std::wstring file(winrt::to_hstring(*path).c_str());
+      if (PathIsRelativeW(file.c_str()) ||
+          _wcsicmp(PathFindExtensionW(file.c_str()), L".msix") != 0) {
+        result->Success(EncodableValue(false));
+        return;
+      }
+      if (!TrustedInstaller(file)) {
+        result->Error("untrusted", "MSIX signature or publisher check failed.");
+        return;
+      }
+      SHELLEXECUTEINFOW info{};
+      info.cbSize = sizeof(info);
+      info.fMask = SEE_MASK_FLAG_NO_UI;
+      info.lpVerb = L"open";
+      info.lpFile = file.c_str();
+      info.nShow = SW_SHOWNORMAL;
+      result->Success(EncodableValue(ShellExecuteExW(&info) != FALSE));
     } else if (call.method_name() == "verify" && call.arguments()) {
       const auto* path = std::get_if<std::string>(call.arguments());
       result->Success(EncodableValue(path && TrustedInstaller(winrt::to_hstring(*path).c_str())));

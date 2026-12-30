@@ -150,7 +150,24 @@ final class GitHubUpdateFiles implements UpdateFiles {
     String path, {
     required bool save,
   }) async {
-    if (!await _valid(File(path), asset)) throw _invalidFile;
-    return handoff(asset, path, save || asset.saveOnly);
+    final saveOnly = save || asset.saveOnly;
+    var file = File(path);
+    if (!saveOnly && asset.format == UpdateFormat.msix) {
+      // MSIX can redirect LocalAppData writes to the package's LocalCache.
+      // App Installer runs outside that view. Resolve the file handle before
+      // rechecking the digest, but never follow a substituted leaf link.
+      if (await FileSystemEntity.type(path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw _invalidFile;
+      }
+      try {
+        file = File(await file.resolveSymbolicLinks());
+      } on FileSystemException {
+        throw const AppFailure(AppFailureKind.storage, '无法定位安装包，请另存后手动安装');
+      }
+      if (!p.equals(p.basename(file.path), asset.name)) throw _invalidFile;
+    }
+    if (!await _valid(file, asset)) throw _invalidFile;
+    return handoff(asset, file.path, saveOnly);
   }
 }
