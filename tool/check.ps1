@@ -56,6 +56,7 @@ try {
     & (Join-Path $PSScriptRoot 'test-build-dependency-command.ps1')
     & (Join-Path $PSScriptRoot 'test-build-optimization.ps1')
     & (Join-Path $PSScriptRoot 'test-windows-mux-toolchain.ps1')
+    & (Join-Path $PSScriptRoot 'test-windows-layered-sdk.ps1')
     Invoke-Check node @('--test', 'tool/test-release-ci-reuse.cjs')
     Invoke-Check python @('-m', 'unittest', 'discover', '-s', 'tool', '-p', 'test_bump_release_version.py')
     Invoke-Check node @('--test', 'tool/test-ci-trigger.cjs', 'tool/test-ci-cache-policy.cjs')

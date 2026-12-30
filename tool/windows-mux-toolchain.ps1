@@ -33,10 +33,14 @@ function Confirm-WindowsMuxPackages([System.Collections.IDictionary]$Spec, [stri
   foreach ($line in $Installed) {
     if ($line -match '^(\S+) (\S+)$') { $actual[$Matches[1]] = $Matches[2] }
   }
-  foreach ($entry in $Spec.packages.GetEnumerator()) {
+  $differences = foreach ($entry in $Spec.packages.GetEnumerator()) {
     if ($actual[$entry.Key] -cne $entry.Value) {
-      throw "Windows mux toolchain drift: $($entry.Key) requires $($entry.Value), found '$($actual[$entry.Key])'. Review tool/windows-mux-toolchains.json before rebuilding."
+      $version = $actual[$entry.Key] ?? 'missing'
+      "$($entry.Key) requires $($entry.Value), found $version"
     }
+  }
+  if ($differences) {
+    throw "Windows mux toolchain drift:`n$($differences -join "`n")`nReview tool/windows-mux-toolchains.json before rebuilding."
   }
 }
 

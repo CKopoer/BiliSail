@@ -24,6 +24,13 @@ try {
     Confirm-WindowsMuxPackages $spec $installed
     Assert-MuxRejected { Confirm-WindowsMuxPackages $spec ($installed | Where-Object { $_ -notlike 'make *' }) } 'toolchain drift'
     Assert-MuxRejected { Confirm-WindowsMuxPackages $spec ($installed -replace '^make .+$', 'make 0.0-1') } 'toolchain drift'
+    # Report every changed or missing package in a single cold build.
+    $changed = @($installed | Select-Object -Skip 2)
+    $expected = foreach ($line in $installed[0..1]) {
+      $name, $version = $line -split ' '
+      "$name requires $version, found missing"
+    }
+    Assert-MuxRejected { Confirm-WindowsMuxPackages $spec $changed } ($expected -join "`n")
     $identity = Get-WindowsMuxCacheToolchain $work $target
     if ($identity -cne (Get-WindowsMuxCacheToolchain $work $target)) { throw 'Windows mux identity is not deterministic.' }
     $env:CFLAGS = "$previousFlags -DFIXTURE_CHANGED"

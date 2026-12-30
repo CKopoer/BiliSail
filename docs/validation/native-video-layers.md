@@ -21,7 +21,7 @@
 | [iOS 和 macOS](apple-layered-video.md) | Flutter 下方的 Metal 图层 | VideoToolbox 像素缓冲通过 AVSampleBufferDisplayLayer 显示，HDR10 或 HLG 还需匹配 EDR 和色彩附件 | 杜比视界保留 Metal 逐帧映射 |
 | [Linux](linux-video-layers.md) | Wayland 子表面和 OpenGL | 支持格式、修饰符及颜色描述的 VA-API NV12 帧通过 DMA-BUF 交给合成器 | X11 保留纹理，HDR 和杜比视界保留原有颜色管理 |
 
-Windows CI 从[固定配方](../../.github/workflows/windows-layered.yml)生成 x64 和 ARM64 SDK，打包只取当前运行同架构的归档并核对摘要和源码。普通本机编译沿用已有的媒体库，也可通过 `BILISAIL_WINDOWS_LAYERED_SDK` 指定该架构的本地 ZIP 绝对路径，`BILISAIL_WINDOWS_LAYERED_SHA256` 填入对应摘要。缺少处理器扩展时仍可用独立 GPU 层。显示器是否采用硬件叠加平面由系统决定。
+Windows x64 和 ARM64 SDK 由[独立仓库](https://github.com/CKopoer/bilisail-mpv-windows)构建。客户端 CI 只下载[固定版本](../../windows/native/layered/sdk.json)中与目标架构匹配的归档，打包前核对摘要和源码。普通本机编译沿用已有的媒体库，也可通过 `BILISAIL_WINDOWS_LAYERED_SDK` 指定该架构的本地 ZIP 绝对路径，`BILISAIL_WINDOWS_LAYERED_SHA256` 填入对应摘要。缺少处理器扩展时仍可用独立 GPU 层。显示器是否采用硬件叠加平面由系统决定。
 
 ## 对照与验收
 

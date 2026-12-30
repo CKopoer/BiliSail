@@ -64,6 +64,16 @@ Dart 3.13.5 内置的 [Pub 源码](https://github.com/dart-lang/pub/blob/ec276d1
 
 Windows x64 本地验证确认 SDK 频道、提交和 Dart 版本。格式、静态分析、打包脚本检查以及五份锁文件的严格和普通解析一致性检查均通过。Flutter SDK 将四份锁文件的传递测试依赖 `test_api` 固定到 0.7.14。全量检查按要求在根应用测试阶段停止，两个原生故障场景的本机复验仍待进行。
 
+## 2026-12-30：Windows 视频 SDK 独立构建与 mux 缓存
+
+[CI #760](https://github.com/CKopoer/BiliSail/actions/runs/52758402604) 用时 24 分 58 秒。原先全部平台等待两种 Windows 视频 SDK 编译，最后一个前置检查完成后又等了 6 分 1 秒。另一个独立开销来自下载封装库。[ARM64 日志](https://github.com/CKopoer/BiliSail/actions/runs/52758402604/job/163297834440)中安装 MSYS2 用了 61 秒，准备 mux 用了 234.7 秒。工具链与锁定版本不一致，旧逻辑允许继续打包并拒绝保存该快照，导致下一次重新编译。
+
+- [独立仓库](https://github.com/CKopoer/bilisail-mpv-windows)按版本构建并发布 x64 和 ARM64 SDK、摘要与源码。客户端构建只依赖准备、静态检查、包测试和原生 mux 回归。根测试继续并行并纳入 `Analyze and test`。仅 Windows 任务在打包前[下载](../../tool/prepare-windows-layered-sdk.ps1)本架构的 SDK，按[本地固定的 SHA-256](../../windows/native/layered/sdk.json)校验。下载或校验失败终止对应任务。[CMake](../../windows/native/install-layered-sdk.cmake)继续复核归档、镜像、源码提交和补丁。
+- 更新处理器接口或补丁时，先在独立仓库构建新版本，核对两个 ZIP、源码和 SHA256SUMS，再同步客户端的 `processor.h`、`processor.patch` 和清单。更换镜像、配方、mpv 或 FFmpeg 时同步审核 CMake 校验值及[第三方说明](../../THIRD_PARTY_NOTICES.md)。本地默认播放库和显式指定 SDK 的入口保持不变。
+- [Windows mux 清单](../../tool/windows-mux-toolchains.json)按两种架构实际安装的工具链更新。冷构建比对全部锁定包，版本不符时列出差异，在任务摘要提示未生成可复用快照。校验成功后沿用默认分支缓存写入策略。下次命中还需校验文件、来源标识和 DLL 架构，通过后跳过 MSYS2 与编译，仍校验并提供 FFmpeg 源码归档。
+
+[首次独立构建](https://github.com/CKopoer/bilisail-mpv-windows/actions/runs/52772817269)从 `6924f177` 发布 [v1.0.0](https://github.com/CKopoer/bilisail-mpv-windows/releases/tag/v1.0.0)，耗时 6 分 29 秒。两份 ZIP 的 SHA-256 与构建日志、发布附件摘要一致。更新 SDK 时才需运行该工作流。
+
 ## 2026-12-27：Android 双架构缓存与网络重试
 
 [CI #738 的 ARMv7 构建](https://github.com/CKopoer/BiliSail/actions/runs/52070953165/job/161006541634) 命中 [#731 的 ARM64 任务](https://github.com/CKopoer/BiliSail/actions/runs/52048163394/job/160933592856) 保存的 Gradle 缓存，仍向 Maven Central 查询 `io.flutter:armeabi_v7a_release`。六次构建尝试均收到 HTTP 429。同轮 ARM64 正常。日志无法确定限流涉及的出口 IP。

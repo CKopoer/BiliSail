@@ -18,12 +18,12 @@
 
 ## 构建
 
-[SDK 工作流](../../.github/workflows/windows-layered.yml)复用[原生来源和许可](../../windows/native/PREDIDIT_SOURCE.md)。CI 在同一次运行中传递各架构 SDK；本地普通构建若要启用 C，先从受信任运行取回对应架构的工件。以下以已下载到 `build/validation/layered-sdk` 的 x64 工件为例。将摘要与该次工作流的构建日志核对。校验脚本不会改写 Pub 或 Dart Native Assets 缓存。
+[独立 SDK 仓库](https://github.com/CKopoer/bilisail-mpv-windows)复用[原生来源和许可](../../windows/native/PREDIDIT_SOURCE.md)。CI 与本地可使用同一[准备脚本](../../tool/prepare-windows-layered-sdk.ps1)，按[锁定清单](../../windows/native/layered/sdk.json)下载并校验对应架构的 ZIP。脚本只写入 `build/layered-sdk/<版本>/`，不改写 Pub 或 Dart Native Assets 缓存。本地 x64 构建启用 C 的示例如下。
 
 ```powershell
-$sdk = (Resolve-Path build/validation/layered-sdk/mpv-dev-windows-x64.zip).Path
-$env:BILISAIL_WINDOWS_LAYERED_SDK = $sdk
-$env:BILISAIL_WINDOWS_LAYERED_SHA256 = (Get-Content -Raw "$sdk.sha256").Trim()
+$sdk = ./tool/prepare-windows-layered-sdk.ps1 -Target windows-x64
+$env:BILISAIL_WINDOWS_LAYERED_SDK = $sdk.Path
+$env:BILISAIL_WINDOWS_LAYERED_SHA256 = $sdk.Sha256
 ./tool/build-download-mux.ps1 -Target windows-x64
 flutter build windows --profile --target tool/validation/windows_layered_probe.dart
 ./tool/test-windows-video-processor.ps1

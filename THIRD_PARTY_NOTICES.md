@@ -14,7 +14,7 @@ Android 在 [media_kit_video 的构建副本](https://github.com/CKopoer/media-k
 
 ## 独立视频层
 
-Windows CI 使用[固定构建配方](https://github.com/CKopoer/libmpv-win32-video-cmake/tree/ff27455342b1908224fe10119dd880fa806bceb8)和[分架构容器](.github/workflows/windows-layered.yml)，在 mpv `1eb941fdb974fe25dc0ac68a33652c145ff41f9d` 中应用[处理器接口](windows/native/layered/processor.h)与[补丁](windows/native/layered/processor.patch)。接口和补丁沿用 LGPL-2.1-or-later。FFmpeg 9.1、依赖、构建脚本和各组件许可随对应 DLL 的 `data/licenses/mpv/provenance` 分发。未指定该 SDK 的本机构建仍使用锁定的 media_kit Native Assets。
+Windows CI 使用 [BiliSail Windows libmpv v1.0.0](https://github.com/CKopoer/bilisail-mpv-windows/releases/tag/v1.0.0)。[独立构建](https://github.com/CKopoer/bilisail-mpv-windows/tree/v1.0.0)沿用[固定配方](https://github.com/CKopoer/libmpv-win32-video-cmake/tree/ff27455342b1908224fe10119dd880fa806bceb8)，在 mpv `1eb941fdb974fe25dc0ac68a33652c145ff41f9d` 中应用[处理器接口](windows/native/layered/processor.h)与[补丁](windows/native/layered/processor.patch)。接口和补丁沿用 LGPL-2.1-or-later。[源码归档](https://github.com/CKopoer/bilisail-mpv-windows/releases/download/v1.0.0/source.tar.gz)包含应用补丁的 mpv、FFmpeg 9.1 和配方脚本。构建信息和各组件许可随对应 DLL 的 `data/licenses/mpv/provenance` 分发。未指定该 SDK 的本机构建仍使用锁定的 media_kit Native Assets。
 
 Linux 将 Wayland DMA-BUF 导出接入[现有 mpv 配方](linux/native/mpv/SOURCE.md)，沿用随包源码、补丁与许可归档。协议绑定由构建脚本从固定的 wayland-protocols 生成，包含 linux-dmabuf、color-management 和 color-representation。
 
