@@ -316,7 +316,11 @@ Windows ARM64 使用 `windows-11-arm` runner。Flutter stable 从源码签出后
 
 ### 项目主页与 iOS 软件源
 
-[项目主页](https://ckopoer.github.io/BiliSail/)、[站点地图](https://ckopoer.github.io/BiliSail/sitemap.xml)和 [apps.json](https://ckopoer.github.io/BiliSail/apps.json) 由同一份 GitHub Pages 产物发布。仓库的 Pages 来源选择 GitHub Actions。[部署工作流](../../.github/workflows/pages.yml) 在主页相关文件推送到 master、Release 公开或变更、手动运行时重新读取最新正式版。构建与部署权限分开，安装包始终下载自 GitHub Release。
+[项目主页](https://ckopoer.github.io/BiliSail/)、[站点地图](https://ckopoer.github.io/BiliSail/sitemap.xml)和 [apps.json](https://ckopoer.github.io/BiliSail/apps.json) 由同一份 GitHub Pages 产物发布。仓库的 Pages 来源选择 GitHub Actions，`github-pages` 环境只允许 `master` 部署。[部署工作流](../../.github/workflows/pages.yml) 支持主页相关文件推送到 `master`、Release 变更和在 `master` 上手动运行。构建与部署权限分开，安装包始终下载自 GitHub Release。
+
+[Pages #8](https://github.com/CKopoer/BiliSail/actions/runs/52702753258/job/163106080396) 构建成功，部署在启动前被环境规则拒绝。[环境规则](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)检查运行的 `GITHUB_REF`。直接监听 `release` 时该值为发布标签，检出 `master` 不会改变它。遇到这类无步骤日志的失败，可查看任务注释或运行 `gh api repos/CKopoer/BiliSail/check-runs/163106080396/annotations`。
+
+Release 事件统一由[下载链接工作流](../../.github/workflows/readme-downloads.yml)接收。Pages 通过 [`workflow_run`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) 在该工作流结束后从默认分支运行。只处理由 `release` 触发的上游运行，无论 README 更新是否成功，都独立读取最新公开正式版并核验 IPA，不使用上游代码或产物。手动更新 README 不会部署站点。修改上游工作流名称时需同步更新 Pages 的 `workflows` 列表。
 
 站点地图只列出有独立正文的规范网址。当前各平台共用主页，下载区锚点和 iOS 软件源不单独列入。主页的 `SoftwareApplication` 结构化数据使用同一正式版的完整版本号和实际安装包地址，不把证书列为应用下载。
 
@@ -338,7 +342,7 @@ python -m http.server 8080 --bind 127.0.0.1 --directory build/pages
 
 ### README 下载链接自动更新
 
-[下载链接工作流](../../.github/workflows/readme-downloads.yml) 在 Release 公开发布、转为正式版、编辑或删除后，以及手动运行时，读取 GitHub `releases/latest` 对应正式版及其附件，按现有 `BiliSail-<version>-<target>.<extension>` 命名匹配安装包。iOS 保留 `-unsigned.ipa`，Windows 同时识别 EXE／MSI／MSIX 和 CER，macOS 分别识别 arm64／x64。Release 文件名和附件不变，也不额外复制安装包。
+[下载链接工作流](../../.github/workflows/readme-downloads.yml) 在 Release 公开发布、转为正式版、编辑、撤回或删除后，以及手动运行时，读取 GitHub `releases/latest` 对应正式版及其附件，按现有 `BiliSail-<version>-<target>.<extension>` 命名匹配安装包。iOS 保留 `-unsigned.ipa`，Windows 同时识别 EXE／MSI／MSIX 和 CER，macOS 分别识别 arm64／x64。Release 文件名和附件不变，也不额外复制安装包。
 
 工作流只更新默认分支 README 中 `release-downloads:start/end` 标记之间的下载版本及表格下载列，保留安装说明和其他内容；无变化时不创建提交。链接直接采用 API 返回的 `browser_download_url`，没有对应附件时标为“暂未提供”，不回退到旧版或生成不存在的下载链接。草稿与预发布不会替换正式版目标。`GITHUB_TOKEN` 创建的 README 提交不再次触发普通 push CI，公开发布由维护者操作；首次使用前需把此工作流和标记提交到默认分支。默认分支若禁止工作流直接写入，任务会失败并保留原 README，不绕过分支规则。
 

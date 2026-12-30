@@ -28,6 +28,30 @@ function readSoftware(html) {
   return JSON.parse(match[1]);
 }
 
+test('release events refresh Pages from master without deploying a tag', () => {
+  const pages = fs.readFileSync('.github/workflows/pages.yml', 'utf8');
+  const readme = fs.readFileSync('.github/workflows/readme-downloads.yml', 'utf8');
+  assert.doesNotMatch(pages, /^  release:/m);
+  const upstream = /  workflow_run:\s+workflows: \[(.+)\]\s+types: \[completed\]/.exec(pages)[1];
+  assert.equal(upstream, /^name: (.+)$/m.exec(readme)[1]);
+  const types = /  release:\s+types: \[(.+)\]/.exec(readme)[1].split(/,\s*/);
+  assert.deepEqual(types.sort(), ['deleted', 'edited', 'published', 'released', 'unpublished']);
+
+  const condition = /  build:\s+if: >-\s+([\s\S]+?)\s+runs-on:/.exec(pages)[1];
+  const build = new Function('github', `return (${condition});`);
+  const master = { repository: 'CKopoer/BiliSail', ref: 'refs/heads/master' };
+  const tag = 'refs/tags/v1.3.4+9';
+  const refresh = { ...master, event_name: 'workflow_run', event: { workflow_run: { event: 'release' } } };
+  assert.equal(build(refresh), true);
+  assert.equal(build({ ...refresh, repository: 'other/BiliSail' }), false);
+  assert.equal(build({ ...refresh, ref: tag }), false);
+  assert.equal(build({ ...refresh, event: { workflow_run: { event: 'workflow_dispatch' } } }), false);
+  assert.equal(build({ ...master, event_name: 'push' }), true);
+  assert.equal(build({ ...master, event_name: 'workflow_dispatch' }), true);
+  assert.equal(build({ ...master, event_name: 'workflow_dispatch', ref: tag }), false);
+  assert.match(pages, /  deploy:\s+needs: build/);
+});
+
 test('metadata and sitemap describe the canonical site and the same stable downloads', () => {
   const home = 'https://ckopoer.github.io/BiliSail/';
   const cert = {

@@ -12,8 +12,12 @@ on:
       - 'tool/test-pages.cjs'
       - 'tool/update-readme-downloads.cjs'
       - '.github/workflows/pages.yml'
-  release:
-    types: [published, released, edited, deleted, unpublished]
+      - '.github/workflows/readme-downloads.yml'
+  # Release runs use the tag ref. workflow_run uses the default branch,
+  # which is the only branch allowed to deploy to github-pages.
+  workflow_run:
+    workflows: [Update README downloads]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +29,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'CKopoer/BiliSail'
+    if: >-
+      github.repository == 'CKopoer/BiliSail' &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'release')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

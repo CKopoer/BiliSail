@@ -1,8 +1,9 @@
 name: Update README downloads
 
 on:
+  # Pages also listens for these release events via workflow_run.
   release:
-    types: [published, released, edited, deleted]
+    types: [published, released, edited, deleted, unpublished]
   workflow_dispatch:
 
 permissions:
