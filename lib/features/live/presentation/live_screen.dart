@@ -27,6 +27,7 @@ import '../../../shared/ui/playback_info_tabs.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../../../shared/ui/state_view.dart';
+import '../../settings/application/settings_controller.dart';
 import '../application/live_controller.dart';
 import '../domain/live_chat_repository.dart';
 import '../domain/live_room.dart';
@@ -77,18 +78,16 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
   final GlobalKey _playerKey = GlobalKey(debugLabel: 'live-player');
   final _history = FocusNode(debugLabel: 'TV chat history');
   bool? _televisionInfo;
-  final ScrollController _chatScrollController = ScrollController();
-  final ScrollController _superChatScrollController = ScrollController();
+  late final _chatScroll = _listScroll(0);
+  late final _scScroll = _listScroll(1);
+  final _scBubbleScroll = ScrollController();
+  List<LiveSuperChatMessage>? _scWindow;
   LiveController? _controller;
   bool? _lastActive;
   bool? _infoVisibilityOverride;
   bool _wide = false;
   int _tab = 0;
   String? _selectedSuperChatId;
-  bool _followChat = true;
-  bool _chatUserScrolling = false;
-  bool _adjustingChatScroll = false;
-  bool _chatFollowScheduled = false;
   String? _chatStatusAfterMessageKey;
   String? _displayedChatStatusAfterMessageKey;
   LiveConnectionPhase _displayedChatConnectionPhase = LiveConnectionPhase.idle;
@@ -137,8 +136,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     if (oldWidget.roomId != widget.roomId) {
       _tab = 0;
       _selectedSuperChatId = null;
-      _followChat = true;
-      _chatUserScrolling = false;
+      _chatScroll.reset();
+      _scScroll.reset();
+      _scWindow = null;
       _chatStatusAfterMessageKey = null;
       _indexedMessages = null;
     }
@@ -154,49 +154,17 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
       if (controller?.isMounted ?? false) controller?.setActive(false);
     });
     _history.dispose();
-    _chatScrollController.dispose();
-    _superChatScrollController.dispose();
+    _chatScroll.controller.dispose();
+    _scScroll.controller.dispose();
+    _scBubbleScroll.dispose();
     super.dispose();
   }
 
-  void _jumpChatTo(double offset) {
-    _chatUserScrolling = false;
-    _adjustingChatScroll = true;
-    try {
-      _chatScrollController.jumpTo(offset);
-    } finally {
-      _adjustingChatScroll = false;
-    }
-  }
-
-  void _scheduleChatFollow() {
-    if (!_followChat ||
-        _chatFollowScheduled ||
-        _tab != 0 ||
-        !_infoVisible ||
-        _lastActive != true) {
-      return;
-    }
-    _chatFollowScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _chatFollowScheduled = false;
-      if (!mounted ||
-          !_followChat ||
-          _tab != 0 ||
-          !_infoVisible ||
-          _lastActive != true ||
-          !_chatScrollController.hasClients) {
-        return;
-      }
-      final position = _chatScrollController.position;
-      if (position.hasContentDimensions &&
-          position.pixels != position.maxScrollExtent) {
-        _jumpChatTo(position.maxScrollExtent);
-      }
-    });
-    // Metrics may arrive after layout. Request a frame for their correction too.
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
+  _LiveListScroll _listScroll(int tab) => _LiveListScroll(
+    isVisible: () =>
+        mounted && _tab == tab && _infoVisible && _lastActive == true,
+    onResume: () => setState(() {}),
+  );
 
   KeyEventResult _readHistory(FocusNode node, KeyEvent event) {
     if (!node.hasPrimaryFocus ||
@@ -204,10 +172,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
         !_infoVisible ||
         _tab != 0 ||
         _lastActive != true ||
-        !_chatScrollController.hasClients) {
+        !_chatScroll.controller.hasClients) {
       return KeyEventResult.ignored;
     }
-    final position = _chatScrollController.position;
+    final position = _chatScroll.controller.position;
     final key = event.logicalKey;
     final up = key == LogicalKeyboardKey.arrowUp;
     final down = key == LogicalKeyboardKey.arrowDown;
@@ -229,7 +197,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     }
     if (!up && !down && !latest) return KeyEventResult.ignored;
     if ((up && position.extentBefore <= 1) ||
-        (down && _followChat && position.extentAfter <= 1)) {
+        (down && _chatScroll.following && position.extentAfter <= 1)) {
       return KeyEventResult.ignored;
     }
     final step = math.max(24.0, position.viewportDimension * .75);
@@ -239,61 +207,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     );
     // Freeze the same bounded, keyed snapshot used for wheel and touch input.
     if (latest || (down && target >= position.maxScrollExtent - 1)) {
-      if (!_followChat) setState(() => _followChat = true);
-      _scheduleChatFollow();
+      _chatScroll.resume();
     } else {
-      if (_followChat) setState(() => _followChat = false);
-      _jumpChatTo(target);
+      _chatScroll.pause();
+      _chatScroll.jumpTo(target);
     }
     return KeyEventResult.handled;
-  }
-
-  void _onChatPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_chatScrollController.hasClients) {
-      return;
-    }
-    final position = _chatScrollController.position;
-    final delta = event.scrollDelta.dy;
-    if (delta > 0 && position.extentAfter <= 1 && !_followChat) {
-      // A resized viewport can already fit the frozen window. Downward input
-      // still means returning to live chat even without a scroll update.
-      setState(() => _followChat = true);
-      _scheduleChatFollow();
-      return;
-    }
-    if ((delta < 0 && position.pixels > position.minScrollExtent) ||
-        (delta > 0 && position.pixels < position.maxScrollExtent)) {
-      _chatUserScrolling = true;
-      // A smooth wheel can receive new messages before its first moving frame.
-      if (delta < 0) _followChat = false;
-    }
-  }
-
-  bool _onChatScroll(ScrollNotification notification) {
-    if (notification.depth != 0 || _adjustingChatScroll) return false;
-    if ((notification is ScrollStartNotification &&
-            notification.dragDetails != null) ||
-        (notification is UserScrollNotification &&
-            notification.direction != ScrollDirection.idle)) {
-      _chatUserScrolling = true;
-    }
-    if (_chatUserScrolling && notification is ScrollUpdateNotification) {
-      final delta = notification.scrollDelta ?? 0;
-      if (delta < 0 || (delta > 0 && notification.metrics.extentAfter > 1)) {
-        _followChat = false;
-      } else if (delta > 0 &&
-          notification.metrics.extentAfter <= 1 &&
-          !_followChat) {
-        // Publish the latest bounded window even if no further message arrives.
-        setState(() => _followChat = true);
-        _scheduleChatFollow();
-      }
-    }
-    if (notification is ScrollEndNotification && _chatUserScrolling) {
-      _chatUserScrolling = false;
-      _scheduleChatFollow();
-    }
-    return false;
   }
 
   @override
@@ -311,8 +230,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           .select((state) => (room: state.room, message: state.roomMessage)),
     );
     ref.listen(liveControllerProvider(id), (previous, next) {
-      if (!identical(previous?.superChats, next.superChats) &&
-          !next.superChats.any(
+      if (next.room == null || next.superChats.isEmpty) {
+        _scScroll.reset();
+        _scWindow = null;
+      }
+      if (!identical(previous?.activeSuperChats, next.activeSuperChats) &&
+          !next.activeSuperChats.any(
             (message) => message.id == _selectedSuperChatId,
           )) {
         _selectedSuperChatId = null;
@@ -321,8 +244,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
         _chatStatusAfterMessageKey = null;
         // Account/room reloads must also release the previous reading snapshot.
         _indexedMessages = null;
-        _followChat = true;
-        _chatUserScrolling = false;
+        _chatScroll.reset();
       } else if (previous?.connectionPhase != next.connectionPhase) {
         // Anchor before this update's new messages, including a batch that
         // contains both authentication success and the first live chats.
@@ -691,6 +613,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                         provider.select(
                           (state) => (
                             state.superChats,
+                            state.deletedSuperChatIds,
                             state.superChatLoading,
                             state.superChatMessage,
                           ),
@@ -700,6 +623,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                         context,
                         ref.read(provider),
                         controller,
+                        keep: ref.watch(savedKeepLiveSuperChatsProvider),
                       );
                     },
                   ),
@@ -833,14 +757,14 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
             builder: (context, ref, _) {
               ref.watch(
                 provider.select(
-                  (state) => (state.superChats, state.superChatMessage),
+                  (state) => (state.activeSuperChats, state.superChatMessage),
                 ),
               );
               final state = ref.read(provider);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (state.superChats.isNotEmpty)
+                  if (state.activeSuperChats.isNotEmpty)
                     SizedBox(
                       height: 54,
                       child: ScrollConfiguration(
@@ -849,22 +773,22 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                         ).copyWith(scrollbars: false),
                         child: Scrollbar(
                           key: const ValueKey('live-sc-scrollbar'),
-                          controller: _superChatScrollController,
+                          controller: _scBubbleScroll,
                           thumbVisibility: true,
                           interactive: true,
                           thickness: 3,
                           radius: const Radius.circular(2),
                           scrollbarOrientation: ScrollbarOrientation.bottom,
                           child: ListView.separated(
-                            controller: _superChatScrollController,
+                            controller: _scBubbleScroll,
                             primary: false,
                             padding: const EdgeInsets.fromLTRB(10, 3, 10, 10),
                             scrollDirection: Axis.horizontal,
-                            itemCount: state.superChats.length,
+                            itemCount: state.activeSuperChats.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(width: 7),
                             itemBuilder: (context, index) =>
-                                _superChatBubble(state.superChats[index]),
+                                _superChatBubble(state.activeSuperChats[index]),
                           ),
                         ),
                       ),
@@ -914,7 +838,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
                 state.chatLoading,
                 state.connectionPhase,
                 state.superChatLoading,
-                state.superChats
+                state.activeSuperChats
                     .where((message) => message.id == _selectedSuperChatId)
                     .firstOrNull,
               ),
@@ -927,7 +851,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
   }
 
   List<LiveChatMessage> _displayedMessages(LiveState state) =>
-      _followChat || state.messages.isEmpty
+      _chatScroll.following || state.messages.isEmpty
       ? state.messages
       : (_indexedMessages ?? state.messages);
 
@@ -987,15 +911,14 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     // keeps receiving up to 500 latest messages independently, so eviction or
     // metadata updates cannot move the text or scrollbar under the user's hand.
     final messages = _displayedMessages(state);
-    if (_followChat || _indexedMessages == null) {
+    if (_chatScroll.following || _indexedMessages == null) {
       _displayedChatStatusAfterMessageKey = _chatStatusAfterMessageKey;
       _displayedChatConnectionPhase = state.connectionPhase;
     }
     _indexMessages(messages);
-    final selected = state.superChats
+    final selected = state.activeSuperChats
         .where((message) => message.id == _selectedSuperChatId)
         .firstOrNull;
-    _scheduleChatFollow();
     final bodyCount = messages.isEmpty ? 1 : messages.length;
     final statusAnchor = _displayedChatStatusAfterMessageKey;
     final anchorIndex = _messageIndex(statusAnchor) ?? -1;
@@ -1006,60 +929,50 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
         ? null
         : anchorIndex + 1;
     final chatList = Expanded(
-      child: Listener(
-        onPointerSignal: _onChatPointerSignal,
-        child: NotificationListener<ScrollMetricsNotification>(
-          onNotification: (notification) {
-            if (notification.depth == 0) _scheduleChatFollow();
-            return false;
+      child: _chatScroll.track(
+        ListView.builder(
+          key: const ValueKey('live-chat-list'),
+          controller: _chatScroll.controller,
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          itemCount: bodyCount + (statusIndex == null ? 0 : 1),
+          findChildIndexCallback: (key) {
+            if (key == const ValueKey('live-chat-status')) {
+              return statusIndex;
+            }
+            if (key is! ValueKey<(String, String)>) return null;
+            final index = _messageIndex(key.value.$2);
+            if (index == null) return null;
+            return index +
+                (statusIndex != null && index >= statusIndex ? 1 : 0);
           },
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onChatScroll,
-            child: ListView.builder(
-              key: const ValueKey('live-chat-list'),
-              controller: _chatScrollController,
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              itemCount: bodyCount + (statusIndex == null ? 0 : 1),
-              findChildIndexCallback: (key) {
-                if (key == const ValueKey('live-chat-status')) {
-                  return statusIndex;
-                }
-                if (key is! ValueKey<(String, String)>) return null;
-                final index = _messageIndex(key.value.$2);
-                if (index == null) return null;
-                return index +
-                    (statusIndex != null && index >= statusIndex ? 1 : 0);
-              },
-              itemBuilder: (context, bodyIndex) {
-                if (bodyIndex == statusIndex) {
-                  return KeyedSubtree(
-                    key: const ValueKey('live-chat-status'),
-                    child: _chatConnectionStatus(context, state),
-                  );
-                }
-                if (messages.isEmpty) {
-                  return switch (state.chatMessage) {
-                    final String message => StateView.error(
-                      message: message,
-                      onAction: controller.refreshChat,
-                    ),
-                    null when state.chatLoading => const StateView.loading(
-                      message: '正在读取最近消息…',
-                    ),
-                    null => const StateView.empty(
-                      message: '暂无聊天消息',
-                      icon: Icons.chat_bubble_outline,
-                    ),
-                  };
-                }
-                final messageIndex =
-                    bodyIndex -
-                    (statusIndex != null && bodyIndex > statusIndex ? 1 : 0);
-                final message = messages[messageIndex];
-                return _chatRow(message);
-              },
-            ),
-          ),
+          itemBuilder: (context, bodyIndex) {
+            if (bodyIndex == statusIndex) {
+              return KeyedSubtree(
+                key: const ValueKey('live-chat-status'),
+                child: _chatConnectionStatus(context, state),
+              );
+            }
+            if (messages.isEmpty) {
+              return switch (state.chatMessage) {
+                final String message => StateView.error(
+                  message: message,
+                  onAction: controller.refreshChat,
+                ),
+                null when state.chatLoading => const StateView.loading(
+                  message: '正在读取最近消息…',
+                ),
+                null => const StateView.empty(
+                  message: '暂无聊天消息',
+                  icon: Icons.chat_bubble_outline,
+                ),
+              };
+            }
+            final messageIndex =
+                bodyIndex -
+                (statusIndex != null && bodyIndex > statusIndex ? 1 : 0);
+            final message = messages[messageIndex];
+            return _chatRow(message);
+          },
         ),
       ),
     );
@@ -1177,7 +1090,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
         content: _chatContent.resolve(message),
         onOpenUser: widget.onOpenUser,
         // Keep the bounded reading snapshot until the user scrolls back down.
-        onSelectContent: () => _followChat = false,
+        onSelectContent: _chatScroll.pause,
       ),
     );
     _chatRows[key] = (
@@ -1223,11 +1136,43 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
     );
   }
 
+  // Freeze the list while reading, including retained entries pushed out by
+  // the cap. Withdrawals and expiry still apply to the reading window.
+  List<LiveSuperChatMessage> _displayedSuperChats(LiveState state, bool keep) {
+    final window = _scWindow;
+    if (_scScroll.following || window == null) return state.superChats;
+    final currentIds = keep
+        ? null
+        : state.superChats.map((sc) => sc.id).toSet();
+    bool readable(LiveSuperChatMessage sc) =>
+        currentIds?.contains(sc.id) ??
+        !state.deletedSuperChatIds.contains(sc.id);
+    if (window.every(readable)) return window;
+    final remaining = window.where(readable).toList(growable: false);
+    if (remaining.isEmpty) {
+      _scScroll.reset();
+      return state.superChats;
+    }
+    // Removing cards can put the reader at the bottom without a drag, even
+    // leaving a list too short to scroll. Check the new extent after layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final scroll = _scScroll.controller;
+      if (mounted &&
+          identical(_scWindow, remaining) &&
+          scroll.hasClients &&
+          scroll.position.extentAfter <= 1) {
+        _scScroll.resume();
+      }
+    });
+    return remaining;
+  }
+
   Widget _superChats(
     BuildContext context,
     LiveState state,
-    LiveController controller,
-  ) {
+    LiveController controller, {
+    required bool keep,
+  }) {
     if (state.superChats.isEmpty) {
       if (state.superChatMessage case final message?) {
         return SingleChildScrollView(
@@ -1246,6 +1191,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
         child: StateView.empty(message: '暂无 SC', icon: Icons.paid_outlined),
       );
     }
+    final messages = _displayedSuperChats(state, keep);
+    _scWindow = messages;
     return _LiveMessagesLayout(
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1258,12 +1205,17 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           ),
         ],
       ),
-      messages: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
-        itemCount: state.superChats.length,
-        itemBuilder: (context, index) => Padding(
-          padding: const EdgeInsets.only(bottom: 9),
-          child: _superChatCard(state.superChats[index]),
+      messages: _scScroll.track(
+        ListView.builder(
+          key: const ValueKey('live-sc-list'),
+          controller: _scScroll.controller,
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
+          itemCount: messages.length,
+          itemBuilder: (context, index) => Padding(
+            key: ValueKey(messages[index].id),
+            padding: const EdgeInsets.only(bottom: 9),
+            child: _superChatCard(messages[index]),
+          ),
         ),
       ),
     );
@@ -1315,6 +1267,124 @@ class _LiveScreenState extends ConsumerState<LiveScreen>
           ? null
           : () => widget.onOpenUser?.call(userId),
       clock: ref.read(liveClockProvider),
+    );
+  }
+}
+
+// Chat and SC have independent reading positions, with the same rules for
+// touch, smooth wheel input, scrollbar drags and changes in viewport size.
+final class _LiveListScroll {
+  _LiveListScroll({required this.isVisible, required this.onResume});
+
+  final bool Function() isVisible;
+  final VoidCallback onResume;
+  final controller = ScrollController();
+  bool following = true;
+  bool _userScrolling = false;
+  bool _adjusting = false;
+  bool _scheduled = false;
+
+  void reset() {
+    following = true;
+    _userScrolling = false;
+  }
+
+  void pause() => following = false;
+
+  void resume() {
+    if (!following) {
+      following = true;
+      onResume();
+    }
+    _scheduleFollow();
+  }
+
+  void jumpTo(double offset) {
+    _userScrolling = false;
+    _adjusting = true;
+    try {
+      controller.jumpTo(offset);
+    } finally {
+      _adjusting = false;
+    }
+  }
+
+  void _scheduleFollow() {
+    if (!following || _scheduled || !isVisible()) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!following || !isVisible() || !controller.hasClients) return;
+      final position = controller.position;
+      if (position.hasContentDimensions &&
+          position.pixels != position.maxScrollExtent) {
+        jumpTo(position.maxScrollExtent);
+      }
+    });
+    // Metrics may arrive after layout. Request a frame for their correction too.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !controller.hasClients) {
+      return;
+    }
+    final position = controller.position;
+    final delta = event.scrollDelta.dy;
+    if (delta > 0 && position.extentAfter <= 1 && !following) {
+      // A resized viewport can already fit the frozen window. Downward input
+      // still means returning to the latest messages even without a scroll update.
+      resume();
+      return;
+    }
+    if ((delta < 0 && position.pixels > position.minScrollExtent) ||
+        (delta > 0 && position.pixels < position.maxScrollExtent)) {
+      _userScrolling = true;
+      // A smooth wheel can receive new messages before its first moving frame.
+      if (delta < 0) pause();
+    }
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || _adjusting) return false;
+    if ((notification is ScrollStartNotification &&
+            notification.dragDetails != null) ||
+        (notification is UserScrollNotification &&
+            notification.direction != ScrollDirection.idle)) {
+      _userScrolling = true;
+    }
+    if (_userScrolling && notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta ?? 0;
+      if (delta < 0 || (delta > 0 && notification.metrics.extentAfter > 1)) {
+        pause();
+      } else if (delta > 0 &&
+          notification.metrics.extentAfter <= 1 &&
+          !following) {
+        // Publish the latest bounded window even if no further message arrives.
+        resume();
+      }
+    }
+    if (notification is ScrollEndNotification && _userScrolling) {
+      _userScrolling = false;
+      _scheduleFollow();
+    }
+    return false;
+  }
+
+  Widget track(Widget list) {
+    _scheduleFollow();
+    return Listener(
+      onPointerSignal: _onPointerSignal,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) _scheduleFollow();
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: list,
+        ),
+      ),
     );
   }
 }

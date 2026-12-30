@@ -188,6 +188,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await controller.load();
       expect(state().superChats.map((m) => m.id), ['first', 'second']);
+      expect(state().activeSuperChats, isEmpty);
 
       final pending = Completer<List<LiveSuperChatMessage>>();
       repository.pendingSc = pending;
@@ -199,6 +200,7 @@ void main() {
       pending.complete([first, second]);
       await refresh;
       expect(state().superChats.map((m) => m.id), ['second', 'recent']);
+      expect(state().activeSuperChats.single.id, 'recent');
       await settings.setKeepLiveSuperChats(false);
       expect(state().superChats.single.id, 'recent');
     },
@@ -233,19 +235,58 @@ void main() {
     expect(state().superChats.last.id, 'latest');
   });
 
+  LiveSuperChatMessage timed(String id, int seconds) => LiveSuperChatMessage(
+    id: id,
+    userName: '观众',
+    text: 'SC',
+    price: 30,
+    expiresAt: now.add(Duration(seconds: seconds)),
+  );
+
+  testWidgets('retention expires only active SC at each deadline', (
+    tester,
+  ) async {
+    controller.setActive(false);
+    // The settings write queue was created outside the fake timer zone.
+    await tester.runAsync(
+      () => container
+          .read(settingsControllerProvider.notifier)
+          .setKeepLiveSuperChats(true),
+    );
+    controller.setActive(true);
+    await tester.pump();
+    final expired = timed('expired', -1);
+    final first = timed('first', 2);
+    repository.events.add([
+      LiveSuperChatReceived(expired),
+      LiveSuperChatReceived(first),
+      LiveSuperChatReceived(timed('last', 5)),
+    ]);
+    final history = state().superChats;
+    expect(history.map((m) => m.id), ['expired', 'first', 'last']);
+    expect(state().activeSuperChats.map((m) => m.id), ['first', 'last']);
+    now = now.add(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
+    expect(state().superChats, same(history));
+    expect(state().activeSuperChats.single.id, 'last');
+    now = now.add(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    expect(state().superChats, same(history));
+    expect(state().activeSuperChats, isEmpty);
+    repository.pendingSc = Completer<List<LiveSuperChatMessage>>()
+      ..complete([expired, first]);
+    await controller.refreshSuperChats();
+    expect(state().superChats, same(history));
+    expect(state().activeSuperChats, isEmpty);
+    controller.setActive(false);
+  });
+
   testWidgets('unchanged expiry keeps its timer and earlier SC reschedules it', (
     tester,
   ) async {
     controller.setActive(false);
     controller.setActive(true);
     await tester.pump();
-    LiveSuperChatMessage timed(String id, int seconds) => LiveSuperChatMessage(
-      id: id,
-      userName: '观众',
-      text: 'SC',
-      price: 30,
-      expiresAt: now.add(Duration(seconds: seconds)),
-    );
     var timers = 0;
     runZoned(
       () {

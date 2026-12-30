@@ -949,7 +949,7 @@ final class _SettingsCategoryPageState
         '长期保留 SC（醒目留言）',
         s.keepLiveSuperChats,
         controller.setKeepLiveSuperChats,
-        '本次观看期间，SC 到期后仍可查看，最多保留最近 100 条。已撤回的留言会移除。',
+        '本次观看期间，SC 到期后从聊天顶部消失，仍可在 SC 页查看最近 100 条。已撤回的留言会移除。',
       ),
     ]),
   ];

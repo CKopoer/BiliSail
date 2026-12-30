@@ -79,6 +79,9 @@ void main() {
     container = ProviderContainer(
       overrides: [
         playbackSessionProvider.overrideWithValue(layoutSession),
+        settingsRepositoryProvider.overrideWithValue(
+          MemorySettingsRepository(),
+        ),
         liveRepositoryProvider.overrideWithValue(repository),
         liveChatRepositoryProvider.overrideWithValue(realtime),
         authRepositoryProvider.overrideWithValue(_AuthRepository()),
@@ -995,19 +998,34 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
       expect(find.text('共 20 条 SC').hitTestable(), findsOneWidget);
-      final scList = find
-          .descendant(of: pager, matching: find.byType(ListView))
-          .hitTestable();
+      final scList = find.byKey(const ValueKey('live-sc-list')).hitTestable();
       final scScrollable = find.descendant(
         of: scList,
         matching: find.byType(Scrollable),
       );
       final scPosition = tester.state<ScrollableState>(scScrollable).position;
-      await tester.drag(scList, const Offset(0, -240));
+      expect(scPosition.extentAfter, 0);
+      expect(find.text('付费留言 19').hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('付费留言 18')).dy,
+        lessThan(tester.getTopLeft(find.text('付费留言 19')).dy),
+      );
+      await tester.drag(scList, const Offset(0, 240));
       await tester.pumpAndSettle();
       final scOffset = scPosition.pixels;
       expect(scOffset, greaterThan(0));
+      expect(scPosition.extentAfter, greaterThan(0));
       receiveMessages(0, 8);
+      realtime.events.add([
+        const LiveSuperChatReceived(
+          LiveSuperChatMessage(
+            id: 'new',
+            userName: '观众',
+            text: '新留言',
+            price: 50,
+          ),
+        ),
+      ]);
       await tester.pumpAndSettle();
       await tester.drag(pager, Offset(pageWidth * .7, 0));
       await tester.pumpAndSettle();
@@ -1020,11 +1038,123 @@ void main() {
         same(scPosition),
       );
       expect(scPosition.pixels, scOffset);
+      await tester.drag(scList, const Offset(0, -1500));
+      await tester.pumpAndSettle();
+      expect(scPosition.extentAfter, 0);
+      expect(find.text('新留言').hitTestable(), findsOneWidget);
       expect(tester.state(find.byType(_PlayerProbe)), same(player));
       expect(realtime.opens, 1);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'SC follows new cards, holds history on wheel up and resumes at the bottom',
+    (tester) async {
+      LiveSuperChatMessage card(int index) => LiveSuperChatMessage(
+        id: 'paid-$index',
+        userName: '观众 $index',
+        text: '留言 $index ${'换行内容' * (index % 8)}',
+        price: 50,
+      );
+      repository.scMessages = List.generate(LiveController.maxSuperChats, card);
+      await showPage(tester);
+      await container
+          .read(settingsControllerProvider.notifier)
+          .setKeepLiveSuperChats(true);
+      await tester.tap(find.byKey(const ValueKey('live-tab-1')));
+      await tester.pumpAndSettle();
+      final list = find.byKey(const ValueKey('live-sc-list'));
+      final scrollable = find.descendant(
+        of: list,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.extentAfter, 0);
+      expect(find.text(card(99).text).hitTestable(), findsOneWidget);
+      realtime.events.add([LiveSuperChatReceived(card(100))]);
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, 0);
+      expect(find.text(card(100).text).hitTestable(), findsOneWidget);
+
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          kind: PointerDeviceKind.mouse,
+          position: tester.getCenter(list),
+          scrollDelta: const Offset(0, -440),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, greaterThan(0));
+      final visible = find.byType(LiveSuperChatCard).hitTestable().first;
+      final anchor = tester.widget<LiveSuperChatCard>(visible).message;
+      final key = find.byKey(ValueKey('live-sc-card-${anchor.id}'));
+      final top = tester.getTopLeft(key).dy;
+      final before = position.pixels;
+      realtime.events.add([
+        for (var i = 101; i <= 200; i++) LiveSuperChatReceived(card(i)),
+      ]);
+      await tester.pumpAndSettle();
+      expect(position.pixels, before);
+      expect(tester.getTopLeft(key).dy, top);
+      expect(
+        container.read(liveControllerProvider(room.id)).superChats.first.id,
+        'paid-101',
+      );
+      realtime.events.add([
+        LiveSuperChatDeleted([anchor.id]),
+      ]);
+      await tester.pumpAndSettle();
+      expect(key, findsNothing);
+      await tester.drag(list, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, 0);
+      expect(find.text(card(200).text).hitTestable(), findsOneWidget);
+      realtime.events.add([LiveSuperChatReceived(card(201))]);
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, 0);
+      expect(find.text(card(201).text).hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SC resumes when withdrawals bring the reading position to the bottom',
+    (tester) async {
+      repository.scMessages = List.generate(
+        12,
+        (i) => LiveSuperChatMessage(
+          id: '$i',
+          userName: '观众',
+          text: '留言 $i',
+          price: 50,
+        ),
+      );
+      await showPage(tester);
+      await tester.tap(find.byKey(const ValueKey('live-tab-1')));
+      await tester.pumpAndSettle();
+      final list = find.byKey(const ValueKey('live-sc-list'));
+      await tester.drag(list, const Offset(0, 240));
+      await tester.pumpAndSettle();
+      realtime.events.add([
+        const LiveSuperChatReceived(
+          LiveSuperChatMessage(
+            id: 'new',
+            userName: '观众',
+            text: '新留言',
+            price: 50,
+          ),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('新留言'), findsNothing);
+      realtime.events.add([
+        LiveSuperChatDeleted(List.generate(11, (i) => '$i')),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('留言 11').hitTestable(), findsOneWidget);
+      expect(find.text('新留言').hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'opening chat follows variable-height messages and bounded batches',
@@ -2000,7 +2130,7 @@ void main() {
     },
   );
 
-  testWidgets('retained SC stays readable until retention is safely disabled', (
+  testWidgets('retained SC expires in chat and stays readable in the SC tab', (
     tester,
   ) async {
     var now = DateTime.utc(2026, 10, 7);
@@ -2033,15 +2163,19 @@ void main() {
     expect(find.text('3s'), findsNWidgets(2));
     await controller.setKeepLiveSuperChats(true);
     repository.scMessages = const [];
+    now = now.add(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(bubble, findsNothing);
+    expect(find.text('保留这条留言'), findsNothing);
+    expect(find.text('SC (1)'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d+s$')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('live-tab-1')));
     now = now.add(LiveController.chatRefreshInterval);
     await tester.pump(LiveController.chatRefreshInterval);
     await tester.pumpAndSettle();
-    expect(bubble, findsOneWidget);
-    expect(find.text('保留这条留言'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^\d+s$')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('live-tab-1')));
-    await tester.pumpAndSettle();
     expect(find.text('共 1 条 SC'), findsOneWidget);
+    expect(find.text('保留这条留言').hitTestable(), findsOneWidget);
     settings.failWrites = true;
     await expectLater(
       controller.setKeepLiveSuperChats(false),
