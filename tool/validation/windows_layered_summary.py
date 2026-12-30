@@ -60,11 +60,14 @@ def summarize(label, mode):
         elapsed = at(end) - at(start)
         gpu = defaultdict(lambda: defaultdict(float))
         cpu = {}
+        cycles = {}
         for row in counters:
             t = at(row)
             if row['pid'] == first['pid'] and at(start) + 1 <= t <= at(end):
                 gpu[t][row['engineType']] += row['percent']
                 cpu[t] = row['cpuSeconds']
+                if row.get('cpuCycles') is not None:
+                    cycles[t] = row['cpuCycles']
         if len(cpu) < 5:
             raise ValueError(f'{name}: not enough in-stage GPU samples')
         raster = sorted(us for row in sample for us in row['rasterUs'])
@@ -82,6 +85,9 @@ def summarize(label, mode):
             'progress': round((end['positionMs'] - start['positionMs']) / 1000 / elapsed, 3),
             'output': [end['outputWidth'], end['outputHeight']],
         }
+        if cycles.keys() == cpu.keys():
+            stats['millionCyclesPerSecond'] = round(
+                (cycles[max(cpu)] - cycles[min(cpu)]) / (max(cpu) - min(cpu)) / 1e6, 1)
         if layered:
             for key in ['submitted', 'blits']:
                 delta = end['planes'][0][key] - start['planes'][0][key]

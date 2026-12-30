@@ -90,3 +90,78 @@ C 纯视频降低了单核 CPU 和 3D 引擎占用，弹幕场景的单核 CPU �
 另用 13.54 Mbps HEVC Main 10、BT.709 有限范围的 SDR 文件单测 C，画面区域为 960×540。首帧就绪 741 ms。纯视频和弹幕的 P010 硬件 blit 与 DXGI 提交速率分别为 59.99、59.96 次/秒，两段掉帧增量均为 0，单核 CPU 10.29%、27.51%，3D 0.504%、2.697%。四个阶段的六点颜色均通过。该组只验证 10 位 SDR 输入能进入硬件处理器，目标为 8 位 sRGB，未测 10 位 HDR 直出。
 
 两组 C 均在暂停定位后导出了截图，分离窗与主窗间切换成功。随后分轨切换 320→160，BT.601 走独立层 GPU，HDR10、HLG 和 Dolby Vision Profile 8.4 在本机 SDR 桌面走原兼容路径，回到 320 恢复独立层。销毁后原生目标数为 0。测量后追加了对 DirectComposition 提交失败的状态校验，成功路径保持一致。
+
+## Windows 首帧和密集弹幕复测
+
+### 开销定位和改动
+
+在 `e22a463d` 的 Profile 探针中临时记录 mpv 属性写入前后的时间。一次 973 ms 的首帧中，约 269 ms 时已有纹理帧。接着从 `vo=null` 开始逐个修改 D3D11 选项，直到请求 `gpu-next` 用了约 564 ms。多项参数会触发 mpv 重新初始化视频输出。计时日志在正式对照前移除。
+
+- [播放后端](../../packages/bili_player/lib/src/media_kit_backend.dart)只对 Windows 分层模式、未标记 HDR 的视频在加载时尝试写入文件级的图形 API、上下文、合成模式和候选交换链格式。不支持可选参数时继续原来的打开过程。首个纹理帧仍用于识别本地文件的 HDR 和 Dolby Vision。
+- [输出切换](../../packages/bili_player/lib/src/native_hdr_output.dart)仅在确认 SDR、当前输出为 `libmpv` 时省去中间的空输出和相同值写入。最终按实际片源选择格式和色彩空间，HDR 仍选择 10 位。保留回滚、首帧提交、色彩协商和显示检查。首帧计时从调用打开开始，直到原探针确认就绪。
+- [弹幕绘制](../../packages/bili_danmaku/lib/src/canvas_danmaku_renderer.dart)原先把每条缓存图像的绘制录入同一幅 Picture，回放仍需逐条绘制。Windows 点播和直播的滚动层达到 32 条时，将相邻 16 条已有位图按原像素复制到小图集，每帧最多新建一页，连续的同页弹幕用一次 `drawRawAtlas` 提交。兼容和分层模式共用此优化。固定层、组透明度、动画时钟、准入和碰撞规则保持原样。
+- 图集与原位图共用既有 RGBA 字节预算，优先保留原位图，图集不得挤出可见文字。位图淘汰或换 DPR 时同步释放关联页。无法成批、尺寸超限或余量不足时逐条绘制。逐像素回归见[图集测试](../../packages/bili_danmaku/test/danmaku_atlas_test.dart)。
+
+### 可复测条件
+
+在修改前把完整的 Profile 探针目录另存为 `build/validation/woptim/baseline`，修改后重新构建同一入口。使用本节上方的 SDK、4K60 测试图、刷新率和时长。对照前核对每轮 fixture 中的文件和 DLL 摘要。各轮使用不同标签，按旧、新、新、旧的顺序运行，测量期间不并行构建或跑测试。
+
+```powershell
+./tool/test-windows-layered.ps1 -Label wo-old1 -Uhd -Modes layered -ExePath build/validation/woptim/baseline/bilisail.exe
+./tool/test-windows-layered.ps1 -Label wo-new1 -Uhd -Modes layered
+./tool/test-windows-layered.ps1 -Label wo-new2 -Uhd -Modes layered
+./tool/test-windows-layered.ps1 -Label wo-old2 -Uhd -Modes layered -ExePath build/validation/woptim/baseline/bilisail.exe
+foreach ($label in 'wo-old1','wo-new1','wo-new2','wo-old2') {
+  python tool/validation/windows_layered_summary.py $label layered
+}
+```
+
+同一进程每组 GPU Engine 样本只取一次 CPU 时间和 `QueryProcessCycleTime`。进程周期差除以采样间隔得到每秒百万周期，辅助判断 Windows 短时 CPU 占用的波动。周期数受频率和调度影响，不换算成耗时或能耗。旧日志没有该字段时仍可汇总。
+
+### 4K60 独立层与处理器实测
+
+| 顺序 | 首帧就绪 ms | 纯视频单核 CPU | 弹幕单核 CPU | 弹幕百万周期/秒 | 弹幕 3D | 弹幕 raster P95 ms | Flutter 帧样本 | 平均可见条数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 旧 1 | 833 | 9.41% | 34.86% | 1273.6 | 2.354% | 1.093 | 1708 | 117.4 |
+| 新 1 | 393 | 8.59% | 23.62% | 998.2 | 1.121% | 0.725 | 1661 | 117.5 |
+| 新 2 | 395 | 9.30% | 23.33% | 998.7 | 1.414% | 0.693 | 1697 | 117.7 |
+| 旧 2 | 959 | 10.47% | 33.57% | 1321.1 | 1.998% | 1.174 | 1676 | 117.5 |
+
+每版两轮取算术平均，首帧 896 → 394 ms，缩短 56.0%。弹幕单核 CPU 降低 10.74 个百分点，相对降幅 31.4%。每秒 CPU 周期降低 23.0%，每轮 raster P95 的平均值降低 37.5%。纯视频每秒百万周期从 381.85 变为 379.95，差异很小。Flutter 批量回报的帧时序可能跨越采样边界，表中帧样本不是显示器刷新次数。
+
+四轮均为 3840×2160、D3D11VA、NV12、gpu-next、WASAPI。纯视频和弹幕段均无新增解码或输出掉帧。弹幕段每秒硬件转换和提交均为 59.96–59.99 次。每轮四阶段的六点读数集合相同，中灰绿色分量在 127 和 128 间变化。未改变采色阈值。这些短测只支持当前设备、样本与显示条件下的结论。
+
+### 同版对照、回退与 10 位输入
+
+同一新版本追加一次 `-Label wo-ctrl -Uhd -Modes compatible,layered,layeredGpu`，旧版另跑一次 `-Label wo-oldgpu -Uhd -Modes layeredGpu`。图表和 DLL 摘要与上表一致，均无新增解码和输出掉帧。
+
+| 路径 | 首帧就绪 ms | 弹幕单核 CPU | 弹幕百万周期/秒 | 弹幕 3D | 弹幕 raster P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 新 A 兼容纹理 | 273 | 24.20% | 1082.1 | 4.420% | 0.933 |
+| 新 C 硬件处理器 | 405 | 22.01% | 984.0 | 1.464% | 0.691 |
+| 新 B 独立 GPU | 434 | 25.29% | 1024.6 | 7.731% | 0.707 |
+| 旧 B 独立 GPU | 707 | 34.63% | 1277.6 | 8.459% | 1.113 |
+
+A 使用 1856×1044 中间纹理，B、C 仍为 3840×2160。相对 A，新 C 的弹幕 CPU 低 2.19 个百分点，首帧多 132 ms。新 B 比旧 B 的弹幕 CPU 低 9.34 个百分点，但仍比新 A 高 1.09 个百分点，3D 占用也高于 A。该组每档只有一次，独立层仍要建立交换链并确认首帧，未更改兼容默认值或自动回退条件。
+
+用 `-Label wo-main10 -P010 -Modes layered` 复测 1080p60 10 位 SDR，首帧 408 ms。纯视频和弹幕段的硬件处理及 DXGI 提交均为每秒 59.98 次，平均可见 48 条，无新增掉帧。另在分轨换源中确认 BT.601 走独立 GPU 层，HDR10、HLG、Dolby Vision 8.4 在当前 SDR 桌面使用原纹理输出，返回 SDR 后恢复分层。暂停定位、截图、分离窗、返回主窗和最终目标释放均通过。
+
+### 杜比和回退检查
+
+已有本地样本时，在构建用的 PowerShell 会话中指定与 Profile 探针一致的模式。两项集成测试不设置环境变量时仍默认使用兼容模式。
+
+```powershell
+$env:BILI_LAYER_MODE = 'layered'
+./tool/test-windows-dolby-vision.ps1
+./tool/test-dolby-atmos.ps1
+Remove-Item Env:BILI_LAYER_MODE
+```
+
+- [Profile 5](../../integration_test/windows_dolby_vision_test.dart)在模拟 SDR 显示能力下不给片源预填编码，实际渲染结果与 SDR 参考图的像素平均绝对误差为 10.214（自动）和 10.208（软解），与改前记录一致。切回 SDR 恢复 D3D11VA。
+- [音频集成测试](../../integration_test/dolby_atmos_output_test.dart)确认分轨时独立层已启用。DASH、MKV、回环 HTTP 分轨及纯音频均识别 DD+ JOC，实际输出 WASAPI 六声道浮点，普通 DD+ 和 AAC 没有误报。独立 IEC 61937 载波回读 250 个 burst、640,000 字节，和原始 E-AC-3 数据逐字节一致。该回读不经过外接功放。
+- [mpv 文件级选项测试](../../packages/bili_player/test/native_edl_playback_test.dart)用真实 DLL 同一播放器先打开 SDR，移除加载钩子后打开 HDR10，检查可选设置自动还原、缺失可选参数不会打断加载、VO 和音频选项及目标色彩不变。
+- 本机没有验证 HDR 显示器的实际亮度和色彩、Dolby Vision 终端输出、功放 Atmos 指示或扬声器听感。
+
+### 测试窗口和复现
+
+回归中发现，上次保存主窗为 420×815 时，客户区仅 404 像素宽。首次显示前的缩放请求被 [Windows runner](../../windows/runner/playback_window_geometry_win32.h) 保留的初始尺寸覆盖，视频纹理仅宽 64 像素，工作区首页标签的点击位置落在客户区左侧。`windows_video_resize_test` 先等首帧再调整主窗，`windows_playback_test` 在窄窗中临时最大化以显示并排标签。两项测试退出前均恢复原窗口状态并等待几何信息写入，保留原有像素阈值、点击和标题断言。未调整应用窗口策略。

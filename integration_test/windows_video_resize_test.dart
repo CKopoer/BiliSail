@@ -37,7 +37,13 @@ void main() {
     final showInfo = ValueNotifier(true);
     final boundaryKey = GlobalKey();
     final surfaceKey = GlobalKey();
+    // The runner preserves the saved size until its first frame is shown.
+    // A resize before that point is discarded on a restored narrow window.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.binding.waitUntilFirstFrameRasterized;
     final window = NativePlaybackWindow(0);
+    final maximized = window.isMaximized;
+    if (maximized) window.restore();
     final originalSize = window.outerSize;
     try {
       window.resize(1000, 700);
@@ -191,6 +197,9 @@ void main() {
       await _withFrames(tester, engine.dispose());
       showInfo.dispose();
       window.resize(originalSize.width.round(), originalSize.height.round());
+      if (maximized) window.maximize();
+      // Let the runner's 250 ms geometry save finish before test exit.
+      await tester.pump(const Duration(milliseconds: 350));
     }
   });
 }

@@ -47,6 +47,7 @@ extension NativePlayerProperties on mk.Player {
   /// mpv restores file-local options when the playlist entry ends.
   Future<void> Function() registerFileOptions(
     Map<String, String> options, {
+    Map<String, String> optional = const {},
     bool Function()? isCurrent,
     void Function(Object error)? onFailure,
   }) {
@@ -55,6 +56,14 @@ extension NativePlayerProperties on mk.Player {
       try {
         for (final entry in options.entries) {
           setProperty('file-local-options/${entry.key}', entry.value);
+        }
+        for (final entry in optional.entries) {
+          try {
+            setProperty('file-local-options/${entry.key}', entry.value);
+          } on StateError {
+            // An older SDK can still open the file with the texture renderer.
+            break;
+          }
         }
       } on Object catch (error) {
         if (onFailure == null) rethrow;

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bili_player/src/native_hdr_output.dart';
 import 'package:bili_player/src/native_load_observer.dart';
 import 'package:bili_player/src/native_media_options.dart';
 import 'package:bili_player/src/native_player_properties.dart';
@@ -14,6 +15,60 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final library = Platform.environment['BILI_TEST_NATIVE_MPV'];
   final directory = Platform.environment['BILI_TEST_MEDIA_DIR'];
+  test(
+    'Windows layer hints expire with the file and leave the original VO, '
+    'color and audio options intact',
+    () async {
+      mk.MediaKit.ensureInitialized(libmpv: library);
+      final player = await createNativePlayer();
+      addTearDown(player.dispose);
+      player.setProperty('vo', 'null');
+      player.setProperty('ao', 'null');
+      player.setProperty('vid', 'auto');
+      const options = NativeHdrOutput.windowsCompositionOptions;
+      final defaults = {
+        for (final key in options.keys) key: player.getProperty(key),
+      };
+      final unchanged = {
+        for (final key in [
+          'vo',
+          'ao',
+          'target-prim',
+          'target-trc',
+          'd3d11-output-csp',
+        ])
+          key: player.getProperty(key),
+      };
+      final failures = <Object>[];
+      final hook = player.registerFileOptions(
+        const {'force-media-title': 'layer-test'},
+        optional: const {...options, 'unknown-layer-option': 'no'},
+        onFailure: failures.add,
+      );
+      for (final name in ['video', 'hdr10']) {
+        await player.open(
+          mk.Media(File('$directory/$name.mp4').uri.toString()),
+          play: false,
+        );
+        await waitForNativeState(
+          ready: () => player.getProperty('video-params/w').isNotEmpty,
+          superseded: () => false,
+          changes: [player.stream.videoParams],
+          timeout: const Duration(seconds: 5),
+        );
+        expect(failures, isEmpty);
+        final expected = name == 'video' ? options : defaults;
+        for (final entry in {...unchanged, ...expected}.entries) {
+          expect(player.getProperty(entry.key), entry.value, reason: entry.key);
+        }
+        await player.stop();
+        player.native.onLoadHooks.remove(hook);
+      }
+    },
+    skip: !Platform.isWindows || library == null || directory == null
+        ? 'Requires the Windows SDK and local media fixtures'
+        : false,
+  );
   test(
     'silent mobile output keeps the EDL pair and resumes PCM in place',
     () async {

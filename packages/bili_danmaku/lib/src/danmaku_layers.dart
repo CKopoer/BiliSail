@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -94,7 +95,14 @@ final class DanmakuPaintLayers {
     required bool scrolling,
     required double pixelRatio,
   }) {
-    _layouts.beginFrame(canvas, pixelRatio);
+    _layouts.beginFrame(
+      canvas,
+      pixelRatio,
+      batch:
+          scrolling &&
+          _scrolling.length >= 32 &&
+          defaultTargetPlatform == TargetPlatform.windows,
+    );
     try {
       for (final item in scrolling ? _scrolling : _fixed) {
         _layouts.paint(

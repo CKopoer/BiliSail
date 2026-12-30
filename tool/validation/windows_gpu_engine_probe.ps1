@@ -5,6 +5,18 @@ param(
   [string]$ProcessStartAfterUtc
 )
 $ErrorActionPreference = 'Stop'
+if (-not ('BiliSail.ProcessCycles' -as [type])) {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace BiliSail {
+  public static class ProcessCycles {
+    [DllImport("kernel32.dll")]
+    public static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+  }
+}
+'@
+}
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $report = Join-Path $repoRoot "build/validation/windows-gpu-engine-$Label.jsonl"
 $profileExe = [IO.Path]::GetFullPath((Join-Path $repoRoot 'build/windows/x64/runner/Profile/bilisail.exe'))
@@ -32,6 +44,17 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
     # Adapter instances can disappear while the player exits. Keep earlier samples.
     continue
   }
+  # One CPU snapshot for all engine rows in the same counter sample.
+  [uint64]$cycles = 0
+  $process.Refresh()
+  if ($process.HasExited) { break }
+  try {
+    $hasCycles = [BiliSail.ProcessCycles]::QueryProcessCycleTime($process.Handle, [ref]$cycles)
+    $cpuSeconds = $process.CPU
+  } catch {
+    if ($process.HasExited) { break }
+    throw
+  }
   foreach ($counter in $sample.CounterSamples) {
       if ($counter.Status -ne 0 -or
           [double]::IsNaN($counter.CookedValue) -or
@@ -46,7 +69,8 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
         engine = [int]$Matches[3]
         engineType = $Matches[4]
         percent = $counter.CookedValue
-        cpuSeconds = $process.CPU
+        cpuSeconds = $cpuSeconds
+        cpuCycles = if ($hasCycles) { $cycles } else { $null }
         workingSetBytes = $process.WorkingSet64
       } | ConvertTo-Json -Compress | Add-Content -LiteralPath $report
   }

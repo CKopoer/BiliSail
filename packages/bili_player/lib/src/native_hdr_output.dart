@@ -103,6 +103,17 @@ bool isNativeHdrSource({
 /// The target owns the display surface. The same mpv clock and audio track
 /// continue running when the surface moves between inline and fullscreen.
 final class NativeHdrOutput {
+  // Apply these VO options while mpv is loading the file. Changing each
+  // option on a running VO can reinitialize video. Keep the texture VO and
+  // its color pipeline until the decoded frame and display are identified.
+  static const windowsCompositionOptions = {
+    'd3d11-output-mode': 'composition',
+    'gpu-api': 'd3d11',
+    'gpu-context': 'd3d11',
+    // tryOpen always selects the actual format again, including untagged HDR.
+    'd3d11-output-format': 'bgra8',
+  };
+
   NativeHdrOutput._(
     this.id,
     this.viewId,
@@ -243,8 +254,12 @@ final class NativeHdrOutput {
       await target.release();
       return null;
     }
+    late final bool fromTexture;
     void set(String key, String value) {
       final previous = original[key] ?? player.getProperty(key);
+      if (fromTexture && !original.containsKey(key) && previous == value) {
+        return;
+      }
       player.setProperty(key, value);
       original[key] = previous;
     }
@@ -252,7 +267,19 @@ final class NativeHdrOutput {
     final appleDolby = usesAppleMetalOutput && dolby;
     var guardedVideoToolbox = false;
     try {
-      set('vo', 'null');
+      fromTexture =
+          Platform.isWindows &&
+          layered &&
+          sdrSource &&
+          !dolby &&
+          player.getProperty('current-vo') == 'libmpv';
+      if (fromTexture) {
+        // Switching via vo=null rebuilds the video chain even for a paused
+        // first frame. Save the rollback target before changing any option.
+        original['vo'] = player.getProperty('vo');
+      } else {
+        set('vo', 'null');
+      }
       if (dolby && player.getProperty('vf').contains('@bilisail_dovi:')) {
         // A legacy SDR render context may have installed our labeled filter.
         // Remove only that filter so the HDR renderer receives the original frames.

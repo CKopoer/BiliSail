@@ -738,6 +738,13 @@ final class MediaKitBackend
     if (previousHook != null) player.native.onLoadHooks.remove(previousHook);
     _sourceOptionsHook = player.registerFileOptions(
       fileOptions,
+      optional:
+          Platform.isWindows &&
+              !audioOnly &&
+              !video.isHdr &&
+              options.nativeVideoOutput != NativeVideoOutputMode.compatible
+          ? NativeHdrOutput.windowsCompositionOptions
+          : const {},
       isCurrent: () => generation == _generation && !_disposed,
       onFailure: (error) => _nativeLoad?.state.failPreparation(error: error),
     );

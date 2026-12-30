@@ -89,14 +89,18 @@ final class DanmakuTextLayouts {
   int get evictionScans => _evictionScans;
   final _renderer = CanvasDanmakuRenderer();
 
-  void beginFrame(Canvas canvas, double pixelRatio) =>
-      _renderer.beginFrame(canvas, pixelRatio);
+  void beginFrame(Canvas canvas, double pixelRatio, {bool batch = false}) =>
+      _renderer.beginFrame(canvas, pixelRatio, batch: batch);
 
-  void endFrame() => _renderer.endFrame();
+  void endFrame() {
+    _renderer.endFrame();
+    if (rasterBytes > _peakRasterBytes) _peakRasterBytes = rasterBytes;
+  }
+
   // Blur and glyph overhang in logical pixels.
   static const _rasterPadding = 6.0;
   int _rasterBytes = 0;
-  int get rasterBytes => _rasterBytes;
+  int get rasterBytes => _rasterBytes + _renderer.atlasBytes;
   int buildCount = 0;
   int rasterBuildCount = 0;
   int get length => _cache.length;
@@ -257,6 +261,7 @@ final class DanmakuTextLayouts {
           _releaseRaster(victim);
         }
         if (_rasterBytes + bytes <= maxRasterBytes) {
+          _renderer.limitAtlasBytes(maxRasterBytes - _rasterBytes - bytes);
           final recorder = ui.PictureRecorder();
           final rasterCanvas = Canvas(recorder)..scale(ratio);
           entry.paint(
@@ -271,7 +276,7 @@ final class DanmakuTextLayouts {
             _allRastersProtected = false;
           }
           _rasterBytes += bytes;
-          if (_rasterBytes > _peakRasterBytes) _peakRasterBytes = _rasterBytes;
+          if (rasterBytes > _peakRasterBytes) _peakRasterBytes = rasterBytes;
           rasterBuildCount++;
         }
       }
@@ -316,7 +321,10 @@ final class DanmakuTextLayouts {
     // Submit its borrowed draw before releasing the sole owning reference.
     _renderer.flush();
     _rasterBytes -= _rasters.remove(entry) ?? 0;
-    entry.raster?.image.dispose();
+    if (entry.raster case final raster?) {
+      _renderer.forget(raster.image);
+      raster.image.dispose();
+    }
     entry.raster = null;
   }
 

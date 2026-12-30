@@ -73,6 +73,11 @@ void main() {
         await const MethodChannel('bilisail/audio_passthrough')
                 .invokeMethod<bool>('acceptsEac3') ==
             true;
+    final mode = Platform.isWindows
+        ? NativeVideoOutputMode.values.byName(
+            Platform.environment['BILI_LAYER_MODE'] ?? 'compatible',
+          )
+        : NativeVideoOutputMode.compatible;
     Future<void> settling(Future<void> operation) async {
       var done = false;
       Object? failure;
@@ -143,7 +148,11 @@ void main() {
         await settling(
           engine.open(
             source,
-            OpenOptions(play: true, volume: Platform.isWindows ? 100 : 2),
+            OpenOptions(
+              play: true,
+              volume: Platform.isWindows ? 100 : 2,
+              nativeVideoOutput: mode,
+            ),
           ),
         );
         final watch = Stopwatch()..start();
@@ -168,6 +177,11 @@ void main() {
         }
         if (Platform.isWindows && name == 'dash') {
           expect(info?.audioOutputFormat?.startsWith('spdif'), windowsCarrier);
+          final output = await engine.inspectNativeOutputConfiguration();
+          expect(
+            output['layeredSurface'],
+            mode != NativeVideoOutputMode.compatible,
+          );
         }
         if (name == 'http-dash') {
           expect(served, {'video.mp4', 'joc.m4a'});

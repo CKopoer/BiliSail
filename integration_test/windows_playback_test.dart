@@ -1313,6 +1313,19 @@ void main() {
       expect(fixturePath, isNotNull);
       final window = WindowService();
       await window.initialize();
+      // This test clicks multiple desktop tabs. They need to be visible at
+      // the same time even when the last saved main window was phone-sized.
+      final main = NativePlaybackWindow(0);
+      if (!main.isMaximized &&
+          main.outerSize.width / tester.view.devicePixelRatio < 1000) {
+        main.maximize();
+        addTearDown(() async {
+          main.restore();
+          // Let the runner's 250 ms geometry save finish before test exit.
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        });
+        await _until(tester, () => main.isMaximized);
+      }
       final engine = MediaKitEngine();
       final session = PlaybackSession(
         engine: engine,
