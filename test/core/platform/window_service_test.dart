@@ -1024,7 +1024,7 @@ void main() {
   );
 
   testWidgets(
-    'multi-window releases and restores the current fullscreen policy',
+    'multi-window keeps player requests and releases only the app lock',
     (tester) async {
       final applied = <Object?>[];
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -1071,9 +1071,17 @@ void main() {
         true,
         orientation: FullScreenOrientation.landscape,
       );
-      expect(applied, [landscape, portrait, <String>[]]);
+      expect(applied, [landscape, portrait, <String>[], landscape]);
+      expect(window.multiWindowMode.value, isTrue);
+      await window.updateDisplaySize(
+        display,
+        orientation: AppOrientationPreference.portrait,
+      );
+      expect(applied, hasLength(4));
+      // A floating window may have ignored the request. Apply it once more
+      // when the activity returns to a normal window.
       await split(false);
-      expect(applied.last, landscape);
+      expect(applied, [landscape, portrait, <String>[], landscape, landscape]);
       expect(window.isFullScreen, isTrue);
       await window.setFullScreen(false);
       expect(applied.last, portrait);

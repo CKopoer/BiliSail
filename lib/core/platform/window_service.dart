@@ -521,7 +521,7 @@ class WindowService {
       AppOrientationPreference.automatic;
   bool _mobileFullScreenRequested = false;
   FullScreenOrientation? _mobileFullScreenOrientation;
-  FullScreenOrientation? _lastRequestedOrientation;
+  (FullScreenOrientation, bool)? _lastOrientationRequest;
   Future<void> _orientationCommands = Future<void>.value();
   ValueListenable<bool> get fullScreenListenable => _fullScreen;
   ValueListenable<bool> get multiWindowMode =>
@@ -656,15 +656,20 @@ class WindowService {
   Future<void> _applyMobileOrientation() {
     final operation = _orientationCommands.then((_) async {
       // Read the latest display and owner intent when the command runs.
-      // A null fullscreen override inherits the live app policy. Multi-window
-      // playback instead releases any lock, including a fixed app direction.
-      final orientation = _mobileFullScreenRequested && multiWindowMode.value
+      // Multi-window playback honors the player direction without inheriting
+      // a fixed browsing orientation when the player leaves it unspecified.
+      final multiWindowPlayback =
+          _mobileFullScreenRequested && multiWindowMode.value;
+      final orientation =
+          _mobileFullScreenOrientation ??
+          (multiWindowPlayback ? null : _browseOrientation);
+      // Android may ignore a request in a floating window. Reapply it when
+      // the window mode changes, but not on every metrics notification.
+      final request = orientation == null
           ? null
-          : _mobileFullScreenOrientation ?? _browseOrientation;
-      if (orientation == _lastRequestedOrientation) return;
-      // A platform may ignore or reject a direction. Keep rendering at the
-      // actual view size and avoid retrying on each metrics notification.
-      _lastRequestedOrientation = orientation;
+          : (orientation, multiWindowPlayback);
+      if (request == _lastOrientationRequest) return;
+      _lastOrientationRequest = request;
       try {
         await SystemChrome.setPreferredOrientations(switch (orientation) {
           FullScreenOrientation.landscape => const [

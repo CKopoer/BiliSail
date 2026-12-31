@@ -7050,22 +7050,7 @@ void main() {
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    final orientations = <Object?>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'SystemChrome.setPreferredOrientations') {
-          orientations.add(call.arguments);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
+    final orientations = _recordOrientationRequests(tester);
     MockStreamHandlerEventSink? events;
     tester.binding.defaultBinaryMessenger.setMockStreamHandler(
       const EventChannel('bilisail/device_orientation'),
@@ -7202,6 +7187,72 @@ void main() {
         expect(events.hasListener, isFalse);
         expect(tester.takeException(), isNull);
       },
+    );
+  }
+
+  for (final (display, direction, followsVideo) in [
+    (const Size(412, 915), FullScreenDirection.automatic, true),
+    (const Size(1200, 800), FullScreenDirection.automatic, false),
+    (const Size(1200, 800), FullScreenDirection.video, true),
+  ]) {
+    testWidgets(
+      'Android multi-window before manual fullscreen on $display with $direction',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.display.size = display;
+        tester.view.physicalSize = const Size(360, 640);
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.resetSize);
+        final orientations = _recordOrientationRequests(tester);
+        final window = _MobileWindowService();
+        await window.initialize();
+        addTearDown(window.dispose);
+        await window.updateDisplaySize(display);
+        await _sendMultiWindowMode(tester, true);
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        addTearDown(session.close);
+        await tester.pumpWidget(
+          _app(session, window, AppSettings(fullScreenDirection: direction)),
+        );
+        await _pumpFrames(tester);
+        engine._emit(
+          engine.currentSnapshot.copyWith(
+            videoDimensions: const VideoDimensions(1920, 1080),
+          ),
+        );
+        await _pumpFrames(tester);
+        await _showControls(tester);
+        expect(window.isFullScreen, isFalse);
+        orientations.clear();
+        await tester.tap(findMaterialTooltip('全屏（F）'));
+        await _pumpFrames(tester);
+        const landscape = [
+          'DeviceOrientation.landscapeLeft',
+          'DeviceOrientation.landscapeRight',
+        ];
+        expect(orientations, followsVideo ? [landscape] : isEmpty);
+        expect(window.multiWindowMode.value, isTrue);
+        expect(window.isFullScreen, isTrue);
+        expect(tester.getSize(find.byType(Dialog)), const Size(360, 640));
+
+        engine._emit(
+          engine.currentSnapshot.copyWith(
+            videoDimensions: const VideoDimensions(1080, 1920),
+          ),
+        );
+        await _pumpFrames(tester);
+        const portrait = ['DeviceOrientation.portraitUp'];
+        expect(orientations, followsVideo ? [landscape, portrait] : isEmpty);
+        await tester.binding.handlePopRoute();
+        await _pumpFrames(tester);
+        expect(window.isFullScreen, isFalse);
+        expect(window.multiWindowMode.value, isTrue);
+        expect(engine.opens, 1);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -7435,22 +7486,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.display.resetSize);
     addTearDown(tester.view.resetPhysicalSize);
-    final orientations = <Object?>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'SystemChrome.setPreferredOrientations') {
-          orientations.add(call.arguments);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
+    final orientations = _recordOrientationRequests(tester);
     final engine = _FakeEngine();
     final session = _session(engine);
     final window = _MobileWindowService();
@@ -14946,6 +14982,21 @@ Future<void> _reportStatusBarHeight(WidgetTester tester, double pixels) async {
     null,
   );
   await _pumpFrames(tester);
+}
+
+List<Object?> _recordOrientationRequests(WidgetTester tester) {
+  final orientations = <Object?>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'SystemChrome.setPreferredOrientations') {
+      orientations.add(call.arguments);
+    }
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return orientations;
 }
 
 Future<void> _sendMultiWindowMode(WidgetTester tester, bool active) async {
