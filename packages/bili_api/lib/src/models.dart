@@ -506,6 +506,7 @@ final class ApiDanmakuItem {
     required this.fontSize,
     required this.color,
     required this.content,
+    this.interactionCid,
     this.weight = 0,
     this.colorful = 0,
   });
@@ -515,6 +516,7 @@ final class ApiDanmakuItem {
   final int fontSize;
   final int color;
   final String content;
+  final int? interactionCid;
   final int weight;
   final int colorful;
 }

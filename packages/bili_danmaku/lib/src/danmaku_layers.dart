@@ -6,6 +6,18 @@ import 'package:flutter/widgets.dart';
 
 import 'danmaku_text_style.dart';
 
+/// A snapshot of the selected text, independent of the reusable paint slots.
+typedef DanmakuHit = ({String id, String text, Rect bounds, Duration? at});
+
+/// Active entries already own the measured extents. Keep just a reference
+/// in the paint slot, never a parallel list of hit boxes per animation frame.
+abstract interface class DanmakuPaintTarget {
+  String get id;
+  Duration? get mediaTime;
+  double get width;
+  double get height;
+}
+
 abstract interface class LayeredDanmakuController implements Listenable {
   bool get needsFrame;
   Duration? get nextFrameDelay;
@@ -47,12 +59,15 @@ final class DanmakuPaintLayers {
     required double x,
     required double y,
     bool isColorful = false,
+    DanmakuPaintTarget? target,
   }) {
     final items = scrolling ? _scrolling : _fixed;
     final index = scrolling ? _scrollingUsed++ : _fixedUsed++;
     var changed = index == items.length;
     if (changed) {
-      items.add(_PositionedText(text, color, fontSize, x, y, isColorful));
+      items.add(
+        _PositionedText(text, color, fontSize, x, y, isColorful, target),
+      );
     } else {
       final item = items[index];
       changed =
@@ -63,6 +78,8 @@ final class DanmakuPaintLayers {
           item.x != x ||
           item.y != y;
       item
+        // Identical pixels can belong to a different event.
+        ..target = target
         ..text = text
         ..color = color
         ..isColorful = isColorful
@@ -120,6 +137,39 @@ final class DanmakuPaintLayers {
     }
   }
 
+  /// Query only the prepared positions. Calling frame() here would advance
+  /// admission a second time and move the target under the pointer.
+  DanmakuHit? hitTest(Offset point, Size viewport) {
+    if (!viewport.contains(point)) return null;
+    return _find(_fixed, point, viewport) ?? _find(_scrolling, point, viewport);
+  }
+
+  DanmakuHit? _find(List<_PositionedText> items, Offset point, Size viewport) {
+    for (var i = items.length - 1; i >= 0; i--) {
+      final item = items[i];
+      final target = item.target;
+      if (target == null ||
+          point.dy < item.y ||
+          point.dy >= item.y + target.height ||
+          point.dx < item.x ||
+          point.dx >= item.x + target.width) {
+        continue;
+      }
+      return (
+        id: target.id,
+        at: target.mediaTime,
+        text: item.text,
+        bounds: Rect.fromLTWH(
+          item.x,
+          item.y,
+          target.width,
+          target.height,
+        ).intersect(Offset.zero & viewport),
+      );
+    }
+    return null;
+  }
+
   void clear() {
     beginFrame();
     endFrame();
@@ -134,7 +184,9 @@ final class _PositionedText {
     this.x,
     this.y,
     this.isColorful,
+    this.target,
   );
+  DanmakuPaintTarget? target;
   String text;
   Color color;
   bool isColorful;

@@ -17,6 +17,72 @@ ApiCookieJar cookies() =>
     ]);
 void main() {
   test(
+    'danmaku reads verify identity, writes use Web CSRF and never retry',
+    () async {
+      const id = '1318231402470386176';
+      final transport = _Transport();
+      final client = VideoActionsClient(
+        BiliApiClient(transport: transport, cookieJar: cookies()),
+      );
+      transport.result = response({
+        id: {'id_str': id, 'likes': 2, 'user_like': 1},
+      });
+      expect(await client.danmakuLikes('42', id), (count: 2, liked: true));
+      expect(transport.gets.single.path, '/x/v2/dm/thumbup/stats');
+      expect(transport.gets.single.queryParameters, {'oid': '42', 'ids': id});
+      for (final row in [
+        {'id_str': '123', 'likes': 1, 'user_like': 0},
+        {'id_str': id, 'likes': 2},
+        {'id_str': id, 'likes': -1, 'user_like': 0},
+      ]) {
+        transport.result = response({id: row});
+        await expectLater(
+          client.danmakuLikes('42', id),
+          throwsA(isA<ApiFailure>()),
+        );
+      }
+      transport.result = response(null);
+      for (final liked in [true, false]) {
+        await client.likeDanmaku('42', id, liked);
+        expect(transport.uri?.path, '/x/v2/dm/thumbup/add');
+        expect(transport.fields, {
+          'oid': '42',
+          'dmid': id,
+          'op': liked ? '1' : '2',
+          'platform': 'web_player',
+          'csrf': 'fixture-csrf',
+        });
+      }
+      await client.reportDanmaku('42', id, 11, content: '  测试 &+  ');
+      expect(transport.uri?.path, '/x/dm/report/add');
+      expect(transport.fields, {
+        'cid': '42',
+        'dmid': id,
+        'originCid': '42',
+        'reason': '11',
+        'content': '测试 &+',
+        'block': 'false',
+        'csrf': 'fixture-csrf',
+      });
+      await expectLater(
+        client.reportDanmaku('42', id, 11),
+        throwsArgumentError,
+      );
+      await expectLater(
+        client.likeDanmaku('42', 'sent:1:0', true),
+        throwsArgumentError,
+      );
+      transport.result = response(null, status: 503);
+      await expectLater(
+        client.reportDanmaku('42', id, 9),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(transport.posts, 4);
+      expect(transport.fields.containsKey('content'), isFalse);
+    },
+  );
+
+  test(
     'danmaku acknowledgements preserve style and optional IDs without replay',
     () async {
       final transport = _Transport();
@@ -831,6 +897,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     gets.add(uri);
     this.headers = headers;
     return switch (uri.path) {
+      '/x/v2/dm/thumbup/stats' ||
       '/x/web-interface/view' ||
       '/x/web-interface/archive/relation' ||
       '/x/v3/fav/folder/created/list-all' => result,

@@ -39,11 +39,17 @@ final class DanmakuPlacement {
   final double y;
 }
 
-final class _Active {
+final class _Active implements DanmakuPaintTarget {
   const _Active(this.event, this.start, this.width, this.height, this.lane);
   final DanmakuEvent event;
   final Duration start;
+  @override
+  String get id => event.id;
+  @override
+  Duration get mediaTime => event.at;
+  @override
   final double width;
+  @override
   final double height;
   final int lane;
 }
@@ -446,7 +452,9 @@ final class DanmakuController extends ChangeNotifier
     final animation = _animationAt(now);
     if (animation != _anchorAnimation &&
         _active.any((item) => item.event.mode == DanmakuMode.scroll)) {
-      // Also paint the last settled position when pausing between ticker frames.
+      // Repaint the settled position when pausing between ticks. Until that
+      // frame, the previous pixels are still visible at their old positions.
+      if (_preparedRevision == _visualRevision) _preparedRevision++;
       _visualRevision++;
     }
     _anchorAnimation = animation;
@@ -539,13 +547,23 @@ final class DanmakuController extends ChangeNotifier
   @override
   late final paintLayers = DanmakuPaintLayers(_layouts);
 
+  int _preparedRevision = -1;
+
+  /// The last prepared frame is invalid after clearing, seeking or resizing.
+  DanmakuHit? hitTest(Offset point) =>
+      _seeking || _preparedRevision != _visualRevision
+      ? null
+      : paintLayers.hitTest(point, Size(_width, _height));
+
   /// Prepares both paint layers in one bounded admission pass.
   @override
   void preparePaintLayers() {
     paintLayers.beginFrame();
     try {
-      _visitFrame((event, x, y) {
+      _visitFrame((item, x, y) {
+        final event = item.event;
         paintLayers.add(
+          target: item,
           scrolling: event.mode == DanmakuMode.scroll,
           text: event.text,
           color: event.color,
@@ -557,6 +575,7 @@ final class DanmakuController extends ChangeNotifier
       });
     } finally {
       paintLayers.endFrame();
+      _preparedRevision = _visualRevision;
     }
   }
 
@@ -573,7 +592,8 @@ final class DanmakuController extends ChangeNotifier
 
   List<DanmakuPlacement> frame() {
     final result = <DanmakuPlacement>[];
-    _visitFrame((event, x, y) {
+    _visitFrame((item, x, y) {
+      final event = item.event;
       result.add(DanmakuPlacement(event: event, x: x, y: y));
     });
     return result;
@@ -585,15 +605,15 @@ final class DanmakuController extends ChangeNotifier
     final ratio = pixelRatio.isFinite && pixelRatio > 0 ? pixelRatio : 1.0;
     _layouts.beginFrame(canvas, ratio);
     try {
-      _visitFrame((event, x, y) {
-        paintText(event, canvas, Offset(x, y), pixelRatio: ratio);
+      _visitFrame((item, x, y) {
+        paintText(item.event, canvas, Offset(x, y), pixelRatio: ratio);
       });
     } finally {
       _layouts.endFrame();
     }
   }
 
-  void _visitFrame(void Function(DanmakuEvent, double, double) visit) {
+  void _visitFrame(void Function(_Active, double, double) visit) {
     final now = _now();
     final mediaAt = _estimate(now) - _offset;
     final at = _animationAt(now);
@@ -634,7 +654,7 @@ final class DanmakuController extends ChangeNotifier
       final y = item.event.mode == DanmakuMode.bottom
           ? bottom - (item.lane + 1) * _laneHeight
           : top + item.lane * _laneHeight;
-      visit(item.event, x, y);
+      visit(item, x, y);
     }
   }
 

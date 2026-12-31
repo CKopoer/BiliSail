@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 103;
+  static const _snapshotVersion = 104;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _firstDouyinSnapshotVersion = 62;
@@ -514,6 +514,7 @@ class SqliteSettingsRepository
               .where((v) => v.name == decoded['danmakuStyle'])
               .firstOrNull ??
           DanmakuStylePreference.shadow,
+      danmakuInteractionEnabled: boolean('danmakuInteractionEnabled', false),
       danmakuMergeDuplicates: boolean('danmakuMergeDuplicates', false),
       danmakuBlockColored: boolean('danmakuBlockColored', false),
       danmakuMinimumWeight: number('danmakuMinimumWeight', 0).isFinite
@@ -716,6 +717,7 @@ class SqliteSettingsRepository
         'danmakuFont': value.danmakuFont.name,
         'danmakuBold': value.danmakuBold,
         'danmakuStyle': value.danmakuStyle.name,
+        'danmakuInteractionEnabled': value.danmakuInteractionEnabled,
         'danmakuMergeDuplicates': value.danmakuMergeDuplicates,
         'danmakuBlockColored': value.danmakuBlockColored,
         'danmakuMinimumWeight': value.danmakuMinimumWeight,

@@ -815,6 +815,8 @@ final class BiliApiClient {
       '/x/web-interface/feedback/dislike/cancel',
       '/x/click-interface/web/heartbeat',
       '/x/v2/dm/post',
+      '/x/v2/dm/thumbup/add',
+      '/x/dm/report/add',
       '/x/v2/reply/action',
       '/x/v2/reply/add',
       '/x/v2/reply/del',
@@ -4604,6 +4606,9 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
     if (tag >> 3 == 1 && tag & 7 == 2) {
       final element = _ProtoReader(reader.bytes(4096));
       String id = '';
+      Uint8List? stringId;
+      int? oid;
+      var ordinary = true;
       var progress = 0, mode = 1, fontSize = 25, color = 0xffffff;
       var weight = 0, colorful = 0;
       String content = '';
@@ -4628,9 +4633,15 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
               weight = value.clamp(0, 10);
             case 24:
               colorful = value;
+            case 25: // type
+            case 27: // dmFrom
+              ordinary = ordinary && value == 1;
+            case 26:
+              oid = value;
           }
         } else if (wire == 2) {
           final value = element.bytes(1024);
+          if (number == 12) stringId = value;
           if (number == 7) {
             try {
               content = utf8.decode(value);
@@ -4646,9 +4657,28 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
         }
       }
       if (content.isNotEmpty && (mode == 1 || mode == 4 || mode == 5)) {
+        // Keep the numeric decode on the hot path. Only allocate another
+        // string if the segment supplies no numeric ID.
+        if (stringId != null) {
+          if (id.isEmpty &&
+              stringId.length <= 20 &&
+              stringId.every((byte) => byte >= 48 && byte <= 57)) {
+            id = String.fromCharCodes(stringId);
+          } else if (id.length != stringId.length) {
+            ordinary = false;
+          } else {
+            for (var i = 0; i < id.length; i++) {
+              if (id.codeUnitAt(i) != stringId[i]) {
+                ordinary = false;
+                break;
+              }
+            }
+          }
+        }
         items.add(
           ApiDanmakuItem(
             id: id,
+            interactionCid: ordinary ? oid : null,
             progress: Duration(milliseconds: progress),
             mode: mode,
             fontSize: fontSize,

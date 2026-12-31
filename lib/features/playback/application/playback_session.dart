@@ -23,6 +23,7 @@ import '../domain/high_energy_trend.dart';
 import '../domain/subtitle_cue_index.dart';
 import '../domain/content_playback.dart';
 import '../domain/comment_window.dart';
+import '../domain/danmaku_interaction.dart';
 import '../domain/featured_playback_limits.dart';
 import '../domain/sponsor_repository.dart';
 import '../domain/playback_history_repository.dart';
@@ -939,6 +940,35 @@ class PlaybackSession extends ChangeNotifier {
   void discardNextVideo() => _nextSourceIntent = null;
 
   bool get danmakuEnabled => _settings.danmakuEnabled;
+
+  /// Resolve just the selected millisecond in the existing segment indexes.
+  /// A paint ID by itself is not evidence of a writable remote comment.
+  DanmakuTarget? danmakuTarget(DanmakuHit hit) {
+    final at = hit.at;
+    final cid = danmakuCid;
+    final positiveId = RegExp(r'^[1-9]\d*$');
+    if (at == null ||
+        cid == null ||
+        !sourceMatchesAccount ||
+        (contentTarget != null && contentTarget is! PgcPlaybackTarget) ||
+        !positiveId.hasMatch(cid) ||
+        !positiveId.hasMatch(hit.id)) {
+      return null;
+    }
+    bool matches(TimedComment event) =>
+        event.id == hit.id && event.text == hit.text && event.position == at;
+    if (_sentComments.any((event) => event.id == hit.id)) {
+      return (cid: cid, dmid: hit.id, own: true);
+    }
+    for (final segment in _segments.values) {
+      for (final event in segment.between(at, at)) {
+        if (matches(event) && event.interactionCid?.toString() == cid) {
+          return (cid: cid, dmid: hit.id, own: false);
+        }
+      }
+    }
+    return null;
+  }
 
   String? get danmakuCid => switch (contentTarget) {
     LivePlaybackTarget() => null,

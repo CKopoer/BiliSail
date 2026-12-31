@@ -455,6 +455,7 @@ class ApiPlaybackRepository
               color: item.color,
               colorful: item.colorful == 60001,
               fontSize: item.fontSize.toDouble(),
+              interactionCid: item.interactionCid,
               weight: item.weight,
             ),
           );

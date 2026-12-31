@@ -140,6 +140,8 @@ import '../features/pgc/data/api_pgc_follow_repository.dart';
 import '../features/pgc/data/api_pgc_repository.dart';
 import '../features/pgc/data/local_pgc_resume_repository.dart';
 import '../features/pgc/application/pgc_danmaku_controller.dart';
+import '../features/playback/application/danmaku_interaction_controller.dart';
+import '../features/playback/data/api_danmaku_interaction_repository.dart';
 import '../features/pgc/data/api_pgc_danmaku_repository.dart';
 import '../features/live/application/live_danmaku_controller.dart';
 import '../features/live/data/api_live_danmaku_repository.dart';
@@ -789,6 +791,13 @@ class AppDependencies {
             latestEpisode: library.latestPgcEpisode,
             latestCourseEpisode: (scope, ids) =>
                 library.latestPgcEpisode(scope, ids, course: true),
+          ),
+        ),
+        danmakuInteractionRepositoryProvider.overrideWithValue(
+          ApiDanmakuInteractionRepository(
+            VideoActionsClient(api),
+            requests,
+            () => session.current.isSignedIn,
           ),
         ),
         pgcDanmakuRepositoryProvider.overrideWithValue(

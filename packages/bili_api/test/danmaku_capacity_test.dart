@@ -4,6 +4,20 @@ import 'package:bili_api/bili_api.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only matching ordinary IDs retain their source CID', () {
+    ApiDanmakuItem item(List<int> fields) {
+      final bytes = [58, 1, 65, ..._varint(26 << 3), 42, ...fields];
+      return decodeDanmakuSegment(
+        Uint8List.fromList([10, bytes.length, ...bytes]),
+      ).single;
+    }
+
+    expect(item([8, 7, 98, 1, 55]).interactionCid, 42);
+    expect(item([98, 1, 55]).id, '7');
+    expect(item([8, 7, 98, 1, 56]).interactionCid, isNull);
+    expect(item([8, 7, ..._varint(27 << 3), 3]).interactionCid, isNull);
+    expect(item([8, 7, ..._varint(25 << 3), 2]).interactionCid, isNull);
+  });
   for (final count in [6000, 6001, 12801]) {
     test('dense $count-element reply keeps every valid item', () {
       final items = decodeDanmakuSegment(_segment(count));

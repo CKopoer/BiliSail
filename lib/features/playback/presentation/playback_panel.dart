@@ -6,6 +6,7 @@ import '../../../domain/recommendation_playback_context.dart';
 import '../../../domain/playback_network.dart';
 
 import 'package:bili_player/bili_player.dart';
+import 'package:bili_danmaku/bili_danmaku.dart' show DanmakuHit;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +49,7 @@ import '../../../core/presentation/input_scope.dart';
 import '../application/playback_shortcut_controller.dart';
 import '../application/media_command_pump.dart';
 import '../application/playback_session.dart';
+import '../application/danmaku_interaction_controller.dart';
 import '../application/playback_viewers_controller.dart';
 import '../domain/playback_repository.dart';
 import '../domain/content_playback.dart';
@@ -85,6 +87,7 @@ import '../../settings/domain/shortcut_settings.dart';
 
 part 'television_player.dart';
 part 'television_player_menu.dart';
+part 'player_danmaku_interaction.dart';
 
 class PlaybackPanel extends ConsumerStatefulWidget {
   const PlaybackPanel({
@@ -2370,6 +2373,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   final FocusNode _focusNode = FocusNode(debugLabel: 'video player');
   final _featuredControlsOpacity = ValueNotifier(0.0);
   final GlobalKey _playerBoundsKey = GlobalKey();
+  late final _danmakuSurface = GlobalKey();
   bool _composeExpanded = false;
   final GlobalKey _composerKey = GlobalKey();
   late final _interaction = PlayerControlsInteraction(
@@ -2559,6 +2563,37 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     if (widget.locked.value) return;
     _scheduleCursorHide();
     _interaction.onPointerDown(event);
+  }
+
+  // Keep backend surface gestures out of this arena so a scale recognizer
+  // cannot claim a swipe before our drags.
+  Widget _tapTarget(VoidCallback tap, {VoidCallback? secondaryTap}) =>
+      GestureDetector(
+        key: const ValueKey('player-surface-tap-target'),
+        behavior: HitTestBehavior.opaque,
+        onTap: tap,
+        onSecondaryTap: secondaryTap,
+        onDoubleTap: _onSurfaceDoubleTap,
+      );
+
+  bool get _danmakuInteractionActive =>
+      widget.settings.value.danmakuInteractionEnabled &&
+      widget.settings.value.danmakuEnabled &&
+      widget.active &&
+      _appActive &&
+      !widget.locked.value &&
+      !widget.session.audioOnly &&
+      !widget.session.isCastingRemotely &&
+      !widget.session.isResolving &&
+      widget.session.error == null &&
+      widget.session.media != null;
+
+  bool get _canSelectDanmaku {
+    final input = InputScope.of<Object>(context);
+    return !_multiplePictureTouches &&
+        _swipeSeekPreview.value == null &&
+        input?.routes.modal != true &&
+        (input?.dispatcher.barriers ?? 0) == 0;
   }
 
   void _onSurfaceTap() {
@@ -3081,6 +3116,10 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                       ? session.snapshots
                       : featuredDisplaySnapshots(session);
                   final settings = widget.settings.value;
+                  final interactiveDanmaku =
+                      _danmakuInteractionActive &&
+                      !_television &&
+                      !snapshot.isSeeking;
                   final reserveHighEnergy =
                       featured != null && settings.highEnergyProgressEnabled;
                   final completedOverlay =
@@ -3294,6 +3333,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                             ?featuredPicture?.preview,
                             if (widget.active)
                               PlayerDanmakuOverlay(
+                                surfaceKey: settings.danmakuInteractionEnabled
+                                    ? _danmakuSurface
+                                    : null,
                                 session: session,
                                 settings: settings,
                                 phase: snapshot.phase,
@@ -3451,17 +3493,17 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                                   },
                                                 ),
                                         },
-                                        child: GestureDetector(
-                                          key: const ValueKey(
-                                            'player-surface-tap-target',
-                                          ),
-                                          // Keep backend surface gestures out of
-                                          // this arena; media-kit's scale recognizer
-                                          // can claim a swipe before our drags.
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: _onSurfaceTap,
-                                          onDoubleTap: _onSurfaceDoubleTap,
-                                        ),
+                                        child: interactiveDanmaku
+                                            ? _DanmakuGestureSurface(
+                                                key: ValueKey((
+                                                  session,
+                                                  sourceGeneration,
+                                                  session.sessionEpoch(),
+                                                )),
+                                                owner: this,
+                                                session: session,
+                                              )
+                                            : _tapTarget(_onSurfaceTap),
                                       ),
                                     ),
                                   ),

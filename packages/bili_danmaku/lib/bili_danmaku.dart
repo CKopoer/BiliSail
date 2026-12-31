@@ -1,6 +1,7 @@
 library;
 
 export 'src/danmaku_controller.dart';
+export 'src/danmaku_layers.dart' show DanmakuHit;
 export 'src/danmaku_text_style.dart'
     show
         DanmakuTextStyle,

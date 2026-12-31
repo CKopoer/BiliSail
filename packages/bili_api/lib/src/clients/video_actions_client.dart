@@ -389,6 +389,70 @@ final class VideoActionsClient {
     }, context: context);
   }
 
+  Future<({int count, bool liked})> danmakuLikes(
+    String cid,
+    String dmid, {
+    ApiRequestContext? context,
+  }) async {
+    _id(cid);
+    _id(dmid);
+    const endpoint = 'danmaku_likes';
+    final data = await api.requestJson(
+      Uri.https('api.bilibili.com', '/x/v2/dm/thumbup/stats', {
+        'oid': cid,
+        'ids': dmid,
+      }),
+      endpoint,
+      context: context,
+    );
+    if (data[dmid] case {
+      'id_str': final String id,
+      'likes': final int count,
+      'user_like': final int liked,
+    } when id == dmid && count >= 0 && (liked == 0 || liked == 1)) {
+      return (count: count, liked: liked == 1);
+    }
+    throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+  }
+
+  Future<void> likeDanmaku(
+    String cid,
+    String dmid,
+    bool liked, {
+    ApiRequestContext? context,
+  }) async {
+    _id(cid);
+    _id(dmid);
+    await api.submitForm('/x/v2/dm/thumbup/add', 'danmaku_like', {
+      'oid': cid,
+      'dmid': dmid,
+      'op': liked ? '1' : '2',
+      'platform': 'web_player',
+    }, context: context);
+  }
+
+  Future<void> reportDanmaku(
+    String cid,
+    String dmid,
+    int reason, {
+    String content = '',
+    ApiRequestContext? context,
+  }) async {
+    _id(cid);
+    _id(dmid);
+    if (reason < 1 || reason > 13 || (reason == 11 && content.trim().isEmpty)) {
+      throw ArgumentError('Invalid danmaku report reason');
+    }
+    await api.submitForm('/x/dm/report/add', 'danmaku_report', {
+      'cid': cid,
+      'dmid': dmid,
+      'reason': '$reason',
+      'originCid': cid,
+      'block': 'false',
+      if (reason == 11) 'content': content.trim(),
+    }, context: context);
+  }
+
   Future<String?> sendDanmaku(
     String bvid,
     String cid,

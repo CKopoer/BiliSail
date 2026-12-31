@@ -280,6 +280,7 @@ final class TimedComment {
     required this.mode,
     required this.color,
     required this.fontSize,
+    this.interactionCid,
     this.weight = 0,
     this.colorful = false,
   });
@@ -289,6 +290,7 @@ final class TimedComment {
   final int mode;
   final int color;
   final double fontSize;
+  final int? interactionCid;
   final int weight;
   final bool colorful;
 }

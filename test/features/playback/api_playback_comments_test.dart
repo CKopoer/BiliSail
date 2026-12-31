@@ -28,6 +28,7 @@ void main() {
         );
         expect(comments, hasLength(count));
         expect(comments.first.id, '1');
+        expect(comments.first.interactionCid, 123);
         expect(comments.last.id, '$count');
         expect(comments.first.mode, 5);
         expect(comments.first.weight, 8);
@@ -85,6 +86,8 @@ Uint8List _segment(int count) {
       8,
       ..._varint(24 << 3),
       ..._varint(60001),
+      ..._varint(26 << 3),
+      123,
     ];
     bytes.add([10, element.length, ...element]);
   }

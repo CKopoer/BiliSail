@@ -17,6 +17,23 @@ void main() {
   late SqliteSettingsRepository repository;
 
   test(
+    'danmaku interaction is opt-in for new, old and invalid preferences',
+    () async {
+      expect((await repository.load()).danmakuInteractionEnabled, isFalse);
+      for (final value in [null, 'true', 1, false]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 103,
+            'danmakuInteractionEnabled': ?value,
+          }),
+        );
+        expect((await repository.load()).danmakuInteractionEnabled, isFalse);
+      }
+    },
+  );
+
+  test(
     'preserves legacy themes and defaults invalid values to system',
     () async {
       for (final (field, expected) in [
@@ -2352,6 +2369,7 @@ void main() {
       danmakuFont: DanmakuFontPreference.harmonyOsSans,
       danmakuBold: true,
       danmakuStyle: DanmakuStylePreference.stroke,
+      danmakuInteractionEnabled: true,
       danmakuMergeDuplicates: true,
       danmakuBlockColored: true,
       danmakuMinimumWeight: 5,
@@ -2383,6 +2401,7 @@ void main() {
     expect(reloaded.danmakuFont, DanmakuFontPreference.harmonyOsSans);
     expect(reloaded.danmakuBold, isTrue);
     expect(reloaded.danmakuStyle, DanmakuStylePreference.stroke);
+    expect(reloaded.danmakuInteractionEnabled, isTrue);
     expect(reloaded.danmakuMergeDuplicates, isTrue);
     expect(reloaded.danmakuBlockColored, isTrue);
     expect(reloaded.danmakuMinimumWeight, 5);

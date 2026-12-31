@@ -294,6 +294,7 @@ final class AppSettings {
     this.danmakuSystemFontFamily = '',
     this.danmakuBold = false,
     this.danmakuStyle = DanmakuStylePreference.shadow,
+    this.danmakuInteractionEnabled = false,
     this.danmakuMergeDuplicates = false,
     this.danmakuBlockColored = false,
     this.danmakuMinimumWeight = 0,
@@ -445,6 +446,7 @@ final class AppSettings {
        danmakuSystemFontFamily = '',
        danmakuBold = false,
        danmakuStyle = DanmakuStylePreference.shadow,
+       danmakuInteractionEnabled = false,
        danmakuMergeDuplicates = false,
        danmakuBlockColored = false,
        danmakuMinimumWeight = 0,
@@ -630,6 +632,7 @@ final class AppSettings {
       danmakuFont.resolveFamily(danmakuSystemFontFamily);
   final bool danmakuBold;
   final DanmakuStylePreference danmakuStyle;
+  final bool danmakuInteractionEnabled;
   final bool danmakuMergeDuplicates;
   final bool danmakuBlockColored;
 
@@ -777,6 +780,7 @@ final class AppSettings {
     String? danmakuSystemFontFamily,
     bool? danmakuBold,
     DanmakuStylePreference? danmakuStyle,
+    bool? danmakuInteractionEnabled,
     bool? danmakuMergeDuplicates,
     bool? danmakuBlockColored,
     int? danmakuMinimumWeight,
@@ -948,6 +952,8 @@ final class AppSettings {
         danmakuSystemFontFamily ?? this.danmakuSystemFontFamily,
     danmakuBold: danmakuBold ?? this.danmakuBold,
     danmakuStyle: danmakuStyle ?? this.danmakuStyle,
+    danmakuInteractionEnabled:
+        danmakuInteractionEnabled ?? this.danmakuInteractionEnabled,
     danmakuMergeDuplicates:
         danmakuMergeDuplicates ?? this.danmakuMergeDuplicates,
     danmakuBlockColored: danmakuBlockColored ?? this.danmakuBlockColored,

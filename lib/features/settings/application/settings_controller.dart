@@ -487,6 +487,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((c) => c.copyWith(danmakuBold: value));
   Future<void> setDanmakuStyle(DanmakuStylePreference value) =>
       update((c) => c.copyWith(danmakuStyle: value));
+  Future<void> setDanmakuInteractionEnabled(bool value) =>
+      update((c) => c.copyWith(danmakuInteractionEnabled: value));
   Future<void> setDanmakuMergeDuplicates(bool value) =>
       update((c) => c.copyWith(danmakuMergeDuplicates: value));
   Future<void> setDanmakuBlockColored(bool value) =>

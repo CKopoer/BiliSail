@@ -63,6 +63,8 @@ import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
+import 'package:bilisail/features/playback/application/danmaku_interaction_controller.dart';
+import 'package:bilisail/features/playback/domain/danmaku_interaction.dart';
 import 'package:bilisail/features/playback/application/playback_manager.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
 import 'package:bilisail/features/playback/domain/high_energy_trend.dart';
@@ -90,10 +92,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 part 'television_playback_cases.dart';
+part 'danmaku_interaction_cases.dart';
 
 final _composerScopeProvider = Provider<String>((ref) => 'root');
 
 void main() {
+  _danmakuInteractionCases();
   testWidgets(
     'mobile handover offers a voluntary downgrade only for the current network',
     (tester) async {
@@ -15076,6 +15080,7 @@ Widget _app(
   PlaybackSession session,
   WindowService window,
   AppSettings settings, {
+  DanmakuInteractionRepository? interactions,
   PlayerScreenshot? screenshot,
   double textScale = 1,
   double width = 800,
@@ -15099,6 +15104,8 @@ Widget _app(
   ContentLink link = const ContentLink(),
 }) => ProviderScope(
   overrides: [
+    if (interactions != null)
+      danmakuInteractionRepositoryProvider.overrideWithValue(interactions),
     playbackSessionProvider.overrideWithValue(session),
     settingsRepositoryProvider.overrideWithValue(
       settingsRepository ?? _Settings(),
@@ -15613,6 +15620,7 @@ final class _FakeSurfaceState extends State<_FakeSurface> {
 final class _FakePlaybackRepository implements PlaybackRepository {
   _FakePlaybackRepository([this.gate]);
 
+  List<TimedComment> danmaku = const [];
   final Completer<void>? gate;
   Completer<void>? nextResolve;
 
@@ -15650,7 +15658,7 @@ final class _FakePlaybackRepository implements PlaybackRepository {
     String cid,
     int segment, {
     required RequestCancellation cancellation,
-  }) async => [];
+  }) async => danmaku;
 
   @override
   Future<List<SubtitleTrack>> subtitles(

@@ -1,5 +1,15 @@
 # API、鉴权与数据边界
 
+[弹幕互动](playback-and-danmaku.md#弹幕互动)使用 `api.bilibili.com` 的 Web Cookie 通道，响应为 JSON，无分页，无 WBI 或 App 签名。分段中按十进制字符串保留 DMID，核对字段 1、12 以及类型、来源 OID 和来源标识。仅登录后选中一条可操作的弹幕才查询点赞状态。
+
+| 方法和路径 | 请求与响应 |
+| --- | --- |
+| `GET /x/v2/dm/thumbup/stats` | 查询参数 `oid=cid`、`ids=dmid`。按 DMID 取值并核对 `id_str`，读取 `likes`、`user_like`。沿用 Web 读取的总时限和重试预算 |
+| `POST /x/v2/dm/thumbup/add` | `oid=cid`、`dmid`、`op=1/2`（点赞／取消）、`platform=web_player`。成功后更新本地状态，重复或结果不明时只回读状态 |
+| `POST /x/dm/report/add` | `cid`、`dmid`、`reason`、`originCid=cid`、`block=false`。原因 11 必填 `content`，确认后提交，36204 提示已举报，结果不明时告知用户 |
+
+两项 POST 均由 `submitForm` 以 form-urlencoded 编码附加 CSRF，按 JSON 业务码判断结果。同一账号会话和目标只允许一个写请求在途，不自动重发或切换协议。复制只使用本地剪贴板。
+
 2026-12-26 [统一登录](unified-login-design.md)支持 Android 手机和 Android 平板（HD）。`ApiAppProfile` 统一选择签名、UA、请求头、版本和统计参数。手机沿用 9.21.0／9210300、`android`、请求头 `android64`、appId 1 和专用扫码签名。HD 使用 2.0.1／2001100、`android_hd`、请求头 `android_hd` 和 appId 5。Passport、[App 推荐](app-recommendation-design.md)、视频互动、移动历史与心跳、消息 gRPC 跟随凭据。投屏 `/x/tv/playurl` 保留专用签名和 UA，携带账号凭据时按来源设置 `mobi_app`。现有端点、鉴权通道、分页和重试约束不变。
 
 2026-12-24 [动态抽奖](validation/dynamic-interactions.md#动态抽奖)在隔离网页中打开官方抽奖结果，沿用 Web Cookie 会话与既有动态转发接口。

@@ -19,9 +19,13 @@ import 'package:bilisail/features/comments/application/comments_controller.dart'
 import 'package:bilisail/features/comments/domain/comments_repository.dart';
 import 'package:bilisail/features/feed/application/featured_feed_controller.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
+import 'package:bilisail/features/playback/application/danmaku_interaction_controller.dart';
 import 'package:bilisail/features/playback/application/featured_prepared_engine.dart';
 import 'package:bilisail/features/playback/application/playback_manager.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
+import 'package:bilisail/features/playback/domain/danmaku_interaction.dart';
+import 'package:bilisail/features/playback/domain/playback_repository.dart'
+    show TimedComment;
 import 'package:bilisail/features/playback/presentation/mini_player.dart';
 import 'package:bilisail/features/playback/presentation/playback_panel.dart';
 import 'package:bilisail/features/playback/presentation/playback_timeline_bar.dart';
@@ -63,6 +67,98 @@ import 'video_actions_bar_test.dart'
     show FakeActions, FakeAuth, FakeVideoFeedback;
 
 void main() {
+  for (final seeded in [false, true]) {
+    testWidgets(
+      'featured danmaku follows the selected clip without stealing vertical drags (seeded: $seeded)',
+      (tester) async {
+        final danmaku = _FeaturedDanmaku();
+        final window = _FeaturedWindow(tester);
+        final settings = ValueNotifier(
+          const AppSettings.defaults().copyWith(
+            danmakuInteractionEnabled: true,
+            danmakuTopMargin: 180,
+          ),
+        );
+        addTearDown(settings.dispose);
+        final session = await _pumpPlayer(
+          tester,
+          _Videos(),
+          _PlaybackEngine(),
+          window,
+          seeded: seeded,
+          settings: settings,
+          danmaku: danmaku,
+        );
+        final desktop = defaultTargetPlatform == TargetPlatform.windows;
+        if (!desktop) {
+          tester.view.physicalSize = const Size(390, 800);
+          await tester.pumpAndSettle();
+        }
+        const menu = ValueKey('player-danmaku-menu');
+        Offset point(String cid) {
+          final rect = tester.getRect(find.byType(DanmakuOverlay));
+          final local = Offset(rect.width / 2, 186);
+          expect(session.part?.cid, cid);
+          expect(session.danmaku.hitTest(local)?.text, '弹幕 $cid');
+          return rect.topLeft + local;
+        }
+
+        Future<void> select(String cid) async {
+          if (desktop && cid == '2') {
+            await tester.tapAt(
+              point(cid),
+              kind: PointerDeviceKind.mouse,
+              buttons: kSecondaryMouseButton,
+            );
+          } else {
+            await tester.tapAt(point(cid));
+          }
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+          expect(find.byKey(menu), findsOneWidget);
+          expect(find.text('弹幕 $cid'), findsOneWidget);
+          expect(find.text('复制'), findsOneWidget);
+          expect(find.text('举报'), findsOneWidget);
+          final target = (cid: cid, dmid: '100$cid', own: false);
+          expect(danmaku.reads.last, target);
+          await tester.tap(
+            find.descendant(of: find.byKey(menu), matching: find.text('6')),
+          );
+          await tester.pumpAndSettle();
+          expect(danmaku.likesSent.last, target);
+          expect(session.engine.currentSnapshot.desiredPlaying, isTrue);
+          await tester.tapAt(const Offset(8, 8));
+          await tester.pumpAndSettle();
+          expect(find.byKey(menu), findsNothing);
+        }
+
+        await select('1');
+        await tester.timedDragFrom(
+          point('1'),
+          const Offset(0, -160),
+          const Duration(milliseconds: 240),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(menu), findsNothing);
+        expect(danmaku.reads, hasLength(1));
+        if (seeded && desktop) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await tester.pumpAndSettle();
+          expect(window.isFullScreen, isTrue);
+        }
+        await select('2');
+        expect(danmaku.reads, hasLength(2));
+        expect(danmaku.likesSent, danmaku.reads);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.windows,
+        TargetPlatform.android,
+      }),
+    );
+  }
+
   for (final mode in ['inline', 'fullscreen', 'mini']) {
     testWidgets(
       'featured $mode pages while inactive, keeps its host and advances once',
@@ -2393,9 +2489,10 @@ Future<PlaybackSession> _pumpPlayer(
   PlaybackManager? manager,
   _PlaybackEngine Function()? createStandby,
   ValueNotifier<AppSettings>? settings,
+  _FeaturedDanmaku? danmaku,
 }) async {
   _size(tester, 1200);
-  final repository = SystemMediaFixtureRepository();
+  final repository = danmaku ?? SystemMediaFixtureRepository();
   final session = PlaybackSession(
     engine: engine,
     repository: repository,
@@ -2433,6 +2530,8 @@ Future<PlaybackSession> _pumpPlayer(
           ),
         ],
         playbackSessionProvider.overrideWithValue(session),
+        if (danmaku != null)
+          danmakuInteractionRepositoryProvider.overrideWithValue(danmaku),
       ],
       child: InputTestApp(
         shortcuts: values.value.shortcuts,
@@ -2459,6 +2558,48 @@ Future<PlaybackSession> _pumpPlayer(
   );
   await tester.pumpAndSettle();
   return session;
+}
+
+class _FeaturedDanmaku extends SystemMediaFixtureRepository
+    implements DanmakuInteractionRepository {
+  final reads = <DanmakuTarget>[];
+  final likesSent = <DanmakuTarget>[];
+
+  @override
+  Future<DanmakuWriteResult> setLiked(DanmakuTarget target, bool liked) async {
+    expect(liked, isTrue);
+    likesSent.add(target);
+    return DanmakuWriteResult.accepted;
+  }
+
+  @override
+  bool get signedIn => true;
+
+  @override
+  Future<List<TimedComment>> comments(
+    String cid,
+    int segment, {
+    required RequestCancellation cancellation,
+  }) async => [
+    TimedComment(
+      id: '100$cid',
+      position: Duration.zero,
+      text: '弹幕 $cid',
+      mode: 5,
+      color: 0xffffff,
+      fontSize: 24,
+      interactionCid: int.parse(cid),
+    ),
+  ];
+
+  @override
+  Future<DanmakuLikes> likes(
+    DanmakuTarget target,
+    RequestCancellation cancellation,
+  ) async {
+    reads.add(target);
+    return (count: 6, liked: false);
+  }
 }
 
 class _PlaybackEngine extends CardFakeEngine

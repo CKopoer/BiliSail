@@ -657,6 +657,12 @@ class QuickSetupFields extends StatelessWidget {
       _more('更多弹幕与字幕选项', [
         if (s.danmakuEnabled) ...[
           _toggle(
+            '弹幕互动',
+            (a) => a.danmakuInteractionEnabled,
+            (a, x) => a.copyWith(danmakuInteractionEnabled: x),
+            '点按、鼠标悬停或右键选择弹幕，可点赞、复制或举报。',
+          ),
+          _toggle(
             '合并重复弹幕',
             (a) => a.danmakuMergeDuplicates,
             (a, x) => a.copyWith(danmakuMergeDuplicates: x),

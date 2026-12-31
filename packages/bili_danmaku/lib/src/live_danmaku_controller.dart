@@ -35,11 +35,17 @@ final class _Received {
   final Duration at;
 }
 
-final class _Visible {
+final class _Visible implements DanmakuPaintTarget {
   const _Visible(this.event, this.at, this.width, this.height, this.lane);
   final LiveDanmakuEvent event;
   final Duration at;
+  @override
+  String get id => event.id;
+  @override
+  Duration? get mediaTime => null;
+  @override
   final double width;
+  @override
   final double height;
   final int lane;
 }
@@ -297,13 +303,22 @@ final class LiveDanmakuController extends ChangeNotifier
   @override
   late final paintLayers = DanmakuPaintLayers(_layouts);
 
+  int _preparedRevision = -1;
+
+  DanmakuHit? hitTest(Offset point) =>
+      !_enabled || _preparedRevision != _visualRevision
+      ? null
+      : paintLayers.hitTest(point, Size(_width, _height));
+
   /// Prepares both paint layers in one bounded admission pass.
   @override
   void preparePaintLayers() {
     paintLayers.beginFrame();
     try {
-      _visitFrame((event, x, y) {
+      _visitFrame((item, x, y) {
+        final event = item.event;
         paintLayers.add(
+          target: item,
           scrolling: event.mode == DanmakuMode.scroll,
           text: event.text,
           color: event.color,
@@ -314,6 +329,7 @@ final class LiveDanmakuController extends ChangeNotifier
       });
     } finally {
       paintLayers.endFrame();
+      _preparedRevision = _visualRevision;
     }
   }
 
@@ -330,7 +346,8 @@ final class LiveDanmakuController extends ChangeNotifier
 
   List<LiveDanmakuPlacement> frame() {
     final result = <LiveDanmakuPlacement>[];
-    _visitFrame((event, x, y) {
+    _visitFrame((item, x, y) {
+      final event = item.event;
       result.add(LiveDanmakuPlacement(event, x, y));
     });
     return result;
@@ -342,15 +359,15 @@ final class LiveDanmakuController extends ChangeNotifier
     final ratio = pixelRatio.isFinite && pixelRatio > 0 ? pixelRatio : 1.0;
     _layouts.beginFrame(canvas, ratio);
     try {
-      _visitFrame((event, x, y) {
-        paintText(event, canvas, Offset(x, y), pixelRatio: ratio);
+      _visitFrame((item, x, y) {
+        paintText(item.event, canvas, Offset(x, y), pixelRatio: ratio);
       });
     } finally {
       _layouts.endFrame();
     }
   }
 
-  void _visitFrame(void Function(LiveDanmakuEvent, double, double) visit) {
+  void _visitFrame(void Function(_Visible, double, double) visit) {
     if (!_enabled) return;
     final now = _now();
     final nowMicros = now.inMicroseconds;
@@ -385,7 +402,7 @@ final class LiveDanmakuController extends ChangeNotifier
       final y = item.event.mode == DanmakuMode.bottom
           ? bottom - (item.lane + 1) * _laneHeight
           : top + item.lane * _laneHeight;
-      visit(item.event, x, y);
+      visit(item, x, y);
     }
   }
 

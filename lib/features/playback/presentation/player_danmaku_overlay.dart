@@ -14,12 +14,26 @@ class PlayerDanmakuOverlay extends StatelessWidget {
     required this.settings,
     required this.phase,
     this.overlayBuilder,
+    this.surfaceKey,
   });
 
   final PlaybackSession session;
   final AppSettings settings;
   final PlaybackPhase phase;
   final WidgetBuilder? overlayBuilder;
+  final GlobalKey? surfaceKey;
+
+  /// Only the mounted, frame-ready surface can supply a hit. In particular a
+  /// live room keeps its own arrival clock across inline/fullscreen changes.
+  static DanmakuHit? hitTest(GlobalKey key, Offset position) {
+    final surface = key.currentWidget;
+    if (surface is! KeyedSubtree) return null;
+    return switch (surface.child) {
+      DanmakuOverlay(:final controller) => controller.hitTest(position),
+      LiveDanmakuOverlay(:final controller) => controller.hitTest(position),
+      _ => null,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,15 +48,22 @@ class PlayerDanmakuOverlay extends StatelessWidget {
         phase == PlaybackPhase.disposed) {
       return const SizedBox.shrink();
     }
+    Widget surface(Widget child) => surfaceKey == null
+        ? child
+        : KeyedSubtree(key: surfaceKey, child: child);
     final overlay = Opacity(
       opacity: settings.danmakuOpacity,
       child: switch (overlayBuilder) {
-        final builder? => Builder(builder: builder),
+        final builder? => Builder(
+          builder: (context) => surface(builder(context)),
+        ),
         null when session.isLive => const SizedBox.shrink(),
-        null => DanmakuOverlay(
-          controller: session.danmaku,
-          // Control fades must not move bottom comments or remove active lanes.
-          bottomInset: 48,
+        null => surface(
+          DanmakuOverlay(
+            controller: session.danmaku,
+            // Control fades must not move bottom comments or remove active lanes.
+            bottomInset: 48,
+          ),
         ),
       },
     );
