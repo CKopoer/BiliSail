@@ -2466,6 +2466,13 @@ class PlaybackSession extends ChangeNotifier {
       _syncDanmaku(value);
     }
     if (!_resolving && media != null) {
+      // Remember real playback even while the resume read is pending. History
+      // is sent in whole seconds, so do not echo the original local second.
+      final start = _unverifiedStart;
+      if (start != null &&
+          (enteredEnded || _advancedFromLocal(start, previous, value))) {
+        _unverifiedStart = null;
+      }
       if (value.phase == PlaybackPhase.playing ||
           enteredEnded ||
           value.phase == PlaybackPhase.paused &&
@@ -2483,6 +2490,25 @@ class PlaybackSession extends ChangeNotifier {
       if (enteredEnded) unawaited(_saveProgress(report: false));
     }
   }
+
+  bool _advancedFromLocal(
+    Duration start,
+    PlaybackSnapshot previous,
+    PlaybackSnapshot current,
+  ) =>
+      current.position.inSeconds > start.inSeconds &&
+      current.position.inSeconds > previous.position.inSeconds &&
+      current.generation == previous.generation &&
+      previous.phase == PlaybackPhase.playing &&
+      previous.desiredPlaying &&
+      (current.phase == PlaybackPhase.playing ||
+          current.phase == PlaybackPhase.paused) &&
+      !previous.isBuffering &&
+      !current.isBuffering &&
+      !previous.isSeeking &&
+      !current.isSeeking &&
+      !_sponsorSeeking &&
+      _seekTarget == null;
 
   Future<void> _saveProgress({bool report = true}) async {
     // Neither the provisional local position nor zero is a confirmed resume.
@@ -2641,7 +2667,6 @@ class PlaybackSession extends ChangeNotifier {
         identical(_cloudResumeCancellation, cancellation);
     void readFailed() {
       if (!current()) return;
-      _unverifiedStart = provisional;
       auxiliaryMessage = provisional == Duration.zero
           ? '云端进度读取失败，本次从头播放'
           : '云端进度读取失败，本次使用本地进度';
@@ -2725,6 +2750,7 @@ class PlaybackSession extends ChangeNotifier {
         snapshot.duration <= Duration.zero ||
         _resolving ||
         _cloudResumeCancellation != null ||
+        _unverifiedStart != null ||
         snapshot.isSeeking ||
         _epoch != sessionEpoch() ||
         _scope != accountScope()) {
@@ -2734,16 +2760,6 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     if (!_scope.startsWith('user:')) return;
-    // Time spent playing from an old local offset cannot verify that offset.
-    // A fresh start can report actual playback as soon as it has a nonzero
-    // position in the history protocol's seconds. A manual seek supersedes it.
-    if (_unverifiedStart case final start?) {
-      if (snapshot.phase != PlaybackPhase.ended &&
-          (start != Duration.zero || snapshot.position.inSeconds <= 0)) {
-        return;
-      }
-      _unverifiedStart = null;
-    }
     _observeMobilePlayback(snapshot);
     reporter.submit(
       PlaybackHistoryRecord(

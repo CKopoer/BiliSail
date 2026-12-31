@@ -6827,7 +6827,7 @@ void main() {
 
   for (final failure in ['network', 'other account', 'anonymous', 'unknown']) {
     test(
-      'early player/v2 $failure cannot publish stale local progress',
+      'early player/v2 $failure reports only new playback after local resume',
       () async {
         final engine = _FakeEngine();
         final repository = _FakeRepository();
@@ -6874,14 +6874,15 @@ void main() {
           const Duration(seconds: 20),
         );
         expect(engine.seekTargets, isEmpty);
+        expect(history.reports, isEmpty);
         engine.emit(
           engine.currentSnapshot.copyWith(
-            position: const Duration(seconds: 29),
+            position: const Duration(seconds: 21),
           ),
         );
         await session.pause();
         await session.close();
-        expect(history.reports, isEmpty);
+        expect(history.reports.single.position, const Duration(seconds: 21));
         expect(metadata.metadataCalls, ['11']);
         expect(history.reads, isEmpty);
       },
@@ -7195,6 +7196,130 @@ void main() {
     );
   }
 
+  for (final action in ['pause', 'close', 'switch']) {
+    test(
+      'local fallback resumes periodic reports and flushes on $action',
+      () async {
+        const duration = Duration(minutes: 30);
+        var now = Duration.zero;
+        final engine = _FakeEngine(openDuration: duration);
+        final history = _FakeHistory()
+          ..readFailure = const AppFailure(AppFailureKind.network, 'offline');
+        final session = PlaybackSession(
+          engine: engine,
+          repository: _FakeRepository(
+            autoResolve: true,
+            mediaDuration: duration,
+          ),
+          progress: _FakeProgress()..readValue = const Duration(minutes: 5),
+          historyRepository: history,
+          historyNow: () => now,
+          accountScope: () => 'user:1',
+        );
+        addTearDown(session.close);
+        await session.open(_detail('11'), _part('11'));
+        await _flush();
+        expect(engine.currentSnapshot.position, const Duration(minutes: 5));
+        expect(history.reports, isEmpty);
+        Future<void> playTo(int seconds) async {
+          now = Duration(seconds: seconds - 300);
+          engine.emit(
+            engine.currentSnapshot.copyWith(
+              position: Duration(seconds: seconds),
+            ),
+          );
+          await _flush();
+        }
+
+        Iterable<int> reported() =>
+            history.reports.map((r) => r.position.inSeconds);
+        await playTo(301);
+        await playTo(315);
+        expect(reported(), [301]);
+        await playTo(316);
+        await playTo(900);
+        await playTo(902);
+        expect(reported(), [301, 316, 900]);
+        switch (action) {
+          case 'pause':
+            await session.pause();
+          case 'close':
+            await session.close();
+          case 'switch':
+            await session.open(_detail('12'), _part('12'));
+        }
+        await _flush();
+        expect(reported(), [301, 316, 900, 902]);
+        expect(history.reports.last.target.cid, '11');
+        expect(engine.seekTargets, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'buffering, seeking and sub-second samples do not verify an old position',
+    () async {
+      final engine = _FakeEngine();
+      final history = _FakeHistory();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        progress: _FakeProgress()..readValue = const Duration(seconds: 20),
+        historyRepository: history,
+        accountScope: () => 'user:1',
+      );
+      await session.open(_detail('11'), _part('11'));
+      engine.emit(
+        engine.currentSnapshot.copyWith(
+          position: const Duration(milliseconds: 20950),
+        ),
+      );
+      engine.emit(
+        engine.currentSnapshot.copyWith(
+          isBuffering: true,
+          position: const Duration(seconds: 21),
+        ),
+      );
+      engine.emit(engine.currentSnapshot.copyWith(isBuffering: false));
+      engine.emit(
+        engine.currentSnapshot.copyWith(
+          isSeeking: true,
+          position: const Duration(seconds: 30),
+        ),
+      );
+      engine.emit(engine.currentSnapshot.copyWith(isSeeking: false));
+      await session.pause();
+      await session.close();
+      expect(history.reports, isEmpty);
+    },
+  );
+
+  test(
+    'automatic sponsor seek alone cannot publish a local fallback',
+    () async {
+      final engine = _FakeEngine();
+      final sponsor = _FakeSponsor();
+      final history = _FakeHistory();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        progress: _FakeProgress()..readValue = const Duration(seconds: 10),
+        sponsorRepository: sponsor,
+        historyRepository: history,
+        accountScope: () => 'user:1',
+      );
+      session.configureSettings(
+        AppSettings(sponsorBlockMode: SponsorBlockMode.automatic),
+      );
+      await session.open(_detail('11'), _part('11'));
+      sponsor.pending['11']!.complete([_sponsorSegment]);
+      await _flush();
+      expect(engine.seekTargets, [const Duration(seconds: 20)]);
+      await session.close();
+      expect(history.reports, isEmpty);
+    },
+  );
+
   testWidgets('timed out fallback cannot jump or upload stale progress', (
     tester,
   ) async {
@@ -7220,10 +7345,35 @@ void main() {
       engine.currentSnapshot.copyWith(position: const Duration(seconds: 26)),
     );
     await tester.pump();
-    expect(history.reports, isEmpty);
+    expect(history.reports.single.position, const Duration(seconds: 26));
     await session.seek(const Duration(seconds: 12));
     await tester.pump();
-    expect(history.reports.single.position, const Duration(seconds: 12));
+    expect(history.reports.last.position, const Duration(seconds: 12));
+  });
+
+  testWidgets('cloud timeout releases actual progress observed while waiting', (
+    tester,
+  ) async {
+    final engine = _FakeEngine();
+    final history = _FakeHistory()..nextRead = Completer<Duration?>();
+    final session = PlaybackSession(
+      engine: engine,
+      repository: _FakeRepository(autoResolve: true),
+      progress: _FakeProgress()..readValue = const Duration(seconds: 20),
+      historyRepository: history,
+      accountScope: () => 'user:1',
+    );
+    addTearDown(session.close);
+    await session.open(_detail('11'), _part('11'));
+    engine.emit(
+      engine.currentSnapshot.copyWith(position: const Duration(seconds: 22)),
+    );
+    await session.pause();
+    await tester.pump();
+    expect(history.reports, isEmpty);
+    await tester.pump(const Duration(seconds: 4));
+    expect(history.reports.single.position, const Duration(seconds: 22));
+    expect(engine.currentSnapshot.phase, PlaybackPhase.paused);
   });
 
   test('old cloud progress cannot open a replacement part', () async {

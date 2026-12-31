@@ -16,6 +16,7 @@ import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/core/platform/window_size_policy.dart';
 import 'package:bilisail/core/storage/credential_store.dart';
+import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/data/api_playback_repository.dart';
@@ -39,6 +40,7 @@ import 'package:window_manager/window_manager.dart' show windowManager;
 import 'support/multi_view_binding.dart';
 
 import '../test/support/input_test_app.dart';
+import '../test/support/system_media_playback_fixture.dart';
 import 'support/native_playback_window.dart';
 
 void main() {
@@ -603,6 +605,71 @@ void main() {
       await session.close();
     }
   });
+
+  testWidgets(
+    'Windows native progress: local fallback reports only after playback advances',
+    (tester) async {
+      initializePlayerBackend();
+      final fixturePath = Platform.environment['BILI_TEST_MEDIA_DIR'];
+      expect(fixturePath, isNotNull, reason: 'Use tool/test-windows-media.ps1');
+      final engine = MediaKitEngine();
+      final history = _FixtureHistory()..failMetadata = true;
+      final progress = _FixtureProgress()
+        ..position = const Duration(seconds: 2);
+      final session = PlaybackSession(
+        engine: engine,
+        repository: SystemMediaFixtureRepository(directory: fixturePath),
+        progress: progress,
+        historyRepository: history,
+        metadataRepository: history,
+        accountScope: () => 'user:1',
+      );
+      final video = systemMediaVideo('Local fallback');
+      try {
+        await tester.pumpWidget(
+          MaterialApp(home: VideoSurface(engine: engine)),
+        );
+        await session.open(
+          video,
+          systemMediaPart,
+          desiredPlaying: false,
+          volume: 0,
+        );
+        expect(session.auxiliaryMessage, contains('本地进度'));
+        await session.stop();
+        expect(history.reports, isEmpty);
+
+        await session.open(
+          video,
+          systemMediaPart,
+          desiredPlaying: true,
+          volume: 0,
+        );
+        await _until(tester, () => history.reports.isNotEmpty);
+        final first = history.reports.first.position.inSeconds;
+        expect(first, greaterThan(2));
+        await _until(
+          tester,
+          () => engine.currentSnapshot.position.inSeconds > first,
+        );
+        await session.pause();
+        await _until(
+          tester,
+          () => history.reports.last.position.inSeconds > first,
+        );
+        expect(
+          history.reports.last.position.inSeconds,
+          progress.position?.inSeconds,
+        );
+        debugPrint(
+          'NATIVE_FALLBACK immediateStop=false first=$first pause=${history.reports.last.position.inSeconds}',
+        );
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await session.close();
+      }
+    },
+  );
 
   testWidgets(
     'Windows native progress: cloud fallback, playurl precedence and heartbeat',
@@ -1990,6 +2057,7 @@ final class _FixtureHistory
     implements PlaybackHistoryRepository, PlaybackMetadataRepository {
   int reads = 0;
   int metadataReads = 0;
+  bool failMetadata = false;
   final cloudReady = Completer<Duration>();
   final reports = <PlaybackHistoryRecord>[];
   @override
@@ -1999,6 +2067,9 @@ final class _FixtureHistory
     required RequestCancellation cancellation,
   }) async {
     metadataReads++;
+    if (failMetadata) {
+      throw const AppFailure(AppFailureKind.network, 'offline');
+    }
     return PlaybackMetadata(
       loginMid: '1',
       cloudPosition: await cloudReady.future,
