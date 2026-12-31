@@ -140,6 +140,35 @@ void main() {
     },
   );
 
+  for (final (mid, cid, time, expected)
+      in <(Object?, Object?, Object?, Duration?)>[
+        (7, 0, 0, Duration.zero),
+        ('7', '0', 0, Duration.zero),
+        (0, 0, 0, null),
+        (null, 0, 0, null),
+        (7, 0.0, 0, null),
+        (7, 0, 0.0, null),
+        (7, 0, -1, null),
+        (7, 3, 0, null),
+        (7, null, null, null),
+        (7, 2, 0, Duration.zero),
+        (7, 2, 1234, const Duration(milliseconds: 1234)),
+      ]) {
+    test('player/v2 progress mid=$mid cid=$cid time=$time', () async {
+      final api = BiliApiClient(
+        transport: _Transport({
+          'login_mid': ?mid,
+          'last_play_cid': ?cid,
+          'last_play_time': ?time,
+        }),
+      );
+      addTearDown(api.close);
+      final result = await PlaybackMetadataClient(api).load('1', '2');
+      expect(result.loginMid, mid?.toString());
+      expect(result.cloudPosition, expected);
+    });
+  }
+
   test('absent optional metadata is a supported empty capability', () async {
     final client = PlaybackMetadataClient(
       BiliApiClient(transport: _Transport({})),

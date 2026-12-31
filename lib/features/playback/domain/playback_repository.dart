@@ -342,13 +342,20 @@ final class PlaybackMetadata {
     required this.subtitles,
     required this.chapters,
     this.cloudPosition,
+    this.loginMid,
     this.subtitleFailure,
     this.chapterFailure,
   });
   final List<SubtitleTrack> subtitles;
   final List<VideoChapter> chapters;
   final Duration? cloudPosition;
+  final String? loginMid;
   final AppFailure? subtitleFailure, chapterFailure;
+
+  Duration? positionFor(String scope) =>
+      loginMid == null || (loginMid != '0' && scope == 'user:$loginMid')
+      ? cloudPosition
+      : null;
 }
 
 abstract interface class PlaybackMetadataRepository {

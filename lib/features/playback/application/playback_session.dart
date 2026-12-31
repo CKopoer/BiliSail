@@ -1745,6 +1745,24 @@ class PlaybackSession extends ChangeNotifier {
         },
       );
       final resolution = resolveMedia();
+      // Start the existing subtitle/chapter request behind playurl. Never
+      // include it in the operations required to open the native source.
+      final metadata = metadataRepository;
+      Future<PlaybackMetadata>? openingMetadata;
+      PlaybackMetadata? readyMetadata;
+      if (readResume &&
+          target == null &&
+          scope.startsWith('user:') &&
+          metadata != null) {
+        openingMetadata = Future.sync(
+          () => metadata.metadata(video, selected, cancellation: cancellation),
+        );
+        // Observe errors immediately, even if resolution fails or the source
+        // changes. Both consumers still see the original result or failure.
+        openingMetadata.then<void>((value) {
+          readyMetadata = value;
+        }).ignore();
+      }
       // Resolution initializes the repository's source context synchronously.
       // Fetch the preview index alongside it, without delaying playback.
       unawaited(ensureStoryboard());
@@ -1822,10 +1840,6 @@ class PlaybackSession extends ChangeNotifier {
         return target;
       }
 
-      // A missing playurl position can use the same player/v2 response as
-      // subtitles and chapters. Only the source owns that shared request.
-      Future<PlaybackMetadata>? openingMetadata;
-      final metadata = metadataRepository;
       var resume = isLive
           ? Duration.zero
           : pendingSeek() ??
@@ -1838,8 +1852,9 @@ class PlaybackSession extends ChangeNotifier {
                         cancellation,
                         mediaReady.future,
                         resumeRevision,
+                        metadataPosition: readyMetadata?.positionFor(scope),
                         readMetadata: target == null && metadata != null
-                            ? () => openingMetadata = metadata.metadata(
+                            ? () => openingMetadata ??= metadata.metadata(
                                 video,
                                 selected,
                                 cancellation: cancellation,
@@ -2544,6 +2559,7 @@ class PlaybackSession extends ChangeNotifier {
     RequestCancellation cancellation,
     Future<bool> mediaReady,
     int resumeRevision, {
+    Duration? metadataPosition,
     Future<PlaybackMetadata> Function()? readMetadata,
   }) {
     final scope = _scope;
@@ -2562,22 +2578,26 @@ class PlaybackSession extends ChangeNotifier {
         resumeRevision != _resumeRevision) {
       return local ?? Duration.zero;
     }
-    final cloud = _cloudStart(resolved.cloudPosition, resolved.duration);
+    final cloud =
+        _cloudStart(resolved.cloudPosition, resolved.duration) ??
+        _cloudStart(metadataPosition, resolved.duration);
     if (cloud != null) return cloud;
-    if (history == null) return local ?? Duration.zero;
+    final Future<Duration?> Function() read;
     final cloudCancellation = RequestCancellation();
+    if (readMetadata != null) {
+      read = () async => (await readMetadata()).positionFor(scope);
+    } else if (history != null) {
+      read = () =>
+          history.read(target, scope: scope, cancellation: cloudCancellation);
+    } else {
+      return local ?? Duration.zero;
+    }
     cancellation.onCancel(cloudCancellation.cancel);
     _cloudResumeCancellation = cloudCancellation;
-    _unverifiedStart = local;
+    _unverifiedStart = local ?? Duration.zero;
     unawaited(
       _resumeFromCloud(
-        () async => readMetadata != null
-            ? (await readMetadata()).cloudPosition
-            : history.read(
-                target,
-                scope: scope,
-                cancellation: cloudCancellation,
-              ),
+        read,
         local ?? Duration.zero,
         resolved.duration,
         generation,
@@ -2714,11 +2734,12 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     if (!_scope.startsWith('user:')) return;
-    // An empty/failed read is not evidence that a saved local position is
-    // current. A paused open (including immediate close) must not upload it.
+    // Time spent playing from an old local offset cannot verify that offset.
+    // A fresh start can report actual playback as soon as it has a nonzero
+    // position in the history protocol's seconds. A manual seek supersedes it.
     if (_unverifiedStart case final start?) {
       if (snapshot.phase != PlaybackPhase.ended &&
-          snapshot.position < start + const Duration(seconds: 5)) {
+          (start != Duration.zero || snapshot.position.inSeconds <= 0)) {
         return;
       }
       _unverifiedStart = null;
@@ -3059,11 +3080,12 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     _skippedSponsors.add(segment.id);
-    _cancelCloudResume();
+    _cancelCloudResume(keepUnverified: true);
     _sponsorSeeking = true;
     try {
       await engine.seek(segment.end);
       if (_disposed || generation != _generation) return;
+      if (!_isAutomaticSponsor(segment)) _unverifiedStart = null;
       danmaku.seekConfirmed(engine.currentSnapshot.position);
       _commentWindowEnd = null;
       _ensureComments(engine.currentSnapshot.position);
@@ -3822,19 +3844,24 @@ class PlaybackSession extends ChangeNotifier {
       _automaticRepeat = null;
       _desiredPlaying = false;
     }
-    _cancelCloudResume();
+    _cancelCloudResume(keepUnverified: _awaitingOpen != generation);
     if (_awaitingOpen == generation) {
       _openingPosition = target;
       return;
     }
+    var confirmed = false;
     try {
-      await _command(() => engine.seek(target));
+      await _command(() async {
+        await engine.seek(target);
+        confirmed = true;
+      });
     } finally {
       if (generation == _generation && revision == _seekRevision) {
         _seekTarget = null;
       }
     }
-    if (_disposed ||
+    if (!confirmed ||
+        _disposed ||
         _closing ||
         generation != _generation ||
         revision != _seekRevision ||
@@ -3842,6 +3869,7 @@ class PlaybackSession extends ChangeNotifier {
         engine.currentSnapshot.phase == PlaybackPhase.failed) {
       return;
     }
+    _unverifiedStart = null;
     danmaku.seekConfirmed(engine.currentSnapshot.position);
     _commentWindowEnd = null;
     _ensureComments(engine.currentSnapshot.position);

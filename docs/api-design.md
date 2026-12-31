@@ -263,7 +263,7 @@ Web／桌面端推荐使用 `api.bilibili.com` POST `/x/web-interface/feedback/d
 
 ## 5. 会话与凭据
 
-登录点播优先读取普通视频 WBI GET `/x/player/wbi/playurl` 的 `last_play_time`（毫秒），仅接受匹配当前分 P 的 `last_play_cid`。缺失时复用字幕和章节的 `/x/player/wbi/v2` 响应。影视及课程分别从 `/pgc/player/web/playurl` 和 `/pugv/player/web/playurl` 读取当前集的 `watch_progress`（毫秒），缺失时异步读取对应 `/pgc/view/web/season` 或 `/pugv/view/web/season` 的 `user_status.progress`（`last_ep_id` 匹配，`last_time` 秒）。沿用各 Web GET 的 Cookie、签名、解码与重试约定。进度通过[客户端或网页接口](#客户端观看历史与播放心跳)单次写入。详见[云端播放进度](validation/cloud-playback-progress.md)。
+登录点播优先读取普通视频 WBI GET `/x/player/wbi/playurl` 的 `last_play_time`（毫秒），仅接受匹配当前分 P 的 `last_play_cid`。自动续播时并行请求字幕和章节的 `/x/player/wbi/v2`，在取流缺少进度时复用其响应。若响应含 `login_mid`，只采用当前账号的位置。两个进度字段均为零时还需确认登录账号匹配，避免误用游客响应。影视及课程分别从 `/pgc/player/web/playurl` 和 `/pugv/player/web/playurl` 读取当前集的 `watch_progress`（毫秒），缺失时异步读取对应 `/pgc/view/web/season` 或 `/pugv/view/web/season` 的 `user_status.progress`（`last_ep_id` 匹配，`last_time` 秒）。沿用各 Web GET 的 Cookie、签名、解码与重试约定。进度通过[客户端或网页接口](#客户端观看历史与播放心跳)单次写入。详见[云端播放进度](validation/cloud-playback-progress.md)。
 
 观看历史页面另由 `WatchHistoryClient` / `ApiLibraryRepository` 读取 Web Cookie GET `/x/web-interface/history/cursor`，使用服务端三字段游标分页，直接使用历史响应中的 `progress`、`duration` 和 `view_at` 显示观看进度与日期，不逐条请求视频详情。卡片菜单用 POST `/x/v2/history/delete` 按原始 `history.business + "_" + kid` 删除记录；顶部清空按钮经确认后用 POST `/x/v2/history/clear` 清空当前账号全部云端历史。两项写入均为 Web Cookie/CSRF 表单、JSON 响应，无 WBI/分页，单次提交不自动重试。该列表和写操作不改本地续播记录；端点、容量、来源和验证边界见 [云端观看历史](validation/cloud-watch-history.md)。
 

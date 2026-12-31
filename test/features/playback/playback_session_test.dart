@@ -6715,6 +6715,179 @@ void main() {
     );
   }
 
+  for (final (playurl, fromPlayer, expected) in [
+    (null, 8, 8),
+    (null, 0, 0),
+    (42, 8, 42),
+    (0, 8, 0),
+    (999, 8, 8),
+  ]) {
+    test(
+      'parallel player/v2=$fromPlayer, playurl=$playurl opens at $expected without seek',
+      () async {
+        final engine = _FakeEngine();
+        final repository = _FakeRepository();
+        final metadata = _FakeMetadataRepository();
+        final history = _FakeHistory();
+        final session = PlaybackSession(
+          engine: engine,
+          repository: repository,
+          progress: _FakeProgress()..readValue = const Duration(seconds: 65),
+          historyRepository: history,
+          metadataRepository: metadata,
+          accountScope: () => 'user:1',
+        );
+        addTearDown(session.close);
+        final opening = session.open(_detail('11'), _part('11'));
+        await _flush();
+        expect(repository.pendingResolves, contains('11'));
+        expect(metadata.metadataCalls, ['11']);
+        metadata.metadataPending['11']!.complete(
+          PlaybackMetadata(
+            loginMid: '1',
+            cloudPosition: Duration(seconds: fromPlayer),
+            subtitles: const [],
+            chapters: const [],
+          ),
+        );
+        await _flush();
+        expect(engine.sources, isEmpty);
+        expect(history.reports, isEmpty);
+        repository.pendingResolves['11']!.complete(
+          _media(
+            '11',
+            80,
+            const Duration(minutes: 2),
+            cloudPosition: playurl == null ? null : Duration(seconds: playurl),
+          ),
+        );
+        await opening;
+        await _flush();
+        final start = Duration(seconds: expected);
+        expect(engine.openOptions.single.startPosition, start);
+        expect(engine.seekTargets, isEmpty);
+        expect(history.reads, isEmpty);
+        expect(metadata.metadataCalls, ['11']);
+        expect(history.reports.single.position, start);
+        final actual = start + const Duration(seconds: 2);
+        engine.emit(engine.currentSnapshot.copyWith(position: actual));
+        await session.close();
+        expect(history.reports.map((r) => r.position), [start, actual]);
+      },
+    );
+  }
+
+  test(
+    'playurl starts before slow player/v2 and ignores its later position',
+    () async {
+      final engine = _FakeEngine();
+      final repository = _FakeRepository(autoResolve: true)
+        ..resolvedMedia = _media(
+          '11',
+          80,
+          const Duration(minutes: 2),
+          cloudPosition: const Duration(seconds: 30),
+        );
+      final metadata = _FakeMetadataRepository();
+      final history = _FakeHistory();
+      final session = PlaybackSession(
+        engine: engine,
+        repository: repository,
+        progress: _FakeProgress()..readValue = const Duration(seconds: 80),
+        historyRepository: history,
+        metadataRepository: metadata,
+        accountScope: () => 'user:1',
+      );
+      addTearDown(session.close);
+      await session
+          .open(_detail('11'), _part('11'))
+          .timeout(const Duration(seconds: 1));
+      await _flush();
+      expect(history.reports.single.position, const Duration(seconds: 30));
+      metadata.metadataPending['11']!.complete(
+        const PlaybackMetadata(
+          cloudPosition: Duration(seconds: 80),
+          subtitles: [],
+          chapters: [
+            VideoChapter(
+              start: Duration.zero,
+              end: Duration(seconds: 15),
+              title: 'Intro',
+            ),
+          ],
+        ),
+      );
+      await _flush();
+      expect(session.chapters.single.title, 'Intro');
+      expect(engine.seekTargets, isEmpty);
+      expect(metadata.metadataCalls, ['11']);
+      expect(history.reads, isEmpty);
+    },
+  );
+
+  for (final failure in ['network', 'other account', 'anonymous', 'unknown']) {
+    test(
+      'early player/v2 $failure cannot publish stale local progress',
+      () async {
+        final engine = _FakeEngine();
+        final repository = _FakeRepository();
+        final metadata = _FakeMetadataRepository();
+        final history = _FakeHistory();
+        final session = PlaybackSession(
+          engine: engine,
+          repository: repository,
+          progress: _FakeProgress()..readValue = const Duration(seconds: 20),
+          historyRepository: history,
+          metadataRepository: metadata,
+          accountScope: () => 'user:1',
+        );
+        addTearDown(session.close);
+        final opening = session.open(_detail('11'), _part('11'));
+        await _flush();
+        final request = metadata.metadataPending['11']!;
+        if (failure == 'network') {
+          request.completeError(
+            const AppFailure(AppFailureKind.network, 'offline'),
+          );
+        } else {
+          request.complete(
+            PlaybackMetadata(
+              loginMid: failure == 'other account'
+                  ? '2'
+                  : failure == 'anonymous'
+                  ? '0'
+                  : '1',
+              cloudPosition: failure == 'unknown' ? null : Duration.zero,
+              subtitles: const [],
+              chapters: const [],
+            ),
+          );
+        }
+        await _flush();
+        repository.completeResolve('11');
+        await opening;
+        await _flush();
+        expect(session.error, isNull);
+        if (failure == 'network') expect(session.chaptersMessage, 'offline');
+        expect(
+          engine.openOptions.single.startPosition,
+          const Duration(seconds: 20),
+        );
+        expect(engine.seekTargets, isEmpty);
+        engine.emit(
+          engine.currentSnapshot.copyWith(
+            position: const Duration(seconds: 29),
+          ),
+        );
+        await session.pause();
+        await session.close();
+        expect(history.reports, isEmpty);
+        expect(metadata.metadataCalls, ['11']);
+        expect(history.reads, isEmpty);
+      },
+    );
+  }
+
   for (final manual in [false, true]) {
     test(
       'pending metadata shares one read and respects manual seek=$manual',
@@ -6762,6 +6935,72 @@ void main() {
       },
     );
   }
+
+  for (final seeking in [false, true]) {
+    test(
+      'close during player/v2 or unconfirmed seek ($seeking) never reports the old offset',
+      () async {
+        final engine = _FakeEngine();
+        final metadata = _FakeMetadataRepository();
+        final history = _FakeHistory();
+        final session = PlaybackSession(
+          engine: engine,
+          repository: _FakeRepository(autoResolve: true),
+          metadataRepository: metadata,
+          progress: _FakeProgress()..readValue = const Duration(seconds: 20),
+          historyRepository: history,
+          accountScope: () => 'user:1',
+        );
+        await session.open(_detail('11'), _part('11'));
+        final gate = Completer<void>();
+        if (seeking) engine.nextSeek = gate;
+        final manual = seeking
+            ? session.seek(const Duration(seconds: 40))
+            : null;
+        await session.close().timeout(const Duration(seconds: 1));
+        expect(metadata.metadataTokens['11']!.isCancelled, isTrue);
+        gate.complete();
+        await manual;
+        metadata.metadataPending['11']!.complete(
+          const PlaybackMetadata(
+            cloudPosition: Duration(seconds: 80),
+            subtitles: [],
+            chapters: [],
+          ),
+        );
+        await _flush();
+        expect(history.reports, isEmpty);
+        expect(
+          engine.seekTargets,
+          seeking ? [const Duration(seconds: 40)] : isEmpty,
+        );
+      },
+    );
+  }
+
+  test(
+    'two seconds of fresh playback survive an unavailable history read',
+    () async {
+      final engine = _FakeEngine();
+      final history = _FakeHistory()
+        ..readFailure = const AppFailure(AppFailureKind.network, 'offline');
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(autoResolve: true),
+        progress: _FakeProgress()..readValue = null,
+        historyRepository: history,
+        accountScope: () => 'user:1',
+      );
+      await session.open(_detail('11'), _part('11'));
+      await _flush();
+      expect(history.reports, isEmpty);
+      engine.emit(
+        engine.currentSnapshot.copyWith(position: const Duration(seconds: 2)),
+      );
+      await session.close();
+      expect(history.reports.single.position, const Duration(seconds: 2));
+    },
+  );
 
   test('switching quality while cloud is pending cannot publish the provisional start', () async {
     final engine = _FakeEngine();
@@ -6981,7 +7220,10 @@ void main() {
       engine.currentSnapshot.copyWith(position: const Duration(seconds: 26)),
     );
     await tester.pump();
-    expect(history.reports.single.position, const Duration(seconds: 26));
+    expect(history.reports, isEmpty);
+    await session.seek(const Duration(seconds: 12));
+    await tester.pump();
+    expect(history.reports.single.position, const Duration(seconds: 12));
   });
 
   test('old cloud progress cannot open a replacement part', () async {
@@ -10415,6 +10657,7 @@ final class _FakeMetadataRepository
 
   final metadataPending = <String, Completer<PlaybackMetadata>>{};
   final metadataCalls = <String>[];
+  final metadataTokens = <String, RequestCancellation>{};
   final storyboardPending = <String, Completer<VideoStoryboard?>>{};
   final storyboardTokens = <String, RequestCancellation>{};
   final storyboardCalls = <String>[];
@@ -10426,6 +10669,7 @@ final class _FakeMetadataRepository
   }) {
     final gate = Completer<PlaybackMetadata>();
     metadataCalls.add(part.cid);
+    metadataTokens[part.cid] = cancellation;
     metadataPending[part.cid] = gate;
     return gate.future;
   }

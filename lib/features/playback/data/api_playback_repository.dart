@@ -102,6 +102,7 @@ class ApiPlaybackRepository
         .load(aid, part.cid, context: context);
     return PlaybackMetadata(
       cloudPosition: data.cloudPosition,
+      loginMid: data.loginMid,
       subtitles: List.unmodifiable(data.subtitles.map(_subtitle)),
       chapters: List.unmodifiable(
         data.chapters.map(
