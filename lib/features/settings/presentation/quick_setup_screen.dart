@@ -9,6 +9,7 @@ import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_transitions.dart';
 import '../../../shared/ui/bili_theme.dart';
+import '../../../shared/ui/full_text_tooltip.dart';
 import '../application/settings_controller.dart';
 import '../domain/app_settings.dart';
 import '../domain/settings_repository.dart';
@@ -644,7 +645,13 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
                       absorbing: _saving,
                       child: ExcludeFocus(
                         excluding: _saving,
-                        child: Builder(builder: _panel),
+                        child: AppTransitionScope(
+                          enabled: s.transitionAnimations,
+                          child: FullTextTooltipScope(
+                            enabled: s.fullTextTooltips,
+                            child: Builder(builder: _panel),
+                          ),
+                        ),
                       ),
                     ),
                   ),

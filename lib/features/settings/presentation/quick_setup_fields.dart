@@ -5,6 +5,7 @@ import '../../../core/presentation/television_scope.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/app_transitions.dart';
+import '../../../shared/ui/full_screen_direction_setting.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
 import '../../../shared/ui/settings_group.dart';
 import '../../../shared/ui/television_step_slider.dart';
@@ -14,6 +15,7 @@ import 'home_tab_settings.dart';
 import 'quick_setup_draft.dart';
 import 'responsive_layout_settings_controls.dart';
 import 'settings_theme_picker.dart';
+import 'video_output_setting.dart';
 
 const setupSources = {
   RecommendationSource.web: 'Web 推荐',
@@ -31,6 +33,12 @@ const setupSkips = {
   SponsorBlockMode.disabled: '关闭',
   SponsorBlockMode.manual: '手动提示',
   SponsorBlockMode.automatic: '自动跳过',
+};
+
+const setupSuperResolution = {
+  SuperResolution.off: '关闭',
+  SuperResolution.efficiency: '效率',
+  SuperResolution.quality: '画质',
 };
 
 const _categories = {
@@ -110,12 +118,13 @@ class QuickSetupFields extends StatelessWidget {
     double max,
     AppSettings Function(AppSettings, double) set, {
     bool percent = false,
+    int? divisions,
   }) {
     String label(double v) => percent
         ? '${(v * 100).round()}%'
         : '${double.parse(v.toStringAsFixed(2))}×';
     void save(double v) => _set(name, get, v, set, label);
-    final steps = ((max - min) * 20).round();
+    final steps = divisions ?? ((max - min) * 20).round();
     if (TelevisionScope.active(context)) {
       final factor = percent ? 100 : 1;
       return TelevisionStepSlider(
@@ -258,7 +267,7 @@ class QuickSetupFields extends StatelessWidget {
         ),
         const Text('电视网格自动排列，视频卡片列数阈值仅影响普通界面。'),
       ],
-      _more('更多布局与显示选项', [
+      _more(tv ? '更多选项 · 字体、缩放与首页标签' : '更多选项 · 字体、缩放、动效与首页标签', [
         _choice(
           '界面字体',
           (a) => a.font,
@@ -282,6 +291,20 @@ class QuickSetupFields extends StatelessWidget {
           (a, x) => a.copyWith(interfaceScale: x),
           menu: true,
         ),
+        if (!tv) ...[
+          _toggle(
+            '全局过渡动画',
+            (a) => a.transitionAnimations,
+            (a, x) => a.copyWith(transitionAnimations: x),
+            '切换步骤可预览过渡效果。关闭后仍保留滚动和播放器控件动效。',
+          ),
+          _toggle(
+            '显示全文提示',
+            (a) => a.fullTextTooltips,
+            (a, x) => a.copyWith(fullTextTooltips: x),
+            '长按或悬停在视频标题、搜索词上查看完整文字。',
+          ),
+        ],
         _choice(
           '首页卡片封面比例',
           (a) => a.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home),
@@ -352,6 +375,24 @@ class QuickSetupFields extends StatelessWidget {
     ];
   }
 
+  Widget _threshold(
+    String title,
+    int Function(RecommendationSettings) read,
+    List<int> presets,
+    RecommendationSettings Function(RecommendationSettings, int) write, {
+    String suffix = '',
+  }) {
+    // Keep a custom value from Settings available even after trying a preset.
+    final values = {...presets, read(draft.original.recommendations)};
+    return _choice(
+      title,
+      (a) => read(a.recommendations),
+      {for (final v in values.toList()..sort()) v: v == 0 ? '不限' : '$v$suffix'},
+      (a, x) => a.copyWith(recommendations: write(a.recommendations, x)),
+      menu: true,
+    );
+  }
+
   List<Widget> _home(bool mobile, bool tv) => [
     _choice(
       '推荐来源',
@@ -360,20 +401,37 @@ class QuickSetupFields extends StatelessWidget {
       (a, x) =>
           a.copyWith(recommendations: a.recommendations.copyWith(source: x)),
     ),
-    _choice(
+    _threshold(
       '最短视频时长',
-      (a) => a.recommendations.minimumDurationSeconds,
-      {
-        for (final t in {
-          ...RecommendationSettings.durations,
-          draft.original.recommendations.minimumDurationSeconds,
-        })
-          t: t == 0 ? '不限' : '$t 秒',
-      },
+      (r) => r.minimumDurationSeconds,
+      RecommendationSettings.durations,
+      (r, x) => r.copyWith(minimumDurationSeconds: x),
+      suffix: ' 秒',
+    ),
+    _threshold(
+      '最低播放量',
+      (r) => r.minimumPlayCount,
+      RecommendationSettings.playCounts,
+      (r, x) => r.copyWith(minimumPlayCount: x),
+    ),
+    _threshold(
+      '最低点赞率',
+      (r) => r.minimumLikeRatio,
+      RecommendationSettings.likeRatios,
+      (r, x) => r.copyWith(minimumLikeRatio: x),
+      suffix: '%',
+    ),
+    const Text(
+      '播放量和点赞率也用于热门、排行和分区。缺少对应数据时不按该项过滤。',
+      style: TextStyle(fontSize: 12),
+    ),
+    _toggle(
+      '已关注 UP 豁免推荐过滤',
+      (a) => a.recommendations.exemptFollowed,
       (a, x) => a.copyWith(
-        recommendations: a.recommendations.copyWith(minimumDurationSeconds: x),
+        recommendations: a.recommendations.copyWith(exemptFollowed: x),
       ),
-      menu: true,
+      '首页推荐中标有「已关注」的视频，即使不符合过滤条件也会保留。',
     ),
     _toggle(
       '首页推荐使用游客身份',
@@ -391,7 +449,7 @@ class QuickSetupFields extends StatelessWidget {
       ),
       '向哔哩哔哩反馈实际看到和点击的推荐卡片。',
     ),
-    _more('更多推荐与浏览选项', [
+    _more('更多选项 · 刷新、带货过滤与搜索历史', [
       _toggle(
         '刷新后保留上次推荐',
         (a) => a.recommendations.keepPrevious,
@@ -405,6 +463,20 @@ class QuickSetupFields extends StatelessWidget {
         (a, x) => a.copyWith(
           recommendations: a.recommendations.copyWith(filterRelated: x),
         ),
+      ),
+      _toggle(
+        '屏蔽带货评论',
+        (a) => a.commentFilter.blockGoods,
+        (a, x) =>
+            a.copyWith(commentFilter: a.commentFilter.copyWith(blockGoods: x)),
+        '隐藏含商品链接的评论和回复。',
+      ),
+      _toggle(
+        '屏蔽带货动态',
+        (a) => a.dynamicFilter.blockGoods,
+        (a, x) =>
+            a.copyWith(dynamicFilter: a.dynamicFilter.copyWith(blockGoods: x)),
+        '隐藏含商品卡片或链接的动态，包括转发。',
       ),
       _toggle(
         '记录搜索历史',
@@ -432,6 +504,17 @@ class QuickSetupFields extends StatelessWidget {
   ];
 
   List<Widget> _playback(BuildContext context, bool mobile, bool tv) => [
+    if (FullScreenDirectionSetting.isSupported(context))
+      FullScreenDirectionSetting(
+        value: s.fullScreenDirection,
+        onChanged: (v) => _set(
+          '全屏方向',
+          (a) => a.fullScreenDirection,
+          v,
+          (a, x) => a.copyWith(fullScreenDirection: x),
+          (x) => FullScreenDirectionSetting.labels[x] ?? x.name,
+        ),
+      ),
     _toggle(
       '自动播放',
       (a) => a.autoPlay,
@@ -478,7 +561,7 @@ class QuickSetupFields extends StatelessWidget {
       (a, x) => a.copyWith(defaultPlaybackRate: x),
       menu: true,
     ),
-    _more(mobile ? '更多播放、手势与小窗选项' : '更多播放选项', [
+    _more(mobile ? '更多选项 · 精选连播、快速收藏、手势与小窗' : '更多选项 · 倍速记忆、精选连播与快速收藏', [
       _toggle(
         '记忆播放倍速',
         (a) => a.rememberPlaybackRate,
@@ -489,11 +572,30 @@ class QuickSetupFields extends StatelessWidget {
         '精选／上下滑自动播放',
         (a) => a.featuredAutoPlay,
         (a, x) => a.copyWith(featuredAutoPlay: x),
+        '打开或滑到新视频时自动播放。',
+      ),
+      _toggle(
+        '精选／上下滑自动连播',
+        (a) => a.featuredAutoAdvance,
+        (a, x) => a.copyWith(featuredAutoAdvance: x),
+        '播完后自动进入下一条，关闭时循环当前视频。',
       ),
       _toggle(
         '进入播放页默认显示评论区',
         (a) => a.defaultShowComments,
         (a, x) => a.copyWith(defaultShowComments: x),
+      ),
+      _toggle(
+        '快速收藏',
+        (a) => a.quickFavorite,
+        (a, x) => a.copyWith(quickFavorite: x),
+        '点按「收藏」直接存入默认收藏夹，长按或点按「已收藏」可选择收藏夹。',
+      ),
+      _toggle(
+        '高能进度条',
+        (a) => a.highEnergyProgressEnabled,
+        (a, x) => a.copyWith(highEnergyProgressEnabled: x),
+        '显示视频热度曲线，有章节时优先显示章节。',
       ),
       if (!tv)
         _choice('双击画面', (a) => a.playerDoubleTapAction, const {
@@ -510,6 +612,12 @@ class QuickSetupFields extends StatelessWidget {
           '后台播放',
           (a) => a.backgroundPlayback,
           (a, x) => a.copyWith(backgroundPlayback: x),
+        ),
+        _toggle(
+          '允许与其他应用同时播放',
+          (a) => a.allowAudioMixing,
+          (a, x) => a.copyWith(allowAudioMixing: x),
+          '能否同时出声取决于系统和其他应用，通话时仍会暂停。',
         ),
         MobileMiniPlayerSettings(
           settings: s,
@@ -535,16 +643,11 @@ class QuickSetupFields extends StatelessWidget {
             }
           },
         ),
-      ] else
-        _toggle(
-          '高能进度条',
-          (a) => a.highEnergyProgressEnabled,
-          (a, x) => a.copyWith(highEnergyProgressEnabled: x),
-        ),
+      ],
     ]),
   ];
 
-  List<Widget> _quality(bool network) {
+  List<Widget> _quality(BuildContext context, bool network) {
     final live = {...AppSettings.liveQualityOptions}
       ..remove(AppSettings.networkLiveQuality);
     return [
@@ -563,6 +666,31 @@ class QuickSetupFields extends StatelessWidget {
           (a, x) => a.copyWith(preferredMobileQuality: x),
           menu: true,
         ),
+      if (VideoOutputSetting.supported) ...[
+        VideoOutputSetting(
+          settings: s,
+          onAndroidChanged: (value) => _set(
+            VideoOutputSetting.title,
+            (a) => a.androidVideoOutput,
+            value,
+            (a, x) => a.copyWith(androidVideoOutput: x),
+            (x) => VideoOutputSetting.androidLabels[x] ?? x.name,
+          ),
+          onNativeLayerChanged: (value) => _set(
+            VideoOutputSetting.title,
+            (a) => a.nativeVideoLayer,
+            value,
+            (a, x) => a.copyWith(nativeVideoLayer: x),
+            (x) => VideoOutputSetting.nativeLabels[x] ?? x.toString(),
+          ),
+        ),
+        Text(
+          s.videoDecoding == VideoDecodingPreference.software
+              ? '软件解码使用兼容渲染。可在「设置 › 画质与声音」切回硬件解码，恢复已保存的输出偏好。'
+              : '独立分层将视频和弹幕分开显示。下次打开点播视频时生效，画面异常时可切回兼容渲染。',
+          style: const TextStyle(fontSize: 12),
+        ),
+      ],
       _choice(
         network ? '直播 · Wi-Fi' : '直播默认清晰度',
         (a) => network ? a.wifiLiveQuality : a.preferredLiveQuality,
@@ -586,7 +714,25 @@ class QuickSetupFields extends StatelessWidget {
         menu: true,
       ),
       const Text('实际档位取决于片源、账号权限和设备支持。'),
-      _more('更多编码、声音与缓存选项', [
+      _toggle(
+        '全局音量记忆',
+        (a) => a.rememberVolumeGlobally,
+        (a, x) => a.copyWith(rememberVolumeGlobally: x),
+        '开启后重启仍沿用上次音量，关闭后启动时使用默认音量。',
+      ),
+      if (!s.rememberVolumeGlobally)
+        _slider(
+          context,
+          '默认音量',
+          // Returning to the displayed percentage keeps a saved fractional volume.
+          (a) => a.defaultVolume.round() / 100,
+          0,
+          1,
+          (a, x) => a.copyWith(defaultVolume: (x * 100).roundToDouble()),
+          percent: true,
+          divisions: 100,
+        ),
+      _more('更多选项 · 视频编码、超分辨率与图片缓存', [
         _choice(
           '优先视频编码',
           (a) => a.preferredVideoCodec,
@@ -599,11 +745,19 @@ class QuickSetupFields extends StatelessWidget {
           (a, x) => a.copyWith(preferredVideoCodec: x),
           menu: true,
         ),
-        _toggle(
-          '全局音量记忆',
-          (a) => a.rememberVolumeGlobally,
-          (a, x) => a.copyWith(rememberVolumeGlobally: x),
+        _choice(
+          '超分辨率',
+          (a) => a.superResolution,
+          setupSuperResolution,
+          (a, x) => a.copyWith(superResolution: x),
         ),
+        const Text('使用 Anime4K 增强放大后的画面细节，仅适用于兼容的 SDR 点播。画质档更耗性能。'),
+        if (s.superResolution != SuperResolution.off)
+          _toggle(
+            '仅对番剧和国创自动开启',
+            (a) => a.animeOnlySuperResolution,
+            (a, x) => a.copyWith(animeOnlySuperResolution: x),
+          ),
         _toggle(
           '缓存图片',
           (a) => a.cacheImages,
@@ -646,6 +800,14 @@ class QuickSetupFields extends StatelessWidget {
         1.5,
         (a, x) => a.copyWith(danmakuFontScale: x),
       ),
+      _slider(
+        context,
+        '滚动速度',
+        (a) => a.danmakuSpeed,
+        .5,
+        2,
+        (a, x) => a.copyWith(danmakuSpeed: x),
+      ),
     ],
     _toggle(
       '默认显示字幕',
@@ -654,50 +816,55 @@ class QuickSetupFields extends StatelessWidget {
       '视频有可用字幕时自动选择。',
     ),
     if (s.danmakuEnabled || s.subtitlesEnabled)
-      _more('更多弹幕与字幕选项', [
-        if (s.danmakuEnabled) ...[
-          _toggle(
-            '弹幕互动',
-            (a) => a.danmakuInteractionEnabled,
-            (a, x) => a.copyWith(danmakuInteractionEnabled: x),
-            '点按、鼠标悬停或右键选择弹幕，可点赞、复制或举报。',
-          ),
-          _toggle(
-            '合并重复弹幕',
-            (a) => a.danmakuMergeDuplicates,
-            (a, x) => a.copyWith(danmakuMergeDuplicates: x),
-          ),
-          _toggle(
-            '弹幕加粗',
-            (a) => a.danmakuBold,
-            (a, x) => a.copyWith(danmakuBold: x),
-          ),
-          _toggle(
-            '屏蔽彩色弹幕',
-            (a) => a.danmakuBlockColored,
-            (a, x) => a.copyWith(danmakuBlockColored: x),
-          ),
+      _more(
+        s.danmakuEnabled
+            ? '更多选项 · 弹幕互动、合并与屏蔽${s.subtitlesEnabled ? '、字幕样式' : ''}'
+            : '更多选项 · 字幕字号与背景',
+        [
+          if (s.danmakuEnabled) ...[
+            _toggle(
+              '弹幕互动',
+              (a) => a.danmakuInteractionEnabled,
+              (a, x) => a.copyWith(danmakuInteractionEnabled: x),
+              '点按、鼠标悬停或右键选择弹幕，可点赞、复制或举报。',
+            ),
+            _toggle(
+              '合并重复弹幕',
+              (a) => a.danmakuMergeDuplicates,
+              (a, x) => a.copyWith(danmakuMergeDuplicates: x),
+            ),
+            _toggle(
+              '弹幕加粗',
+              (a) => a.danmakuBold,
+              (a, x) => a.copyWith(danmakuBold: x),
+            ),
+            _toggle(
+              '屏蔽彩色弹幕',
+              (a) => a.danmakuBlockColored,
+              (a, x) => a.copyWith(danmakuBlockColored: x),
+            ),
+          ],
+          if (s.subtitlesEnabled) ...[
+            _slider(
+              context,
+              '字幕字号',
+              (a) => a.subtitleFontScale,
+              .5,
+              2,
+              (a, x) => a.copyWith(subtitleFontScale: x),
+            ),
+            _slider(
+              context,
+              '字幕背景不透明度',
+              (a) => a.subtitleBackgroundOpacity,
+              0,
+              1,
+              (a, x) => a.copyWith(subtitleBackgroundOpacity: x),
+              percent: true,
+            ),
+          ],
         ],
-        if (s.subtitlesEnabled) ...[
-          _slider(
-            context,
-            '字幕字号',
-            (a) => a.subtitleFontScale,
-            .5,
-            2,
-            (a, x) => a.copyWith(subtitleFontScale: x),
-          ),
-          _slider(
-            context,
-            '字幕背景不透明度',
-            (a) => a.subtitleBackgroundOpacity,
-            0,
-            1,
-            (a, x) => a.copyWith(subtitleBackgroundOpacity: x),
-            percent: true,
-          ),
-        ],
-      ]),
+      ),
   ];
 
   List<Widget> _skip() => [
@@ -745,29 +912,35 @@ class QuickSetupFields extends StatelessWidget {
     final (title, description, options) = switch (step) {
       QuickSetupStep.appearance => (
         upgrade ? '按现有设置开始' : '欢迎使用哔帆',
-        upgrade ? '只有确认后才会更改，未调整的选项都会保留。' : '先挑个喜欢的界面。随时都能在设置里调整。',
+        upgrade
+            ? '只有确认后才会更改，未调整的选项都会保留。'
+            : tv
+            ? '挑选主题，调整电视安全区和首页标签。'
+            : '挑选主题和布局，还可以调整字体、过渡动画和首页标签。',
         _appearance(tv),
       ),
       QuickSetupStep.home => (
         '让首页更合心意',
-        '选择推荐来源，再试试哪些视频会留下来。',
+        '按时长、播放量和点赞率筛选视频。展开更多选项，还能屏蔽带货评论和动态。',
         _home(mobile, tv),
       ),
       QuickSetupStep.playback => (
         '打开视频后，怎么播？',
         s.playbackMode == PlaybackMode.continuous
             ? '调整连播顺序，看看同一个视频从列表打开和直接打开时，下一项有什么不同。'
-            : '试试从哪里开始播放，再决定播完后要不要接着看。',
+            : '选择从哪里开始、播完后怎么办。更多选项里可以设置精选连播和快速收藏。',
         _playback(context, mobile, tv),
       ),
       QuickSetupStep.quality => (
         '想用什么画质观看？',
-        networkQuality ? '可以为 Wi-Fi 和移动数据分别设置。' : '为视频、直播和音频选择偏好的档位。',
-        _quality(networkQuality),
+        networkQuality
+            ? '按 Wi-Fi 和移动数据分别选择画质，还能调整视频输出、默认音量和超分辨率。'
+            : '选择视频和直播画质，还能调整视频输出、默认音量和超分辨率。',
+        _quality(context, networkQuality),
       ),
       QuickSetupStep.danmaku => (
         '给画面留多少空间？',
-        '调节弹幕和字幕，看看会不会挡住画面。',
+        '试试弹幕的显示区域、字号和滚动速度，也可以单独开启字幕。',
         _danmaku(context),
       ),
       QuickSetupStep.skip => ('遇到可跳过的片段时', '可以自己决定是否跳过，也可以交给空降助手。', _skip()),

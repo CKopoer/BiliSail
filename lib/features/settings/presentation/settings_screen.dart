@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/system_media_volume.dart';
 import '../../../core/platform/windows_media_controls.dart';
-import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
@@ -41,6 +40,7 @@ import '../domain/settings_category.dart';
 import 'app_icon_settings.dart';
 import 'app_update_host.dart';
 import 'update_download_panel.dart';
+import 'video_output_setting.dart';
 import 'cdn_settings_tile.dart';
 import 'home_tab_settings.dart';
 import 'keyword_filter_tile.dart';
@@ -1278,9 +1278,7 @@ final class _SettingsCategoryPageState
 
   List<Widget> _playback(AppSettings s, SettingsController controller) => [
     SettingsGroup('开始播放', [
-      if (WindowSizePolicy.isMobile(defaultTargetPlatform) &&
-          !TelevisionScope.active(context) &&
-          TelevisionScope.maybeOf(context)?.televisionDisplay != true)
+      if (FullScreenDirectionSetting.isSupported(context))
         FullScreenDirectionSetting(
           value: s.fullScreenDirection,
           onChanged: (value) =>
@@ -1474,42 +1472,23 @@ final class _SettingsCategoryPageState
             : '使用 media_kit 进行软件解码，可能增加 CPU 占用和耗电。',
         style: const TextStyle(fontSize: 12),
       ),
-      if (defaultTargetPlatform == TargetPlatform.android) ...[
-        _choices(
-          'Android 视频输出',
-          s.androidVideoOutput,
-          const {
-            AndroidVideoOutputPreference.renderedTexture: '兼容渲染',
-            AndroidVideoOutputPreference.directTexture: '解码直出纹理（实验）',
-            AndroidVideoOutputPreference.layeredSurface: '原生独立分层（默认）',
-          },
-          controller.setAndroidVideoOutput,
-          enabled: s.videoDecoding == VideoDecodingPreference.automatic,
-        ),
-        Text(
-          s.videoDecoding == VideoDecodingPreference.software
-              ? '软件解码使用兼容渲染；切回硬件解码后恢复已保存的输出偏好。'
-              : s.androidVideoOutput ==
-                    AndroidVideoOutputPreference.layeredSurface
-              ? '下次打开视频时生效。Android 11 及以上支持点播视频与弹幕分层显示。Android 14 及以上支持 HEVC HDR 直出，设备不支持时使用兼容渲染。杜比、超分和插帧沿用原有处理。'
-              : '保留弹幕、字幕和控件。解码直出需要设备硬解支持；HDR／杜比视界自动使用兼容渲染，其他画面异常时也可切回。',
-          style: const TextStyle(fontSize: 12),
-        ),
-      ] else if (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.linux) ...[
-        _choices(
-          '视频输出',
-          s.nativeVideoLayer,
-          const {false: '兼容渲染', true: '原生独立分层（默认）'},
-          controller.setNativeVideoLayer,
-          enabled: s.videoDecoding == VideoDecodingPreference.automatic,
+      if (VideoOutputSetting.supported) ...[
+        VideoOutputSetting(
+          settings: s,
+          onAndroidChanged: (value) =>
+              _save(() => controller.setAndroidVideoOutput(value)),
+          onNativeLayerChanged: (value) =>
+              _save(() => controller.setNativeVideoLayer(value)),
         ),
         Text(
           s.videoDecoding == VideoDecodingPreference.software
               ? '软件解码使用兼容渲染。切回硬件解码后恢复已保存的输出偏好。'
-              : '下次打开点播视频时生效。将画面与弹幕、字幕和控件分层显示。开启超分、插帧或设备不支持时使用兼容渲染。',
+              : defaultTargetPlatform != TargetPlatform.android
+              ? '下次打开点播视频时生效。将画面与弹幕、字幕和控件分层显示。开启超分、插帧或设备不支持时使用兼容渲染。'
+              : s.androidVideoOutput ==
+                    AndroidVideoOutputPreference.layeredSurface
+              ? '下次打开视频时生效。Android 11 及以上支持点播视频与弹幕分层显示。Android 14 及以上支持 HEVC HDR 直出，设备不支持时使用兼容渲染。杜比、超分和插帧沿用原有处理。'
+              : '保留弹幕、字幕和控件。解码直出需要设备硬解支持；HDR／杜比视界自动使用兼容渲染，其他画面异常时也可切回。',
           style: const TextStyle(fontSize: 12),
         ),
       ],

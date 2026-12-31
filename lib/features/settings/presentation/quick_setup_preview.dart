@@ -6,27 +6,50 @@ import '../../../core/platform/detached_playback_window.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/motion_preferences.dart';
 import '../../../core/presentation/television_scope.dart';
+import '../../../domain/recommendation_settings.dart';
 import '../../../domain/responsive_layout_settings.dart';
+import '../../../domain/video.dart';
 import '../../../shared/ui/bili_theme.dart';
+import '../../../shared/ui/full_screen_direction_setting.dart';
+import '../../../shared/ui/full_text_tooltip.dart';
 import '../../../shared/ui/responsive_card_grid.dart';
 import '../../../shared/ui/responsive_layout_scope.dart';
 import '../domain/app_settings.dart';
 import 'quick_setup_art.dart';
 import 'quick_setup_draft.dart';
 import 'quick_setup_fields.dart';
+import 'video_output_setting.dart';
 
-const _samples = [
-  (title: '在海边等一场日落', author: '海岛来信', seconds: 522),
-  (title: '雪山脚下的湖', author: '山间慢行', seconds: 18),
-  (title: '开往秋天的列车', author: '沿线日记', seconds: 72),
-  (title: '蓝调时刻的城市', author: '天台放映室', seconds: 726),
+VideoSummary _sample(
+  String title,
+  String author,
+  int seconds, {
+  int? plays,
+  int? likes,
+  bool followed = false,
+}) => VideoSummary(
+  id: VideoId(title),
+  title: title,
+  author: author,
+  coverUrl: '',
+  duration: Duration(seconds: seconds),
+  playCount: plays,
+  likeCount: likes,
+  isFollowed: followed,
+);
+
+final _samples = [
+  _sample('在海边等一场日落', '海岛来信', 522, plays: 1200, likes: 12),
+  _sample('雪山脚下的湖', '山间慢行', 18, plays: 40, likes: 2),
+  _sample('开往秋天的列车', '沿线日记', 72, plays: 200, likes: 4, followed: true),
+  _sample('蓝调时刻的城市', '天台放映室', 726, plays: 800, likes: 32),
 ];
 
-const _moreCovers = [
-  (title: '午后小站', author: '漫游计划', seconds: 395),
-  (title: '山里的早晨', author: '林间小路', seconds: 604),
-  (title: '灯火慢慢亮起', author: '街头夜色', seconds: 279),
-  (title: '海风和帆船', author: '远方的岛', seconds: 189),
+final _moreCovers = [
+  _sample('午后小站', '漫游计划', 395),
+  _sample('山里的早晨', '林间小路', 604),
+  _sample('灯火慢慢亮起', '街头夜色', 279),
+  _sample('海风和帆船', '远方的岛', 189),
 ];
 
 class QuickSetupPreview extends StatelessWidget {
@@ -62,7 +85,7 @@ class QuickSetupPreview extends StatelessWidget {
     final width = switch (step) {
       QuickSetupStep.appearance => double.infinity,
       QuickSetupStep.home =>
-        (height - 150) *
+        (height - 180) *
             settings.responsiveLayout
                 .cardCoverRatioFor(CardCoverGroup.home)
                 .aspectRatio,
@@ -153,6 +176,7 @@ class _FeedPreview extends StatelessWidget {
     final alternate = index >= _samples.length;
     final scene = alternate ? const [2, 1, 3, 0][index % 4] : index;
     final sample = alternate ? _moreCovers[index % 4] : _samples[index];
+    final seconds = sample.duration.inSeconds;
     String digits(int n) => n.toString().padLeft(2, '0');
     final ratio = s.responsiveLayout.cardCoverRatioFor(CardCoverGroup.home);
     return SizedBox(
@@ -183,7 +207,7 @@ class _FeedPreview extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: Text(
-                            '${digits(sample.seconds ~/ 60)}:${digits(sample.seconds % 60)}',
+                            '${digits(seconds ~/ 60)}:${digits(seconds % 60)}',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
@@ -198,23 +222,39 @@ class _FeedPreview extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           if (width >= 80) ...[
-            Text(
-              sample.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize:
-                    12 *
-                    ((s.interfaceScale.percent ?? 100) / 100).clamp(.8, 1.5),
+            FullTextTooltip(
+              message: sample.title,
+              child: Text(
+                sample.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize:
+                      12 *
+                      ((s.interfaceScale.percent ?? 100) / 100).clamp(.8, 1.5),
+                ),
               ),
             ),
             Text(
-              sample.author,
+              filter && sample.isFollowed == true
+                  ? '已关注 · ${sample.author}'
+                  : sample.author,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
+            if ((sample.playCount, sample.likeCount) case (int plays, int likes)
+                when filter)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$plays 播放 · ${(likes * 100 / plays).round()}% 点赞率',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
           ] else
             Container(
               height: 4,
@@ -270,10 +310,15 @@ class _FeedPreview extends StatelessWidget {
     );
     final columns = filter ? 2 : cardGridColumns(context, gridWidth);
     final rec = s.recommendations;
-    final filtered = [
-      for (final (i, x) in _samples.indexed)
-        if (x.seconds >= rec.minimumDurationSeconds) i,
-    ];
+    final filtered = <int>[];
+    if (filter) {
+      final rules = RecommendationFilter(rec);
+      for (final (i, sample) in _samples.indexed) {
+        if (rules.allows(sample, RecommendationSurface.recommended)) {
+          filtered.add(i);
+        }
+      }
+    }
     final tabs = filter ? WorkspaceNavigationMode.singlePage : s.navigationMode;
     final floating =
         tabs == WorkspaceNavigationMode.dualTabs &&
@@ -285,7 +330,7 @@ class _FeedPreview extends StatelessWidget {
       WorkspaceNavigationMode.multipleTabs => '视频各开一页，可以切换回看',
     };
     final caption = filter
-        ? '${setupSources[rec.source]} · ${rec.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${rec.reportInteractions ? '开启' : '关闭'}\n4 条示例中保留 ${filtered.length} 条，实际内容由所选来源提供。'
+        ? '${setupSources[rec.source]} · ${rec.homeAsGuest ? '游客身份' : '当前身份'} · 反馈${rec.reportInteractions ? '开启' : '关闭'}\n${_samples.length} 条示例中保留 ${filtered.length} 条，实际内容由所选来源提供。'
         : '示例网格宽度 ${gridWidth.floor()} · $columns 列\n${protect && s.navigationBarMode == NavigationBarMode.sidebar ? '手机小屏优先使用底栏' : explanation}';
     Iterable<HomeTab> visible(HomeTabBar bar) => s.homeTabOrder.visible(
       bar,
@@ -583,9 +628,12 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
                   ),
                   child: ClipRect(
                     child: TweenAnimationBuilder<double>(
+                      key: ValueKey(s.danmakuSpeed),
                       duration: still
                           ? Duration.zero
-                          : const Duration(seconds: 5),
+                          : Duration(
+                              milliseconds: (5000 / s.danmakuSpeed).round(),
+                            ),
                       tween: Tween(begin: still ? .4 : 0, end: still ? .4 : 1),
                       builder: (context, t, _) => Stack(
                         children: [
@@ -674,7 +722,7 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
       QuickSetupStep.playback when s.playbackMode == PlaybackMode.continuous =>
         '合集示例 · 当前视频共 2 P · 上次看到 04:21',
       QuickSetupStep.playback => '视频合集示例 · 上次看到 04:21',
-      QuickSetupStep.quality => '清晰度为观看偏好，画面仅作示意。',
+      QuickSetupStep.quality => '示例不播放声音，也不对画面应用超分辨率。',
       QuickSetupStep.danmaku =>
         s.danmakuEnabled ? '横线标出弹幕最远能到的位置。' : '弹幕和字幕可以分别开启。',
       _ =>
@@ -688,6 +736,8 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
       QuickSetupStep.playback => [
         '第 2 集 / 共 3 集　·　${s.defaultPlaybackRate}×　·　${s.defaultShowComments ? '评论' : '简介'}',
         '打开时　$time ${paused ? '等待点击' : '自动播放'}',
+        if (FullScreenDirectionSetting.isSupported(context))
+          '全屏方向　${FullScreenDirectionSetting.labels[s.fullScreenDirection]}',
         ...switch (s.playbackMode) {
           PlaybackMode.pause => ['播完后　停在本集末尾'],
           PlaybackMode.continuous => [
@@ -697,6 +747,7 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
           PlaybackMode.listLoop => ['播完后　第 3 集后回到第 1 集'],
           PlaybackMode.singleLoop => ['播完后　从头重播第 2 集'],
         },
+        '精选／上下滑　${s.featuredAutoAdvance ? '播完进入下一条' : '循环当前视频'}',
       ],
       QuickSetupStep.quality => [
         if (widget.networkQuality) ...[
@@ -705,12 +756,18 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
         ] else
           quality(s.preferredQuality, s.preferredLiveQuality),
         '${s.preferredAudioQuality.displayLabel}　·　${s.preferredVideoCodec == VideoCodecPreference.dolbyVision ? '杜比视界' : s.preferredVideoCodec.name.toUpperCase()}',
+        if (VideoOutputSetting.preview(s) case final output?) '输出偏好　$output',
+        s.rememberVolumeGlobally
+            ? '启动时沿用上次音量'
+            : '默认音量 ${s.defaultVolume.round()}%',
+        if (s.superResolution != SuperResolution.off)
+          '超分辨率　${setupSuperResolution[s.superResolution]}档 · ${s.animeOnlySuperResolution ? '仅番剧和国创' : '兼容的点播视频'}',
         if (s.preferredQuality > 80 ||
             (widget.networkQuality && s.preferredMobileQuality > 80))
           '例如，片源最高只有 1080P 时，仍会使用可用的档位。',
       ],
       QuickSetupStep.danmaku => [
-        '${s.danmakuEnabled ? '顶部 ${(100 * s.danmakuArea).round()}% · 不透明度 ${(100 * s.danmakuOpacity).round()}%' : '弹幕已关闭'}　·　字幕${s.subtitlesEnabled ? '已开启' : '已关闭'}',
+        '${s.danmakuEnabled ? '顶部 ${(100 * s.danmakuArea).round()}% · 不透明度 ${(100 * s.danmakuOpacity).round()}% · ${s.danmakuSpeed}×' : '弹幕已关闭'}　·　字幕${s.subtitlesEnabled ? '已开启' : '已关闭'}',
       ],
       _ => [
         '00:40 – 01:00　赞助广告 · ${jumped

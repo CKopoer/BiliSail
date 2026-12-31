@@ -506,6 +506,231 @@ void main() {
     expect(repo.writes, 1);
   });
 
+  testWidgets(
+    'filter presets preview followed exemptions and merge with newer keywords',
+    (tester) async {
+      final repo = _Repository()..entry = QuickSetupEntry.upgrade;
+      repo.settings = repo.settings.copyWith(
+        recommendations: RecommendationSettings(minimumPlayCount: 75),
+      );
+      final container = await _show(tester, repo, size: const Size(390, 844));
+      await _tap(tester, _key('quick-step-home'));
+      Future<void> pick(String field, String value) async {
+        await _tap(tester, find.text(field));
+        await _tap(tester, find.widgetWithText(ListTile, value));
+      }
+
+      expect(find.textContaining('4 条示例中保留 3 条'), findsOneWidget);
+      await pick('最低播放量', '不限');
+      expect(find.textContaining('4 条示例中保留 4 条'), findsOneWidget);
+      await pick('最低播放量', '75');
+      expect(find.text('查看设置'), findsOneWidget);
+      await pick('最低播放量', '500');
+      await pick('最低点赞率', '3%');
+      expect(find.textContaining('4 条示例中保留 2 条'), findsOneWidget);
+      expect(find.text('已关注 · 沿线日记'), findsOneWidget);
+      await _tap(tester, find.text('已关注 UP 豁免推荐过滤'));
+      expect(find.textContaining('4 条示例中保留 1 条'), findsOneWidget);
+      expect(find.text('蓝调时刻的城市'), findsOneWidget);
+      expect(find.text('屏蔽带货评论'), findsNothing);
+      await _tap(tester, find.textContaining('带货过滤'));
+      await _tap(tester, find.text('屏蔽带货评论'));
+      await _tap(tester, find.text('屏蔽带货动态'));
+      await _tap(tester, _key('quick-review'));
+      expect(find.textContaining('最低播放量　75 → 500'), findsOneWidget);
+      expect(find.textContaining('最低点赞率　不限 → 3%'), findsOneWidget);
+      expect(repo.writes, 0);
+
+      await container
+          .read(settingsControllerProvider.notifier)
+          .update(
+            (s) => s.copyWith(
+              recommendations: s.recommendations.copyWith(
+                titleKeywords: ['日落'],
+              ),
+              commentFilter: s.commentFilter.copyWith(keywords: ['示例']),
+            ),
+          );
+      await _tap(tester, _key('quick-next'));
+      final saved = repo.settings;
+      expect(saved.recommendations.minimumPlayCount, 500);
+      expect(saved.recommendations.minimumLikeRatio, 3);
+      expect(saved.recommendations.exemptFollowed, isFalse);
+      expect(saved.recommendations.titleKeywords, ['日落']);
+      expect(saved.commentFilter.keywords, ['示例']);
+      expect(saved.commentFilter.blockGoods, isTrue);
+      expect(saved.dynamicFilter.blockGoods, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'display and mobile playback edits stay local when setup is skipped',
+    (tester) async {
+      final repo = _Repository();
+      final initial = repo.settings;
+      await _show(tester, repo, size: const Size(390, 844));
+      await _tap(tester, _key('quick-more'));
+      expect(findMaterialTooltip('在海边等一场日落'), findsWidgets);
+      await _tap(tester, find.text('显示全文提示'));
+      expect(findMaterialTooltip('在海边等一场日落'), findsNothing);
+      await _tap(tester, find.text('全局过渡动画'));
+      await _tap(tester, _key('quick-step-playback'));
+      await _tap(tester, find.text('全屏方向'));
+      await _tap(tester, find.widgetWithText(ListTile, '按视频方向'));
+      await _tap(tester, _key('quick-more'));
+      await _tap(tester, find.text('精选／上下滑自动连播'));
+      expect(find.textContaining('播完进入下一条'), findsOneWidget);
+      await _tap(tester, find.text('快速收藏'));
+      await _tap(tester, find.text('高能进度条'));
+      await _tap(tester, find.text('允许与其他应用同时播放'));
+      await _tap(tester, _key('quick-review'));
+      expect(find.textContaining('全屏方向　自动 → 按视频方向'), findsOneWidget);
+      expect(find.textContaining('快速收藏　关闭 → 开启'), findsOneWidget);
+      expect(find.text('确认这 7 项更改'), findsOneWidget);
+      await _tap(tester, find.text('跳过引导'));
+      await _tap(tester, find.text('放弃并跳过'));
+      expect(repo.writes, 0);
+      expect(repo.settings, same(initial));
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'mobile fullscreen and Android output are previewed and saved together',
+    (tester) async {
+      final repo = _Repository();
+      await _show(tester, repo, size: const Size(390, 844));
+      await _tap(tester, _key('quick-step-playback'));
+      expect(
+        tester.getTopLeft(find.text('全屏方向')).dy,
+        lessThan(tester.getTopLeft(find.text('自动播放')).dy),
+      );
+      await _tap(tester, find.text('全屏方向'));
+      await _tap(tester, find.widgetWithText(ListTile, '横屏'));
+      expect(find.textContaining('全屏方向　横屏'), findsOneWidget);
+      await _tap(tester, _key('quick-step-quality'));
+      expect(find.text('Android 视频输出'), findsOneWidget);
+      expect(find.text('兼容渲染'), findsOneWidget);
+      await _tap(tester, find.text('解码直出纹理（实验）'));
+      expect(find.textContaining('输出偏好　解码直出纹理（实验）'), findsOneWidget);
+      await _tap(tester, _key('quick-review'));
+      expect(find.textContaining('全屏方向　自动 → 横屏'), findsOneWidget);
+      expect(
+        find.textContaining('Android 视频输出　原生独立分层（默认） → 解码直出纹理（实验）'),
+        findsOneWidget,
+      );
+      expect(repo.writes, 0);
+      await _tap(tester, _key('quick-next'));
+      expect(repo.writes, 1);
+      expect(repo.settings.fullScreenDirection, FullScreenDirection.landscape);
+      expect(
+        repo.settings.androidVideoOutput,
+        AndroidVideoOutputPreference.directTexture,
+      );
+      expect(repo.settings.nativeVideoLayer, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Apple and desktop output edits can be undone without touching Android',
+    (tester) async {
+      final repo = _Repository()..entry = QuickSetupEntry.upgrade;
+      repo.settings = repo.settings.copyWith(nativeVideoLayer: false);
+      await _show(tester, repo);
+      await _tap(tester, _key('quick-step-quality'));
+      expect(find.text('视频输出'), findsOneWidget);
+      expect(find.text('解码直出纹理（实验）'), findsNothing);
+      expect(find.textContaining('输出偏好　兼容渲染'), findsOneWidget);
+      await _tap(tester, find.text('原生独立分层（默认）'));
+      await _tap(tester, find.text('兼容渲染'));
+      expect(find.text('查看设置'), findsOneWidget);
+      await _tap(tester, find.text('原生独立分层（默认）'));
+      await _tap(tester, _key('quick-review'));
+      expect(find.textContaining('视频输出　兼容渲染 → 原生独立分层（默认）'), findsOneWidget);
+      expect(repo.writes, 0);
+      await _tap(tester, _key('quick-next'));
+      expect(repo.settings.nativeVideoLayer, isTrue);
+      expect(
+        repo.settings.androidVideoOutput,
+        AppSettings.defaultAndroidVideoOutput,
+      );
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
+    'software decoding retains a disabled output preference in setup',
+    (tester) async {
+      final repo = _Repository();
+      repo.settings = repo.settings.copyWith(
+        videoDecoding: VideoDecodingPreference.software,
+      );
+      await _show(tester, repo);
+      await _tap(tester, _key('quick-step-quality'));
+      final layered = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, '原生独立分层（默认）'),
+      );
+      expect(layered.selected, isTrue);
+      expect(layered.onSelected, isNull);
+      expect(find.textContaining('输出偏好　兼容渲染（软件解码）'), findsOneWidget);
+      expect(find.textContaining('软件解码使用兼容渲染'), findsOneWidget);
+      await _tap(tester, _key('quick-review'));
+      await _tap(tester, _key('quick-next'));
+      expect(repo.writes, 0);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
+    'volume, video enhancement and danmaku preview follow the draft until saved',
+    (tester) async {
+      final repo = _Repository();
+      await _show(tester, repo, size: const Size(1440, 900));
+      await _tap(tester, _key('quick-step-playback'));
+      expect(find.text('全屏方向'), findsNothing);
+      expect(find.text('允许与其他应用同时播放'), findsNothing);
+      await _tap(tester, _key('quick-step-quality'));
+      await _tap(tester, _key('quick-默认音量'));
+      expect(find.textContaining('默认音量 50%'), findsOneWidget);
+      await _tap(tester, find.text('全局音量记忆'));
+      expect(_key('quick-默认音量'), findsNothing);
+      expect(find.textContaining('启动时沿用上次音量'), findsOneWidget);
+      await _tap(tester, find.text('全局音量记忆'));
+      expect(find.text('仅对番剧和国创自动开启'), findsNothing);
+      await _tap(tester, find.widgetWithText(ChoiceChip, '效率'));
+      expect(find.textContaining('效率档 · 仅番剧和国创'), findsOneWidget);
+      await _tap(tester, find.text('仅对番剧和国创自动开启'));
+      expect(find.textContaining('效率档 · 兼容的点播视频'), findsOneWidget);
+      await _tap(tester, _key('quick-step-danmaku'));
+      await _tap(tester, _key('quick-滚动速度'));
+      expect(find.textContaining('· 1.25×'), findsOneWidget);
+      await _tap(tester, _key('quick-review'));
+      expect(find.text('确认这 4 项更改'), findsOneWidget);
+      expect(find.textContaining('默认音量　100% → 50%'), findsOneWidget);
+      expect(repo.writes, 0);
+      await _tap(tester, _key('quick-next'));
+      expect(repo.writes, 1);
+      expect(repo.settings.defaultVolume, 50);
+      expect(repo.settings.superResolution, SuperResolution.efficiency);
+      expect(repo.settings.animeOnlySuperResolution, isFalse);
+      expect(repo.settings.danmakuSpeed, 1.25);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets('only the quick setup form moves between steps and review', (
     tester,
   ) async {
@@ -606,6 +831,36 @@ void main() {
     expect(repo.settings.theme, AppThemePreference.dark);
     expect(repo.settings.recommendations.homeAsGuest, isTrue);
     expect(repo.writes, 1);
+  });
+
+  testWidgets('TV uses remote steps for volume and hides mobile controls', (
+    tester,
+  ) async {
+    final repo = _Repository();
+    repo.settings = repo.settings.copyWith(defaultVolume: 99.7);
+    await _show(tester, repo, tv: true, size: const Size(1280, 720));
+    await _tap(tester, _key('quick-step-playback'));
+    await _tap(tester, _key('quick-more'));
+    expect(find.text('全屏方向'), findsNothing);
+    expect(find.text('允许与其他应用同时播放'), findsNothing);
+    await _tap(tester, _key('quick-step-quality'));
+    Future<void> adjust(int from, LogicalKeyboardKey direction) async {
+      await _tap(tester, find.text('默认音量 · $from%'));
+      await tester.sendKeyEvent(direction);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    await adjust(100, LogicalKeyboardKey.arrowLeft);
+    expect(find.text('默认音量 · 99%'), findsOneWidget);
+    await adjust(99, LogicalKeyboardKey.arrowRight);
+    expect(find.text('查看设置'), findsOneWidget);
+    await adjust(100, LogicalKeyboardKey.arrowLeft);
+    expect(repo.writes, 0);
+    await _tap(tester, _key('quick-review'));
+    await _tap(tester, _key('quick-next'));
+    expect(repo.settings.defaultVolume, 99);
   });
 
   testWidgets('TV directional focus can select a step, go back and skip', (

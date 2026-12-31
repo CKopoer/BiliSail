@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/window_size_policy.dart';
+import '../../core/presentation/television_scope.dart';
 import '../../domain/app_orientation.dart';
 import 'settings_group.dart';
 
@@ -17,7 +20,12 @@ class FullScreenDirectionSetting extends StatelessWidget {
   /// In the player, the first option removes the temporary override.
   final FullScreenDirection? globalDirection;
 
-  static const _labels = {
+  static bool isSupported(BuildContext context) =>
+      WindowSizePolicy.isMobile(defaultTargetPlatform) &&
+      !TelevisionScope.active(context) &&
+      TelevisionScope.maybeOf(context)?.televisionDisplay != true;
+
+  static const labels = {
     FullScreenDirection.automatic: '自动',
     FullScreenDirection.video: '按视频方向',
     FullScreenDirection.followApp: '不改变当前方向',
@@ -33,9 +41,9 @@ class FullScreenDirectionSetting extends StatelessWidget {
       menu: true,
       value: value,
       choices: {
-        ..._labels,
+        ...labels,
         FullScreenDirection.automatic: temporary
-            ? '使用默认（${_labels[globalDirection]}）'
+            ? '使用默认（${labels[globalDirection]}）'
             : '自动（推荐）',
       },
       subtitle: temporary
