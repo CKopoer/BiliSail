@@ -194,7 +194,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | UP 空间直播入口 M3 | `/room/v1/Room/getRoomInfoOld` | U `LiveRoomAPI` / `UserInfoPage` | Web GET、Cookie 可选、无签名；以 `mid` 独立查询 `roomStatus`／`roomid`／`liveStatus`，见 [入口验证](validation/profile-live-entry.md) |
 | 收藏/稍后再看 M3 | `/x/v3/fav/folder/*`、`/x/v3/fav/resource/list`、`/x/v2/history/toview` | PiliPlus FavHttp、K FavoriteService | Web Cookie，账号隔离、分页、删除操作反馈，见[收藏夹登记](validation/favorites-tabs.md) |
 | 稍后再看批量清理 | `api.bilibili.com/x/v2/history/toview/clear` | PiliPlus `lib/http/user.dart` 的 `toViewClear`，见[稍后再看队列](validation/watch-later-queue.md) | Web POST 表单，Cookie 和 CSRF，无 WBI、无分页。清空全部省略 `clean_type`，仅清理已看完传 `clean_type=2`。确认后单次提交，JSON 的 `code=0` 表示成功，结果不明不自动重试。 |
-| 历史/进度 M2/M3 | `/x/v2/history/report`、`/x/click-interface/web/heartbeat` | K `Services/Services.User/Core/ViewHistoryClient.cs`、PlayerClient；[客户端观看历史](#客户端观看历史与播放心跳) | 本地优先续播，按设置选择云端写入接口 |
+| 历史/进度 M2/M3 | `/x/v2/history/report`、`/x/click-interface/web/heartbeat` | K `Services/Services.User/Core/ViewHistoryClient.cs`、PlayerClient；[客户端观看历史](#客户端观看历史与播放心跳) | 登录后云端优先续播，按设置选择上报接口 |
 | 评论 M3 | CommentClient 中的读取及写入方法 | K `Services/Services.Comment/Core/CommentClient.cs` | CommentRepository；root/rpid、游标，先读后写 |
 | 评论发送扩展 | Web `mention/search`、`upload_bfs`、`reply/add` | PiliPlus 指定提交的发布页与 HTTP 字段 | 共享 CommentsController；@映射、图片 multipart 单次上传、显式同步动态，见 [协议与验证](validation/comment-composer-2026-10-31.md) |
 | 动态/用户 M3 | MomentClient、MyClient、RelationshipService | K Services.Moment、Services.User | 各模块单独登记可用协议，MVP 不承诺完整 gRPC 迁移 |
@@ -263,7 +263,7 @@ Web／桌面端推荐使用 `api.bilibili.com` POST `/x/web-interface/feedback/d
 
 ## 5. 会话与凭据
 
-普通视频云端进度使用 Web GET `/x/player/wbi/v2`；2026-11-09 修复影视续播，PGC 改读 GET `/pgc/view/web/season` 的 `user_status.progress`（`last_ep_id` 十进制 ID，`last_time` 秒），仅恢复匹配剧集的位置。两类点播均优先使用本地续播位置，仅在本地缺失时读取云端。进度通过[客户端或网页接口](#客户端观看历史与播放心跳)单次写入。字段单位、容量、取消和验证边界见[云端播放进度](validation/cloud-playback-progress.md)和[番剧续播修复](validation/pgc-resume-2026-11-09.md)。
+登录点播优先读取普通视频 WBI GET `/x/player/wbi/playurl` 的 `last_play_time`（毫秒），仅接受匹配当前分 P 的 `last_play_cid`。缺失时复用字幕和章节的 `/x/player/wbi/v2` 响应。影视及课程分别从 `/pgc/player/web/playurl` 和 `/pugv/player/web/playurl` 读取当前集的 `watch_progress`（毫秒），缺失时异步读取对应 `/pgc/view/web/season` 或 `/pugv/view/web/season` 的 `user_status.progress`（`last_ep_id` 匹配，`last_time` 秒）。沿用各 Web GET 的 Cookie、签名、解码与重试约定。进度通过[客户端或网页接口](#客户端观看历史与播放心跳)单次写入。详见[云端播放进度](validation/cloud-playback-progress.md)。
 
 观看历史页面另由 `WatchHistoryClient` / `ApiLibraryRepository` 读取 Web Cookie GET `/x/web-interface/history/cursor`，使用服务端三字段游标分页，直接使用历史响应中的 `progress`、`duration` 和 `view_at` 显示观看进度与日期，不逐条请求视频详情。卡片菜单用 POST `/x/v2/history/delete` 按原始 `history.business + "_" + kid` 删除记录；顶部清空按钮经确认后用 POST `/x/v2/history/clear` 清空当前账号全部云端历史。两项写入均为 Web Cookie/CSRF 表单、JSON 响应，无 WBI/分页，单次提交不自动重试。该列表和写操作不改本地续播记录；端点、容量、来源和验证边界见 [云端观看历史](validation/cloud-watch-history.md)。
 

@@ -1,5 +1,6 @@
 import '../api_client.dart';
 import '../app_profile.dart';
+import '../mappers/player_progress.dart';
 import '../models.dart';
 import 'pgc_client.dart';
 
@@ -34,20 +35,7 @@ final class PlaybackHistoryClient {
       endpoint,
       context: context,
     );
-    final time = data['last_play_time'];
-    final lastCid = data['last_play_cid'];
-    if (time == null && lastCid == null) return null;
-    if (time is! int || time < -1 || time > 7 * 24 * 60 * 60 * 1000) {
-      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
-    }
-    final id = switch (lastCid) {
-      int value when value >= 0 => '$value',
-      String value when RegExp(r'^[0-9]+$').hasMatch(value) => value,
-      _ => throw const ApiFailure(ApiFailureCategory.protocol, endpoint),
-    };
-    // The endpoint returns the latest part. Never jump another part's timeline.
-    if (id != cid || id == '0') return null;
-    return time <= 0 ? Duration.zero : Duration(milliseconds: time);
+    return playerProgress(data, cid, requiredBy: endpoint);
   }
 
   Future<void> report(

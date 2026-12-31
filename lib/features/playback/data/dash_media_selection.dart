@@ -103,6 +103,7 @@ PlaybackMedia selectDashMedia(
   }
   final loudness = videoOnly ? null : info.loudness;
   return PlaybackMedia(
+    cloudPosition: videoOnly || info.isPreview ? null : info.cloudPosition,
     pgcSkipSegments: List.unmodifiable(
       info.pgcSkipSegments.map((clip) {
         final category = switch (clip.type) {

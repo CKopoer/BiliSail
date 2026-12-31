@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../api_client.dart';
+import '../mappers/player_progress.dart';
 import '../models.dart';
 
 final class ApiVideoChapter {
@@ -14,11 +15,13 @@ final class ApiPlaybackMetadata {
   const ApiPlaybackMetadata({
     required this.subtitles,
     required this.chapters,
+    this.cloudPosition,
     this.subtitleFailure,
     this.chapterFailure,
   });
   final List<ApiSubtitleTrack> subtitles;
   final List<ApiVideoChapter> chapters;
+  final Duration? cloudPosition;
   final ApiFailure? subtitleFailure, chapterFailure;
 }
 
@@ -105,6 +108,7 @@ final class PlaybackMetadataClient {
       chapterFailure = failure;
     }
     return ApiPlaybackMetadata(
+      cloudPosition: playerProgress(data, cid),
       subtitles: subtitles,
       chapters: chapters,
       subtitleFailure: subtitleFailure,

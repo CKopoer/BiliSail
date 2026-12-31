@@ -2,6 +2,7 @@ import '../api_client.dart';
 import '../models.dart';
 import '../models/pgc_models.dart';
 import '../mappers/dash_audio_parser.dart';
+import '../mappers/player_progress.dart';
 
 /// Web Cookie PGC metadata and follows. Playurl decides viewing entitlement.
 final class PgcClient {
@@ -141,6 +142,7 @@ final class PgcClient {
         ? _int(data['timelength']) ?? 0
         : (seconds * 1000).round();
     return ApiPlayInfo(
+      cloudPosition: _currentProgress(data, episodeId),
       pgcSkipSegments: _skipSegments(data, durationMs),
       isDrm: data['is_drm'] == true || _int(data['is_drm']) == 1,
       duration: Duration(milliseconds: durationMs.clamp(0, 86400000)),
@@ -154,6 +156,30 @@ final class PgcClient {
           endpoint,
         ).map(_int).whereType<int>(),
       ),
+    );
+  }
+
+  static Duration? _currentProgress(
+    Map<String, Object?> data,
+    String episodeId,
+  ) {
+    if (data['is_preview'] == true || _int(data['is_preview']) == 1) {
+      return null;
+    }
+    final business = _mapOrEmpty(data['play_view_business_info']);
+    final status = _mapOrEmpty(business['user_status']);
+    final progress = _mapOrEmpty(
+      data['watch_progress'] ?? status['watch_progress'],
+    );
+    // Only use the requested episode's timeline. Season last_time is in seconds.
+    final id =
+        progress['current_ep_id'] ??
+        progress['ep_id'] ??
+        data['ep_id'] ??
+        progress['last_ep_id'];
+    if (id != null && id.toString() != episodeId) return null;
+    return playbackMilliseconds(
+      progress['current_watch_progress'] ?? progress['current_progress'],
     );
   }
 

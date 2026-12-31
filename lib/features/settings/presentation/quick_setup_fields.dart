@@ -525,7 +525,7 @@ class QuickSetupFields extends StatelessWidget {
       '记住播放进度',
       (a) => a.resumePlayback,
       (a, x) => a.copyWith(resumePlayback: x),
-      '先从本地进度继续，没有时使用云端进度。',
+      '登录后优先使用云端进度，无法获取时使用本地记录。',
     ),
     _choice(
       '播放模式',

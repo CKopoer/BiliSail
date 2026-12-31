@@ -246,7 +246,7 @@
 | [播放器与标签保留](validation/player-workspace.md) | UWP 播放页、只读子标签和未关闭页面的生命周期修正 |
 | [多标签并发播放](validation/multi-tab-playback.md) | 标签独立播放器、互斥播放、模式切换与资源释放 |
 | [Windows 播放窗打开性能](validation/dual-playback-open-performance-2026-10-28.md) | 首帧前同步等帧热点、窗口初始尺寸、Profile 前后对照与验收 |
-| [云端进度与续播](validation/cloud-playback-progress.md) | 播放进度上报、本地优先/云端补充、账号和源隔离、Windows 验证边界 |
+| [云端进度与续播](validation/cloud-playback-progress.md) | 取流进度优先、异步补读与本地回退、进度上报、账号和源隔离、Windows 验证边界 |
 | [点播打开优化](validation/playback-startup.md) | CDN 对照、共享准备预算、可取消外部音轨加载和 Windows 竞态验证 |
 | [云端观看历史](validation/cloud-watch-history.md) | 当前账号云列表、游标分页、观看进度与日期、离线验证边界 |
 | [界面控件与设置](validation/ui-controls.md) | 播放配置、头像、动态/直播卡、空降助手和账户交互验证 |

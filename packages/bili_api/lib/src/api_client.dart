@@ -19,6 +19,7 @@ import 'models/dynamic_composer_models.dart';
 import 'models/pgc_models.dart';
 import 'mappers/video_access_parser.dart';
 import 'mappers/dash_audio_parser.dart';
+import 'mappers/player_progress.dart';
 import 'mappers/web_comment_target.dart';
 import 'transport.dart';
 import 'wbi.dart';
@@ -3226,7 +3227,7 @@ final class BiliApiClient {
       if (trial || descriptions is List && descriptions.contains('试看')) {
         throw await _videoPlaybackFailure(readAccess, trial: true);
       }
-      return _progressivePlayInfo(data, _map(segments.single, 'playurl'));
+      return _progressivePlayInfo(data, _map(segments.single, 'playurl'), cid);
     }
     final dash = _optionalMap(data['dash']);
     if (dash == null || dash['video'] == null) {
@@ -3270,6 +3271,7 @@ final class BiliApiClient {
         ? _int(data['timelength']) ?? 0
         : (dashSeconds * 1000).round();
     return ApiPlayInfo(
+      cloudPosition: preview || trial ? null : playerProgress(data, cid),
       duration: Duration(milliseconds: durationMs),
       dashVideo: List.unmodifiable(videos),
       isDrm: data['is_drm'] == true || _int(data['is_drm']) == 1,
@@ -3292,6 +3294,7 @@ final class BiliApiClient {
   static ApiPlayInfo _progressivePlayInfo(
     Map<String, Object?> data,
     Map<String, Object?> segment,
+    String cid,
   ) {
     Uri? mediaUrl(Object? value) {
       final url = _uri(value);
@@ -3309,6 +3312,7 @@ final class BiliApiClient {
     final backups = segment['backup_url'];
     final format = _string(data['format']) ?? '';
     return ApiPlayInfo(
+      cloudPosition: playerProgress(data, cid),
       duration: Duration(milliseconds: durationMs),
       dashVideo: const [],
       dashAudio: const [],

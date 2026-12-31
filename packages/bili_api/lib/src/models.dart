@@ -412,6 +412,7 @@ final class ApiMediaTrack {
 final class ApiPlayInfo {
   const ApiPlayInfo({
     required this.duration,
+    this.cloudPosition,
     required this.dashVideo,
     required this.dashAudio,
     required this.acceptQuality,
@@ -425,6 +426,9 @@ final class ApiPlayInfo {
     this.loudness,
     this.pgcSkipSegments = const [],
   });
+
+  /// Null if the response has no progress for this part or episode.
+  final Duration? cloudPosition;
   final Duration duration;
   final List<ApiMediaTrack> dashVideo;
   final List<ApiMediaTrack> dashAudio;

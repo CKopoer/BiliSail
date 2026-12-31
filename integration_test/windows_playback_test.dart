@@ -605,7 +605,7 @@ void main() {
   });
 
   testWidgets(
-    'Windows native progress: cloud fallback, local precedence and heartbeat',
+    'Windows native progress: cloud fallback, playurl precedence and heartbeat',
     (tester) async {
       initializePlayerBackend();
       final fixturePath = Platform.environment['BILI_TEST_MEDIA_DIR'];
@@ -614,11 +614,13 @@ void main() {
       final history = _FixtureHistory()..nextRead = Completer<Duration?>();
       final cloudReady = history.nextRead!;
       final progress = _FixtureProgress();
+      Duration? playurlPosition;
       final session = PlaybackSession(
         engine: engine,
         repository: _FakePlaybackRepository(
           File('$fixturePath/video.mp4').uri,
           File('$fixturePath/audio.m4a').uri,
+          cloudPosition: () => playurlPosition,
         ),
         progress: progress,
         historyRepository: history,
@@ -688,9 +690,11 @@ void main() {
           isTrue,
         );
         await session.stop();
+        playurlPosition = const Duration(seconds: 1);
         await session.open(detail, part, desiredPlaying: false);
         expect(
-          (engine.currentSnapshot.position - saved!).inMilliseconds.abs(),
+          (engine.currentSnapshot.position - playurlPosition).inMilliseconds
+              .abs(),
           lessThan(400),
         );
         expect(history.reads, 1);
@@ -703,7 +707,7 @@ void main() {
         expect(history.reads, 1);
         expect(session.error, isNull);
         debugPrint(
-          'NATIVE_PROGRESS cloudFallback=true nonBlocking=true preservesPause=true localPrecedence=true rememberOff=true heartbeat=true',
+          'NATIVE_PROGRESS cloudFallback=true nonBlocking=true preservesPause=true playurlPrecedence=true rememberOff=true heartbeat=true',
         );
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1926,7 +1930,13 @@ void main() {
 }
 
 final class _FakePlaybackRepository implements PlaybackRepository {
-  const _FakePlaybackRepository(this.videoUri, this.audioUri, {this.lowVideo});
+  const _FakePlaybackRepository(
+    this.videoUri,
+    this.audioUri, {
+    this.lowVideo,
+    this.cloudPosition,
+  });
+  final Duration? Function()? cloudPosition;
   final Uri videoUri;
   final Uri audioUri;
   final Uri? lowVideo;
@@ -1939,6 +1949,7 @@ final class _FakePlaybackRepository implements PlaybackRepository {
     VideoCodecPreference preferredCodec = VideoCodecPreference.h264,
     required RequestCancellation cancellation,
   }) async => PlaybackMedia(
+    cloudPosition: cloudPosition?.call(),
     video: PlaybackTrack(
       urls: [quality == 64 ? lowVideo ?? videoUri : videoUri],
       codec: 'avc1',

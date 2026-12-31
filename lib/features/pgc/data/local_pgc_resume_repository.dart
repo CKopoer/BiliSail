@@ -24,6 +24,10 @@ final class LocalPgcResumeRepository implements PgcResumeRepository {
   }) async {
     if (cancellation.isCancelled || !await resumeEnabled()) return null;
     if (cancellation.isCancelled) return null;
+    if (scope.startsWith('user:') &&
+        season.episode(season.lastEpisodeId)?.playable == true) {
+      return season.lastEpisodeId;
+    }
     final lookup = season.course ? latestCourseEpisode : latestEpisode;
     final local = await lookup?.call(
       scope,
@@ -31,11 +35,6 @@ final class LocalPgcResumeRepository implements PgcResumeRepository {
     );
     if (cancellation.isCancelled || !await resumeEnabled()) return null;
     final localId = local == null ? null : PgcEpisodeId(local);
-    if (season.episode(localId) != null) return localId;
-    // Guest responses must never restore another account's cloud history.
-    return scope.startsWith('user:') &&
-            season.episode(season.lastEpisodeId) != null
-        ? season.lastEpisodeId
-        : null;
+    return season.episode(localId)?.playable == true ? localId : null;
   }
 }

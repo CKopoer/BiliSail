@@ -5,6 +5,81 @@ import 'package:bili_api/bili_api.dart';
 import 'package:test/test.dart';
 
 void main() {
+  for (final (cid, time, expected) in <(Object?, Object?, Duration?)>[
+    (123, 1425, const Duration(milliseconds: 1425)),
+    ('123', 0, Duration.zero),
+    ('123', -1, Duration.zero),
+    (0, 0, null),
+    ('124', 1425, null),
+    (null, 1425, null),
+    (123.0, 1425, null),
+    ('123', '1425', null),
+    ('123', -2, null),
+    ('123', 999999999, null),
+  ]) {
+    test('playurl tolerates optional progress cid=$cid time=$time', () async {
+      final api = BiliApiClient(
+        transport: _Transport(
+          ['avc1'],
+          extra: {'last_play_cid': cid, 'last_play_time': time},
+        ),
+      );
+      addTearDown(api.close);
+      final info = await api.getPlayInfo('BV1xx411c7mD', '123');
+      expect(info.cloudPosition, expected);
+      expect(info.dashVideo, isNotEmpty);
+    });
+  }
+
+  test('progressive playurl includes the matching part position', () async {
+    final api = BiliApiClient(
+      transport: _Transport(
+        [],
+        extra: {
+          'dash': null,
+          'durl': [
+            {'url': 'https://cdn.example/video.mp4', 'length': 120000},
+          ],
+          'quality': 80,
+          'last_play_cid': '9007199254740993',
+          'last_play_time': 42678,
+        },
+      ),
+    );
+    addTearDown(api.close);
+    final info = await api.getPlayInfo('BV1xx411c7mD', '9007199254740993');
+    expect(info.cloudPosition, const Duration(milliseconds: 42678));
+  });
+
+  for (final episode in [123, 124]) {
+    test(
+      'PGC playurl only uses current episode progress for $episode',
+      () async {
+        final api = BiliApiClient(
+          transport: _Transport(
+            ['avc1'],
+            extra: {
+              'play_view_business_info': {
+                'user_status': {
+                  'watch_progress': {
+                    'current_ep_id': episode,
+                    'current_watch_progress': 1250,
+                  },
+                },
+              },
+            },
+          ),
+        );
+        addTearDown(api.close);
+        final info = await PgcClient(api).getPlayInfo('123');
+        expect(
+          info.cloudPosition,
+          episode == 123 ? const Duration(milliseconds: 1250) : null,
+        );
+      },
+    );
+  }
+
   test(
     '1080P60 uses signed Web player context and retains every codec',
     () async {
@@ -167,7 +242,9 @@ final class _Transport implements ApiTransport {
     this.specialAudio = false,
     this.drm,
     this.quality = 80,
+    this.extra = const {},
   });
+  final Map<String, Object?> extra;
   final bool specialAudio;
   final Object? drm;
   final List<String> codecs;
@@ -241,6 +318,7 @@ final class _Transport implements ApiTransport {
                 },
               ],
           },
+          ...extra,
         },
       };
     }

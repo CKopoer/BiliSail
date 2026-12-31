@@ -6,7 +6,7 @@
 
 此前 `/history` 的 `LibraryRepository` 注入 `SqliteLibraryRepository`，读取本机 `playback_progress`。该表只保存续播元信息，没有播放量、弹幕数或发布时间；页面也没有使用已保存的观看时间，因此公共卡片显示缺失统计和空日期。
 
-现在 app 注入 [ApiLibraryRepository](../../lib/features/library/data/api_library_repository.dart)，观看历史只读取当前账号的云端记录。游客显示登录提示；网络或认证失败显示错误和重试，不回退成本地列表。本地 SQLite 的进度保存与“本地优先、云端补充”续播规则保持，数据库 schema 不变。
+现在 app 注入 [ApiLibraryRepository](../../lib/features/library/data/api_library_repository.dart)，观看历史只读取当前账号的云端记录。游客显示登录提示，网络或认证失败显示错误和重试，不回退成本地列表。卡片按内容身份打开，起播位置遵循[共享续播规则](cloud-playback-progress.md)。
 
 [WatchHistoryClient](../../packages/bili_api/lib/src/clients/watch_history_client.dart) 解析历史的 `history.bvid/cid/page/part/epid`、`view_at`、`duration` 和 `progress`。时间戳为秒，转成 UTC DateTime 后按设备本地时区显示；进度秒转 Duration，`-1` 为已看完、0 为未开始，超出时长截到末尾。普通视频按 BVID/cid 打开对应分 P，影视按 episode ID 打开现有影视播放页。没有 cid 时不传空 cid。直播和专栏条目不混入点播页，直播记录仍可在直播频道查看。
 

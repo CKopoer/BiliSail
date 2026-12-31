@@ -44,6 +44,15 @@ part 'playback_session_audio.dart';
 
 enum SponsorLoadState { idle, disabled, loading, loaded, failed }
 
+Duration? _cloudStart(Duration? position, Duration duration) {
+  if (position == null || position.isNegative) return null;
+  if (duration > Duration.zero) {
+    if (position > duration + const Duration(seconds: 1)) return null;
+    if (position >= duration - const Duration(seconds: 5)) return Duration.zero;
+  }
+  return position;
+}
+
 final playbackSessionProvider = Provider<PlaybackSession>(
   (ref) => throw UnimplementedError('PlaybackSession'),
   dependencies: const [],
@@ -585,6 +594,7 @@ class PlaybackSession extends ChangeNotifier {
   final _prefetchFailedSegments = <int>{};
   RequestCancellation? _sourceCancellation;
   RequestCancellation? _cloudResumeCancellation;
+  Duration? _unverifiedStart;
   int _resumeRevision = 0;
   RequestCancellation? _subtitleCancellation;
   int _generation = 0;
@@ -1027,7 +1037,9 @@ class PlaybackSession extends ChangeNotifier {
       target: contentTarget,
       scope: _scope,
       epoch: _epoch,
-      position: finishedClip
+      position: _cloudResumeCancellation != null || _unverifiedStart != null
+          ? null
+          : finishedClip
           ? Duration.zero
           : preparing
           ? _openingPosition ?? previous?.position
@@ -1491,15 +1503,23 @@ class PlaybackSession extends ChangeNotifier {
       _saveProgress,
     );
     _localResumeFailed = false;
-    _cancelCloudResume();
-    final resumeRevision = _resumeRevision;
-    final mediaReady = Completer<bool>();
-    final cancellation = RequestCancellation();
-    _sourceCancellation = cancellation;
     final samePart =
         detail?.summary.id == video?.summary.id &&
         part?.playbackKey == selected?.playbackKey &&
         contentTarget == target;
+    // A quality/voice switch or retry can keep the provisional position, but
+    // cancelling its read does not make that position safe to upload.
+    _cancelCloudResume(
+      keepUnverified:
+          samePart &&
+          !useRouteAttribution &&
+          position != null &&
+          sourceMatchesAccount,
+    );
+    final resumeRevision = _resumeRevision;
+    final mediaReady = Completer<bool>();
+    final cancellation = RequestCancellation();
+    _sourceCancellation = cancellation;
     if (!samePart) _superResolutionOverride = null;
     if (!samePart || requestedAudioOnly) _suppressedVolume = null;
     _audioQuality = audioQuality ?? (samePart ? _audioQuality : null);
@@ -1802,6 +1822,10 @@ class PlaybackSession extends ChangeNotifier {
         return target;
       }
 
+      // A missing playurl position can use the same player/v2 response as
+      // subtitles and chapters. Only the source owns that shared request.
+      Future<PlaybackMetadata>? openingMetadata;
+      final metadata = metadataRepository;
       var resume = isLive
           ? Duration.zero
           : pendingSeek() ??
@@ -1809,11 +1833,18 @@ class PlaybackSession extends ChangeNotifier {
                 (_settings.resumePlayback && video != null && selected != null
                     ? _resumePosition(
                         localResume,
-                        resolved.duration,
+                        resolved,
                         generation,
                         cancellation,
                         mediaReady.future,
                         resumeRevision,
+                        readMetadata: target == null && metadata != null
+                            ? () => openingMetadata = metadata.metadata(
+                                video,
+                                selected,
+                                cancellation: cancellation,
+                              )
+                            : null,
                       )
                     : Duration.zero);
       if (!isCurrent()) return;
@@ -2182,7 +2213,13 @@ class PlaybackSession extends ChangeNotifier {
       _ensureComments(engine.currentSnapshot.position);
       if (!isLive && video != null && selected != null) {
         unawaited(
-          _loadSubtitleTracks(generation, video, selected, cancellation),
+          _loadSubtitleTracks(
+            generation,
+            video,
+            selected,
+            cancellation,
+            openingMetadata,
+          ),
         );
       }
       unawaited(_loadSponsorSegments());
@@ -2433,7 +2470,7 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> _saveProgress({bool report = true}) async {
-    // A temporary start-at-zero position must not replace the resume record.
+    // Neither the provisional local position nor zero is a confirmed resume.
     if (_cloudResumeCancellation != null) return;
     if (_localResumeFailed && snapshots.value.position == Duration.zero) return;
     if (report) _reportProgress(force: true);
@@ -2502,15 +2539,15 @@ class PlaybackSession extends ChangeNotifier {
 
   Duration _resumePosition(
     Duration? local,
-    Duration duration,
+    PlaybackMedia resolved,
     int generation,
     RequestCancellation cancellation,
     Future<bool> mediaReady,
-    int resumeRevision,
-  ) {
+    int resumeRevision, {
+    Future<PlaybackMetadata> Function()? readMetadata,
+  }) {
     final scope = _scope;
     final epoch = _epoch;
-    if (local != null) return local;
     if (generation != _generation ||
         cancellation.isCancelled ||
         scope != accountScope() ||
@@ -2519,21 +2556,30 @@ class PlaybackSession extends ChangeNotifier {
     }
     final history = historyRepository;
     final target = _historyTarget;
-    if (history == null ||
-        target == null ||
+    if (target == null ||
         !scope.startsWith('user:') ||
         !_settings.resumePlayback ||
         resumeRevision != _resumeRevision) {
-      return Duration.zero;
+      return local ?? Duration.zero;
     }
+    final cloud = _cloudStart(resolved.cloudPosition, resolved.duration);
+    if (cloud != null) return cloud;
+    if (history == null) return local ?? Duration.zero;
     final cloudCancellation = RequestCancellation();
     cancellation.onCancel(cloudCancellation.cancel);
     _cloudResumeCancellation = cloudCancellation;
+    _unverifiedStart = local;
     unawaited(
       _resumeFromCloud(
-        history,
-        target,
-        duration,
+        () async => readMetadata != null
+            ? (await readMetadata()).cloudPosition
+            : history.read(
+                target,
+                scope: scope,
+                cancellation: cloudCancellation,
+              ),
+        local ?? Duration.zero,
+        resolved.duration,
         generation,
         scope,
         epoch,
@@ -2542,18 +2588,19 @@ class PlaybackSession extends ChangeNotifier {
         resumeRevision,
       ),
     );
-    return Duration.zero;
+    return local ?? Duration.zero;
   }
 
-  void _cancelCloudResume() {
+  void _cancelCloudResume({bool keepUnverified = false}) {
     _resumeRevision++;
     _cloudResumeCancellation?.cancel();
     _cloudResumeCancellation = null;
+    if (!keepUnverified) _unverifiedStart = null;
   }
 
   Future<void> _resumeFromCloud(
-    PlaybackHistoryRepository history,
-    PlaybackHistoryTarget target,
+    Future<Duration?> Function() read,
+    Duration provisional,
     Duration duration,
     int generation,
     String scope,
@@ -2572,52 +2619,60 @@ class PlaybackSession extends ChangeNotifier {
         resumeRevision == _resumeRevision &&
         !cancellation.isCancelled &&
         identical(_cloudResumeCancellation, cancellation);
+    void readFailed() {
+      if (!current()) return;
+      _unverifiedStart = provisional;
+      auxiliaryMessage = provisional == Duration.zero
+          ? '云端进度读取失败，本次从头播放'
+          : '云端进度读取失败，本次使用本地进度';
+    }
+
+    var timedOut = false;
     try {
-      final remote = await history.read(
-        target,
-        scope: scope,
-        cancellation: cancellation,
-      );
-      if (!current() ||
-          remote == null ||
-          remote <= Duration.zero ||
-          duration > Duration.zero &&
-              remote >= duration - const Duration(seconds: 5)) {
-        return;
-      }
+      final remote = await read().timeout(const Duration(seconds: 3));
+      if (!current() || remote == null) return;
       if (!await mediaReady ||
           !current() ||
           _mediaGeneration != generation ||
           media == null ||
           error != null ||
-          snapshots.value.phase == PlaybackPhase.ended ||
-          remote <= snapshots.value.position) {
+          snapshots.value.phase == PlaybackPhase.ended) {
         return;
       }
-      final confirmedDuration = snapshots.value.duration;
-      if (confirmedDuration > Duration.zero &&
-          remote >= confirmedDuration - const Duration(seconds: 5)) {
+      final snapshot = snapshots.value;
+      final start = _cloudStart(
+        remote,
+        snapshot.duration > Duration.zero ? snapshot.duration : duration,
+      );
+      if (start == null) return;
+      // A rewind on another device beats a stale local start. Do not rewind
+      // time already played here when we started at or before that position.
+      if (start >= provisional && start <= snapshot.position) {
+        _unverifiedStart = null;
         return;
       }
       // Seeking preserves the latest play/pause intent. Manual seeks cancel
       // this request before entering the engine's serial command queue.
-      await engine.seek(remote);
+      await engine.seek(start);
       if (!current()) return;
+      _unverifiedStart = null;
       danmaku.seekConfirmed(engine.currentSnapshot.position);
       _commentWindowEnd = null;
       _ensureComments(engine.currentSnapshot.position);
+    } on TimeoutException {
+      timedOut = true;
+      readFailed();
     } on AppFailure catch (failure) {
-      if (current() && failure.kind != AppFailureKind.cancelled) {
-        auxiliaryMessage = '云端进度读取失败，本次从头播放';
-      }
+      if (failure.kind != AppFailureKind.cancelled) readFailed();
     } on PlayerFailure {
       if (current()) auxiliaryMessage = '云端续播定位失败，继续当前播放';
     } catch (_) {
-      if (current()) auxiliaryMessage = '云端进度读取失败，本次从头播放';
+      readFailed();
     } finally {
       if (identical(_cloudResumeCancellation, cancellation)) {
         final stillCurrent = current();
         _cloudResumeCancellation = null;
+        if (timedOut) cancellation.cancel();
         if (stillCurrent) {
           _reportProgress();
           if (media != null) unawaited(_saveProgress(report: false));
@@ -2659,6 +2714,15 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     if (!_scope.startsWith('user:')) return;
+    // An empty/failed read is not evidence that a saved local position is
+    // current. A paused open (including immediate close) must not upload it.
+    if (_unverifiedStart case final start?) {
+      if (snapshot.phase != PlaybackPhase.ended &&
+          snapshot.position < start + const Duration(seconds: 5)) {
+        return;
+      }
+      _unverifiedStart = null;
+    }
     _observeMobilePlayback(snapshot);
     reporter.submit(
       PlaybackHistoryRecord(
@@ -2743,7 +2807,9 @@ class PlaybackSession extends ChangeNotifier {
     } else if (!previous.highEnergyProgressEnabled) {
       unawaited(ensureHighEnergy());
     }
-    if (!_settings.resumePlayback) _cancelCloudResume();
+    if (!_settings.resumePlayback && previous.resumePlayback) {
+      _cancelCloudResume(keepUnverified: true);
+    }
     final presentationChanged =
         !_commentsConfigured ||
         _commentPresentationSettings(previous) !=
@@ -2948,6 +3014,7 @@ class PlaybackSession extends ChangeNotifier {
     final sponsor = currentSponsor;
     if (sponsor == null ||
         !_isAutomaticSponsor(sponsor) ||
+        _cloudResumeCancellation != null ||
         _resolving ||
         media == null ||
         _skippedSponsors.contains(sponsor.id) ||
@@ -3284,15 +3351,14 @@ class PlaybackSession extends ChangeNotifier {
     VideoDetail video,
     VideoPart selected,
     RequestCancellation token,
+    Future<PlaybackMetadata>? openingMetadata,
   ) async {
     try {
       final List<SubtitleTrack> tracks;
       if (metadataRepository case final repository?) {
-        final metadata = await repository.metadata(
-          video,
-          selected,
-          cancellation: token,
-        );
+        final metadata =
+            await (openingMetadata ??
+                repository.metadata(video, selected, cancellation: token));
         if (!_acceptMetadata(generation, token)) return;
         chapters = normalizeChapters(
           metadata.chapters,

@@ -1363,7 +1363,7 @@ final class _SettingsCategoryPageState
         '记住播放进度',
         s.resumePlayback,
         controller.setResumePlayback,
-        '优先从本地记录继续观看，没有本地记录时使用云端进度',
+        '登录后优先使用云端进度，无法获取时使用本地记录',
       ),
       _choices('进度上报接口', s.playbackProgressReporting, const {
         PlaybackProgressReporting.automatic: '自动',

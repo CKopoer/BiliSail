@@ -333,7 +333,7 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           (c, v) => c.copyWith(showCollapsedProgress: v),
                         ),
                         _switch(
-                          '记住播放进度（本地优先，云端补充）',
+                          '记住播放进度（登录后优先云端）',
                           s.resumePlayback,
                           (c, v) => c.copyWith(resumePlayback: v),
                         ),

@@ -150,7 +150,7 @@ Windows 和 Android 按当前显示设备选择 HDR 视频面。Android 在支�
 
 2026-10-24 直播弹幕的状态所有者移到共享播放面板外，普通／全屏画面继续共用控制器、到达时钟和实时消息订阅；切换呈现不再清空画面弹幕，页面隐藏／换房等清理边界保留，见 [直播全屏切换](validation/danmaku-fullscreen.md#直播全屏切换2026-10-24)。
 
-2026-10-06 点播已接入云端进度上报；开启记住进度时本地记录优先，仅在本地缺失时读取当前分 P 的云端进度。Web 会话、队列/账号/源隔离及验证边界见 [云端播放进度](validation/cloud-playback-progress.md)。
+2026-12-31 起，开启记住进度的登录点播优先采用取流返回的当前分 P 或剧集进度。云端补读与原生打开并行，游客与离线播放沿用本地记录。上报、账号和源隔离及验证边界见[云端播放进度](validation/cloud-playback-progress.md)。
 
 2026-10-06 点播倍速增加应用运行期间的内存记录：播放页菜单/快捷键修改后，新视频、分 P 与影视剧集继承最近成功选择的倍速；重启应用使用设置默认值。已有源恢复保留自己的倍速，长按临时加速与直播不写入记录，见 [应用会话内继承倍速](validation/session-playback-rate.md)。
 
@@ -310,13 +310,16 @@ sequenceDiagram
   Page->>Session: open(PlaybackTarget)
   Session->>Session: generation++，取消上次操作
   Session->>Resolver: resolve(target, accountScope)
-  Resolver-->>Session: 权限、音视频轨道、请求策略
-  Session->>Engine: open(source, paused)
+  Resolver-->>Session: 权限、音视频轨道、请求策略、可选的云端位置
+  Session->>Engine: open(source, startPosition)
   Engine-->>Session: sourceReady / failure
-  Session->>Engine: seek(续播位置)
-  Engine-->>Session: 确认的播放位置
   Session->>DM: bindClock + 装载当前弹幕时间窗
   Session->>Engine: play（若用户意图为播放）
+  opt 取流无进度且异步补读确认需要定位
+    Session->>Engine: seek(云端位置)
+    Engine-->>Session: 确认的播放位置
+    Session->>DM: 刷新弹幕时间窗
+  end
   Engine-->>Session: position / buffering / ended
   Session-->>Page: 局部状态更新
 ```

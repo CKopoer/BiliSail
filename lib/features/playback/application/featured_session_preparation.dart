@@ -535,7 +535,11 @@ extension FeaturedSessionPreparation on PlaybackSession {
       final health = settings.mediaCdn == MediaCdnPreference.automatic
           ? vodRouteHealth
           : null;
-      final (media, position, network) = await (
+      final useCloud =
+          restored == null &&
+          settings.resumePlayback &&
+          scope.startsWith('user:');
+      final (media, local, network) = await (
         cached == null
             ? resolve(
                 id,
@@ -549,7 +553,8 @@ extension FeaturedSessionPreparation on PlaybackSession {
             ? Future<Duration?>.value(restored.position)
             : settings.resumePlayback
             ? progress.read(scope, id, cid).then((position) {
-                if (!cancel.isCancelled &&
+                if (!useCloud &&
+                    !cancel.isCancelled &&
                     generation == _generation &&
                     scope == accountScope() &&
                     epoch == sessionEpoch() &&
@@ -565,6 +570,15 @@ extension FeaturedSessionPreparation on PlaybackSession {
             : Future<int?>.value(),
       ).wait;
       check();
+      final position = useCloud
+          ? _cloudStart(media.cloudPosition, media.duration) ?? local
+          : local;
+      if (useCloud &&
+          generation == _generation &&
+          (_featuredPreparationNeighbor == neighbor ||
+              _isFeaturedCurrent(neighbor))) {
+        _prepareFeaturedComments(neighbor, position ?? Duration.zero);
+      }
       final audioQuality = restored?.audioQuality;
       final resolved = audioQuality == null
           ? media

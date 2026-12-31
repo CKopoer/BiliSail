@@ -24,6 +24,7 @@ void main() {
           cancellation: RequestCancellation(),
         );
         expect(media.isIntentionallySilent, isTrue);
+        expect(media.cloudPosition, const Duration(milliseconds: 12345));
         expect(media.audio, isNull);
         expect(media.quality, 80);
         expect(transport.qualities, supplement ? [129, 80] : [129]);
@@ -264,6 +265,10 @@ final class _Transport implements ApiTransport {
             'cur_production_type': 2,
           },
           'accept_quality': [116, 80],
+          if (qn == 129) ...{
+            'last_play_cid': uri.queryParameters['cid'],
+            'last_play_time': 12345,
+          },
           'dash': {
             'duration': 309,
             'video': [

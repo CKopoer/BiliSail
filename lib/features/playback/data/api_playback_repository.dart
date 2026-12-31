@@ -101,6 +101,7 @@ class ApiPlaybackRepository
     final data = await PlaybackMetadataClient(api)
         .load(aid, part.cid, context: context);
     return PlaybackMetadata(
+      cloudPosition: data.cloudPosition,
       subtitles: List.unmodifiable(data.subtitles.map(_subtitle)),
       chapters: List.unmodifiable(
         data.chapters.map(
@@ -340,6 +341,7 @@ class ApiPlaybackRepository
     if (progressive != null) {
       return PlaybackMedia(
         kind: PlaybackMediaKind.progressive,
+        cloudPosition: info.cloudPosition,
         video: PlaybackTrack.online(
           urls: [progressive.url, ...progressive.backupUrls],
           preference: cdn.forMedia(isDrm: info.isDrm),
@@ -387,6 +389,7 @@ class ApiPlaybackRepository
           for (final track in info.dashVideo) (track.id, track.codecs),
         };
         return ApiPlayInfo(
+          cloudPosition: supplement.cloudPosition ?? info.cloudPosition,
           duration: info.duration,
           dashVideo: List.unmodifiable([
             ...info.dashVideo,

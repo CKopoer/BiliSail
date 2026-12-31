@@ -29,10 +29,16 @@ final _season = PgcSeason(
   ],
 );
 
+final _withoutCloud = PgcSeason(
+  id: _season.id,
+  title: _season.title,
+  episodes: _season.episodes,
+);
+
 void main() {
   for (final (local, enabled, scope, expected) in [
-    ('1', true, 'user:1', _first),
-    ('3', true, 'user:1', _extra),
+    ('1', true, 'user:1', _second),
+    ('3', true, 'user:1', _second),
     (null, true, 'user:1', _second),
     ('999', true, 'user:1', _second),
     ('1', false, 'user:1', null),
@@ -58,7 +64,7 @@ void main() {
         ),
         expected,
       );
-      expect(reads, enabled ? 1 : 0);
+      expect(reads, enabled && scope == 'guest' ? 1 : 0);
     });
   }
 
@@ -72,7 +78,7 @@ void main() {
         latestEpisode: (_, _) => pending.future,
       );
       final result = repository.resumeEpisode(
-        _season,
+        _withoutCloud,
         scope: 'user:1',
         cancellation: cancellation,
       );
@@ -81,6 +87,26 @@ void main() {
       if (action == 'disable') enabled = false;
       pending.complete('1');
       expect(await result, isNull);
+    });
+  }
+
+  for (final (local, expected) in [('3', _extra), ('2', _first)]) {
+    test('unavailable cloud episode skips unplayable local=$local', () async {
+      final harness = _Harness(latestEpisode: (_, _) async => local);
+      harness.repository.season = PgcSeason(
+        id: _season.id,
+        title: _season.title,
+        lastEpisodeId: _second,
+        episodes: [
+          _season.episodes.first,
+          const PgcEpisode(id: _second, title: '2', available: false),
+          _season.episodes.last,
+        ],
+      );
+      addTearDown(harness.dispose);
+      harness.listen();
+      await _turn();
+      expect(harness.state.selectedEpisodeId, expected);
     });
   }
 
@@ -245,7 +271,7 @@ final class _Harness {
 final class _Repository implements PgcRepository {
   String scope = 'user:1';
   int epoch = 1;
-  PgcSeason season = _season;
+  PgcSeason season = _withoutCloud;
   Completer<PgcSeason>? pending;
   final cancellations = <RequestCancellation>[];
   @override

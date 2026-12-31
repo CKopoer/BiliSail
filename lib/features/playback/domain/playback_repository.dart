@@ -100,6 +100,7 @@ String liveLineLabel(int line) => line == 0 ? '主线' : '备线$line';
 final class PlaybackMedia {
   const PlaybackMedia({
     required this.video,
+    this.cloudPosition,
     required this.audio,
     required this.quality,
     required this.qualities,
@@ -146,6 +147,9 @@ final class PlaybackMedia {
   final PlaybackTrack video;
   final PlaybackTrack? audio;
 
+  /// Only applies to a new visit. A zero position explicitly restarts playback.
+  final Duration? cloudPosition;
+
   /// Use the selected representation, including offline selections and Dolby
   /// codec hints, rather than the requested quality that may have fallen back.
   bool get isDolbyVision =>
@@ -184,6 +188,7 @@ final class PlaybackMedia {
     if (selected == null || identical(selected.track, audio)) return this;
     return PlaybackMedia(
       video: video,
+      cloudPosition: cloudPosition,
       audio: selected.track,
       audioTracks: audioTracks,
       kind: kind,
@@ -336,11 +341,13 @@ final class PlaybackMetadata {
   const PlaybackMetadata({
     required this.subtitles,
     required this.chapters,
+    this.cloudPosition,
     this.subtitleFailure,
     this.chapterFailure,
   });
   final List<SubtitleTrack> subtitles;
   final List<VideoChapter> chapters;
+  final Duration? cloudPosition;
   final AppFailure? subtitleFailure, chapterFailure;
 }
 
