@@ -99,15 +99,16 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
   Future<void> _run(bool automatic, RequestCancellation cancellation) async {
     try {
       await (() async {
+        String? startupDay;
         if (automatic) {
           final now = ref.read(updateClockProvider)().toLocal();
-          final day =
+          startupDay =
               '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-          final claimed = await ref
+          final checked = await ref
               .read(updateCheckStoreProvider)
-              .claimStartupDay(day);
+              .hasSuccessfulCheck(startupDay);
           if (!ref.mounted || cancellation.isCancelled) return;
-          if (!claimed && !_manualRequested) {
+          if (checked && !_manualRequested) {
             state = const AppUpdateState();
             return;
           }
@@ -136,12 +137,19 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
             .read(updateDownloadProvider.notifier)
             .reconcile(newer ? release : null);
         var shouldPrompt = newer;
-        if (newer && !_manualRequested) {
-          final claimed = await ref
-              .read(updateCheckStoreProvider)
-              .claimAutomaticPrompt(release.version);
+        if (startupDay != null) {
+          final store = ref.read(updateCheckStoreProvider);
+          final skipped =
+              newer &&
+              !_manualRequested &&
+              await store.isSkipped(release.version);
           if (!ref.mounted || cancellation.isCancelled) return;
-          shouldPrompt = claimed || _manualRequested;
+          final first = await store.claimSuccessfulDay(
+            startupDay,
+            cancellation,
+          );
+          if (!ref.mounted || cancellation.isCancelled) return;
+          shouldPrompt = newer && (_manualRequested || (first && !skipped));
         }
         state = AppUpdateState(
           pendingRelease: shouldPrompt ? release : null,
@@ -185,6 +193,9 @@ final class AppUpdateController extends Notifier<AppUpdateState> {
     );
     return release;
   }
+
+  Future<void> skipVersion(AppVersion version) =>
+      ref.read(updateCheckStoreProvider).skipVersion(version);
 
   Future<bool> openRepository() => _open(AppUpdateLinks.repository);
   Future<bool> openRelease(AppRelease release) => _open(release.url);

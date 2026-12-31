@@ -159,9 +159,11 @@ abstract interface class AppUpdateRepository {
 }
 
 abstract interface class UpdateCheckStore {
-  /// Persist the local calendar day before the automatic network attempt.
-  Future<bool> claimStartupDay(String day);
+  Future<bool> hasSuccessfulCheck(String day);
 
-  /// Persist a prompt only when [version] is newer than the previous prompt.
-  Future<bool> claimAutomaticPrompt(AppVersion version);
+  /// Only the first successful startup check for the local day may prompt.
+  Future<bool> claimSuccessfulDay(String day, RequestCancellation cancellation);
+
+  Future<bool> isSkipped(AppVersion version);
+  Future<void> skipVersion(AppVersion version);
 }

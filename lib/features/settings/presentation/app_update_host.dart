@@ -7,11 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/external_links.dart';
 import '../../../core/presentation/television_scope.dart';
-import '../domain/app_update.dart';
+import '../../../domain/app_failure.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_network_image.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../application/app_update_controller.dart';
+import '../domain/app_update.dart';
 import 'update_download_panel.dart';
 
 /// Process-level prompt host: independent of the selected workspace tab.
@@ -108,7 +109,7 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
     if (release == null) return;
     _showing = true;
     try {
-      final openRelease = await showAppDialog<bool>(
+      final action = await showAppDialog<_ReleaseAction>(
         context: dialogContext,
         builder: (context) => _ReleaseDialog(
           release: release,
@@ -116,7 +117,16 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
               unawaited(_openNotesLink(context, release.url, href)),
         ),
       );
-      if (openRelease == true && mounted) {
+      if (!mounted) return;
+      if (action == _ReleaseAction.skip) {
+        try {
+          await controller.skipVersion(release.version);
+        } on AppFailure catch (failure) {
+          if (dialogContext.mounted) {
+            showAppNotice(dialogContext, failure.message);
+          }
+        }
+      } else if (action == _ReleaseAction.open) {
         final opened = await controller.openRelease(release);
         if (!opened && dialogContext.mounted) {
           showAppNotice(dialogContext, '无法打开浏览器，请在关于页查看 GitHub 地址');
@@ -153,6 +163,8 @@ Future<void> copyUpdateUrl(BuildContext context, Uri url, String label) async {
     }
   }
 }
+
+enum _ReleaseAction { skip, open }
 
 class _ReleaseDialog extends StatefulWidget {
   const _ReleaseDialog({required this.release, required this.openLink});
@@ -206,17 +218,21 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
       ],
       TextButton(
         autofocus: tv,
-        onPressed: () => Navigator.pop(context, false),
+        onPressed: () => Navigator.pop(context),
         child: const Text('稍后再说'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, _ReleaseAction.skip),
+        child: const Text('跳过此版本'),
       ),
       if (release.assets.isEmpty)
         FilledButton(
-          onPressed: () => Navigator.pop(context, true),
+          onPressed: () => Navigator.pop(context, _ReleaseAction.open),
           child: const Text('前往 Release'),
         )
       else
         TextButton(
-          onPressed: () => Navigator.pop(context, true),
+          onPressed: () => Navigator.pop(context, _ReleaseAction.open),
           child: const Text('前往 Release'),
         ),
     ];

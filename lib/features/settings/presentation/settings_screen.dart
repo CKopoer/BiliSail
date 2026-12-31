@@ -1932,7 +1932,9 @@ final class _AboutSettingsContent extends ConsumerWidget {
           label: Text(update.checking ? '正在检查更新…' : '检查更新'),
         ),
         const SizedBox(height: 8),
-        const Text('每天首次打开应用时会自动检查更新，每个新版本（含构建号）仅自动提醒一次。'),
+        const Text(
+          '每天首次启动时自动检查更新，失败后下次启动会重试。选择「稍后再说」后次日启动仍会提醒，「跳过此版本」仅关闭该版本（含构建号）的自动提醒。',
+        ),
         const UpdateDownloadPanel(),
         if (update.message case final message?) ...[
           const SizedBox(height: 8),

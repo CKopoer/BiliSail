@@ -59,7 +59,7 @@ Map<String, Object?> _jsonRelease(
 
 ProviderContainer _container(
   AppUpdateRepository repository,
-  _CheckStore store, {
+  UpdateCheckStore store, {
   DateTime? now,
   _SettingsRepository? settings,
   UpdateFiles? files,
@@ -564,11 +564,8 @@ void main() {
       final first = Completer<AppRelease?>();
       final second = Completer<AppRelease?>();
       final repository = _UpdateRepository()..pending = first;
-      final container = _container(
-        repository,
-        _CheckStore(),
-        files: _UpdateFiles(),
-      );
+      final store = _CheckStore();
+      final container = _container(repository, store, files: _UpdateFiles());
       final controller = container.read(appUpdateControllerProvider.notifier);
       final stale = controller.checkOnStartup();
       await Future<void>.delayed(Duration.zero);
@@ -587,6 +584,7 @@ void main() {
       await active;
       expect(controller.takePendingRelease()?.version.label, '0.2.0+1');
       expect(repository.calls, 2);
+      expect(store.day, isNull);
     },
   );
   test(
@@ -684,7 +682,8 @@ void main() {
                 ? '0.2.0+1'
                 : null;
             expect(state.pendingRelease?.version.label, expectedVersion);
-            expect(store.promptedVersion, automatic ? expectedVersion : null);
+            expect(store.day, automatic ? '2026-10-06' : null);
+            expect(store.skippedVersions, isEmpty);
             if (expectedVersion == null) {
               expect(state.message, automatic ? null : '暂无已发布的正式版本');
             }
@@ -821,7 +820,7 @@ void main() {
       );
     },
   );
-  test('startup day persists across repository and database reopening without clearing preferences', () async {
+  test('successful day and exact skips survive database reopening', () async {
     final directory = await Directory.systemTemp.createTemp(
       'bilisail-updates-',
     );
@@ -830,71 +829,96 @@ void main() {
     final first = AppDatabase(NativeDatabase(file));
     await first.writeSetting('preferences.v1', '{"font":"harmonyOsSans"}');
     final store = SqliteUpdateCheckStore(first);
-    expect(await store.claimStartupDay('2026-10-06'), isTrue);
-    expect(await store.claimStartupDay('2026-10-06'), isFalse);
-    expect(await store.claimAutomaticPrompt(_version('1.1.1+3')), isTrue);
-    expect(
-      await first.readSetting(SqliteUpdateCheckStore.lastPromptedVersionKey),
-      '1.1.1+3',
-    );
+    final token = RequestCancellation();
+    expect(await store.hasSuccessfulCheck('2026-10-06'), isFalse);
+    expect(await store.claimSuccessfulDay('2026-10-06', token), isTrue);
+    expect(await store.claimSuccessfulDay('2026-10-06', token), isFalse);
+    await store.skipVersion(_version('1.1.1+3'));
+    await store.skipVersion(_version('1.2.0-beta.1+1'));
     await first.close();
     final second = AppDatabase(NativeDatabase(file));
     addTearDown(second.close);
     final restored = SqliteUpdateCheckStore(second);
-    expect(await restored.claimStartupDay('2026-10-06'), isFalse);
-    expect(await restored.claimStartupDay('2026-10-07'), isTrue);
-    expect(await restored.claimAutomaticPrompt(_version('v1.1.1+3')), isFalse);
-    expect(await restored.claimAutomaticPrompt(_version('1.1.1+10')), isTrue);
-    expect(await restored.claimAutomaticPrompt(_version('1.1.1+9')), isFalse);
-    expect(await restored.claimAutomaticPrompt(_version('1.1.2+0')), isTrue);
-    expect(await restored.claimAutomaticPrompt(_version('1.1.1+99')), isFalse);
-    expect(await restored.claimAutomaticPrompt(_version('1.2.0+0')), isTrue);
-    expect(await restored.claimAutomaticPrompt(_version('2.0.0+0')), isTrue);
+    expect(await restored.hasSuccessfulCheck('2026-10-06'), isTrue);
+    expect(await restored.hasSuccessfulCheck('2026-10-07'), isFalse);
+    expect(await restored.isSkipped(_version('v1.1.1+3')), isTrue);
+    expect(await restored.isSkipped(_version('1.2.0-beta.1+1')), isTrue);
+    expect(await restored.isSkipped(_version('1.1.1+4')), isFalse);
+    expect(await restored.isSkipped(_version('1.1.1+2')), isFalse);
+    expect(await restored.isSkipped(_version('1.2.0+1')), isFalse);
     expect(
       await second.readSetting('preferences.v1'),
       '{"font":"harmonyOsSans"}',
     );
     expect(second.schemaVersion, 4);
   });
-  test('legacy reminder records are read as build zero', () async {
+  test(
+    'cancellation during the date write rolls back the daily limit',
+    () async {
+      final token = RequestCancellation();
+      final database = _CancelOnWriteDatabase(token);
+      addTearDown(database.close);
+      final store = SqliteUpdateCheckStore(database);
+      const day = '2026-10-06';
+      await expectLater(
+        store.claimSuccessfulDay(day, token),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.kind,
+            'kind',
+            AppFailureKind.cancelled,
+          ),
+        ),
+      );
+      expect(await store.hasSuccessfulCheck(day), isFalse);
+      expect(
+        await store.claimSuccessfulDay(day, RequestCancellation()),
+        isTrue,
+      );
+    },
+  );
+  test('legacy attempts and prompts do not suppress new checks', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
+    await database.writeSetting('app_update.last_startup_day.v1', '2026-10-06');
     await database.writeSetting(
-      SqliteUpdateCheckStore.lastPromptedVersionKey,
-      '1.1.1',
-    );
-    final store = SqliteUpdateCheckStore(database);
-    expect(await store.claimAutomaticPrompt(_version('1.1.0+99')), isFalse);
-    expect(await store.claimAutomaticPrompt(_version('1.1.1+0')), isFalse);
-    expect(await store.claimAutomaticPrompt(_version('1.1.1+4')), isTrue);
-    expect(
-      await database.readSetting(SqliteUpdateCheckStore.lastPromptedVersionKey),
+      'app_update.last_prompted_version.v1',
       '1.1.1+4',
     );
-    expect(await store.claimAutomaticPrompt(_version('1.1.1+4')), isFalse);
+    final store = SqliteUpdateCheckStore(database);
+    final repository = _UpdateRepository()..release = _release('1.1.1+4');
+    final controller = _container(
+      repository,
+      store,
+    ).read(appUpdateControllerProvider.notifier);
+    await controller.checkOnStartup();
+    expect(controller.takePendingRelease()?.version.label, '1.1.1+4');
+    expect(await store.hasSuccessfulCheck('2026-10-06'), isTrue);
+    expect(await store.isSkipped(_version('1.1.1+4')), isFalse);
   });
   test(
-    'automatic check runs once per local day, including failed attempts',
+    'failed automatic checks retry on restart until one succeeds per local day',
     () async {
       final repository = _UpdateRepository()
         ..error = const AppFailure(AppFailureKind.network, '网络错误');
       final store = _CheckStore();
-      final first = _container(
-        repository,
-        store,
-        now: DateTime(2026, 10, 6, 23, 59),
-      );
-      await first.read(appUpdateControllerProvider.notifier).checkOnStartup();
+      final today = DateTime(2026, 10, 6, 23, 59);
+      final first = _container(repository, store, now: today);
+      final controller = first.read(appUpdateControllerProvider.notifier);
+      await controller.checkOnStartup();
+      await controller.checkOnStartup();
       expect(first.read(appUpdateControllerProvider).message, isNull);
-      final restarted = _container(
-        repository,
-        store,
-        now: DateTime(2026, 10, 6, 23, 59),
-      );
-      await restarted
-          .read(appUpdateControllerProvider.notifier)
-          .checkOnStartup();
       expect(repository.calls, 1);
+      expect(store.day, isNull);
+      repository.error = null;
+      for (var i = 0; i < 2; i++) {
+        final restarted = _container(repository, store, now: today);
+        await restarted
+            .read(appUpdateControllerProvider.notifier)
+            .checkOnStartup();
+        expect(repository.calls, 2);
+        expect(store.day, '2026-10-06');
+      }
       final tomorrow = _container(
         repository,
         store,
@@ -903,7 +927,7 @@ void main() {
       await tomorrow
           .read(appUpdateControllerProvider.notifier)
           .checkOnStartup();
-      expect(repository.calls, 2);
+      expect(repository.calls, 3);
       expect(store.day, '2026-10-07');
     },
   );
@@ -926,42 +950,48 @@ void main() {
     await controller.checkManually();
     expect(container.read(appUpdateControllerProvider).message, '暂无已发布的正式版本');
   });
-  test('manual checks bypass automatic version reminders every time', () async {
-    final repository = _UpdateRepository(installed: '1.1.1+3')
-      ..release = _release('1.1.1+4');
-    final store = _CheckStore()..promptedVersion = '1.1.1+4';
-    final container = _container(repository, store);
-    final controller = container.read(appUpdateControllerProvider.notifier);
-    await controller.checkOnStartup();
-    expect(container.read(appUpdateControllerProvider).pendingRelease, isNull);
-    for (var i = 0; i < 2; i++) {
-      await controller.checkManually();
-      expect(controller.takePendingRelease()?.version.label, '1.1.1+4');
-      expect(
-        container.read(appUpdateControllerProvider).message,
-        '发现新版本 1.1.1+4',
-      );
-    }
-    expect(repository.calls, 3);
-  });
   test(
-    'manual check joining automatic reminder storage still prompts',
+    'manual checks always show a skipped update without clearing its skip',
     () async {
-      final pending = Completer<bool>();
-      final repository = _UpdateRepository()..release = _release('1.1.1+4');
-      final store = _CheckStore()..pendingPrompt = pending;
+      final repository = _UpdateRepository(installed: '1.1.1+3')
+        ..release = _release('1.1.1+4');
+      final store = _CheckStore()..skippedVersions.add('1.1.1+4');
       final container = _container(repository, store);
       final controller = container.read(appUpdateControllerProvider.notifier);
-      final automatic = controller.checkOnStartup();
-      await Future<void>.delayed(Duration.zero);
-      final manual = controller.checkManually();
-      expect(identical(automatic, manual), isTrue);
-      pending.complete(false);
-      await manual;
-      expect(controller.takePendingRelease()?.version.label, '1.1.1+4');
-      expect(repository.calls, 1);
+      await controller.checkOnStartup();
+      expect(
+        container.read(appUpdateControllerProvider).pendingRelease,
+        isNull,
+      );
+      expect(store.day, '2026-10-06');
+      for (var i = 0; i < 2; i++) {
+        await controller.checkManually();
+        expect(controller.takePendingRelease()?.version.label, '1.1.1+4');
+        expect(
+          container.read(appUpdateControllerProvider).message,
+          '发现新版本 1.1.1+4',
+        );
+      }
+      expect(repository.calls, 3);
+      expect(store.skippedVersions, {'1.1.1+4'});
     },
   );
+  test('manual check joining a pending skip lookup still prompts', () async {
+    final pending = Completer<bool>();
+    final repository = _UpdateRepository()..release = _release('1.1.1+4');
+    final store = _CheckStore()..pendingSkipLookup = pending;
+    final container = _container(repository, store);
+    final controller = container.read(appUpdateControllerProvider.notifier);
+    final automatic = controller.checkOnStartup();
+    await Future<void>.delayed(Duration.zero);
+    final manual = controller.checkManually();
+    expect(identical(automatic, manual), isTrue);
+    pending.complete(true);
+    await manual;
+    expect(controller.takePendingRelease()?.version.label, '1.1.1+4');
+    expect(store.day, '2026-10-06');
+    expect(repository.calls, 1);
+  });
   test(
     'manual check shares the automatic request and surfaces its failure',
     () async {
@@ -1030,63 +1060,104 @@ void main() {
       );
     },
   );
-  testWidgets('late reminder storage cannot prompt after the check deadline', (
-    tester,
-  ) async {
-    final pending = Completer<bool>();
-    final repository = _UpdateRepository()..release = _release('1.1.1+3');
-    final container = _container(
-      repository,
-      _CheckStore()..pendingPrompt = pending,
-    );
-    final operation = container
-        .read(appUpdateControllerProvider.notifier)
-        .checkOnStartup();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 21));
-    await operation;
-    expect(repository.cancellation?.isCancelled, isTrue);
-    pending.complete(true);
-    await tester.pump();
-    expect(container.read(appUpdateControllerProvider).pendingRelease, isNull);
-    expect(container.read(appUpdateControllerProvider).message, isNull);
-  });
-  testWidgets('automatic prompts show higher builds once across restarts', (
+  testWidgets(
+    'late skip lookup cannot prompt or consume the day after timeout',
+    (tester) async {
+      final pending = Completer<bool>();
+      final repository = _UpdateRepository()..release = _release('1.1.1+3');
+      final store = _CheckStore()..pendingSkipLookup = pending;
+      final container = _container(repository, store);
+      final operation = container
+          .read(appUpdateControllerProvider.notifier)
+          .checkOnStartup();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 21));
+      await operation;
+      expect(repository.cancellation?.isCancelled, isTrue);
+      pending.complete(false);
+      await tester.pump();
+      expect(
+        container.read(appUpdateControllerProvider).pendingRelease,
+        isNull,
+      );
+      expect(container.read(appUpdateControllerProvider).message, isNull);
+      expect(store.day, isNull);
+      final restarted = _container(repository, store);
+      await restarted
+          .read(appUpdateControllerProvider.notifier)
+          .checkOnStartup();
+      expect(
+        restarted.read(appUpdateControllerProvider).pendingRelease,
+        isNotNull,
+      );
+      expect(store.day, '2026-10-06');
+    },
+  );
+  testWidgets('only explicit skips suppress reminders across days and builds', (
     tester,
   ) async {
     final repository = _UpdateRepository(installed: '1.1.1+2');
     final store = _CheckStore();
     final opened = <Uri>[];
-    var day = 6;
-    final releases = [
-      ('1.1.1+2', false),
-      ('1.1.1+3', true),
-      ('1.1.1+3', false),
-      ('1.1.1+4', true),
-      ('1.1.1+4', false),
-      ('1.1.1+3', false),
-      ('1.1.2+0', true),
+    final launches = [
+      (6, '1.1.1+2', null),
+      (7, '1.1.1+3', '稍后再说'),
+      (7, '1.1.1+3', null),
+      (8, '1.1.1+3', '跳过此版本'),
+      (9, '1.1.1+3', null),
+      (10, '1.1.1+4', '前往 Release'),
+      (11, '1.1.1+4', '跳过此版本'),
+      (12, '1.1.1+4', null),
+      (13, '1.1.1+3', null),
+      (14, '1.1.2+0', '稍后再说'),
     ];
-    for (final (version, shouldPrompt) in releases) {
+    for (final (day, version, action) in launches) {
       repository.release = _release(version);
       await tester.pumpWidget(
-        _app(repository, store, opened, now: DateTime(2026, 10, day++)),
+        _app(repository, store, opened, now: DateTime(2026, 10, day)),
       );
       await tester.pumpAndSettle();
       expect(
         find.byType(AlertDialog),
-        shouldPrompt ? findsOneWidget : findsNothing,
-        reason: version,
+        action != null ? findsOneWidget : findsNothing,
+        reason: 'day $day: $version',
       );
-      if (shouldPrompt) {
+      if (action != null) {
         expect(find.text('发现新版本 $version'), findsOneWidget);
-        await tester.tap(find.text('稍后再说'));
+        await tester.tap(find.text(action));
         await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
       }
       await tester.pumpWidget(const SizedBox.shrink());
     }
-    expect(repository.calls, releases.length);
-    expect(opened, isEmpty);
+    expect(repository.calls, launches.length - 1);
+    expect(store.skippedVersions, {'1.1.1+3', '1.1.1+4'});
+    expect(opened, [_release('1.1.1+4').url]);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('dismissal and failed skips do not silence the next day', (
+    tester,
+  ) async {
+    final repository = _UpdateRepository()..release = _release('1.1.1+3');
+    final store = _CheckStore()..failSkip = true;
+    for (var day = 6; day <= 8; day++) {
+      await tester.pumpWidget(
+        _app(repository, store, [], now: DateTime(2026, 10, day)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      if (day == 7) {
+        await tester.tap(find.text('跳过此版本'));
+        await tester.pumpAndSettle();
+        expect(find.text('无法保存跳过记录，下次仍会提醒'), findsOneWidget);
+      } else {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    expect(store.skippedVersions, isEmpty);
     expect(tester.takeException(), isNull);
   });
   testWidgets(
@@ -1174,6 +1245,7 @@ ${'long-code-line-' * 20}
         await tester.ensureVisible(find.text('说明末尾'));
         await tester.pumpAndSettle();
         expect(find.text('说明末尾').hitTestable(), findsOneWidget);
+        expect(find.text('跳过此版本').hitTestable(), findsOneWidget);
         await tester.tap(find.text('稍后再说'));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
@@ -1295,7 +1367,7 @@ ${'long-code-line-' * 20}
           repository,
           _CheckStore()
             ..day = '2026-10-06'
-            ..promptedVersion = '0.2.0',
+            ..skippedVersions.add('0.2.0'),
           opened,
           home: const Scaffold(
             body: SettingsScreen(category: SettingsCategory.about),
@@ -1456,26 +1528,48 @@ final class _UpdateRepository implements AppUpdateRepository {
   }
 }
 
+final class _CancelOnWriteDatabase extends AppDatabase {
+  _CancelOnWriteDatabase(this.token) : super(NativeDatabase.memory());
+  final RequestCancellation token;
+
+  @override
+  Future<void> writeSetting(String key, String value) async {
+    await super.writeSetting(key, value);
+    token.cancel();
+  }
+}
+
 final class _CheckStore implements UpdateCheckStore {
   String? day;
-  String? promptedVersion;
-  Completer<bool>? pendingPrompt;
+  final skippedVersions = <String>{};
+  Completer<bool>? pendingSkipLookup;
+  bool failSkip = false;
+
   @override
-  Future<bool> claimStartupDay(String value) async {
-    if (value == day) return false;
+  Future<bool> hasSuccessfulCheck(String value) async => value == day;
+
+  @override
+  Future<bool> claimSuccessfulDay(
+    String value,
+    RequestCancellation cancellation,
+  ) async {
+    if (value == day || cancellation.isCancelled) return false;
     day = value;
     return true;
   }
 
   @override
-  Future<bool> claimAutomaticPrompt(AppVersion version) async {
-    if (pendingPrompt case final result?) return result.future;
-    final lastVersion = AppVersion.tryParse(promptedVersion ?? '');
-    if (lastVersion != null && version.compareTo(lastVersion) <= 0) {
-      return false;
+  Future<bool> isSkipped(AppVersion version) async {
+    if (pendingSkipLookup case final result?) return result.future;
+    return skippedVersions.contains(version.label);
+  }
+
+  @override
+  Future<void> skipVersion(AppVersion version) async {
+    if (failSkip) {
+      throw const AppFailure(AppFailureKind.storage, '无法保存跳过记录，下次仍会提醒');
     }
-    promptedVersion = version.label;
-    return true;
+    skippedVersions.add(version.label);
   }
 }
 

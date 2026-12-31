@@ -105,10 +105,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(opened, isEmpty);
-      expect(
-        await database.readSetting(SqliteUpdateCheckStore.lastStartupDayKey),
-        localDay,
-      );
+      final store = SqliteUpdateCheckStore(database);
+      expect(await store.hasSuccessfulCheck(localDay), isTrue);
       final render = repaintKey.currentContext?.findRenderObject();
       if (render is RenderRepaintBoundary) {
         final image = await render.toImage(pixelRatio: 1);
@@ -124,7 +122,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, [releaseUrl]);
       expect(
-        await SqliteUpdateCheckStore(database).claimStartupDay(localDay),
+        await store.claimSuccessfulDay(localDay, RequestCancellation()),
         isFalse,
       );
       expect(tester.takeException(), isNull);
