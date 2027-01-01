@@ -318,24 +318,38 @@ void main() {
     },
   );
 
+  for (final (zone, tids) in const [
+    (SearchVideoZone.fashion, '155'),
+    (SearchVideoZone.food, '211'),
+  ]) {
+    for (final category in [SearchCategory.all, SearchCategory.video]) {
+      test('${category.name} search sends the ${zone.name} zone ID', () async {
+        final transport = _FilterTransport();
+        final provider = _searchContainer(transport);
+        final search = provider.read(searchControllerProvider.notifier);
+        await search.search('query');
+        await search.selectCategory(category);
+        transport.searches.clear();
+
+        await search.applyFilters(
+          category: category,
+          order: SearchOrder.relevance,
+          videoZone: zone,
+        );
+
+        final request = transport.searches.single;
+        expect(request.path, '/x/web-interface/wbi/search/type');
+        expect(request.queryParameters['search_type'], 'video');
+        expect(request.queryParameters['tids'], tids);
+      });
+    }
+  }
+
   test(
     'real search repository sends inclusive dates and restores mixed results',
     () async {
       final transport = _FilterTransport();
-      final requests = ApiRequests();
-      final api = BiliApiClient(
-        transport: transport,
-        sessionProvider: requests,
-      );
-      addTearDown(api.close);
-      final provider = ProviderContainer(
-        overrides: [
-          searchRepositoryProvider.overrideWithValue(
-            ApiSearchRepository(api, requests),
-          ),
-        ],
-      );
-      addTearDown(provider.dispose);
+      final provider = _searchContainer(transport);
       final search = provider.read(searchControllerProvider.notifier);
       List<SearchEntry> results() =>
           provider.read(searchControllerProvider).items.requireValue;
@@ -388,6 +402,21 @@ void main() {
     await operation;
     expect(container.read(searchControllerProvider).items.hasError, isFalse);
   });
+}
+
+ProviderContainer _searchContainer(_FilterTransport transport) {
+  final requests = ApiRequests();
+  final api = BiliApiClient(transport: transport, sessionProvider: requests);
+  addTearDown(api.close);
+  final provider = ProviderContainer(
+    overrides: [
+      searchRepositoryProvider.overrideWithValue(
+        ApiSearchRepository(api, requests),
+      ),
+    ],
+  );
+  addTearDown(provider.dispose);
+  return provider;
 }
 
 final class _FilterTransport implements ApiTransport {
