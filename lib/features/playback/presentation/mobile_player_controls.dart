@@ -71,6 +71,7 @@ class MobilePlayerControls extends ConsumerStatefulWidget {
     this.rateFeedback,
     required this.title,
     required this.viewers,
+    this.wrapInformation,
     required this.leading,
     required this.tools,
     required this.buttons,
@@ -88,6 +89,7 @@ class MobilePlayerControls extends ConsumerStatefulWidget {
   final Widget? rateFeedback;
   final String title;
   final String? viewers;
+  final Widget Function(Widget)? wrapInformation;
   final List<Widget> leading, buttons, trailing;
   final Widget Function(List<Widget>) tools;
   final VoidCallback? onLock, onCapture;
@@ -187,17 +189,21 @@ class _MobilePlayerControlsState extends ConsumerState<MobilePlayerControls> {
     final viewerRoom = ownRow
         ? inlineWidth
         : (below ? inlineWidth : room) - statusWidth;
+    Widget passive(Widget child) =>
+        widget.wrapInformation?.call(child) ?? child;
     final viewer =
         viewers != null &&
             viewerSize.height <= 44 &&
             viewerRoom >= viewerSize.width + 12
-        ? Text(
-            viewerLabel,
-            key: const ValueKey('player-online-viewers'),
-            textAlign: TextAlign.end,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: viewerStyle,
+        ? passive(
+            Text(
+              viewerLabel,
+              key: const ValueKey('player-online-viewers'),
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: viewerStyle,
+            ),
           )
         : null;
 
@@ -234,13 +240,12 @@ class _MobilePlayerControlsState extends ConsumerState<MobilePlayerControls> {
                   : Align(
                       heightFactor: 1,
                       alignment: Alignment.centerRight,
-                      child: _BatteryIndicator(
-                        value: battery,
-                        style: statusStyle,
+                      child: passive(
+                        _BatteryIndicator(value: battery, style: statusStyle),
                       ),
                     ),
             ),
-          _PlayerClock(active: widget.active, style: statusStyle),
+          passive(_PlayerClock(active: widget.active, style: statusStyle)),
         ],
       ],
     );

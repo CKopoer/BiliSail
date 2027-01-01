@@ -21,7 +21,9 @@ class _DanmakuGestureSurfaceState
     extends ConsumerState<_DanmakuGestureSurface> {
   late final _generation = widget.session.sourceGeneration;
   late final _epoch = widget.session.sessionEpoch();
-  DanmakuHit? _down, _hover;
+  DanmakuHit? _down;
+  ({DanmakuHit hit, double x})? _hover;
+  bool _headerDown = false;
   String? _waiting;
   Offset _pointer = Offset.zero;
   bool _reportActive = false;
@@ -44,6 +46,7 @@ class _DanmakuGestureSurfaceState
 
   void _pointerDown(PointerDownEvent event) {
     _clearHover();
+    _headerDown = event.pointer == widget.owner._headerPointer;
     _down =
         event.kind != PointerDeviceKind.mouse ||
             event.buttons == kSecondaryMouseButton
@@ -55,7 +58,7 @@ class _DanmakuGestureSurfaceState
     final hit = _down;
     _down = null;
     if (hit == null) {
-      if (!secondary) widget.owner._onSurfaceTap();
+      if (!secondary && !_headerDown) widget.owner._onSurfaceTap();
     } else if (_current && widget.owner._canSelectDanmaku) {
       unawaited(_open(hit));
     }
@@ -82,13 +85,13 @@ class _DanmakuGestureSurfaceState
     }
     final position = _pointer = event.localPosition;
     // Keep a path from the text to the buttons as the original keeps moving.
-    if (_hover?.bounds.inflate(10).contains(position) == true) return;
+    if (_hover?.hit.bounds.inflate(10).contains(position) == true) return;
     final hit = _hit(position);
     if (hit == null) {
       _clearHover();
       return;
     }
-    if (_waiting == hit.id || _hover?.id == hit.id) return;
+    if (_waiting == hit.id || _hover?.hit.id == hit.id) return;
     _clearHover();
     _waiting = hit.id;
     _timer = Timer(const Duration(milliseconds: 150), () {
@@ -96,7 +99,9 @@ class _DanmakuGestureSurfaceState
       if (!mounted) return;
       final current = _hit(_pointer);
       if (current != null && current.id == hit.id) {
-        setState(() => _hover = current);
+        // Keep the menu within reach even at the ends of a long comment.
+        // Freeze its position while the pointer travels to the actions.
+        setState(() => _hover = (hit: current, x: _pointer.dx));
         _scheduleHoverHide();
       }
     });
@@ -185,17 +190,24 @@ class _DanmakuGestureSurfaceState
             child: widget.owner._tapTarget(
               _tap,
               secondaryTap: () => _tap(secondary: true),
+              doubleTap: () {
+                if (!_headerDown) widget.owner._onSurfaceDoubleTap();
+              },
             ),
           ),
           if (hover != null)
             CustomSingleChildLayout(
-              delegate: _DanmakuMenuPosition(hover.bounds, EdgeInsets.zero),
+              delegate: _DanmakuMenuPosition(
+                hover.hit.bounds,
+                EdgeInsets.zero,
+                centerX: hover.x,
+              ),
               child: MouseRegion(
                 onEnter: (_) => _timer?.cancel(),
                 onExit: (_) => _scheduleHoverHide(),
                 child: Theme(
                   data: _playerControlsTheme(context),
-                  child: _menu(hover, _clearHover),
+                  child: _menu(hover.hit, _clearHover),
                 ),
               ),
             ),
@@ -213,9 +225,10 @@ void _removeDanmakuRoute(ModalRoute<Object?>? route) {
 }
 
 class _DanmakuMenuPosition extends SingleChildLayoutDelegate {
-  const _DanmakuMenuPosition(this.anchor, this.padding);
+  const _DanmakuMenuPosition(this.anchor, this.padding, {this.centerX});
   final Rect anchor;
   final EdgeInsets padding;
+  final double? centerX;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -232,7 +245,7 @@ class _DanmakuMenuPosition extends SingleChildLayoutDelegate {
         ? anchor.bottom + 6
         : anchor.top - childSize.height - 6;
     return Offset(
-      (anchor.center.dx - childSize.width / 2).clamp(
+      ((centerX ?? anchor.center.dx) - childSize.width / 2).clamp(
         padding.left + 8,
         math.max(padding.left + 8, right),
       ),
@@ -242,7 +255,9 @@ class _DanmakuMenuPosition extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_DanmakuMenuPosition oldDelegate) =>
-      oldDelegate.anchor != anchor || oldDelegate.padding != padding;
+      oldDelegate.anchor != anchor ||
+      oldDelegate.padding != padding ||
+      oldDelegate.centerX != centerX;
 }
 
 class _DanmakuMenu extends StatefulWidget {

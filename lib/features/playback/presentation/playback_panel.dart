@@ -2287,6 +2287,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     required bool completed,
     required bool social,
     required bool controls,
+    required Widget Function(Widget) wrapInformation,
     required EdgeInsets padding,
     required Widget? rateFeedback,
   }) {
@@ -2321,6 +2322,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         title: _mobileTitle(),
         editing: editing,
         viewers: smallWindow ? null : viewers,
+        wrapInformation: wrapInformation,
         leading: leading,
         buttons: buttons,
         tools: (items) => _ScrollablePlayerTools(
@@ -2378,6 +2380,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   );
   final GlobalKey _playerBoundsKey = GlobalKey();
   late final _danmakuSurface = GlobalKey();
+  int? _headerPointer;
   bool _composeExpanded = false;
   final GlobalKey _composerKey = GlobalKey();
   late final _interaction = PlayerControlsInteraction(
@@ -2564,6 +2567,8 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    // The header and surface have both handled this down by now.
+    _headerPointer = null;
     if (widget.locked.value) return;
     _scheduleCursorHide();
     _interaction.onPointerDown(event);
@@ -2571,14 +2576,17 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
 
   // Keep backend surface gestures out of this arena so a scale recognizer
   // cannot claim a swipe before our drags.
-  Widget _tapTarget(VoidCallback tap, {VoidCallback? secondaryTap}) =>
-      GestureDetector(
-        key: const ValueKey('player-surface-tap-target'),
-        behavior: HitTestBehavior.opaque,
-        onTap: tap,
-        onSecondaryTap: secondaryTap,
-        onDoubleTap: _onSurfaceDoubleTap,
-      );
+  Widget _tapTarget(
+    VoidCallback tap, {
+    VoidCallback? secondaryTap,
+    VoidCallback? doubleTap,
+  }) => GestureDetector(
+    key: const ValueKey('player-surface-tap-target'),
+    behavior: HitTestBehavior.opaque,
+    onTap: tap,
+    onSecondaryTap: secondaryTap,
+    onDoubleTap: doubleTap ?? _onSurfaceDoubleTap,
+  );
 
   bool get _danmakuInteractionActive =>
       widget.settings.value.danmakuInteractionEnabled &&
@@ -2885,7 +2893,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     required bool visible,
     required Widget child,
     bool retainDynamicPress = false,
-    bool passThrough = false,
+    HitTestBehavior hitTestBehavior = HitTestBehavior.opaque,
     ValueNotifier<double>? featuredOpacity,
   }) => FadingPlayerControls(
     visible: visible,
@@ -2893,9 +2901,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     child: PlayerControlRegion(
       interaction: _interaction,
       trackPress: !_interaction.dynamicMode || retainDynamicPress,
-      hitTestBehavior: passThrough
-          ? HitTestBehavior.deferToChild
-          : HitTestBehavior.opaque,
+      hitTestBehavior: hitTestBehavior,
       child: child,
     ),
   );
@@ -3266,15 +3272,31 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                               ),
                       );
 
+                      // A translucent decoration sees the down before the
+                      // surface. A miss here must not become a playback tap.
+                      Widget headerInfo(Widget child) => interactiveDanmaku
+                          ? Listener(
+                              behavior: HitTestBehavior.translucent,
+                              onPointerDown: (event) =>
+                                  _headerPointer = event.pointer,
+                              child: IgnorePointer(child: child),
+                            )
+                          : child;
+
                       Widget header([
                         _HeaderConstraints? space,
                       ]) => _PlaybackViewers(
                         request: _appVisible ? _viewerRequest(session) : null,
                         builder: (viewers) => _controlsVisibility(
                           visible: controls,
-                          passThrough: space != null,
+                          hitTestBehavior: space != null
+                              ? HitTestBehavior.deferToChild
+                              : interactiveDanmaku
+                              ? HitTestBehavior.translucent
+                              : HitTestBehavior.opaque,
                           retainDynamicPress: true,
                           child: _PlayerTopBar(
+                            wrapInformation: headerInfo,
                             mobileBuilder: space == null
                                 ? null
                                 : (leading, buttons, close, more) {
@@ -3287,6 +3309,7 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                       smallWindow: smallWindow,
                                       compact: layout.compact,
                                       viewers: viewers,
+                                      wrapInformation: headerInfo,
                                       completed: completedOverlay != null,
                                       social:
                                           videoOverlay != null &&
@@ -5432,9 +5455,11 @@ class _PlayerRateButton extends StatelessWidget {
 }
 
 class _PlayerTopBar extends StatelessWidget {
+  final Widget Function(Widget) wrapInformation;
   final Widget Function(List<Widget>, List<Widget>, Widget?, Widget)?
   mobileBuilder;
   const _PlayerTopBar({
+    required this.wrapInformation,
     this.mobileBuilder,
     required this.navigation,
     required this.onCast,
@@ -5588,14 +5613,7 @@ class _PlayerTopBar extends StatelessWidget {
           _action('更多播放选项', Icons.more_horiz, onMore),
         );
       }
-      return Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.black54, Colors.transparent],
-          ),
-        ),
+      final content = Container(
         padding: const EdgeInsetsDirectional.only(top: 2, end: 6, bottom: 2),
         constraints: const BoxConstraints(minHeight: 52),
         child: SafeArea(
@@ -5617,17 +5635,19 @@ class _PlayerTopBar extends StatelessWidget {
                   ...leading,
                   if (viewers != null)
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          '$viewers 人正在看',
-                          key: const ValueKey('player-online-viewers'),
-                          textAlign: TextAlign.end,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
+                      child: IgnorePointer(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            '$viewers 人正在看',
+                            key: const ValueKey('player-online-viewers'),
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
                       ),
@@ -5644,6 +5664,24 @@ class _PlayerTopBar extends StatelessWidget {
             },
           ),
         ),
+      );
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: wrapInformation(
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.black54, Colors.transparent],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          content,
+        ],
       );
     },
   );

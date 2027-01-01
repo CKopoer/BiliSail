@@ -53,6 +53,219 @@ void _danmakuInteractionCases() {
     fontSize: 24,
   );
 
+  Future<PlaybackSession> showTopComment(
+    WidgetTester tester,
+    _Interactions repo, {
+    double margin = 0,
+    bool viewers = false,
+    bool fullScreen = false,
+    VoidCallback? onHome,
+  }) async {
+    final source = _FakePlaybackRepository()
+      ..danmaku = [
+        TimedComment(
+          id: event.id,
+          interactionCid: event.interactionCid,
+          position: Duration.zero,
+          text: '横跨整个画面的弹幕' * 6,
+          mode: 5,
+          color: 0xffffff,
+          fontSize: 24,
+        ),
+      ];
+    final session = _session(
+      _FakeEngine(),
+      repository: source,
+      danmakuNow: () => Duration.zero,
+    );
+    addTearDown(session.close);
+    final desktop = defaultTargetPlatform == TargetPlatform.windows;
+    final app = _app(
+      session,
+      _FakeWindowService(desktop: desktop),
+      AppSettings(
+        playerControlsMode: defaultPlayerControlsMode,
+        danmakuInteractionEnabled: true,
+        danmakuTopMargin: margin,
+      ),
+      interactions: repo,
+      viewers: viewers ? _ViewerRepository() : null,
+      showNavigationInPlayer: true,
+      onBack: () {},
+      onHome: onHome ?? () {},
+    );
+    await tester.pumpWidget(
+      fullScreen
+          ? ProviderScope(
+              overrides: [
+                playerClockProvider.overrideWithValue(
+                  () => DateTime(2026, 1, 1, 19, 42),
+                ),
+                playerBatteryReaderProvider.overrideWithValue(
+                  () async => (percent: 68, charging: false),
+                ),
+              ],
+              child: app,
+            )
+          : app,
+    );
+    await _pumpFrames(tester);
+    await _showControls(tester);
+    if (fullScreen) {
+      await tester.tap(findMaterialTooltip('全屏（F）'));
+      await _pumpFrames(tester);
+    }
+    return session;
+  }
+
+  testWidgets(
+    'danmaku interaction passes through viewer text but respects header buttons',
+    (tester) async {
+      final repo = _Interactions();
+      var homes = 0;
+      final session = await showTopComment(
+        tester,
+        repo,
+        margin: 14,
+        viewers: true,
+        onHome: () => homes++,
+      );
+      final origin = tester.getTopLeft(find.byKey(surface));
+      Offset point(String key) {
+        final center = tester.getCenter(find.byKey(ValueKey(key)));
+        expect(session.danmaku.hitTest(center - origin)?.id, event.id);
+        return center;
+      }
+
+      final home = point('player-home');
+      final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await pointer.addPointer(location: origin + const Offset(200, 120));
+      await pointer.moveTo(home);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(menu), findsNothing);
+      await pointer.removePointer();
+      await tester.tapAt(home);
+      await _pumpSurfaceTap(tester);
+      expect(homes, 1);
+      expect(repo.reads, 0);
+      await _showControls(tester);
+      await tester.tapAt(point('player-online-viewers'));
+      await _pumpSurfaceTap(tester);
+      expect(find.byKey(menu), findsOneWidget);
+      expect(repo.last, target);
+      expect(homes, 1);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.android,
+    }),
+  );
+
+  testWidgets(
+    'danmaku interaction passes through the fullscreen clock and battery',
+    (tester) async {
+      final repo = _Interactions();
+      final session = await showTopComment(
+        tester,
+        repo,
+        margin: 14,
+        fullScreen: true,
+      );
+      for (final label in ['19:42', '68%']) {
+        final box = tester.getRect(find.byKey(surface));
+        final point = tester.getCenter(find.text(label));
+        expect(session.danmaku.hitTest(point - box.topLeft)?.id, event.id);
+        await tester.tapAt(point);
+        await _pumpSurfaceTap(tester);
+        expect(find.byKey(menu), findsOneWidget);
+        expect(repo.last, target);
+        await tester.tapAt(box.center);
+        await _pumpSurfaceTap(tester);
+        expect(find.byKey(menu), findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  for (final (margin, fromRight) in [(0.0, false), (100.0, true)]) {
+    testWidgets(
+      'danmaku interaction anchors long hover menus at the pointer with margin $margin',
+      (tester) async {
+        final repo = _Interactions();
+        final session = await showTopComment(tester, repo, margin: margin);
+        final box = tester.getRect(find.byKey(surface));
+        final start = Offset(
+          fromRight ? box.right - 110 : box.left + 110,
+          box.top + margin + 6,
+        );
+        expect(session.danmaku.hitTest(start - box.topLeft)?.id, event.id);
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await pointer.addPointer(location: box.center);
+        await pointer.moveTo(start);
+        await tester.pump(const Duration(milliseconds: 160));
+        await _pumpFrames(tester);
+        final popup = find.byKey(menu);
+        expect(popup, findsOneWidget);
+        final initial = tester.getRect(popup);
+        expect(initial.left, greaterThanOrEqualTo(box.left));
+        expect(initial.right, lessThanOrEqualTo(box.right));
+        expect(start.dx, inInclusiveRange(initial.left, initial.right));
+        final copy = tester.getCenter(find.text('复制'));
+        // Traverse the gap instead of teleporting directly onto the menu.
+        for (var step = 1; step <= 20; step++) {
+          await pointer.moveTo(start + (copy - start) * (step / 20));
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        expect(tester.getRect(popup), initial);
+        expect(find.text('复制').hitTestable(), findsOneWidget);
+        expect(repo.reads, 1);
+        await pointer.removePointer();
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
+  testWidgets(
+    'danmaku interaction keeps an empty desktop header from pausing playback',
+    (tester) async {
+      final repo = _Interactions();
+      final session = await showTopComment(tester, repo);
+      const blank = Offset(200, 44);
+      expect(session.danmaku.hitTest(blank), isNull);
+      final pos = tester.getTopLeft(find.byKey(surface)) + blank;
+      final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await pointer.addPointer(location: pos);
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        find.byKey(const ValueKey('player-home')).hitTestable(),
+        findsOneWidget,
+      );
+      final playing = session.snapshots.value.desiredPlaying;
+      await tester.tapAt(pos);
+      await _pumpSurfaceTap(tester);
+      expect(session.snapshots.value.desiredPlaying, playing);
+      expect(repo.reads, 0);
+      await tester.tapAt(tester.getCenter(find.byKey(surface)));
+      await _pumpSurfaceTap(tester);
+      expect(session.snapshots.value.desiredPlaying, !playing);
+      await pointer.removePointer();
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   test('danmaku interaction reconciles once, ignores duplicate input and stale writes', () async {
     var current = true;
     final repo = _Interactions();
