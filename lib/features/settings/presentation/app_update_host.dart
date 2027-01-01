@@ -305,6 +305,10 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
     ];
     return AlertDialog(
       title: Text('发现新版本 ${release.version.label}'),
+      insetPadding: tv
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+      actionsPadding: tv ? null : const EdgeInsets.fromLTRB(12, 0, 12, 16),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -361,9 +365,13 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
           ),
         ),
       ),
-      actions: tv
-          ? [Wrap(alignment: WrapAlignment.end, children: actions)]
-          : actions,
+      actions: [
+        Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: actions,
+        ),
+      ],
     );
   }
 }

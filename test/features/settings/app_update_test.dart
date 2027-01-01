@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../support/douyin_sans_test_font.dart';
 import '../../support/television_test_host.dart';
 
 import 'package:flutter/services.dart';
@@ -25,6 +26,7 @@ import 'package:bilisail/features/settings/presentation/settings_screen.dart';
 import 'package:bilisail/features/settings/presentation/update_download_panel.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/app_network_image.dart';
+import 'package:bilisail/shared/ui/bili_theme.dart';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,7 +88,7 @@ Widget _app(
   List<Uri> opened, {
   Widget home = const Scaffold(body: Text('首页')),
   bool openSucceeds = true,
-  Brightness brightness = Brightness.light,
+  ThemeData? theme,
   DateTime? now,
   _SettingsRepository? settings,
   UpdateFiles? files,
@@ -111,7 +113,7 @@ Widget _app(
       }),
     ],
     child: MaterialApp(
-      theme: ThemeData(brightness: brightness),
+      theme: theme,
       navigatorKey: navigatorKey,
       builder: (context, child) => AppUpdateHost(
         navigatorKey: navigatorKey,
@@ -1268,6 +1270,47 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  group('update dialog actions', () {
+    setUpAll(loadDouyinSansTestFont);
+
+    for (final (label, release) in [
+      ('with download', _downloadable()),
+      ('without download', _release('0.2.0')),
+    ]) {
+      testWidgets('wrap as needed $label', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpWidget(
+          _app(
+            _UpdateRepository()..release = release,
+            _CheckStore(),
+            [],
+            files: _UpdateFiles(),
+            theme: BiliTheme.light(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (final width in [404.0, 360.0, 320.0, 800.0]) {
+          tester.view.physicalSize = Size(width, 821);
+          await tester.pumpAndSettle();
+          final later = tester.getCenter(find.text('稍后再说').hitTestable());
+          final skip = tester.getCenter(find.text('跳过此版本').hitTestable());
+          final open = tester.getCenter(find.text('前往 Release').hitTestable());
+          expect(skip.dy, later.dy, reason: 'width $width');
+          expect(skip.dx, greaterThan(later.dx));
+          if (width == 320) {
+            expect(open.dy, greaterThan(skip.dy));
+          } else {
+            expect(open.dy, skip.dy, reason: 'width $width');
+            expect(open.dx, greaterThan(skip.dx));
+          }
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
   for (final brightness in Brightness.values) {
     testWidgets(
       'Markdown release notes fit narrow windows with large text: $brightness',
@@ -1310,7 +1353,12 @@ ${'long-code-line-' * 20}
           );
         final opened = <Uri>[];
         await tester.pumpWidget(
-          _app(repository, _CheckStore(), opened, brightness: brightness),
+          _app(
+            repository,
+            _CheckStore(),
+            opened,
+            theme: ThemeData(brightness: brightness),
+          ),
         );
         await tester.pumpAndSettle();
         expect(find.text('更新亮点'), findsOneWidget);
@@ -1334,7 +1382,12 @@ ${'long-code-line-' * 20}
         await tester.ensureVisible(find.text('说明末尾'));
         await tester.pumpAndSettle();
         expect(find.text('说明末尾').hitTestable(), findsOneWidget);
-        expect(find.text('跳过此版本').hitTestable(), findsOneWidget);
+        final skip = tester.getCenter(find.text('跳过此版本').hitTestable());
+        expect(skip.dy, tester.getCenter(find.text('稍后再说')).dy);
+        expect(
+          tester.getCenter(find.text('前往 Release').hitTestable()).dy,
+          greaterThan(skip.dy),
+        );
         await tester.tap(find.text('稍后再说'));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
@@ -1504,7 +1557,7 @@ ${'long-code-line-' * 20}
         _CheckStore()..day = '2026-10-06',
         opened,
         openSucceeds: false,
-        brightness: Brightness.dark,
+        theme: ThemeData.dark(),
         home: const Scaffold(
           body: SettingsScreen(category: SettingsCategory.about),
         ),
