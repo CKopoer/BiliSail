@@ -4604,14 +4604,15 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
   if (bytes.length > _maxDanmakuSegmentBytes) {
     throw const ApiFailure(ApiFailureCategory.protocol, 'danmaku_segment');
   }
-  final reader = _ProtoReader(bytes);
+  final reader = _ProtoReader(bytes, 0, bytes.length);
   final items = _DanmakuSegmentBuffer();
   while (!reader.done) {
     final tag = reader.varint();
     if (tag >> 3 == 1 && tag & 7 == 2) {
-      final element = _ProtoReader(reader.bytes(4096));
+      final element = reader.message(4096);
       String id = '';
-      Uint8List? stringId;
+      int? stringIdStart;
+      var stringIdEnd = 0;
       int? oid;
       var ordinary = true;
       var progress = 0, mode = 1, fontSize = 25, color = 0xffffff;
@@ -4645,11 +4646,16 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
               oid = value;
           }
         } else if (wire == 2) {
-          final value = element.bytes(1024);
-          if (number == 12) stringId = value;
+          // Keep offsets into the response only during this decode. Unknown
+          // metadata is still length-checked without creating a typed view.
+          final start = element.readBlock(1024);
+          if (number == 12) {
+            stringIdStart = start;
+            stringIdEnd = element.offset;
+          }
           if (number == 7) {
             try {
-              content = utf8.decode(value);
+              content = utf8.decoder.convert(bytes, start, element.offset);
             } on FormatException {
               throw const ApiFailure(
                 ApiFailureCategory.protocol,
@@ -4664,16 +4670,21 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
       if (content.isNotEmpty && (mode == 1 || mode == 4 || mode == 5)) {
         // Keep the numeric decode on the hot path. Only allocate another
         // string if the segment supplies no numeric ID.
-        if (stringId != null) {
+        if (stringIdStart != null) {
+          final length = stringIdEnd - stringIdStart;
           if (id.isEmpty &&
-              stringId.length <= 20 &&
-              stringId.every((byte) => byte >= 48 && byte <= 57)) {
-            id = String.fromCharCodes(stringId);
-          } else if (id.length != stringId.length) {
+              length <= 20 &&
+              Uint8List.sublistView(
+                bytes,
+                stringIdStart,
+                stringIdEnd,
+              ).every((byte) => byte >= 48 && byte <= 57)) {
+            id = String.fromCharCodes(bytes, stringIdStart, stringIdEnd);
+          } else if (id.length != length) {
             ordinary = false;
           } else {
             for (var i = 0; i < id.length; i++) {
-              if (id.codeUnitAt(i) != stringId[i]) {
+              if (id.codeUnitAt(i) != bytes[stringIdStart + i]) {
                 ordinary = false;
                 break;
               }
@@ -4702,15 +4713,16 @@ List<ApiDanmakuItem> decodeDanmakuSegment(Uint8List bytes) {
 }
 
 final class _ProtoReader {
-  _ProtoReader(this.data);
+  _ProtoReader(this.data, this.offset, this._end);
   final Uint8List data;
-  int offset = 0;
-  bool get done => offset == data.length;
+  int offset;
+  final int _end;
+  bool get done => offset == _end;
 
   int varint() {
     var value = 0;
     for (var shift = 0; shift < 64; shift += 7) {
-      if (offset >= data.length) _invalid();
+      if (offset >= _end) _invalid();
       final byte = data[offset++];
       value |= (byte & 0x7f) << shift;
       if (byte & 0x80 == 0) return value;
@@ -4718,12 +4730,18 @@ final class _ProtoReader {
     _invalid();
   }
 
-  Uint8List bytes(int max) {
+  _ProtoReader message(int max) {
+    final start = readBlock(max);
+    return _ProtoReader(data, start, offset);
+  }
+
+  /// Returns the start of the payload and moves the cursor to its end.
+  int readBlock(int max) {
     final length = varint();
-    if (length < 0 || length > max || offset + length > data.length) _invalid();
-    final result = Uint8List.sublistView(data, offset, offset + length);
-    offset += length;
-    return result;
+    if (length > max) _invalid();
+    final start = offset;
+    _advance(length);
+    return start;
   }
 
   void skip(int wire) {
@@ -4742,7 +4760,7 @@ final class _ProtoReader {
   }
 
   void _advance(int count) {
-    if (count < 0 || offset + count > data.length) _invalid();
+    if (count < 0 || count > _end - offset) _invalid();
     offset += count;
   }
 

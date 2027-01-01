@@ -19,12 +19,20 @@ final class KeywordIndex {
         .toSet(),
   );
 
-  static KeywordIndex? compile(List<String> words) =>
-      words.isEmpty ? null : KeywordIndex._(words);
+  /// The caller owns normalization. Danmaku uses case-sensitive literals and
+  /// its own length limit, unlike recommendation and content filters.
+  static KeywordIndex? compile(
+    List<String> words, {
+    bool caseSensitive = false,
+  }) => words.isEmpty ? null : KeywordIndex._(words, caseSensitive);
 
-  KeywordIndex._(List<String> words) {
+  KeywordIndex._(List<String> words, this._caseSensitive) {
     for (final word in words) {
-      final term = word.toLowerCase();
+      final term = _caseSensitive ? word : word.toLowerCase();
+      if (words.length == 1 || term.isEmpty) {
+        _literal = term;
+        return;
+      }
       if (term.length == 1) {
         _singles.add(term.codeUnitAt(0));
       } else {
@@ -33,6 +41,8 @@ final class KeywordIndex {
     }
   }
 
+  final bool _caseSensitive;
+  String? _literal;
   final _singles = <int>{};
   final _byPrefix = <int, List<String>>{};
 
@@ -40,7 +50,9 @@ final class KeywordIndex {
       (text.codeUnitAt(offset) << 16) | text.codeUnitAt(offset + 1);
 
   bool matches(String value) {
-    final text = value.toLowerCase();
+    final text = _caseSensitive ? value : value.toLowerCase();
+    final literal = _literal;
+    if (literal != null) return text.contains(literal);
     for (var i = 0; i < text.length; i++) {
       if (_singles.isNotEmpty && _singles.contains(text.codeUnitAt(i))) {
         return true;

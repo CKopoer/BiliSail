@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../domain/request_cancellation.dart';
 import 'playback_repository.dart';
 
@@ -37,7 +39,14 @@ final class CommentSegment {
   CommentSegment._index(List<TimedComment> comments, {bool owned = false}) {
     for (var i = 1; i < comments.length; i++) {
       if (comments[i - 1].position <= comments[i].position) continue;
-      // Only unsorted replies need temporary indices for stable tie-breaking.
+      if (comments.length >= _bucketCount) {
+        final sorted = _sortDense(comments, owned: owned);
+        if (sorted != null) {
+          _comments = sorted;
+          return;
+        }
+      }
+      // Small lists and exceptional time spans use wire indices to break ties.
       final indices = List<int>.generate(comments.length, (i) => i);
       indices.sort((a, b) {
         final time = comments[a].position.compareTo(comments[b].position);
@@ -50,6 +59,52 @@ final class CommentSegment {
   }
 
   late final List<TimedComment> _comments;
+
+  static const _digitBits = 10;
+  static const _bucketCount = 1 << _digitBits;
+
+  /// Stable least-significant-digit sort. Relative microseconds keep a normal
+  /// six-minute segment within three passes, even late in a long video.
+  static List<TimedComment>? _sortDense(
+    List<TimedComment> comments, {
+    required bool owned,
+  }) {
+    var first = comments.first.position.inMicroseconds;
+    var last = first;
+    for (final comment in comments) {
+      final time = comment.position.inMicroseconds;
+      if (time < first) first = time;
+      if (time > last) last = time;
+    }
+    final span = last - first;
+    if (span < 0) return null; // Signed duration subtraction overflowed.
+
+    var source = owned ? comments : comments.toList(growable: false);
+    var target = List.filled(comments.length, comments.first);
+    final counts = Uint32List(_bucketCount);
+    for (var shift = 0; span >> shift > 0; shift += _digitBits) {
+      int bucket(TimedComment item) =>
+          ((item.position.inMicroseconds - first) >> shift) &
+          (_bucketCount - 1);
+      counts.fillRange(0, counts.length, 0);
+      for (final item in source) {
+        counts[bucket(item)]++;
+      }
+      var start = 0;
+      for (var i = 0; i < counts.length; i++) {
+        final size = counts[i];
+        counts[i] = start;
+        start += size;
+      }
+      for (final item in source) {
+        target[counts[bucket(item)]++] = item;
+      }
+      final previous = source;
+      source = target;
+      target = previous;
+    }
+    return source;
+  }
 
   Iterable<TimedComment> between(
     Duration start,

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../core/presentation/television_scope.dart';
+import '../../../domain/keyword_index.dart';
 import '../../settings/domain/app_settings.dart';
 import '../application/live_controller.dart';
 import '../domain/live_chat_repository.dart';
@@ -52,6 +53,7 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
     with WidgetsBindingObserver {
   final Stopwatch _clock = Stopwatch()..start();
   late final LiveDanmakuController _danmaku;
+  KeywordIndex? _blockedWords;
   StreamSubscription<List<LiveChatMessage>>? _messages;
   LiveController? _liveController;
   bool _foreground = true;
@@ -62,6 +64,14 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
     WidgetsBinding.instance.addObserver(this);
     _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
     _danmaku = LiveDanmakuController(monotonicNow: () => _clock.elapsed);
+    _compileBlockedWords();
+  }
+
+  void _compileBlockedWords() {
+    _blockedWords = KeywordIndex.compile(
+      widget.settings.danmakuBlockedWords,
+      caseSensitive: true,
+    );
   }
 
   @override
@@ -109,6 +119,11 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
   void didUpdateWidget(covariant LivePlayerDanmaku oldWidget) {
     super.didUpdateWidget(oldWidget);
     _configure();
+    final wordsChanged = !listEquals(
+      oldWidget.settings.danmakuBlockedWords,
+      widget.settings.danmakuBlockedWords,
+    );
+    if (wordsChanged) _compileBlockedWords();
     if (oldWidget.streamGeneration != widget.streamGeneration ||
         oldWidget.settings.danmakuBlockColored !=
             widget.settings.danmakuBlockColored ||
@@ -120,10 +135,7 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
             widget.settings.danmakuBottomEnabled ||
         oldWidget.settings.danmakuFontScale !=
             widget.settings.danmakuFontScale ||
-        !listEquals(
-          oldWidget.settings.danmakuBlockedWords,
-          widget.settings.danmakuBlockedWords,
-        )) {
+        wordsChanged) {
       _danmaku.clear();
     }
     if (oldWidget.roomId != widget.roomId) {
@@ -140,7 +152,7 @@ final class _LivePlayerDanmakuState extends ConsumerState<LivePlayerDanmaku>
             (message) =>
                 (!settings.danmakuBlockColored ||
                     (message.color & 0xffffff) == 0xffffff) &&
-                !settings.danmakuBlockedWords.any(message.text.contains),
+                _blockedWords?.matches(message.text) != true,
           )
           .map((message) {
             final mode = switch (message.mode) {

@@ -1,9 +1,66 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('field offsets stay within each element and the supplied byte view', () {
+    final text = utf8.encode('弹幕🚀');
+    List<int> field(int number, List<int> bytes) => [
+      (number << 3) | 2,
+      bytes.length,
+      ...bytes,
+    ];
+    final data = Uint8List.fromList([
+      255,
+      ...field(1, [
+        ...field(12, '007'.codeUnits),
+        ...field(6, [255, 254]), // Unknown metadata need not be valid UTF-8.
+        ...field(7, text),
+        ..._varint(26 << 3), 42,
+      ]),
+      ...field(1, [
+        ...field(12, '1'.codeUnits),
+        8, 1,
+        ...field(7, 'A'.codeUnits),
+        ...field(7, 'B'.codeUnits), // Last text wins.
+        ..._varint(26 << 3), 43,
+      ]),
+      255,
+    ]);
+    final items = decodeDanmakuSegment(
+      Uint8List.sublistView(data, 1, data.length - 1),
+    );
+    expect(items.map((item) => (item.id, item.content, item.interactionCid)), [
+      ('007', '弹幕🚀', 42),
+      ('1', 'B', 43),
+    ]);
+  });
+
+  test('a truncated field cannot consume bytes from the next element', () {
+    for (final field in [
+      [58, 2, 65], // UTF-8
+      [98, 2, 49], // string ID
+      [50, 2, 1], // ignored metadata
+      [8, 128], // varint
+      [13, 1, 2, 3], // fixed32
+      [9, 1, 2, 3, 4, 5, 6, 7], // fixed64
+    ]) {
+      final bytes = Uint8List.fromList([
+        10,
+        field.length,
+        ...field,
+        10,
+        3,
+        58,
+        1,
+        65,
+      ]);
+      expect(() => decodeDanmakuSegment(bytes), throwsA(isA<ApiFailure>()));
+    }
+  });
+
   test('only matching ordinary IDs retain their source CID', () {
     ApiDanmakuItem item(List<int> fields) {
       final bytes = [58, 1, 65, ..._varint(26 << 3), 42, ...fields];

@@ -13,6 +13,7 @@ import '../../../domain/app_failure.dart';
 import '../../../core/logging/playback_diagnostic_log.dart'
     show LiveRecoveryOutcome, OpenedPlaybackRoute;
 import '../../../core/platform/playback_audio_focus.dart';
+import '../../../domain/keyword_index.dart';
 import '../../../domain/media_cdn.dart' show mediaCdnDeadline;
 import '../../../domain/playback_network.dart';
 import '../../../domain/request_cancellation.dart';
@@ -198,6 +199,7 @@ class PlaybackSession extends ChangeNotifier {
   final PlaybackVolumeMemory _volumeMemory;
   final PlaybackListeningMode _listeningMode;
   AppSettings _settings = const AppSettings.defaults();
+  KeywordIndex? _blockedWords;
   List<double> get playbackRates => _settings.playbackRates;
   SuperResolution? _superResolutionOverride;
 
@@ -2855,6 +2857,16 @@ class PlaybackSession extends ChangeNotifier {
         !_commentsConfigured ||
         _commentPresentationSettings(previous) !=
             _commentPresentationSettings(_settings);
+    final wordsChanged = !listEquals(
+      previous.danmakuBlockedWords,
+      _settings.danmakuBlockedWords,
+    );
+    if (wordsChanged) {
+      _blockedWords = KeywordIndex.compile(
+        _settings.danmakuBlockedWords,
+        caseSensitive: true,
+      );
+    }
     final windowChanged =
         !_commentsConfigured ||
         previous.danmakuOffset != _settings.danmakuOffset ||
@@ -2867,10 +2879,7 @@ class PlaybackSession extends ChangeNotifier {
         previous.danmakuShowVip != _settings.danmakuShowVip ||
         previous.danmakuMinimumWeight != _settings.danmakuMinimumWeight ||
         previous.danmakuMaxPerSecond != _settings.danmakuMaxPerSecond ||
-        !listEquals(
-          previous.danmakuBlockedWords,
-          _settings.danmakuBlockedWords,
-        );
+        wordsChanged;
     _commentsConfigured = true;
     if (presentationChanged) {
       danmaku.configure(
@@ -3348,9 +3357,7 @@ class PlaybackSession extends ChangeNotifier {
               (!sentIds.contains(event.id) &&
                   _settings.danmakuMinimumWeight > 0 &&
                   event.weight < _settings.danmakuMinimumWeight) ||
-              _settings.danmakuBlockedWords.any(
-                (word) => word.isNotEmpty && event.text.contains(word),
-              )) {
+              _blockedWords?.matches(event.text) == true) {
             return false;
           }
           // Locally acknowledged sends have already passed the explicit

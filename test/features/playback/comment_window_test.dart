@@ -12,6 +12,41 @@ TimedComment _comment(String id, int milliseconds) => TimedComment(
 );
 
 void main() {
+  test('dense stable order preserves microseconds and caller ownership', () {
+    for (final span in [511, 65537, 359999999, 3600000001]) {
+      final wire = [
+        for (var i = 0; i < 4096; i++)
+          TimedComment(
+            id: '$i',
+            position: Duration(
+              microseconds: -123456789 + (i ~/ 2 * 79192193) % span,
+            ),
+            text: 'same',
+            mode: 1,
+            color: 0xffffff,
+            fontSize: 24,
+          ),
+      ];
+      final original = wire.toList();
+      final expected = wire.toList()
+        ..sort((a, b) {
+          final order = a.position.compareTo(b.position);
+          return order != 0
+              ? order
+              : int.parse(a.id).compareTo(int.parse(b.id));
+        });
+      final segments = [CommentSegment(wire), CommentSegment.fromEvents(wire)];
+      expect(wire, orderedEquals(original));
+      wire.clear();
+      for (final segment in segments) {
+        expect(
+          segment.between(expected.first.position, expected.last.position),
+          orderedEquals(expected),
+        );
+      }
+    }
+  });
+
   for (final sorted in [true, false]) {
     test(
       'worker index owns its input and keeps stable ties, sorted=$sorted',

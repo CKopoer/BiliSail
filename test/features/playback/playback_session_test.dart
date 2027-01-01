@@ -4729,7 +4729,7 @@ void main() {
         danmakuNow: () => Duration.zero,
       );
       addTearDown(session.close);
-      final settings = AppSettings(danmakuBlockedWords: ['blocked']);
+      final settings = AppSettings(danmakuBlockedWords: ['blocked', 'Visible']);
       session.configureSettings(settings);
       await session.open(_detail('one'), _part('one'));
       repository.pendingComments['one:1']!.complete([_comment('visible', 0)]);
@@ -4747,7 +4747,7 @@ void main() {
       expect(session.danmaku.frame().single.event.id, visible.event.id);
       expect(session.danmaku.textLayoutBuildCount, builds);
       session.configureSettings(
-        settings.copyWith(danmakuBlockedWords: ['visible']),
+        settings.copyWith(danmakuBlockedWords: ['blocked', 'visible']),
       );
       expect(session.danmaku.frame(), isEmpty);
       expect(notifications, 1);

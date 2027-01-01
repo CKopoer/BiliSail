@@ -405,6 +405,47 @@ void main() {
     },
   );
 
+  testWidgets(
+    'live keyword changes apply to new messages without folding case',
+    (tester) async {
+      final settings = AppSettings(danmakuBlockedWords: ['广告', 'ABC']);
+      await show(tester, settings: settings);
+      final controller = container.read(
+        liveControllerProvider(requested).notifier,
+      );
+      controller.setActive(true);
+      await tester.pump();
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        if (i > 0) {
+          await show(
+            tester,
+            settings: settings.copyWith(
+              danmakuBlockedWords: i == 1 ? ['广告', 'abc'] : [],
+            ),
+          );
+          expect(drawing(tester).frame(), isEmpty);
+        }
+        realtime.events.add([
+          for (final text in ['ABC', 'abc'])
+            LiveChatReceived(
+              LiveChatMessage(userName: '甲', text: text, id: '$i-$text'),
+            ),
+        ]);
+        await tester.pump();
+        await tester.pump();
+        expect(drawing(tester).frame().map((p) => p.event.text), switch (i) {
+          0 => ['abc'],
+          1 => ['ABC'],
+          _ => ['ABC', 'abc'],
+        });
+      }
+      controller.setActive(false);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
   testWidgets('live overlay applies top margin updates to new messages', (
     tester,
   ) async {
