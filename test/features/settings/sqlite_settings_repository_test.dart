@@ -18,6 +18,46 @@ void main() {
   late SqliteSettingsRepository repository;
 
   test(
+    'subtitle preference migrates the legacy switch and validates new values',
+    () async {
+      expect(
+        (await repository.load()).subtitlePreference,
+        SubtitlePreference.off,
+      );
+      for (final (legacy, choice, expected) in [
+        (true, null, SubtitlePreference.preferNonAi),
+        (false, null, SubtitlePreference.off),
+        ('true', null, SubtitlePreference.off),
+        (null, null, SubtitlePreference.off),
+        (true, 'off', SubtitlePreference.off),
+        (false, 'skipAi', SubtitlePreference.skipAi),
+        (true, 'unknown', SubtitlePreference.off),
+        (null, 1, SubtitlePreference.off),
+      ]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 104,
+            'subtitlesEnabled': ?legacy,
+            'subtitlePreference': ?choice,
+          }),
+        );
+        expect((await repository.load()).subtitlePreference, expected);
+      }
+      for (final choice in SubtitlePreference.values) {
+        await repository.save(AppSettings(subtitlePreference: choice));
+        final snapshot = jsonDecode(
+          (await database.readSetting('preferences.v1'))!,
+        ) as Map<String, Object?>;
+        expect(snapshot['schemaVersion'], expectedSettingsSnapshotVersion);
+        expect(snapshot['subtitlePreference'], choice.name);
+        expect(snapshot.containsKey('subtitlesEnabled'), isFalse);
+        expect((await repository.load()).subtitlePreference, choice);
+      }
+    },
+  );
+
+  test(
     'danmaku interaction is opt-in for new, old and invalid preferences',
     () async {
       expect((await repository.load()).danmakuInteractionEnabled, isFalse);
@@ -2437,7 +2477,7 @@ void main() {
       danmakuTopEnabled: false,
       danmakuBottomEnabled: false,
       danmakuBlockedWords: ['测试', 'spoiler'],
-      subtitlesEnabled: true,
+      subtitlePreference: SubtitlePreference.allowAiWhenMuted,
       subtitleFontScale: 1.2,
       subtitleBackgroundOpacity: .7,
       subtitleBottomPadding: 240,
@@ -2451,6 +2491,7 @@ void main() {
     expect(await database.readSetting('preferences.v1'), first);
     expect(reloaded.defaultVolume, 35);
     expect(reloaded.subtitleBottomPadding, 240);
+    expect(reloaded.subtitlePreference, SubtitlePreference.allowAiWhenMuted);
     expect(reloaded.danmakuFontScale, .2);
     expect(reloaded.allowConcurrentPlayback, isFalse);
     expect(reloaded.danmakuTopMargin, 48);

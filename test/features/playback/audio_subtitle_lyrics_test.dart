@@ -48,7 +48,7 @@ void main() {
           AppSettings(
             resumePlayback: false,
             autoPlay: false,
-            subtitlesEnabled: false,
+            subtitlePreference: SubtitlePreference.off,
             danmakuEnabled: false,
           ),
         );

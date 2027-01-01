@@ -252,6 +252,9 @@ final class OfflinePlaybackRepository
         SubtitleTrack(
           extras.subtitles[i].label,
           Uri(scheme: 'bilisail-offline', host: task.id, path: '/subtitle/$i'),
+          languageCode: extras.subtitles[i].languageCode,
+          type: extras.subtitles[i].type,
+          aiType: extras.subtitles[i].aiType,
         ),
     ];
   }
@@ -426,7 +429,16 @@ DownloadExtras _decodeExtras(String contents) {
       );
     }
     subtitles.add(
-      DownloadedSubtitle(label: _string(track, 'label', 256), cues: cues),
+      DownloadedSubtitle(
+        label: _string(track, 'label', 256),
+        languageCode: switch (track['languageCode']) {
+          final String code when code.length <= 256 => code,
+          _ => '',
+        },
+        type: track['type'] is int ? track['type'] as int : null,
+        aiType: track['aiType'] is int ? track['aiType'] as int : null,
+        cues: cues,
+      ),
     );
   }
   return DownloadExtras(comments: comments, subtitles: subtitles);

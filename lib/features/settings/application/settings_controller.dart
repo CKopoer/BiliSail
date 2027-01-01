@@ -499,8 +499,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((c) => c.copyWith(danmakuOffset: value));
   Future<void> setDanmakuBlockedWords(List<String> value) =>
       update((current) => current.copyWith(danmakuBlockedWords: value));
-  Future<void> setSubtitlesEnabled(bool value) =>
-      update((current) => current.copyWith(subtitlesEnabled: value));
+  Future<void> setSubtitlePreference(SubtitlePreference value) =>
+      update((current) => current.copyWith(subtitlePreference: value));
   Future<void> setSubtitleFontScale(double value) =>
       update((current) => current.copyWith(subtitleFontScale: value));
   Future<void> setSubtitleBackgroundOpacity(double value) =>

@@ -1462,7 +1462,7 @@ void main() {
   }
 
   for (final inPlayer in [false, true]) {
-    testWidgets('subtitle bottom distance saves 240 px (player: $inPlayer)', (
+    testWidgets('subtitle mode and offset persist (player: $inPlayer)', (
       tester,
     ) async {
       final repository = _SettingsRepository();
@@ -1487,6 +1487,16 @@ void main() {
       if (inPlayer) {
         await tester.tap(find.text('字幕设置'));
         await tester.pumpAndSettle();
+      }
+      expect(find.text('默认不显示字幕'), findsOneWidget);
+      for (final (label, preference) in [
+        ('优先选择非 AI 字幕', SubtitlePreference.preferNonAi),
+        ('跳过 AI 字幕', SubtitlePreference.skipAi),
+        ('静音下允许 AI 字幕', SubtitlePreference.allowAiWhenMuted),
+      ]) {
+        await chooseSetting(tester, '自动开启字幕', label);
+        expect(repository.settings.subtitlePreference, preference);
+        expect(find.text(label), findsOneWidget);
       }
       final slider = find.byWidgetPredicate(
         (widget) => widget is Slider && widget.max == 240,

@@ -343,6 +343,9 @@ final class ApiDownloadSourceRepository implements DownloadSourceRepository {
               subtitles.add(
                 DownloadedSubtitle(
                   label: track.label,
+                  languageCode: track.languageCode,
+                  type: track.type,
+                  aiType: track.aiType,
                   cues: cues
                       .map((cue) => SubtitleCue(cue.start, cue.end, cue.text))
                       .toList(),

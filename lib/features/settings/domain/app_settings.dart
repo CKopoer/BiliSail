@@ -73,6 +73,20 @@ enum PlayerControlsMode { click, dynamic }
 
 enum PlayerDoubleTapAction { playPause, toggleFullscreen }
 
+enum SubtitlePreference {
+  off('默认不显示字幕'),
+  preferNonAi('优先选择非 AI 字幕'),
+  skipAi('跳过 AI 字幕'),
+  allowAiWhenMuted('静音下允许 AI 字幕');
+
+  const SubtitlePreference(this.label);
+  final String label;
+
+  static final choices = Map<SubtitlePreference, String>.unmodifiable({
+    for (final preference in values) preference: preference.label,
+  });
+}
+
 enum SwipeVolumeTarget { system, player }
 
 enum AppFontPreference { douyinSans, system, installed }
@@ -297,7 +311,7 @@ final class AppSettings {
     this.danmakuMinimumWeight = 0,
     this.danmakuOffset = Duration.zero,
     List<String> danmakuBlockedWords = const [],
-    this.subtitlesEnabled = false,
+    this.subtitlePreference = SubtitlePreference.off,
     this.subtitleFont = SubtitleFontPreference.interface,
     this.subtitleSystemFontFamily = '',
     this.subtitleFontScale = 1.0,
@@ -448,7 +462,7 @@ final class AppSettings {
        danmakuBlockColored = false,
        danmakuMinimumWeight = 0,
        danmakuOffset = Duration.zero,
-       subtitlesEnabled = false,
+       subtitlePreference = SubtitlePreference.off,
        subtitleFont = SubtitleFontPreference.interface,
        subtitleSystemFontFamily = '',
        subtitleFontScale = 1.0,
@@ -640,7 +654,8 @@ final class AppSettings {
   final Duration danmakuOffset;
   final List<String> _danmakuBlockedWords;
   List<String> get danmakuBlockedWords => _danmakuBlockedWords;
-  final bool subtitlesEnabled;
+  final SubtitlePreference subtitlePreference;
+  bool get subtitlesEnabled => subtitlePreference != SubtitlePreference.off;
   final SubtitleFontPreference subtitleFont;
   final String subtitleSystemFontFamily;
   String? get subtitleFontFamily =>
@@ -783,7 +798,7 @@ final class AppSettings {
     int? danmakuMinimumWeight,
     Duration? danmakuOffset,
     List<String>? danmakuBlockedWords,
-    bool? subtitlesEnabled,
+    SubtitlePreference? subtitlePreference,
     SubtitleFontPreference? subtitleFont,
     String? subtitleSystemFontFamily,
     double? subtitleFontScale,
@@ -959,7 +974,7 @@ final class AppSettings {
     danmakuBlockedWords: List.unmodifiable(
       danmakuBlockedWords ?? this.danmakuBlockedWords,
     ),
-    subtitlesEnabled: subtitlesEnabled ?? this.subtitlesEnabled,
+    subtitlePreference: subtitlePreference ?? this.subtitlePreference,
     subtitleFont: subtitleFont ?? this.subtitleFont,
     subtitleSystemFontFamily:
         subtitleSystemFontFamily ?? this.subtitleSystemFontFamily,

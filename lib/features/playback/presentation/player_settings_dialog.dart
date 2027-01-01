@@ -569,10 +569,17 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                     ),
                     ListView(
                       children: [
-                        _switch(
-                          '默认开启字幕',
-                          s.subtitlesEnabled,
-                          (c, v) => c.copyWith(subtitlesEnabled: v),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: SettingChoice<SubtitlePreference>(
+                            title: '自动开启字幕',
+                            value: s.subtitlePreference,
+                            choices: SubtitlePreference.choices,
+                            menu: true,
+                            onChanged: (v) => unawaited(
+                              _update((c) => c.copyWith(subtitlePreference: v)),
+                            ),
+                          ),
                         ),
                         ListTile(
                           title: const Text('字幕字体'),

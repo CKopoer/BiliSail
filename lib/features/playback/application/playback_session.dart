@@ -69,6 +69,7 @@ class PlaybackSession extends ChangeNotifier {
     required this.progress,
     required this.accountScope,
     this.audioFocus,
+    this.readSystemVolume,
     this.cardPreviews,
     this.sponsorRepository,
     this.contentRepository,
@@ -171,6 +172,7 @@ class PlaybackSession extends ChangeNotifier {
 
   final SponsorRepository? sponsorRepository;
   final PlaybackAudioFocus? audioFocus;
+  final Future<double> Function()? readSystemVolume;
   late final PlaybackAudioListener _focusListener = _onAudioFocus;
   int? _interruptedGeneration;
   int _audioIntentRevision = 0;
@@ -570,7 +572,9 @@ class PlaybackSession extends ChangeNotifier {
 
   /// Index in the selected live stream's server-ordered url_info list.
   int get liveLine => _liveLine;
-  String? _subtitlePreference;
+  // Only explicit choices survive a reopen. Automatic selection depends on
+  // the current tracks, voice and mute state.
+  String? _manualSubtitleKey;
   PlaybackVoice _voice = const PlaybackVoice.original();
   List<PlaybackVoice> _voices = const [];
   final snapshots = ValueNotifier(
@@ -1056,7 +1060,7 @@ class PlaybackSession extends ChangeNotifier {
       desiredPlaying: finishedClip
           ? _settings.featuredAutoPlay
           : _desiredPlaying,
-      subtitleLabel: _subtitlePreference,
+      subtitleLabel: _manualSubtitleKey,
       voice: _voice,
       audioQuality: _audioQuality,
     );
@@ -1179,7 +1183,7 @@ class PlaybackSession extends ChangeNotifier {
     // their source must not imply that a surface is being presented again.
     _ownerVisible = visible;
     if (!visible) _suspendCommentPresentation();
-    _subtitlePreference = restored?.subtitleLabel;
+    _manualSubtitleKey = restored?.subtitleLabel;
     final nextIntent = _nextSourceIntent;
     final validIntent =
         nextIntent != null &&
@@ -1542,7 +1546,7 @@ class PlaybackSession extends ChangeNotifier {
       _desiredPlaying = desiredPlaying;
     } else if (!samePart) {
       _desiredPlaying = true;
-      _subtitlePreference = null;
+      _manualSubtitleKey = null;
     }
     if (sleepTimer.elapsed) _desiredPlaying = false;
     final oldRate =
@@ -2921,12 +2925,9 @@ class PlaybackSession extends ChangeNotifier {
           _applyVolume(_volumeMemory.volumeFor(_settings.defaultVolume)),
         );
       }
-      if (previous.subtitlesEnabled != _settings.subtitlesEnabled) {
-        unawaited(
-          selectSubtitle(
-            _settings.subtitlesEnabled && subtitleTracks.isNotEmpty ? 0 : -1,
-          ),
-        );
+      if (previous.subtitlePreference != _settings.subtitlePreference) {
+        _manualSubtitleKey = null;
+        unawaited(_applySubtitlePreference());
       }
       if (previous.autoSkipPgcIntroOutro != _settings.autoSkipPgcIntroOutro ||
           previous.sponsorBlockMode != _settings.sponsorBlockMode ||
@@ -3421,17 +3422,13 @@ class PlaybackSession extends ChangeNotifier {
       }
       if (!_acceptMetadata(generation, token)) return;
       subtitleTracks = tracks;
-      final preference = _subtitlePreference;
       _notify();
-      if (preference == null &&
-          (_settings.subtitlesEnabled || _audioOnly) &&
-          tracks.isNotEmpty) {
-        // Listening lyrics may be enabled independently of video subtitles.
-        // An explicit track choice/close still updates the shared preference.
-        await _selectSubtitle(0, remember: _settings.subtitlesEnabled);
-      } else if (preference != null) {
+      final manualKey = _manualSubtitleKey;
+      if (manualKey == null) {
+        await _applySubtitlePreference();
+      } else {
         final index = tracks.indexWhere(
-          (track) => track.preferenceKey == preference,
+          (track) => track.preferenceKey == manualKey,
         );
         if (index >= 0) await selectSubtitle(index);
       }
@@ -3523,6 +3520,58 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _applySubtitlePreference() async {
+    final tracks = subtitleTracks;
+    if (tracks.isEmpty) return;
+    final preference = _settings.subtitlePreference;
+    // Listening lyrics can be enabled independently of video subtitles.
+    if (preference == SubtitlePreference.off) {
+      if (_audioOnly || selectedSubtitle >= 0) {
+        await _selectSubtitle(_audioOnly ? 0 : -1, remember: false);
+      }
+      return;
+    }
+
+    // Keep server order, preferring the active voice within each group.
+    final language = _voice.subtitleLanguage;
+    final linked = language.isEmpty
+        ? -1
+        : tracks.indexWhere((track) => track.languageCode == language);
+    var index = linked >= 0 && !tracks[linked].isAi
+        ? linked
+        : tracks.indexWhere((track) => !track.isAi);
+    if (index < 0 && preference == SubtitlePreference.preferNonAi) {
+      index = linked >= 0 ? linked : 0;
+    } else if (index < 0 && preference == SubtitlePreference.allowAiWhenMuted) {
+      final source = _generation;
+      final token = _sourceCancellation;
+      // Two reads can finish out of order even if the policy is the same
+      // again and neither has selected a track yet.
+      final selection = ++_subtitleGeneration;
+      final muted = await _isMutedForSubtitles();
+      if (token == null ||
+          !_acceptMetadata(source, token) ||
+          selection != _subtitleGeneration ||
+          preference != _settings.subtitlePreference) {
+        return;
+      }
+      if (muted) index = linked >= 0 ? linked : 0;
+    }
+    if (index != selectedSubtitle || subtitleLoading) {
+      await _selectSubtitle(index, remember: false);
+    }
+  }
+
+  Future<bool> _isMutedForSubtitles() async {
+    if (temporarilyMuted || _tabMuted || commandVolume == 0) return true;
+    try {
+      return await readSystemVolume?.call() == 0;
+    } on Exception {
+      // Unknown system volume is not evidence of mute.
+      return false;
+    }
+  }
+
   Future<void> selectSubtitle(int index) => _selectSubtitle(index);
 
   Future<void> _selectSubtitle(int index, {bool remember = true}) async {
@@ -3534,7 +3583,7 @@ class PlaybackSession extends ChangeNotifier {
     _subtitleCancellation?.cancel();
     selectedSubtitle = index;
     if (remember) {
-      _subtitlePreference = index >= 0 && index < subtitleTracks.length
+      _manualSubtitleKey = index >= 0 && index < subtitleTracks.length
           ? subtitleTracks[index].preferenceKey
           : '__off__';
     }
@@ -4385,10 +4434,12 @@ class PlaybackSession extends ChangeNotifier {
         ? const PlaybackVoice.original()
         : voiceTracks.where((track) => track.key == voice.key).firstOrNull;
     if (option == null || (option.key == _voice.key && media != null)) return;
-    if (_subtitlePreference != '__off__' &&
-        (_subtitlePreference != null || _settings.subtitlesEnabled) &&
+    if (_manualSubtitleKey != null &&
+        _manualSubtitleKey != '__off__' &&
         option.subtitleLanguage.isNotEmpty) {
-      _subtitlePreference = option.subtitleLanguage;
+      _manualSubtitleKey = _settings.subtitlesEnabled
+          ? null
+          : option.subtitleLanguage;
     }
     await _open(
       video,
@@ -4476,7 +4527,7 @@ class PlaybackSession extends ChangeNotifier {
     _temporaryRateOriginal = null;
     _temporaryRateGeneration = null;
     _temporaryRateRevision++;
-    _subtitlePreference = null;
+    _manualSubtitleKey = null;
     _voice = const PlaybackVoice.original();
     _voices = const [];
     subtitleLoading = false;

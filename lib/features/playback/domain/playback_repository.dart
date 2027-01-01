@@ -314,6 +314,7 @@ final class SubtitleTrack {
   final Uri uri;
   final String id, languageCode;
   final int? type, aiType, aiStatus;
+  bool get isAi => type == 1 || languageCode.toLowerCase().startsWith('ai-');
   String get preferenceKey => languageCode.isEmpty ? label : languageCode;
 }
 

@@ -23,7 +23,15 @@ Future<void> _writeExtrasFile(
   final tracks = subtitles.take(16).map((subtitle) {
     final cues = _limited(subtitle.cues, remainingCues.clamp(0, 20000));
     remainingCues -= cues.length;
-    return {'label': subtitle.label, 'cues': cues};
+    return {
+      'label': subtitle.label,
+      if (subtitle.languageCode.isNotEmpty &&
+          subtitle.languageCode.length <= 256)
+        'languageCode': subtitle.languageCode,
+      'type': ?subtitle.type,
+      'aiType': ?subtitle.aiType,
+      'cues': cues,
+    };
   }).toList();
   final payload = {
     'version': 1,

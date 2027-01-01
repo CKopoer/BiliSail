@@ -38,6 +38,7 @@ import '../core/platform/window_service.dart';
 import '../core/platform/app_icon_service.dart';
 import '../core/platform/audio_service_media_controls.dart';
 import '../core/platform/system_media_controls.dart';
+import '../core/platform/system_media_volume.dart';
 import '../core/platform/detached_playback_window.dart';
 import '../core/platform/file_access_service.dart';
 import '../core/platform/app_update_platform.dart';
@@ -505,6 +506,9 @@ class AppDependencies {
         late final PlaybackSession playbackSession;
         return playbackSession = PlaybackSession(
           audioFocus: audioFocus,
+          readSystemVolume: SystemMediaVolume.isSupported
+              ? const SystemMediaVolume().read
+              : null,
           cardPreviews: Platform.isWindows ? cardPreviews : null,
           sleepTimer: sleepTimer,
           rateMemory: playbackRateMemory,

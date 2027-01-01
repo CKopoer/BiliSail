@@ -451,6 +451,9 @@ void main() {
         17,
         (index) => DownloadedSubtitle(
           label: '$index',
+          languageCode: 'ai-zh',
+          type: 1,
+          aiType: 0,
           cues: const [
             SubtitleCue(
               Duration(milliseconds: 100),
@@ -471,6 +474,9 @@ void main() {
     expect((decoded['subtitles'] as List).length, 16);
     expect((decoded['subtitles'] as List).first, {
       'label': '0',
+      'languageCode': 'ai-zh',
+      'type': 1,
+      'aiType': 0,
       'cues': [
         {'startMs': 100, 'endMs': 2000, 'text': '字幕 "测试"\n🎶'},
       ],

@@ -464,6 +464,27 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets('subtitle preference previews the draft until confirmation', (
+    tester,
+  ) async {
+    final repo = _Repository();
+    await _show(tester, repo, size: const Size(390, 844));
+    await _tap(tester, _key('quick-step-danmaku'));
+    await _tap(tester, find.text('自动开启字幕'));
+    await _tap(tester, find.widgetWithText(ListTile, '静音下允许 AI 字幕'));
+    expect(find.textContaining('静音下允许 AI 字幕'), findsAtLeastNWidgets(2));
+    await _tap(tester, _key('quick-review'));
+    expect(find.textContaining('默认不显示字幕 → 静音下允许 AI 字幕'), findsOneWidget);
+    expect(repo.settings.subtitlePreference, SubtitlePreference.off);
+    expect(repo.writes, 0);
+    await _tap(tester, _key('quick-next'));
+    expect(
+      repo.settings.subtitlePreference,
+      SubtitlePreference.allowAiWhenMuted,
+    );
+    expect(repo.writes, 1);
+  });
+
   testWidgets('home tab edits update the preview and wait for confirmation', (
     tester,
   ) async {

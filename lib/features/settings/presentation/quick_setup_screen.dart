@@ -315,7 +315,7 @@ class _QuickSetupScreenState extends ConsumerState<QuickSetupScreen> {
       QuickSetupStep.quality =>
         '${videoQualityLabel(s.preferredQuality)} · ${s.preferredAudioQuality.displayLabel}',
       QuickSetupStep.danmaku =>
-        '${s.danmakuEnabled ? '弹幕区域 ${(100 * s.danmakuArea).round()}%' : '关闭弹幕'} · ${s.subtitlesEnabled ? '显示字幕' : '关闭字幕'}',
+        '${s.danmakuEnabled ? '弹幕区域 ${(100 * s.danmakuArea).round()}%' : '关闭弹幕'} · ${s.subtitlePreference.label}',
       QuickSetupStep.skip =>
         '${setupSkips[s.sponsorBlockMode]} · 官方片头片尾${s.autoSkipPgcIntroOutro ? '自动跳过' : '未单独开启'}',
     };

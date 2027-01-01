@@ -161,7 +161,7 @@ Future<void> main() async {
           ? VideoDecodingPreference.software
           : VideoDecodingPreference.automatic,
       danmakuEnabled: true,
-      subtitlesEnabled: true,
+      subtitlePreference: SubtitlePreference.preferNonAi,
       androidVideoOutput: mode,
     );
     final detail = VideoDetail(

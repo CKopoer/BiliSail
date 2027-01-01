@@ -767,7 +767,7 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
           '例如，片源最高只有 1080P 时，仍会使用可用的档位。',
       ],
       QuickSetupStep.danmaku => [
-        '${s.danmakuEnabled ? '顶部 ${(100 * s.danmakuArea).round()}% · 不透明度 ${(100 * s.danmakuOpacity).round()}% · ${s.danmakuSpeed}×' : '弹幕已关闭'}　·　字幕${s.subtitlesEnabled ? '已开启' : '已关闭'}',
+        '${s.danmakuEnabled ? '顶部 ${(100 * s.danmakuArea).round()}% · 不透明度 ${(100 * s.danmakuOpacity).round()}% · ${s.danmakuSpeed}×' : '弹幕已关闭'}　·　${s.subtitlePreference.label}',
       ],
       _ => [
         '00:40 – 01:00　赞助广告 · ${jumped

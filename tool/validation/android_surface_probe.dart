@@ -140,7 +140,7 @@ Future<void> main() async {
         defaultVolume: 0,
         defaultPlaybackRate: rate,
         danmakuEnabled: true,
-        subtitlesEnabled: true,
+        subtitlePreference: SubtitlePreference.preferNonAi,
         androidVideoOutput: direct
             ? AndroidVideoOutputPreference.directTexture
             : AndroidVideoOutputPreference.renderedTexture,

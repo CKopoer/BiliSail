@@ -808,11 +808,12 @@ class QuickSetupFields extends StatelessWidget {
         (a, x) => a.copyWith(danmakuSpeed: x),
       ),
     ],
-    _toggle(
-      '默认显示字幕',
-      (a) => a.subtitlesEnabled,
-      (a, x) => a.copyWith(subtitlesEnabled: x),
-      '视频有可用字幕时自动选择。',
+    _choice(
+      '自动开启字幕',
+      (a) => a.subtitlePreference,
+      SubtitlePreference.choices,
+      (a, x) => a.copyWith(subtitlePreference: x),
+      menu: true,
     ),
     if (s.danmakuEnabled || s.subtitlesEnabled)
       _more(

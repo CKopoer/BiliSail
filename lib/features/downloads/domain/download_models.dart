@@ -452,9 +452,16 @@ final class DownloadResolvedSource {
 }
 
 final class DownloadedSubtitle {
-  DownloadedSubtitle({required this.label, required List<SubtitleCue> cues})
-    : cues = List.unmodifiable(cues);
+  DownloadedSubtitle({
+    required this.label,
+    this.languageCode = '',
+    this.type,
+    this.aiType,
+    required List<SubtitleCue> cues,
+  }) : cues = List.unmodifiable(cues);
   final String label;
+  final String languageCode;
+  final int? type, aiType;
   final List<SubtitleCue> cues;
 }
 

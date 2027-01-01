@@ -42,7 +42,7 @@ void main() {
             autoPlay: true,
             resumePlayback: false,
             danmakuEnabled: false,
-            subtitlesEnabled: false,
+            subtitlePreference: SubtitlePreference.off,
           ),
         );
         try {

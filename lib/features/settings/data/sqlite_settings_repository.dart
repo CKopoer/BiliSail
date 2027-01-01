@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 105;
+  static const _snapshotVersion = 106;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _fontMigrationKey = 'onboarding.removedHarmonyOsSans.v1';
@@ -551,7 +551,14 @@ class SqliteSettingsRepository
             : 0,
       ),
       danmakuBlockedWords: strings('danmakuBlockedWords', const []),
-      subtitlesEnabled: boolean('subtitlesEnabled', false),
+      subtitlePreference:
+          !decoded.containsKey('subtitlePreference') &&
+              boolean('subtitlesEnabled', false)
+          ? SubtitlePreference.preferNonAi
+          : SubtitlePreference.values
+                    .where((p) => p.name == decoded['subtitlePreference'])
+                    .firstOrNull ??
+                defaults.subtitlePreference,
       subtitleFont:
           SubtitleFontPreference.values
               .where((font) => font.name == decoded['subtitleFont'])
@@ -748,7 +755,7 @@ class SqliteSettingsRepository
         'danmakuMinimumWeight': value.danmakuMinimumWeight,
         'danmakuOffsetMs': value.danmakuOffset.inMilliseconds,
         'danmakuBlockedWords': value.danmakuBlockedWords,
-        'subtitlesEnabled': value.subtitlesEnabled,
+        'subtitlePreference': value.subtitlePreference.name,
         'subtitleFont': value.subtitleFont.name,
         'subtitleSystemFontFamily': value.subtitleSystemFontFamily,
         'subtitleFontScale': value.subtitleFontScale,

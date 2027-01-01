@@ -5195,7 +5195,9 @@ void main() {
       accountScope: () => 'guest',
     );
     addTearDown(session.close);
-    session.configureSettings(AppSettings(subtitlesEnabled: true));
+    session.configureSettings(
+      AppSettings(subtitlePreference: SubtitlePreference.preferNonAi),
+    );
     final first = Object(), second = Object();
     session.attach(first);
     session.attach(second);
@@ -9550,6 +9552,201 @@ void main() {
     },
   );
 
+  group('automatic subtitles', () {
+    final generated = SubtitleTrack(
+      '中文',
+      Uri.https('example.test', '/ai'),
+      type: 1,
+    );
+    final translated = SubtitleTrack(
+      'English',
+      Uri.https('example.test', '/en'),
+      languageCode: 'ai-en',
+      aiType: 1,
+    );
+    final manual = SubtitleTrack(
+      '中文',
+      Uri.https('example.test', '/cc'),
+      languageCode: 'zh-CN',
+      type: 0,
+      aiType: 0,
+      aiStatus: 2,
+    );
+    final mixed = [
+      generated,
+      translated,
+      manual,
+      SubtitleTrack('CC', Uri.https('example.test', '/other')),
+    ];
+    final onlyAi = [generated, translated];
+    late _FakeRepository repository;
+
+    Future<PlaybackSession> open(
+      SubtitlePreference preference,
+      List<SubtitleTrack> tracks, {
+      double volume = 100,
+      Future<double> Function()? readVolume,
+    }) async {
+      repository = _FakeRepository(autoResolve: true);
+      final session = PlaybackSession(
+        engine: _FakeEngine(),
+        repository: repository,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        readSystemVolume: readVolume,
+      );
+      addTearDown(session.close);
+      session.configureSettings(
+        AppSettings(subtitlePreference: preference, defaultVolume: volume),
+      );
+      await session.open(_detail('one'), _part('one'));
+      repository.pendingSubtitles['one']!.complete(tracks);
+      await _flush();
+      return session;
+    }
+
+    for (final preference in SubtitlePreference.values) {
+      test(
+        '$preference preserves order and prefers non-AI even when AI comes first',
+        () async {
+          final session = await open(
+            preference,
+            mixed,
+            readVolume: () => fail('unnecessary volume read'),
+          );
+          expect(
+            session.selectedSubtitle,
+            preference == SubtitlePreference.off ? -1 : 2,
+          );
+          expect(session.subtitleTracks, mixed);
+          await session.selectSubtitle(1);
+          await session.changeQuality(64);
+          repository.pendingSubtitles['one']!.complete(mixed);
+          await _flush();
+          expect(session.selectedSubtitle, 1);
+        },
+      );
+    }
+
+    test('policy changes apply without reopening and only allow AI fallback when specified', () async {
+      final session = await open(SubtitlePreference.off, onlyAi);
+      expect(session.selectedSubtitle, -1);
+      for (final (preference, expected) in [
+        (SubtitlePreference.preferNonAi, 0),
+        (SubtitlePreference.skipAi, -1),
+        (SubtitlePreference.allowAiWhenMuted, -1),
+        (SubtitlePreference.preferNonAi, 0),
+        (SubtitlePreference.off, -1),
+      ]) {
+        session.configureSettings(AppSettings(subtitlePreference: preference));
+        await _flush();
+        expect(session.selectedSubtitle, expected);
+      }
+      expect(repository.qualities, hasLength(1));
+    });
+
+    test(
+      'muted player allows AI but does not pin it across an audible reopen',
+      () async {
+        final session = await open(
+          SubtitlePreference.allowAiWhenMuted,
+          onlyAi,
+          volume: 0,
+        );
+        expect(session.selectedSubtitle, 0);
+        await session.setVolume(50);
+        await session.changeQuality(64);
+        repository.pendingSubtitles['one']!.complete(onlyAi);
+        await _flush();
+        expect(session.selectedSubtitle, -1);
+        await session.toggleMute(tabOnly: true);
+        await session.changeQuality(80);
+        repository.pendingSubtitles['one']!.complete(onlyAi);
+        await _flush();
+        expect(session.selectedSubtitle, 0);
+      },
+    );
+
+    for (final volume in [0.0, .1, null]) {
+      test(
+        'only a confirmed silent system allows AI (volume: $volume)',
+        () async {
+          final session = await open(
+            SubtitlePreference.allowAiWhenMuted,
+            onlyAi,
+            readVolume: () async =>
+                volume ?? (throw TimeoutException('volume')),
+          );
+          expect(session.selectedSubtitle, volume == 0 ? 0 : -1);
+        },
+      );
+    }
+
+    test('late mute checks cannot replace a manual selection or affect another source', () async {
+      final first = Completer<double>();
+      final second = Completer<double>();
+      final pending = [first, second];
+      final session = await open(
+        SubtitlePreference.allowAiWhenMuted,
+        onlyAi,
+        readVolume: () => pending.removeAt(0).future,
+      );
+      await session.selectSubtitle(1);
+      first.complete(0);
+      await _flush();
+      expect(session.selectedSubtitle, 1);
+      await session.open(_detail('two'), _part('two'));
+      repository.pendingSubtitles['two']!.complete(onlyAi);
+      await _flush();
+      expect(pending, isEmpty);
+      await session.open(_detail('three'), _part('three'));
+      repository.pendingSubtitles['three']!.complete(mixed);
+      await _flush();
+      second.complete(0);
+      await _flush();
+      expect(session.selectedSubtitle, 2);
+    });
+
+    test('returning to muted mode ignores the previous volume read', () async {
+      final first = Completer<double>();
+      final latest = Completer<double>();
+      final pending = [first, latest];
+      final session = await open(
+        SubtitlePreference.allowAiWhenMuted,
+        onlyAi,
+        readVolume: () => pending.removeAt(0).future,
+      );
+      session.configureSettings(
+        AppSettings(subtitlePreference: SubtitlePreference.skipAi),
+      );
+      session.configureSettings(
+        AppSettings(subtitlePreference: SubtitlePreference.allowAiWhenMuted),
+      );
+      latest.complete(.5);
+      await _flush();
+      first.complete(0);
+      await _flush();
+      expect(session.selectedSubtitle, -1);
+    });
+
+    test('voice-linked AI tracks obey skip AI', () async {
+      final session = PlaybackSession(
+        engine: _FakeEngine(),
+        repository: _VoiceRepository(),
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      session.configureSettings(
+        AppSettings(subtitlePreference: SubtitlePreference.skipAi),
+      );
+      await session.open(_detail('one'), _part('one'));
+      await session.changeVoice(_VoiceRepository.english);
+      await _flush();
+      expect(session.selectedSubtitle, -1);
+    });
+  });
+
   test('explicit subtitle off survives quality change with default subtitles enabled', () async {
     final engine = _FakeEngine();
     final repository = _FakeRepository(autoResolve: true);
@@ -9559,7 +9756,9 @@ void main() {
       progress: _FakeProgress(),
       accountScope: () => 'guest',
     );
-    session.configureSettings(AppSettings(subtitlesEnabled: true));
+    session.configureSettings(
+      AppSettings(subtitlePreference: SubtitlePreference.preferNonAi),
+    );
     final owner = Object();
     session.attach(owner);
     await session.activate(owner, _detail('one'), _part('one'));

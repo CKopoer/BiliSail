@@ -10,9 +10,7 @@ String playbackAudioQualityLabel(AudioQualityPreference quality) =>
 
 String playbackSubtitleLabel(SubtitleTrack track) {
   final label = track.label.isNotEmpty ? track.label : track.languageCode;
-  return track.type == 1
-      ? '$label · ${track.aiType == 1 ? 'AI 翻译' : 'AI'}'
-      : label;
+  return track.isAi ? '$label · ${track.aiType == 1 ? 'AI 翻译' : 'AI'}' : label;
 }
 
 String playbackVoiceLabel(PlaybackVoice voice) =>

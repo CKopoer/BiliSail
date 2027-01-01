@@ -813,11 +813,12 @@ final class _SettingsCategoryPageState
 
   List<Widget> _subtitles(AppSettings s, SettingsController controller) => [
     SettingsGroup('字幕显示', [
-      _toggle(
-        '默认显示字幕',
-        s.subtitlesEnabled,
-        controller.setSubtitlesEnabled,
-        '存在可用字幕时自动选择',
+      _choices(
+        '自动开启字幕',
+        s.subtitlePreference,
+        SubtitlePreference.choices,
+        controller.setSubtitlePreference,
+        menu: true,
       ),
       _slider(
         '字幕字号',

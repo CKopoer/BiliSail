@@ -392,6 +392,9 @@ void main() {
       expect(extras.warnings.any((w) => w.contains('字幕内容超过')), isTrue);
       expect(extras.warnings.any((w) => w.contains('弹幕获取失败')), isTrue);
       expect(extras.subtitles.first.cues.single.text, '字幕');
+      expect(extras.subtitles.first.languageCode, 'ai-en');
+      expect(extras.subtitles.first.type, 1);
+      expect(extras.subtitles.first.aiType, 1);
     },
   );
 
@@ -584,7 +587,9 @@ final class _Transport implements ApiTransport {
             'subtitles': [
               for (var i = 0; i < subtitleTracks; i++)
                 {
-                  'lan': 'zh-CN',
+                  'lan': i == 0 ? 'ai-en' : 'zh-CN',
+                  'type': i == 0 ? 1 : 0,
+                  'ai_type': i == 0 ? 1 : 0,
                   'lan_doc': '轨道 $i',
                   'subtitle_url': 'https://i0.hdslb.com/bfs/subtitle/$i.json',
                 },

@@ -209,6 +209,13 @@ void main() {
               {'startMs': 100, 'endMs': 500, 'text': '第一句'},
             ],
           },
+          {
+            'label': 'English',
+            'languageCode': 'ai-en',
+            'type': 1,
+            'aiType': 1,
+            'cues': [],
+          },
         ],
       });
       await repository.content.resolve(
@@ -234,11 +241,16 @@ void main() {
         '123',
         cancellation: RequestCancellation(),
       );
-      expect(tracks.single.uri.scheme, 'bilisail-offline');
-      expect(tracks.single.uri.host, 'task-1');
+      expect(tracks.first.uri.scheme, 'bilisail-offline');
+      expect(tracks.first.uri.host, 'task-1');
+      expect(tracks.first.isAi, isFalse);
+      expect(tracks.last.isAi, isTrue);
+      expect(tracks.last.languageCode, 'ai-en');
+      expect(tracks.last.type, 1);
+      expect(tracks.last.aiType, 1);
       expect(
         (await repository.subtitleCues(
-          tracks.single,
+          tracks.first,
           cancellation: RequestCancellation(),
         )).single.text,
         '第一句',
@@ -248,7 +260,8 @@ void main() {
         _task(directory.path).item.part,
         cancellation: RequestCancellation(),
       );
-      expect(metadata.subtitles.single.label, '简体中文');
+      expect(metadata.subtitles.first.label, '简体中文');
+      expect(metadata.subtitles.last.isAi, isTrue);
       expect(
         await repository.storyboard(
           const VideoId('BV1xx411c7mD'),

@@ -200,7 +200,7 @@ void main() {
               ? PlayerDoubleTapAction.toggleFullscreen
               : PlayerDoubleTapAction.playPause,
           danmakuBlockedWords: ['blocked'],
-          subtitlesEnabled: true,
+          subtitlePreference: SubtitlePreference.allowAiWhenMuted,
           sponsorBlockMode: SponsorBlockMode.disabled,
           sponsorBlockServerUrl: 'https://example.com/sponsor',
           sponsorBlockBottomPadding: 40,
@@ -246,6 +246,7 @@ void main() {
         expect(settings.font, AppFontPreference.douyinSans);
         expect(settings.autoCollapsePlaybackSidebar, isFalse);
         expect(settings.rememberPlaybackRate, isTrue);
+        expect(settings.subtitlePreference, SubtitlePreference.off);
         expect(settings.featuredOverlayBackgroundOpacity, 54);
         expect(settings.featuredAutoPlay, isTrue);
         expect(settings.featuredAutoAdvance, isFalse);
