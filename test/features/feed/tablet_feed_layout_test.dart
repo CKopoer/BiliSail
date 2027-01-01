@@ -11,25 +11,13 @@ import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/douyin_sans_test_font.dart';
 
 void main() {
-  setUpAll(() async {
-    await loadDouyinSansTestFont();
-    final fonts = FontLoader('HarmonyOS Sans');
-    for (final weight in ['Regular', 'Medium', 'Bold']) {
-      fonts.addFont(
-        rootBundle.load(
-          'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_$weight.ttf',
-        ),
-      );
-    }
-    await fonts.load();
-  });
+  setUpAll(loadDouyinSansTestFont);
 
   for (final density in [1.0, 2.625]) {
     testWidgets(

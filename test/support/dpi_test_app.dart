@@ -20,7 +20,6 @@ import 'package:bilisail/shared/ui/video_grid.dart';
 import 'package:bilisail/shared/ui/responsive_card_grid.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,18 +47,7 @@ final dpiVideos = [
     ),
 ];
 
-Future<void> loadDpiTestFonts() async {
-  await loadDouyinSansTestFont();
-  final fonts = FontLoader('HarmonyOS Sans');
-  for (final weight in ['Regular', 'Medium', 'Bold']) {
-    fonts.addFont(
-      rootBundle.load(
-        'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_$weight.ttf',
-      ),
-    );
-  }
-  await fonts.load();
-}
+Future<void> loadDpiTestFonts() => loadDouyinSansTestFont();
 
 Widget dpiBrowserApp({
   bool search = false,

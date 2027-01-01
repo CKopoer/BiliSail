@@ -75,7 +75,7 @@ enum PlayerDoubleTapAction { playPause, toggleFullscreen }
 
 enum SwipeVolumeTarget { system, player }
 
-enum AppFontPreference { douyinSans, harmonyOsSans, system, installed }
+enum AppFontPreference { douyinSans, system, installed }
 
 enum InterfaceScalePreference {
   automatic(null),
@@ -97,12 +97,11 @@ enum InterfaceScalePreference {
       values.where((item) => item.percent == value).firstOrNull ?? automatic;
 }
 
-enum DanmakuFontPreference { system, harmonyOsSans, installed, douyinSans }
+enum DanmakuFontPreference { system, installed, douyinSans }
 
 enum SubtitleFontPreference {
   interface(null),
   system(AppFontPreference.system),
-  harmonyOsSans(AppFontPreference.harmonyOsSans),
   douyinSans(AppFontPreference.douyinSans),
   installed(AppFontPreference.installed);
 
@@ -113,7 +112,6 @@ enum SubtitleFontPreference {
 extension AppFontFamily on AppFontPreference {
   String? resolveFamily(String installedFamily) => switch (this) {
     AppFontPreference.douyinSans => 'Douyin Sans',
-    AppFontPreference.harmonyOsSans => 'HarmonyOS Sans',
     AppFontPreference.system => null,
     AppFontPreference.installed =>
       installedFamily.isEmpty ? null : installedFamily,
@@ -123,7 +121,6 @@ extension AppFontFamily on AppFontPreference {
 extension DanmakuFontFamily on DanmakuFontPreference {
   String? resolveFamily(String installedFamily) => switch (this) {
     DanmakuFontPreference.douyinSans => 'Douyin Sans',
-    DanmakuFontPreference.harmonyOsSans => 'HarmonyOS Sans',
     DanmakuFontPreference.system => null,
     DanmakuFontPreference.installed =>
       installedFamily.isEmpty ? null : installedFamily,
@@ -290,7 +287,7 @@ final class AppSettings {
     this.danmakuScrollEnabled = true,
     this.danmakuTopEnabled = true,
     this.danmakuBottomEnabled = true,
-    this.danmakuFont = DanmakuFontPreference.harmonyOsSans,
+    this.danmakuFont = DanmakuFontPreference.douyinSans,
     this.danmakuSystemFontFamily = '',
     this.danmakuBold = false,
     this.danmakuStyle = DanmakuStylePreference.shadow,
@@ -442,7 +439,7 @@ final class AppSettings {
        danmakuScrollEnabled = true,
        danmakuTopEnabled = true,
        danmakuBottomEnabled = true,
-       danmakuFont = DanmakuFontPreference.harmonyOsSans,
+       danmakuFont = DanmakuFontPreference.douyinSans,
        danmakuSystemFontFamily = '',
        danmakuBold = false,
        danmakuStyle = DanmakuStylePreference.shadow,

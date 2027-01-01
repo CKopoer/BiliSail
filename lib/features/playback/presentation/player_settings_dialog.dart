@@ -583,8 +583,6 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                               for (final entry in {
                                 SubtitleFontPreference.interface: '跟随界面字体',
                                 SubtitleFontPreference.system: '系统默认',
-                                SubtitleFontPreference.harmonyOsSans:
-                                    'HarmonyOS Sans',
                                 SubtitleFontPreference.douyinSans: '抖音美好体',
                                 if (s.subtitleFont ==
                                     SubtitleFontPreference.installed)

@@ -10,6 +10,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 void main() {
   testWidgets(
     'long-season index survives hover/order/view and refreshes same ID',
@@ -93,12 +95,7 @@ void main() {
   ) async {
     if (const bool.fromEnvironment('BILI_PGC_TABS_PREVIEW')) {
       await tester.runAsync(() async {
-        await (FontLoader('HarmonyOS Sans')..addFont(
-              rootBundle.load(
-                'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-              ),
-            ))
-            .load();
+        await loadDouyinSansTestFont();
         await (FontLoader(
           'MaterialIcons',
         )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

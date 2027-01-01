@@ -28,7 +28,7 @@ void main() {
     final boundary = GlobalKey();
     await tester.pumpWidget(
       MaterialApp(
-        theme: BiliTheme.light(font: AppFontPreference.harmonyOsSans),
+        theme: BiliTheme.light(font: AppFontPreference.douyinSans),
         home: Scaffold(
           body: RepaintBoundary(
             key: boundary,
@@ -40,7 +40,7 @@ void main() {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('BiliSail 字体验证', style: TextStyle(fontSize: 24)),
-                    for (final family in ['HarmonyOS Sans', installed]) ...[
+                    for (final family in ['Douyin Sans', installed]) ...[
                       const SizedBox(height: 16),
                       Text(family, style: const TextStyle(fontSize: 16)),
                       Text(
@@ -97,7 +97,7 @@ void main() {
       return data?.buffer.asUint8List().toList() ?? [];
     }
 
-    final bundled = await pixels('HarmonyOS Sans');
+    final bundled = await pixels('Douyin Sans');
     expect(bundled, isNotEmpty);
     expect(bundled, isNot(await pixels(installed)));
     const output = String.fromEnvironment('FONT_PREVIEW_OUTPUT');

@@ -275,8 +275,8 @@ void main() {
         expect(settings.closeTabOnDoubleClick, isFalse);
         expect(settings.danmakuArea, defaults.danmakuArea);
         expect(settings.danmakuFontScale, defaults.danmakuFontScale);
-        expect(settings.danmakuFont, DanmakuFontPreference.harmonyOsSans);
-        expect(settings.danmakuFontFamily, 'HarmonyOS Sans');
+        expect(settings.danmakuFont, DanmakuFontPreference.douyinSans);
+        expect(settings.danmakuFontFamily, 'Douyin Sans');
         expect(settings.androidAudioOutput, defaultAndroidAudioOutput);
         expect(settings.playerControlsMode, defaults.playerControlsMode);
         expect(settings.quickFavorite, quickFavoriteForPlatform(platform));

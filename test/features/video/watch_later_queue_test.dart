@@ -20,6 +20,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/material_tooltip_finder.dart';
 import '../../support/television_test_host.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 const _firstId = VideoId('BV1abc123456');
 const _secondId = VideoId('BV2abc123456');
 
@@ -263,12 +265,7 @@ void main() {
   );
 
   setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
+    await loadDouyinSansTestFont();
     await (FontLoader(
       'BiliIcons',
     )..addFont(rootBundle.load('assets/fonts/biliicon.ttf'))).load();

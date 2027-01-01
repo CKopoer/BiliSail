@@ -8,18 +8,12 @@ import 'package:bilisail/shared/ui/video_card.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 void main() {
-  setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
-  });
+  setUpAll(loadDouyinSansTestFont);
 
   for (final width in [430.0, 1800.0]) {
     testWidgets('recycled $width grid cards reuse metrics, not elements', (

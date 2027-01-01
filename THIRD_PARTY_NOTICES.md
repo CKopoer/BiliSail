@@ -116,7 +116,7 @@ Windows 安装器的现代文件夹选择器另使用同版本的 `WixToolset.Bo
 
 内嵌官网登录统一使用 [webview_all 1.5.0](https://pub.dev/packages/webview_all/versions/1.5.0)（MIT），平台包另保留 Flutter 上游 BSD 通知。参考 [PiliPlus PR #3423](https://github.com/bggRGjQaUbCoE/PiliPlus/pull/3423) 的依赖选择，未复制其 GPLv3 应用源码。官网与验证码按需经 HTTPS 加载，不作为应用资产。Windows 使用包内固定 WebView2 SDK 1.0.3650.58／Loader 和 WIL 1.0.220914.1，其许可随产物放在 `data/licenses/webview`。Linux 使用发行版 WebKitGTK 4.1 及其辅助进程，版权和精确 binary/source 版本保留于包内 distro notices；辅助进程路径变换脚本及库修改前后 SHA-256 同包保留。迁移、来源与验证边界见[全平台 WebView 记录](docs/validation/webview-all-linux-2026-11-14.md)。
 
-应用默认内置 HarmonyOS Sans（简体中文 Regular/Medium/Bold），来源为用户提供的本机字体目录，文件未修改。随字体提供的 HarmonyOS Sans Fonts License Agreement、版权通知与 SHA-256 见 [资源来源](assets/README.md#harmonyos-sans)。完整许可证打包到应用，并通过“关于”中的许可证页展示；设置中可切换为系统默认字体。
+应用内置抖音美好体（Douyin Sans），使用 SIL Open Font License 1.1。字体版本、来源和 SHA-256 见[资源记录](assets/README.md#抖音美好体)。[版权声明与许可证](assets/fonts/douyin_sans/OFL.txt)随应用打包，可在「关于与更新」的许可证页查看。
 
 固定组合：Flutter 3.47.6、Riverpod 3.4.3、go_router 18.0.2、Dio 5.11.1、crypto 3.0.7、Drift 2.35.1、path 1.9.1、path_provider 2.1.6、flutter_secure_storage 11.2.0、qr_flutter 4.1.0、window_manager 0.5.2、canvas_danmaku 0.2.6、media_kit 1.1.11、media_kit_video 1.2.5（上述固定 PiliPlus Git 来源）。各包的许可证以锁定版本包内 `LICENSE` 和生成的 notices 为准。
 

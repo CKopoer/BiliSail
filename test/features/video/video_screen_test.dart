@@ -73,6 +73,8 @@ import 'package:bilisail/features/profile/domain/profile_repository.dart';
 import 'package:bilisail/features/video/application/playback_queue_controller.dart';
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 void main() {
   testWidgets(
     'TV keeps the same player and disclosure state across details and Back',
@@ -1351,12 +1353,7 @@ void main() {
         const String.fromEnvironment('WATCH_LATER_PAGE_PREVIEW_CASE').isEmpty) {
       return;
     }
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
+    await loadDouyinSansTestFont();
     await (FontLoader(
       'BiliIcons',
     )..addFont(rootBundle.load('assets/fonts/biliicon.ttf'))).load();

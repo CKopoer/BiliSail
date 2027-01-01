@@ -84,7 +84,7 @@ void main() {
         expect(repository.value.danmakuMergeDuplicates, isTrue);
         expect(repository.value.danmakuBlockColored, isTrue);
         for (final entry in {
-          'danmaku-font': 'HarmonyOS Sans',
+          'danmaku-font': '系统默认',
           'danmaku-style': '描边',
         }.entries) {
           final dropdown = find.byKey(ValueKey(entry.key));
@@ -97,10 +97,7 @@ void main() {
           await tester.tap(find.text(entry.value).last);
           await tester.pumpAndSettle();
         }
-        expect(
-          repository.value.danmakuFont,
-          DanmakuFontPreference.harmonyOsSans,
-        );
+        expect(repository.value.danmakuFont, DanmakuFontPreference.system);
         expect(repository.value.danmakuStyle, DanmakuStylePreference.stroke);
         final offset = find.byKey(const ValueKey('danmaku-offset'));
         await tester.ensureVisible(offset);

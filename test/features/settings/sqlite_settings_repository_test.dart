@@ -5,6 +5,7 @@ import 'package:bilisail/domain/content_filter.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/features/settings/data/sqlite_settings_repository.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
+import 'package:bilisail/features/settings/domain/settings_repository.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -314,7 +315,7 @@ void main() {
       'navigationMode': 'multipleTabs',
       'playbackTabLimit': 0,
       'defaultPlaybackRate': 1.5,
-      'font': 'harmonyOsSans',
+      'font': 'system',
       'shortcuts': {'enabled': false},
       'danmakuEnabled': false,
       'preferredQuality': 120,
@@ -333,7 +334,7 @@ void main() {
     expect(restored.navigationMode, WorkspaceNavigationMode.multipleTabs);
     expect(restored.playbackTabLimit, 0);
     expect(restored.defaultPlaybackRate, 1.5);
-    expect(restored.font, AppFontPreference.harmonyOsSans);
+    expect(restored.font, AppFontPreference.system);
     expect(restored.shortcuts.enabled, isFalse);
     expect(restored.danmakuEnabled, isFalse);
     expect(restored.preferredQuality, 120);
@@ -1946,8 +1947,8 @@ void main() {
       expect(settings.danmakuEnabled, isFalse);
       expect(settings.danmakuOpacity, .7);
       expect(settings.danmakuFontScale, 1.2);
-      expect(settings.danmakuFont, DanmakuFontPreference.harmonyOsSans);
-      expect(settings.danmakuFontFamily, 'HarmonyOS Sans');
+      expect(settings.danmakuFont, DanmakuFontPreference.douyinSans);
+      expect(settings.danmakuFontFamily, 'Douyin Sans');
       expect(settings.danmakuTopMargin, 0);
       expect(settings.danmakuLineSpacing, 5);
       expect(settings.autoPlay, isTrue);
@@ -2047,71 +2048,128 @@ void main() {
       expect(database.schemaVersion, 4);
     }
   });
-  test('migrates legacy HarmonyOS interface font once without overwriting other fields', () async {
-    for (final version in [null, 61]) {
-      final legacy = {
-        'schemaVersion': ?version,
-        'font': 'harmonyOsSans',
-        'danmakuFont': 'harmonyOsSans',
-        'systemFontFamily': 'Microsoft YaHei',
-        'theme': 'dark',
-        'extra': {'value': 42},
-      };
-      await database.writeSetting('preferences.v1', jsonEncode(legacy));
-
-      final migrated = await repository.load();
-      expect(migrated.font, AppFontPreference.douyinSans);
-      expect(migrated.theme, AppThemePreference.dark);
-      expect(migrated.danmakuFont, DanmakuFontPreference.harmonyOsSans);
-      expect(migrated.systemFontFamily, 'Microsoft YaHei');
-      expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
-        ...legacy,
-        'schemaVersion': expectedSettingsSnapshotVersion,
-        'font': 'douyinSans',
-      });
-
-      final restarted = SqliteSettingsRepository(database);
-      expect((await restarted.load()).font, AppFontPreference.douyinSans);
-      await restarted.save(
-        migrated.copyWith(font: AppFontPreference.harmonyOsSans),
-      );
-      expect(
-        (await SqliteSettingsRepository(database).load()).font,
-        AppFontPreference.harmonyOsSans,
-      );
-      expect(database.schemaVersion, 4);
-    }
-  });
   test(
-    'keeps other legacy fonts and newer HarmonyOS choices as saved',
+    'migrates bundled fonts together and retains one notice across restarts',
     () async {
-      for (final (version, font) in [
-        (61, AppFontPreference.system),
-        (61, AppFontPreference.installed),
-        (61, AppFontPreference.douyinSans),
-        (62, AppFontPreference.harmonyOsSans),
-        (63, AppFontPreference.harmonyOsSans),
-        (64, AppFontPreference.harmonyOsSans),
-      ]) {
-        final snapshot = jsonEncode({
-          'schemaVersion': version,
-          'font': font.name,
+      for (final version in [null, 61, 62, 104]) {
+        final legacy = {
+          'schemaVersion': ?version,
+          'font': 'harmonyOsSans',
+          'danmakuFont': 'harmonyOsSans',
+          'subtitleFont': 'harmonyOsSans',
           'systemFontFamily': 'Microsoft YaHei',
+          'theme': 'dark',
+          'extra': {'value': 42},
+        };
+        await database.writeSetting('preferences.v1', jsonEncode(legacy));
+
+        final migrated = await repository.load();
+        expect(migrated.font, AppFontPreference.douyinSans);
+        expect(migrated.danmakuFont, DanmakuFontPreference.douyinSans);
+        expect(migrated.subtitleFont, SubtitleFontPreference.douyinSans);
+        expect(migrated.theme, AppThemePreference.dark);
+        expect(migrated.systemFontFamily, 'Microsoft YaHei');
+        expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
+          ...legacy,
+          'schemaVersion': expectedSettingsSnapshotVersion,
+          'font': 'douyinSans',
+          'danmakuFont': 'douyinSans',
+          'subtitleFont': 'douyinSans',
         });
-        await database.writeSetting('preferences.v1', snapshot);
-        final loaded = await repository.load();
-        expect(loaded.font, font);
-        expect(loaded.systemFontFamily, 'Microsoft YaHei');
-        expect(await database.readSetting('preferences.v1'), snapshot);
+
+        final restarted = SqliteSettingsRepository(database);
+        expect((await restarted.load()).font, AppFontPreference.douyinSans);
+        expect(
+          await restarted.pendingFontMigration(),
+          MigratedFont.values.toSet(),
+        );
+        await restarted.markFontMigrationShown();
+        expect(
+          (await repository.load()).danmakuFont,
+          DanmakuFontPreference.douyinSans,
+        );
+        expect(await repository.pendingFontMigration(), isEmpty);
+        await restarted.save(migrated.copyWith(font: AppFontPreference.system));
+        expect((await repository.load()).font, AppFontPreference.system);
+        expect(await repository.pendingFontMigration(), isEmpty);
+        expect(database.schemaVersion, 4);
       }
     },
   );
+
+  test(
+    'only the removed bundled option changes and triggers a notice',
+    () async {
+      const fields = {
+        'font': MigratedFont.interface,
+        'danmakuFont': MigratedFont.danmaku,
+        'subtitleFont': MigratedFont.subtitle,
+      };
+      for (final field in fields.entries) {
+        final original = {
+          'schemaVersion': 104,
+          'font': 'installed',
+          'systemFontFamily': 'HarmonyOS Sans',
+          'danmakuFont': 'system',
+          'subtitleFont': 'interface',
+        };
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({...original, field.key: 'harmonyOsSans'}),
+        );
+        final loaded = await repository.load();
+        expect(await repository.pendingFontMigration(), {field.value});
+        expect(jsonDecode((await database.readSetting('preferences.v1'))!), {
+          ...original,
+          'schemaVersion': expectedSettingsSnapshotVersion,
+          field.key: 'douyinSans',
+        });
+        if (field.value != MigratedFont.interface) {
+          expect(loaded.fontFamily, 'HarmonyOS Sans');
+        }
+        await repository.markFontMigrationShown();
+      }
+    },
+  );
+
+  test(
+    'fresh installs and unrelated fonts never queue a migration notice',
+    () async {
+      await repository.load();
+      expect(await repository.pendingFontMigration(), isEmpty);
+      for (final font in [
+        null,
+        'invalid',
+        'system',
+        'installed',
+        'douyinSans',
+      ]) {
+        final snapshot = jsonEncode({
+          'schemaVersion': 61,
+          'font': ?font,
+          'systemFontFamily': 'Microsoft YaHei',
+          'danmakuFont': 'installed',
+          'subtitleFont': 'system',
+        });
+        await database.writeSetting('preferences.v1', snapshot);
+        final loaded = await repository.load();
+        expect(loaded.font, switch (font) {
+          'system' => AppFontPreference.system,
+          'installed' => AppFontPreference.installed,
+          _ => AppFontPreference.douyinSans,
+        });
+        expect(loaded.systemFontFamily, 'Microsoft YaHei');
+        expect(await database.readSetting('preferences.v1'), snapshot);
+        expect(await repository.pendingFontMigration(), isEmpty);
+      }
+    },
+  );
+
   test(
     'interface and danmaku font choices survive reload independently',
     () async {
       for (final (font, family) in [
         (AppFontPreference.douyinSans, 'Douyin Sans'),
-        (AppFontPreference.harmonyOsSans, 'HarmonyOS Sans'),
         (AppFontPreference.system, null),
         (AppFontPreference.installed, 'Microsoft YaHei'),
       ]) {
@@ -2122,7 +2180,7 @@ void main() {
             systemFontFamily: 'Microsoft YaHei',
             danmakuFont: installed
                 ? DanmakuFontPreference.installed
-                : DanmakuFontPreference.harmonyOsSans,
+                : DanmakuFontPreference.douyinSans,
             danmakuSystemFontFamily: 'Segoe UI',
           ),
         );
@@ -2131,7 +2189,7 @@ void main() {
         expect(loaded.fontFamily, family);
         expect(
           loaded.danmakuFontFamily,
-          installed ? 'Segoe UI' : 'HarmonyOS Sans',
+          installed ? 'Segoe UI' : 'Douyin Sans',
         );
         expect(
           loaded.copyWith(font: AppFontPreference.system).fontFamily,
@@ -2165,8 +2223,8 @@ void main() {
       final loaded = await repository.load();
       expect(loaded.font, AppFontPreference.douyinSans);
       expect(loaded.fontFamily, 'Douyin Sans');
-      expect(loaded.danmakuFont, DanmakuFontPreference.harmonyOsSans);
-      expect(loaded.danmakuFontFamily, 'HarmonyOS Sans');
+      expect(loaded.danmakuFont, DanmakuFontPreference.douyinSans);
+      expect(loaded.danmakuFontFamily, 'Douyin Sans');
       expect(loaded.systemFontFamily, 'Microsoft YaHei');
       expect(loaded.danmakuSystemFontFamily, 'Segoe UI');
       expect(loaded.theme, AppThemePreference.dark);
@@ -2177,7 +2235,7 @@ void main() {
         (await database.readSetting('preferences.v1')) ?? '{}',
       ) as Map<String, Object?>;
       expect(snapshot['font'], 'douyinSans');
-      expect(snapshot['danmakuFont'], 'harmonyOsSans');
+      expect(snapshot['danmakuFont'], 'douyinSans');
       final reloaded = await repository.load();
       expect(reloaded.font, loaded.font);
       expect(reloaded.danmakuFont, loaded.danmakuFont);
@@ -2213,7 +2271,6 @@ void main() {
     for (final (font, family) in [
       (SubtitleFontPreference.interface, null),
       (SubtitleFontPreference.system, null),
-      (SubtitleFontPreference.harmonyOsSans, 'HarmonyOS Sans'),
       (SubtitleFontPreference.douyinSans, 'Douyin Sans'),
       (SubtitleFontPreference.installed, 'Segoe UI'),
     ]) {
@@ -2251,14 +2308,14 @@ void main() {
       ]) {
         final snapshot = jsonEncode({
           'schemaVersion': 65,
-          'font': 'harmonyOsSans',
+          'font': 'system',
           'subtitleFontScale': 1.25,
           ...fields,
         });
         await database.writeSetting('preferences.v1', snapshot);
         final loaded = await repository.load();
         expect(loaded.subtitleFont, SubtitleFontPreference.interface);
-        expect(loaded.font, AppFontPreference.harmonyOsSans);
+        expect(loaded.font, AppFontPreference.system);
         expect(loaded.subtitleFontScale, 1.25);
         expect(await database.readSetting('preferences.v1'), snapshot);
       }
@@ -2366,7 +2423,7 @@ void main() {
       danmakuTopMargin: 48,
       danmakuLineSpacing: 80,
       danmakuSpeed: 1.5,
-      danmakuFont: DanmakuFontPreference.harmonyOsSans,
+      danmakuFont: DanmakuFontPreference.douyinSans,
       danmakuBold: true,
       danmakuStyle: DanmakuStylePreference.stroke,
       danmakuInteractionEnabled: true,
@@ -2398,7 +2455,7 @@ void main() {
     expect(reloaded.allowConcurrentPlayback, isFalse);
     expect(reloaded.danmakuTopMargin, 48);
     expect(reloaded.danmakuLineSpacing, 80);
-    expect(reloaded.danmakuFont, DanmakuFontPreference.harmonyOsSans);
+    expect(reloaded.danmakuFont, DanmakuFontPreference.douyinSans);
     expect(reloaded.danmakuBold, isTrue);
     expect(reloaded.danmakuStyle, DanmakuStylePreference.stroke);
     expect(reloaded.danmakuInteractionEnabled, isTrue);
@@ -2467,7 +2524,7 @@ void main() {
     expect(s.danmakuTopMargin, 0);
     expect(s.danmakuLineSpacing, 5);
     expect(s.danmakuMaxPerSecond, 0);
-    expect(s.danmakuFont, DanmakuFontPreference.harmonyOsSans);
+    expect(s.danmakuFont, DanmakuFontPreference.douyinSans);
     expect(s.danmakuBold, isFalse);
     expect(s.danmakuStyle, DanmakuStylePreference.shadow);
     expect(s.danmakuMinimumWeight, 10);

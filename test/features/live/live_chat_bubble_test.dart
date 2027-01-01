@@ -14,6 +14,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 Future<Uint8List> _fixtureImage() async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
@@ -217,15 +219,7 @@ void main() {
     'inline emotes and stickers decode with text order, profile links and bounded layout',
     (tester) async {
       if (const bool.fromEnvironment('EXPORT_LIVE_CHAT_PREVIEW')) {
-        await tester.runAsync(() async {
-          final loader = FontLoader('HarmonyOS Sans')
-            ..addFont(
-              rootBundle.load(
-                'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-              ),
-            );
-          await loader.load();
-        });
+        await tester.runAsync(loadDouyinSansTestFont);
       }
       final bytes = await tester.runAsync(_fixtureImage);
       if (bytes == null) throw StateError('Fixture bytes missing');

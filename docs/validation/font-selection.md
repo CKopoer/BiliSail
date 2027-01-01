@@ -1,6 +1,24 @@
 # 内置与已安装字体选择
 
-日期：2026-10-06。本轮在现有工程上增量接入字体，保留其他工作区修改。
+## 移除内置 HarmonyOS Sans（2027-01-01）
+
+界面和弹幕默认使用抖音美好体，字幕默认跟随界面。设置、快速设置和播放器已移除内置 HarmonyOS Sans 选项。系统默认和桌面已安装字体仍可选择，缺字由系统回退。仓库及共用 Flutter 资源清单已移除三份 HarmonyOS Sans TTF、许可证和相关登记，现有字体与许可见[资源记录](../../assets/README.md#抖音美好体)。
+
+[设置仓储](../../lib/features/settings/data/sqlite_settings_repository.dart)读取旧版 `preferences.v1` 时，逐项把 `font`、`danmakuFont`、`subtitleFont` 中的 `harmonyOsSans` 改为 `douyinSans`，包括版本 62 起重新选择该字体的用户。保留其他偏好和自行安装的同名字体。此迁移从快照版本 105 引入，写回时使用当前快照版本，SQLite 表结构不变。
+
+迁移和待提醒项目在同一事务写入。进入工作区后，[启动弹窗](../../lib/features/settings/presentation/app_update_host.dart)等待快速设置及已有弹窗结束，合并显示本次切换的项目，弹出后清除待提醒记录。进入工作区前中断启动会保留提醒。新安装、缺失字段、无效值和没有切换字体的用户不弹窗。
+
+| 项目 | 修改位置 |
+| --- | --- |
+| 界面 | 设置 → 外观与显示 → 界面字体 |
+| 弹幕 | 设置 → 弹幕 → 弹幕字体 |
+| 字幕 | 播放器设置 → 字幕 → 字幕字体 |
+
+独立字体改动通过 `tool/check.ps1 -SkipPub`，根应用及四个子包共 9,533 项通过、35 项跳过。缩短弹窗文案后，使用内存 SQLite 旧快照复核 390×840、320×520（两倍字号）和 840×580 下的弹窗、滚动和重新进入行为。Android arm64 开发 Release APK 已核对文件列表、`FontManifest.json` 与 `AssetManifest.bin`，均不含原字体或许可证。抖音美好体和 OFL 文件与仓库一致。未执行设备安装升级或其他平台打包。
+
+## 历史记录
+
+以下记录反映各次改动时的字体和验证环境。
 
 2026-11-09 按本机官方 Windows 客户端对齐已核对的文字排版，字体选择与资源保持现状；数值、Material 默认字距例外和验证边界见[官方客户端文字排版对齐](official-client-typography-2026-11-09.md)。
 
@@ -61,7 +79,7 @@ Windows 的 `bilisail/system_fonts` MethodChannel 使用 [DirectWrite GetSystemF
 
 ## 持久化
 
-2026-10-06 接入时，既有 `preferences.v1` 快照版本从 9 升为 10，保留 `font` / `danmakuFont` 枚举字段，增加 `systemFontFamily` / `danmakuSystemFontFamily`。旧快照缺字段时使用原来的默认值，未知枚举仍安全回退；系统字体名仅保存字符串，边界去除首尾空格，拒绝控制字符和超过 200 字符的名称。当时无 SQLite 表结构变化，不改变数据库版本或清空数据。当前快照版本为 16，数据库版本为 3；本次移除内置字体不再增版本。
+2026-10-06 接入时，既有 `preferences.v1` 快照版本从 9 升为 10，保留 `font` / `danmakuFont` 枚举字段，增加 `systemFontFamily` / `danmakuSystemFontFamily`。旧快照缺字段时使用原来的默认值，未知枚举仍安全回退；系统字体名仅保存字符串，边界去除首尾空格，拒绝控制字符和超过 200 字符的名称。当时无 SQLite 表结构变化，不改变数据库版本或清空数据。移除普惠体时快照版本为 16，数据库版本为 3。
 
 ## 验证
 

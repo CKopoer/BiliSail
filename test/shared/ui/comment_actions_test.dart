@@ -23,6 +23,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 const _root = CommentEntry(
   id: '10',
   author: '认真看视频的用户',
@@ -36,11 +38,8 @@ const _reply = CommentEntry(id: '11', author: '另一位观众', message: '同�
 
 void main() {
   setUpAll(() async {
+    await loadDouyinSansTestFont();
     for (final (family, asset) in [
-      (
-        'HarmonyOS Sans',
-        'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-      ),
       ('BiliIcons', 'assets/fonts/biliicon.ttf'),
       ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
     ]) {

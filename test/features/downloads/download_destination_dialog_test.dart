@@ -15,6 +15,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 const _channel = MethodChannel('dev.bilisail/download_storage');
 const _root = '/storage/emulated/0';
 const _downloads = '$_root/Download';
@@ -105,12 +107,7 @@ void main() {
   late Future<Object?> Function(MethodCall) choose;
 
   setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
+    await loadDouyinSansTestFont();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

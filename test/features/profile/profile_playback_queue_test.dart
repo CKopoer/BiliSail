@@ -26,6 +26,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../messages/message_fakes.dart';
 import '../../support/follow_repository_fake.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 const _id = UserId('7');
 ProfileEntry _entry(int index) {
   final video = VideoSummary(
@@ -46,12 +48,7 @@ ProfileEntry _entry(int index) {
 void main() {
   if (const bool.fromEnvironment('PROFILE_TOOLBAR_PREVIEW')) {
     setUpAll(() async {
-      await (FontLoader('HarmonyOS Sans')..addFont(
-            rootBundle.load(
-              'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-            ),
-          ))
-          .load();
+      await loadDouyinSansTestFont();
       await (FontLoader(
         'BiliIcons',
       )..addFont(rootBundle.load('assets/fonts/biliicon.ttf'))).load();

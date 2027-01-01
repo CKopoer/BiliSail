@@ -20,6 +20,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 const _video = VideoSummary(
   id: VideoId('BV1234567890'),
   title: '悬停查看视频预览，右上角添加稍后再看',
@@ -33,12 +35,7 @@ const _video = VideoSummary(
 
 void main() {
   setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
+    await loadDouyinSansTestFont();
     await (FontLoader(
       'BiliIcons',
     )..addFont(rootBundle.load('assets/fonts/biliicon.ttf'))).load();

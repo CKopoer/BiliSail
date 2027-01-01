@@ -1119,11 +1119,11 @@ void main() {
         tester.view.physicalSize = Size(width, 800);
         Element? firstTab;
         for (final (font, family) in [
-          (AppFontPreference.harmonyOsSans, ''),
+          (AppFontPreference.douyinSans, ''),
           (AppFontPreference.installed, 'Microsoft YaHei'),
           (AppFontPreference.installed, 'Segoe UI'),
           (AppFontPreference.system, ''),
-          (AppFontPreference.harmonyOsSans, ''),
+          (AppFontPreference.douyinSans, ''),
         ]) {
           final theme = (dark ? BiliTheme.dark : BiliTheme.light)(
             font: font,

@@ -13,6 +13,7 @@ import '../../../shared/ui/app_network_image.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../application/app_update_controller.dart';
 import '../domain/app_update.dart';
+import '../domain/settings_repository.dart';
 import 'update_download_panel.dart';
 
 /// Process-level prompt host: independent of the selected workspace tab.
@@ -21,12 +22,14 @@ final class AppUpdateHost extends ConsumerStatefulWidget {
     super.key,
     this.enabled = true,
     this.activeDialog,
+    this.fontMigration,
     required this.navigatorKey,
     required this.child,
   });
   final GlobalKey<NavigatorState> navigatorKey;
   final bool enabled;
   final Route<Object?>? Function()? activeDialog;
+  final FontMigrationStore? fontMigration;
   final Widget child;
 
   @override
@@ -35,6 +38,7 @@ final class AppUpdateHost extends ConsumerStatefulWidget {
 
 final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
   bool _scheduled = false, _showing = false;
+  Set<MigratedFont> _pendingFonts = const {};
 
   @override
   void initState() {
@@ -51,11 +55,25 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
   void _start() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.enabled) {
+        if (widget.fontMigration case final store?) {
+          unawaited(_loadFontMigration(store));
+        }
         unawaited(
           ref.read(appUpdateControllerProvider.notifier).checkOnStartup(),
         );
       }
     });
+  }
+
+  Future<void> _loadFontMigration(FontMigrationStore store) async {
+    try {
+      final fonts = await store.pendingFontMigration();
+      if (!mounted || fonts.isEmpty) return;
+      _pendingFonts = fonts;
+      _schedulePrompt();
+    } on Exception {
+      // Leave the notice pending for the next launch if storage is unavailable.
+    }
   }
 
   void _schedulePrompt() {
@@ -105,10 +123,26 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
     final dialogContext = widget.navigatorKey.currentState?.overlay?.context;
     if (dialogContext == null || _showing) return;
     final controller = ref.read(appUpdateControllerProvider.notifier);
-    final release = controller.takePendingRelease();
-    if (release == null) return;
     _showing = true;
     try {
+      if (_pendingFonts.isNotEmpty) {
+        final fonts = _pendingFonts;
+        _pendingFonts = const {};
+        final dismissed = showAppDialog<void>(
+          context: dialogContext,
+          requestFocus: true,
+          builder: (_) => _FontMigrationDialog(fonts),
+        );
+        try {
+          await widget.fontMigration?.markFontMigrationShown();
+        } on Exception {
+          // Keep the dialog usable even if the acknowledgement cannot be saved.
+        }
+        await dismissed;
+        return;
+      }
+      final release = controller.takePendingRelease();
+      if (release == null) return;
       final action = await showAppDialog<_ReleaseAction>(
         context: dialogContext,
         builder: (context) => _ReleaseDialog(
@@ -135,7 +169,8 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
     } finally {
       _showing = false;
       if (mounted &&
-          ref.read(appUpdateControllerProvider).pendingRelease != null) {
+          (_pendingFonts.isNotEmpty ||
+              ref.read(appUpdateControllerProvider).pendingRelease != null)) {
         _schedulePrompt();
       }
     }
@@ -148,6 +183,38 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
       if (next.pendingRelease != null) _schedulePrompt();
     });
     return widget.child;
+  }
+}
+
+class _FontMigrationDialog extends StatelessWidget {
+  const _FontMigrationDialog(this.fonts);
+  final Set<MigratedFont> fonts;
+
+  @override
+  Widget build(BuildContext context) {
+    final paths = [
+      if (fonts.contains(MigratedFont.interface)) '设置 → 外观与显示 → 界面字体',
+      if (fonts.contains(MigratedFont.danmaku)) '设置 → 弹幕 → 弹幕字体',
+      if (fonts.contains(MigratedFont.subtitle)) '播放器设置 → 字幕 → 字幕字体',
+    ];
+    return AlertDialog(
+      title: const Text('字体变更'),
+      scrollable: true,
+      content: SizedBox(
+        width: 360,
+        child: Text(
+          '内置的 HarmonyOS Sans 已移除，相关设置已自动切换为抖音美好体。\n\n'
+          '你可以在以下设置中更换字体。\n${paths.join('\n')}',
+        ),
+      ),
+      actions: [
+        FilledButton(
+          autofocus: true,
+          onPressed: () => Navigator.pop(context),
+          child: const Text('知道了'),
+        ),
+      ],
+    );
   }
 }
 

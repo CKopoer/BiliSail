@@ -91,6 +91,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 part 'television_playback_cases.dart';
 part 'danmaku_interaction_cases.dart';
 
@@ -5989,7 +5991,10 @@ void main() {
     final window = _FakeWindowService();
     final repository = _Settings();
     const defaults = AppSettings.defaults();
-    final theme = BiliTheme.light(font: AppFontPreference.douyinSans);
+    final theme = BiliTheme.light(
+      font: AppFontPreference.installed,
+      systemFontFamily: 'Segoe UI',
+    );
 
     Future<void> updateFont(SubtitleFontPreference font) async {
       await tester.pumpWidget(
@@ -6016,19 +6021,19 @@ void main() {
     await session.selectSubtitle(0);
     await _pumpFrames(tester);
     final generation = session.sourceGeneration;
-    expect(renderedFont(), 'Douyin Sans');
+    expect(renderedFont(), 'Segoe UI');
 
-    await updateFont(SubtitleFontPreference.harmonyOsSans);
-    expect(renderedFont(), 'HarmonyOS Sans');
+    await updateFont(SubtitleFontPreference.douyinSans);
+    expect(renderedFont(), 'Douyin Sans');
     await _showControls(tester);
     await tester.tap(findMaterialTooltip('全屏（F）'));
     await _pumpFrames(tester);
-    expect(renderedFont(), 'HarmonyOS Sans');
+    expect(renderedFont(), 'Douyin Sans');
 
     await updateFont(SubtitleFontPreference.system);
     expect(renderedFont(), isNull);
     await updateFont(SubtitleFontPreference.interface);
-    expect(renderedFont(), 'Douyin Sans');
+    expect(renderedFont(), 'Segoe UI');
     expect(session.sourceGeneration, generation);
     expect(engine.opens, 1);
   });
@@ -11512,12 +11517,7 @@ void main() {
       addTearDown(session.close);
       final captureKey = GlobalKey();
       if (Platform.environment['BILI_CAPTURE_LIVE_PICKER'] == 'true') {
-        await (FontLoader('HarmonyOS Sans')..addFont(
-              rootBundle.load(
-                'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-              ),
-            ))
-            .load();
+        await loadDouyinSansTestFont();
       }
       await tester.pumpWidget(
         RepaintBoundary(

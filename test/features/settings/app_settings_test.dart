@@ -268,8 +268,8 @@ void main() {
     'danmaku style defaults preserve existing behavior and clamp limits',
     () {
       final defaults = const AppSettings.defaults();
-      expect(defaults.danmakuFont, DanmakuFontPreference.harmonyOsSans);
-      expect(defaults.danmakuFontFamily, 'HarmonyOS Sans');
+      expect(defaults.danmakuFont, DanmakuFontPreference.douyinSans);
+      expect(defaults.danmakuFontFamily, 'Douyin Sans');
       expect(AppSettings().danmakuFont, defaults.danmakuFont);
       expect(defaults.danmakuStyle, DanmakuStylePreference.shadow);
       expect(defaults.danmakuBold, isFalse);

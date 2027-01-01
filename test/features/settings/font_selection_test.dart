@@ -20,11 +20,11 @@ void main() {
   test('both themes resolve bundled and installed fonts', () {
     for (final theme in [BiliTheme.light, BiliTheme.dark]) {
       expect(
-        theme(font: AppFontPreference.harmonyOsSans)
+        theme(font: AppFontPreference.douyinSans)
             .textTheme
             .bodyMedium
             ?.fontFamily,
-        'HarmonyOS Sans',
+        'Douyin Sans',
       );
       expect(
         theme(
@@ -78,9 +78,9 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repository = _Repository();
-      if (entry == 'appearance') {
-        repository.value = AppSettings(font: AppFontPreference.system);
-      }
+      repository.value = entry == 'appearance'
+          ? AppSettings(font: AppFontPreference.system)
+          : AppSettings(danmakuFont: DanmakuFontPreference.system);
       final catalog = _Catalog();
       await tester.pumpWidget(
         ProviderScope(
@@ -124,7 +124,8 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('阿里巴巴普惠体 3.0'), findsNothing);
-      final bundledFont = find.text('HarmonyOS Sans').last;
+      expect(find.text('HarmonyOS Sans'), findsNothing);
+      final bundledFont = find.text('抖音美好体').last;
       await tester.ensureVisible(bundledFont);
       await tester.pumpAndSettle();
       expect(bundledFont.hitTestable(), findsOneWidget);
@@ -134,7 +135,7 @@ void main() {
         entry == 'appearance'
             ? repository.value.fontFamily
             : repository.value.danmakuFontFamily,
-        'HarmonyOS Sans',
+        'Douyin Sans',
       );
       final picker = find.byType(SystemFontPicker);
       await tester.ensureVisible(picker);
@@ -158,7 +159,7 @@ void main() {
             ? repository.value.danmakuFont
             : repository.value.font,
         entry == 'appearance'
-            ? DanmakuFontPreference.harmonyOsSans
+            ? DanmakuFontPreference.douyinSans
             : AppFontPreference.douyinSans,
       );
       expect(tester.takeException(), isNull);
@@ -201,9 +202,10 @@ void main() {
     );
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('HarmonyOS Sans').last);
+    expect(find.text('HarmonyOS Sans'), findsNothing);
+    await tester.tap(find.text('抖音美好体').last);
     await tester.pumpAndSettle();
-    expect(repository.value.subtitleFont, SubtitleFontPreference.harmonyOsSans);
+    expect(repository.value.subtitleFont, SubtitleFontPreference.douyinSans);
 
     await tester.tap(find.text('选择系统字体'));
     await tester.pumpAndSettle();

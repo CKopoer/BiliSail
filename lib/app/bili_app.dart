@@ -631,6 +631,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
                         window: widget.dependencies.window,
                         child: AppUpdateHost(
                           enabled: !setup,
+                          fontMigration: widget.dependencies.settings,
                           activeDialog: () =>
                               _input.routes.modal ? _input.routes.top : null,
                           navigatorKey: _router.routerDelegate.navigatorKey,

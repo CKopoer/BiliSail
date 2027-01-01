@@ -13,7 +13,6 @@ import 'package:bilisail/shared/ui/video_card_cover.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -153,21 +152,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-  setUpAll(() async {
-    await loadDouyinSansTestFont();
-    await (FontLoader('HarmonyOS Sans')
-          ..addFont(
-            rootBundle.load(
-              'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-            ),
-          )
-          ..addFont(
-            rootBundle.load(
-              'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Medium.ttf',
-            ),
-          ))
-        .load();
-  });
+  setUpAll(loadDouyinSansTestFont);
 
   testWidgets('numeric and decimal text counts share units and semantics', (
     tester,

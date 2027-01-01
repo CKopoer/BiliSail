@@ -5,18 +5,12 @@ import 'package:bilisail/shared/ui/bili_badges.dart';
 import 'package:bilisail/shared/ui/comment_rich_content.dart';
 import 'package:bilisail/shared/ui/network_avatar.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 void main() {
-  setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
-  });
+  setUpAll(loadDouyinSansTestFont);
 
   for (final width in [300.0, 306.0, 360.0, 640.0]) {
     testWidgets('author header hides VIP label at $width pixels', (

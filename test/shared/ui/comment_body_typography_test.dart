@@ -61,7 +61,7 @@ void main() {
             final fontSize = compact ? 14.0 : 15.0;
             final lineHeight = compact ? 20.0 : 25.0;
             expect(style.fontFamily, 'Douyin Sans');
-            expect(style.fontFamilyFallback, ['HarmonyOS Sans']);
+            expect(style.fontFamilyFallback, isNull);
             expect(style.fontSize, fontSize);
             expect(style.fontWeight, FontWeight.w400);
             expect(style.color, Color(dark ? 0xFFE7E9EB : 0xFF18191C));

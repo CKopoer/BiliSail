@@ -114,9 +114,6 @@ abstract final class BiliTheme {
         ),
       ],
       fontFamily: font.resolveFamily(systemFontFamily),
-      fontFamilyFallback: font == AppFontPreference.douyinSans
-          ? const ['HarmonyOS Sans']
-          : null,
       scaffoldBackgroundColor: scaffold,
       dividerColor: border,
       hoverColor: neutral ? highest : primary.withValues(alpha: 0.045),

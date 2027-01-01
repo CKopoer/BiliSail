@@ -27,15 +27,12 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fake_video_output.dart';
 import '../../support/input_test_app.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
+    await loadDouyinSansTestFont();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

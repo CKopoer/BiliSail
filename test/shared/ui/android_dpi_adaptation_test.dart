@@ -57,7 +57,7 @@ void main() {
       var opened = 0;
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(fontFamily: 'HarmonyOS Sans'),
+          theme: ThemeData(fontFamily: 'Douyin Sans'),
           home: Scaffold(
             body: Center(
               child: SizedBox(

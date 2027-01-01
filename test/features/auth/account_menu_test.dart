@@ -18,15 +18,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../messages/message_fakes.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 void main() {
   setUpAll(() async {
     if (const bool.fromEnvironment('WRITE_UI_PREVIEW')) {
-      await (FontLoader('HarmonyOS Sans')..addFont(
-            rootBundle.load(
-              'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-            ),
-          ))
-          .load();
+      await loadDouyinSansTestFont();
       await (FontLoader(
         'MaterialIcons',
       )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

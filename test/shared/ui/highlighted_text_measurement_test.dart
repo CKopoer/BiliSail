@@ -3,20 +3,14 @@ import 'package:bilisail/shared/ui/highlighted_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/douyin_sans_test_font.dart';
 
 const _title = '视频标题测量：不同宽度、字体和缩放需要重新检查溢出';
 
 void main() {
-  setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
-  });
+  setUpAll(loadDouyinSansTestFont);
 
   for (final query in ['', '标题']) {
     testWidgets('rebuilds and paint-only colors reuse title measurement '
@@ -166,7 +160,7 @@ Widget _app({
   double scale = 1,
   bool bold = false,
   double fontSize = 15,
-  String font = 'HarmonyOS Sans',
+  String font = 'Douyin Sans',
   double letterSpacing = 0,
   TextDirection direction = TextDirection.ltr,
   Locale locale = const Locale('en'),

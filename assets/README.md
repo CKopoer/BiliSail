@@ -6,12 +6,6 @@
 
 字体使用 SIL Open Font License 1.1。[上游版权声明与许可证](https://github.com/bytedance/fonts/blob/327565b61501d7a6d4902ed6ce417a7bd2ae54e6/DouyinSans/OFL.txt)随应用打包，并在许可证页展示。仓库内的 [OFL.txt](fonts/douyin_sans/OFL.txt)整理了换行与行尾空白，保留版权声明和许可证全文。
 
-## HarmonyOS Sans
-
-按用户指定，从 `C:\Users\14562\Desktop\HarmonyOS+Sans\HarmonyOS Sans\HarmonyOS_Sans_SC` 采用 `HarmonyOS_Sans_SC_Regular.ttf`、`HarmonyOS_Sans_SC_Medium.ttf`、`HarmonyOS_Sans_SC_Bold.ttf`，版本均为 1.0，分别注册 400、500、700 字重，应用字体族名为 `HarmonyOS Sans`。简体中文版本已核对中英文界面示例字符无缺字；字体文件原样复制，不做裁剪或修改。
-
-文件位于 `fonts/harmonyos_sans/`，SHA-256 见 [字体来源哈希](fonts/harmonyos_sans/source_hashes.json)。同目录的 [原始许可证](fonts/harmonyos_sans/LICENSE.txt) 原样保留并打包，许可证原文件包含尾部 NUL 填充，应用的许可证页仅在展示时移除该填充。设置的“外观”显示字体名称，“关于”不展示字体介绍，其许可证页提供完整协议。来源许可为随资源提供的 HarmonyOS Sans Fonts License Agreement，Copyright 2021 Huawei Device Co., Ltd.；字体不作为独立字体软件分发。
-
 ## 阿里巴巴普惠体 3.0
 
 2026-10-07 按用户要求移除内置普惠体：界面和弹幕设置不再提供该选项，`pubspec.yaml` 不再声明四份字体及其许可证，应用许可证页也不再加载该字体声明。原始文件、许可证与来源哈希只留在仓库供历史追溯，不进入运行时构建产物。

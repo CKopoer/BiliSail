@@ -38,13 +38,6 @@ import '../../support/douyin_sans_test_font.dart';
 void main() {
   setUpAll(() async {
     await loadDouyinSansTestFont();
-    final loader = FontLoader('HarmonyOS Sans')
-      ..addFont(
-        rootBundle.load(
-          'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-        ),
-      );
-    await loader.load();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

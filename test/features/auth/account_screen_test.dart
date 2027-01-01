@@ -59,12 +59,6 @@ void main() {
   setUpAll(() async {
     // Geometry assertions use the same font metrics as the shipped theme.
     await loadDouyinSansTestFont();
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

@@ -82,13 +82,6 @@ Future<void> main(List<String> arguments) async {
     yield LicenseEntryWithLineBreaks([
       'Douyin Sans',
     ], await rootBundle.loadString('assets/fonts/douyin_sans/OFL.txt'));
-    final license = await rootBundle.loadString(
-      'assets/fonts/harmonyos_sans/LICENSE.txt',
-    );
-    // The supplied license has trailing NUL padding; retain the source intact.
-    yield LicenseEntryWithLineBreaks([
-      'HarmonyOS Sans',
-    ], license.replaceAll('\u0000', ''));
     yield LicenseEntryWithLineBreaks([
       'Simple Icons (Bilibili)',
     ], await rootBundle.loadString('assets/branding/bilibili_LICENSE.md'));

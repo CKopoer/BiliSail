@@ -202,13 +202,57 @@ void main() {
     },
   );
 
-  testWidgets('startup update waits for setup and the active layout dialog', (
+  testWidgets('font migration waits for setup and does not require an update', (
+    tester,
+  ) async {
+    final store = _FontMigration({MigratedFont.danmaku});
+    final container = _container(_UpdateRepository(), _CheckStore());
+    final navigator = GlobalKey<NavigatorState>();
+    Widget app({required bool ready}) => UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        navigatorKey: navigator,
+        builder: (context, child) => AppUpdateHost(
+          enabled: ready,
+          fontMigration: store,
+          navigatorKey: navigator,
+          child: child!,
+        ),
+        home: const Scaffold(),
+      ),
+    );
+    await tester.pumpWidget(app(ready: false));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(store.shown, 0);
+    await tester.pumpWidget(app(ready: true));
+    await tester.pumpAndSettle();
+    expect(find.text('字体变更'), findsOneWidget);
+    expect(find.textContaining('抖音美好体'), findsOneWidget);
+    expect(find.textContaining('设置 → 弹幕 → 弹幕字体'), findsOneWidget);
+    expect(find.textContaining('界面字体'), findsNothing);
+    expect(find.textContaining('字幕字体'), findsNothing);
+    expect(store.shown, 1);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(app(ready: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(store.shown, 1);
+  });
+
+  testWidgets('startup prompts wait for setup and the active layout dialog', (
     tester,
   ) async {
     final repo = _UpdateRepository()..release = _release('0.2.0');
     final container = _container(repo, _CheckStore());
     final navigator = GlobalKey<NavigatorState>();
     final enabled = ValueNotifier(false);
+    final fonts = _FontMigration({
+      MigratedFont.interface,
+      MigratedFont.subtitle,
+    });
     addTearDown(enabled.dispose);
     Route<Object?>? active;
     await tester.pumpWidget(
@@ -220,6 +264,7 @@ void main() {
             valueListenable: enabled,
             builder: (context, ready, _) => AppUpdateHost(
               enabled: ready,
+              fontMigration: fonts,
               activeDialog: () => active,
               navigatorKey: navigator,
               child: child!,
@@ -241,9 +286,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.calls, 1);
     expect(find.text('界面模式'), findsOneWidget);
+    expect(fonts.shown, 0);
     expect(find.text('发现新版本 0.2.0'), findsNothing);
     active = null;
     navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('设置 → 外观与显示 → 界面字体'), findsOneWidget);
+    expect(find.textContaining('播放器设置 → 字幕 → 字幕字体'), findsOneWidget);
+    expect(find.text('发现新版本 0.2.0'), findsNothing);
+    expect(fonts.shown, 1);
+    await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
     expect(find.text('发现新版本 0.2.0'), findsOneWidget);
   });
@@ -1570,6 +1622,20 @@ final class _CheckStore implements UpdateCheckStore {
       throw const AppFailure(AppFailureKind.storage, '无法保存跳过记录，下次仍会提醒');
     }
     skippedVersions.add(version.label);
+  }
+}
+
+final class _FontMigration implements FontMigrationStore {
+  _FontMigration(this.pending);
+  Set<MigratedFont> pending;
+  int shown = 0;
+
+  @override
+  Future<Set<MigratedFont>> pendingFontMigration() async => pending;
+  @override
+  Future<void> markFontMigrationShown() async {
+    shown++;
+    pending = const {};
   }
 }
 

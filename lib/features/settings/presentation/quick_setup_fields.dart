@@ -273,7 +273,6 @@ class QuickSetupFields extends StatelessWidget {
           (a) => a.font,
           {
             AppFontPreference.douyinSans: '抖音美好体',
-            AppFontPreference.harmonyOsSans: 'HarmonyOS Sans',
             AppFontPreference.system: '系统默认',
             if (original.font == AppFontPreference.installed)
               AppFontPreference.installed: original.systemFontFamily,

@@ -27,6 +27,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/douyin_sans_test_font.dart';
+
 const _video = VideoSummary(
   id: VideoId('BV1234567890'),
   title: '推荐视频',
@@ -54,12 +56,7 @@ const _contentNotice = '已反馈，将减少此类内容推荐';
 
 void main() {
   setUpAll(() async {
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
+    await loadDouyinSansTestFont();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
@@ -339,7 +336,7 @@ void main() {
       var undos = 0;
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(fontFamily: 'HarmonyOS Sans'),
+          theme: ThemeData(fontFamily: 'Douyin Sans'),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
@@ -411,7 +408,7 @@ Widget _feed(
     ),
   ],
   child: MaterialApp(
-    theme: ThemeData(platform: platform, fontFamily: 'HarmonyOS Sans'),
+    theme: ThemeData(platform: platform, fontFamily: 'Douyin Sans'),
     home: Scaffold(
       body: AppNoticeHost(
         child: FeedScreen(

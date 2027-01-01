@@ -5,6 +5,14 @@ abstract interface class SettingsRepository {
   Future<void> save(AppSettings settings);
 }
 
+enum MigratedFont { interface, danmaku, subtitle }
+
+/// An upgrade can be interrupted before the workspace is ready to show dialogs.
+abstract interface class FontMigrationStore {
+  Future<Set<MigratedFont>> pendingFontMigration();
+  Future<void> markFontMigrationShown();
+}
+
 enum QuickSetupEntry { firstUse, upgrade, handled }
 
 enum QuickSetupOutcome { completed, skipped }

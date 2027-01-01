@@ -1024,7 +1024,6 @@ final class _SettingsCategoryPageState
           s.font,
           {
             AppFontPreference.douyinSans: '抖音美好体',
-            AppFontPreference.harmonyOsSans: 'HarmonyOS Sans',
             AppFontPreference.system: '系统默认',
             if (s.font == AppFontPreference.installed)
               AppFontPreference.installed: s.systemFontFamily,

@@ -42,15 +42,7 @@ void main() {
   int? pickerViewId;
   var pickerCalls = 0;
 
-  setUpAll(() async {
-    await loadDouyinSansTestFont();
-    await (FontLoader('HarmonyOS Sans')..addFont(
-          rootBundle.load(
-            'assets/fonts/harmonyos_sans/HarmonyOS_Sans_SC_Regular.ttf',
-          ),
-        ))
-        .load();
-  });
+  setUpAll(loadDouyinSansTestFont);
 
   setUp(() async {
     pendingPick = null;
