@@ -16,7 +16,7 @@ function cacheFamily(key, flutterRevision) {
     const [, os, version, architecture] = sdk;
     const enabled = `${os}-${architecture}`.toLowerCase();
     return { name: `sdk-${enabled}`, retired: version !== flutterRevision ||
-      !['linux-x64', 'macos-arm64'].includes(enabled) };
+      !['linux-x64', 'macos-arm64', 'windows-arm64'].includes(enabled) };
   }
   const pub = /^(bilisail-pub-v2|flutter-pub)-(linux|macos|windows)-(.+)$/i.exec(key);
   if (pub) {

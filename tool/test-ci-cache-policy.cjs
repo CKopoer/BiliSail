@@ -49,8 +49,10 @@ test('cleanup preserves other refs, unknown caches and current useful large SDKs
     cache(6, 'unknown-large-cache'),
     cache(7, `flutter-windows-stable-${flutterRevision}-x64-sdk`, { ref: 'refs/heads/active' }),
     cache(8, pubPrefix + 'old', { ref: 'refs/pull/42/merge' }),
-    cache(9, 'flutter-linux-main-a7c861f6b2e720aed2d93a7d5fbea844a3322636-x64')];
-  assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [3, 4, 5, 9]);
+    cache(9, 'flutter-linux-main-a7c861f6b2e720aed2d93a7d5fbea844a3322636-x64'),
+    cache(10, `flutter-windows-stable-${flutterRevision}-arm64`),
+    cache(11, 'flutter-windows-stable-a7c861f6b2e720aed2d93a7d5fbea844a3322636-arm64')];
+  assert.deepEqual(planCleanup(caches, options).map(({ id }) => id), [3, 4, 5, 9, 11]);
 });
 
 test('new complete Pub replaces legacy partial snapshots; last access cannot keep an old generation', () => {

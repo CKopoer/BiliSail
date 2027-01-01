@@ -29,7 +29,7 @@ Flutter 使用 stable channel。所有构建从[项目 SDK 固定值](../../.flu
 
 iOS 使用 27.1 SDK，让系统在 iPhone Duo 展开时提供完整内屏窗口。CI 从最终 IPA 读取 `DTSDKName` 和 `MinimumOSVersion`，检查打包使用的 SDK 和 iOS 15.0 部署下限。[GitHub runner 镜像清单](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) · [Apple 适配说明](https://developer.apple.com/iphone-duo/prepare/)
 
-[依赖恢复组合 Action](../../.github/actions/restore-flutter/action.yml) 分别恢复 SDK 和 Pub 缓存。Linux x64 与 macOS ARM64 可保存 SDK，键包含系统、宿主架构和 Flutter 提交。Intel macOS 目标使用 ARM64 宿主。Windows 两种架构按需安装 SDK 并验证 Dart PE 架构。Pub 缓存按系统、实际宿主 ABI、Flutter 提交及五份锁文件哈希区分。
+[依赖恢复组合 Action](../../.github/actions/restore-flutter/action.yml) 分别恢复 SDK 和 Pub 缓存。Linux x64、macOS ARM64 和 Windows ARM64 可保存 SDK，键包含系统、宿主架构和 Flutter 提交。Intel macOS 目标使用 ARM64 宿主。Windows x64 按需安装 SDK，两个 Windows 目标均验证 Dart PE 架构。Pub 缓存按系统、实际宿主 ABI、Flutter 提交及五份锁文件哈希区分。
 
 Linux SDK 与完整 Pub 的唯一写入者是 lint；Pub 只在根应用与四包依赖解析、分析成功后保存，mux／根测试／包测试／Android 与 Linux 构建仅读取。其他 host ABI 各有一个构建写入者；Apple ARM64 写入者按本次选中目标依次选择 macOS ARM64、macOS x64、iOS，全部目标与缺失目标补建均只有一个。构建在正确 host ABI 下严格解析依赖后输出 `pub-resolved=true`，缓存未精确命中且该标志存在时，后续原生编译／打包成功或失败都能保存完整快照，取消时跳过。源码清洁状态仍在 Pub 前记录。自动写入、清理只允许默认分支的 push／手动运行，分支与 PR 仅读取；MSYS2 上游 Action 不提供只读缓存模式，因此非默认分支关闭其缓存。Gradle 独立恢复／受控保存，依赖键覆盖 Android 脚本、properties、Wrapper、全部 Pub 锁文件与 SDK 版本；Wrapper 按自身配置单独缓存，不随 Pub 更新复制，使用固定版本的 `-bin.zip` 和官方 SHA-256。
 
@@ -54,6 +54,15 @@ macOS 原生插件按根 `pubspec.yaml` 的项目级开关统一使用 CocoaPods
 本地临时使用镜像运行 `pub get` 可能改写锁文件中的 hosted URL；不要将这类改动混入提交。恢复官方源后重新验证五份锁文件，并确认依赖版本、约束、内容哈希没有意外变化。`FLUTTER_STORAGE_BASE_URL` 控制 Flutter SDK 下载，与 Pub 包源是不同设置。
 
 Dart 3.13.5 内置的 [Pub 源码](https://github.com/dart-lang/pub/blob/ec276d10a7fa0f6c6ec005340fb9ad29f3b012d0/lib/src/source/hosted.dart#L40) 会将官方旧域名 `https://pub.dartlang.org` 规范化为 `https://pub.dev`，再用于 hosted 来源身份比较；两者的文本差异不等于来源冲突。`pub.flutter-io.cn` 是另一来源，不能依赖这种官方别名规范化消除镜像冲突。验证以固定 Flutter 3.47.6 的实际解析、内容哈希与 `--enforce-lockfile` 为准。
+
+## 2027-01-01 CI 并行构建与按文件分片
+
+[CI #770](https://github.com/CKopoer/BiliSail/actions/runs/53083950064) 耗时 13 分 38 秒。八个平台到第 3 分钟才开始构建。Flutter 原生分片在套件内拆分用例，465 个根测试文件中有 380 个在四份分片中均有用例执行。
+
+- `prepare` 完成后，八个构建目标与各项检查同时启动。检查失败时已启动的构建仍可能产生产物。[Release 复用](../../tool/release-ci-reuse.cjs) 仍要求 `Analyze and test` 和对应目标均成功。Linux 构建与原生回归冷启动时可能各编译一次 mux，仅原生回归验证成功后写入 Linux mux 缓存。
+- [根测试分片](../../tool/root-test-shards.ps1) 递归扫描 `test/` 下的 `*_test.dart`，按字节数降序、同大小按相对路径排序。依次放入累计字节数最少的分片，平局优先编号小的分片。每个 runner 验证各组均非空、无重复、无遗漏，再一次性将本组文件传给 `flutter test --no-pub`。四个 runner 使用同一 Linux 检出环境，换行符不同会影响本地分组。未指定分片时保留原有全量测试入口。
+- Windows ARM64 复用固定 Flutter 提交的 SDK 快照，沿用默认分支写入、容量预算和架构校验。评估效果时分别记录首次保存、命中后的恢复及初始化耗时。
+- Linux 在 AppDir 验证完成后[并行生成三个格式](../../tool/linux-package-formats.sh)。各任务只读共享输入，独立处理自己的副本。等待三个任务退出后汇总日志，任一失败都会阻止后续发布。保留 DEB 解包和 Flatpak 安装后的 Runtime 依赖验证。
 
 ## Flutter 3.50.2 stable（2026-12-06）
 

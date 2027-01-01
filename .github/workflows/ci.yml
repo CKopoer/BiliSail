@@ -195,7 +195,7 @@ jobs:
           ruby -c tool/media-kit-apple-pods.rb
           bash tool/test-linux-downloads.sh
           bash packages/bili_mux/tool/test-apple-framework.sh
-          for script in tool/package-linux.sh tool/setup-linux-build.sh tool/linux-downloads.sh tool/linux-appimage.sh tool/linux-deb.sh tool/linux-runtime-validation.sh; do
+          for script in tool/package-linux.sh tool/linux-package-formats.sh tool/setup-linux-build.sh tool/linux-downloads.sh tool/linux-appimage.sh tool/linux-deb.sh tool/linux-runtime-validation.sh; do
             bash -n "$script"
           done
 
@@ -235,7 +235,7 @@ jobs:
         shell: pwsh
         run: ./tool/check.ps1 -Stage PackageTests -SkipMuxTests -EnforceLockfile
 
-  # Preserve the required quality status while root tests overlap platform builds.
+  # All checks remain mandatory for the workflow and for Release artifact reuse.
   check:
     name: Analyze and test
     if: ${{ always() && needs.prepare.outputs.run-ci != 'false' }}
@@ -259,7 +259,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.target }}
-    needs: [prepare, lint, package-tests, native-mux]
+    needs: prepare
     if: needs.prepare.outputs.run-ci == 'true'
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -316,7 +316,7 @@ jobs:
         with:
           architecture: ${{ matrix.arch }}
           cache-sdk: ${{ matrix.cache_sdk }}
-      - name: Save shared Apple ARM64 SDK
+      - name: Save pinned ARM64 Flutter SDK
         if: needs.prepare.outputs.cache-write == 'true' && matrix.cache_writer && matrix.cache_sdk && steps.flutter.outputs.sdk-hit != 'true'
         uses: ./.github/actions/save-ci-cache
         with:

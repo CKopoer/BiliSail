@@ -85,14 +85,10 @@ test('root test matrix covers every shard exactly once with the same total', () 
   assert.match(rootJob, /-ShardIndex \$\{\{ matrix.shard \}\}/);
 });
 
-test('platform builds overlap root tests while the required quality gate still waits for them', () => {
+test('platform builds start after prepare while the quality gate waits for every check', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
-  const needs = (job) => new RegExp(`^  ${job}:\\r?\\n[\\s\\S]*?^    needs: \\[([^\\]]+)\\]`, 'm')
-    .exec(workflow)?.[1].split(',').map((name) => name.trim());
-  assert.deepEqual(needs('build'), ['prepare', 'lint', 'package-tests', 'native-mux']);
-  assert.match(workflow, /^  build:\r?\n(?:    .+\r?\n){2}    if: needs\.prepare\.outputs\.run-ci == 'true'\r?$/m);
-  assert.ok(needs('check').includes('root-tests'));
-  assert.ok(needs('check').includes('native-mux'));
+  assert.match(workflow, /^  build:\r?\n    name: .+\r?\n    needs: prepare\r?\n    if: needs\.prepare\.outputs\.run-ci == 'true'\r?$/m);
+  assert.match(workflow, /^  check:\r?\n(?:    .+\r?\n){2}    needs: \[prepare, lint, root-tests, package-tests, native-mux\]\r?$/m);
   const mux = readFileSync('.github/actions/restore-mux/action.yml', 'utf8');
   assert.doesNotMatch(mux, /restore-keys:/);
 });
