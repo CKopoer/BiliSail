@@ -22,6 +22,7 @@ import 'package:bilisail/features/settings/domain/settings_repository.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/presentation/app_update_host.dart';
 import 'package:bilisail/features/settings/presentation/settings_screen.dart';
+import 'package:bilisail/features/settings/presentation/update_download_panel.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/app_network_image.dart';
 import 'package:drift/native.dart';
@@ -122,6 +123,41 @@ Widget _app(
 }
 
 void main() {
+  group('update download progress', () {
+    final release = _downloadable();
+    final asset = release.assets.single;
+
+    test('scales the speed at binary unit boundaries', () {
+      const kib = 1024;
+      const mib = 1024 * kib;
+      const gib = 1024 * mib;
+      for (final (speed, expected) in [
+        (0, '0 B/s'),
+        (1, '1 B/s'),
+        (1023, '1023 B/s'),
+        (kib, '1.0 KiB/s'),
+        (1536, '1.5 KiB/s'),
+        (512 * kib, '512.0 KiB/s'),
+        (mib, '1.0 MiB/s'),
+        (mib + 512 * kib, '1.5 MiB/s'),
+        (gib, '1.0 GiB/s'),
+      ]) {
+        final task = UpdateDownload(release, asset, bytes: 25, speed: speed);
+        expect(updateDownloadProgressText(task), '25% · $expected');
+      }
+    });
+
+    test('replaces the speed with the verification message at completion', () {
+      final task = UpdateDownload(
+        release,
+        asset,
+        bytes: asset.size,
+        speed: 512,
+      );
+      expect(updateDownloadProgressText(task), '正在校验 SHA-256…');
+    });
+  });
+
   testWidgets(
     'switch source, continue after dismissing the prompt, explicitly install from About',
     (tester) async {
@@ -159,6 +195,7 @@ void main() {
       expect(settings.settings.updateMirror, 'https://proxy.example/base/');
       await tester.tap(find.text('下载更新'));
       await tester.pump();
+      expect(find.text('0% · 0 B/s'), findsWidgets);
       expect(files.mirror, settings.settings.updateMirror);
       expect(files.calls, 1);
       await tester.tap(find.text('稍后再说'));

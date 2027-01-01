@@ -7,6 +7,20 @@ import '../application/settings_controller.dart';
 import '../application/update_download_controller.dart';
 import '../domain/app_update.dart';
 
+String updateDownloadProgressText(UpdateDownload task) {
+  if (task.bytes == task.asset.size) return '正在校验 SHA-256…';
+
+  const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'];
+  var speed = task.speed.toDouble();
+  var unit = 0;
+  while (speed >= 1024 && unit < units.length - 1) {
+    speed /= 1024;
+    unit++;
+  }
+  final percent = 100 * task.bytes ~/ task.asset.size;
+  return '$percent% · ${speed.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}';
+}
+
 class UpdateDownloadPanel extends ConsumerWidget {
   const UpdateDownloadPanel({super.key, this.release});
   final AppRelease? release;
@@ -68,11 +82,7 @@ class UpdateDownloadPanel extends ConsumerWidget {
             const SizedBox(height: 8),
             LinearProgressIndicator(value: task.bytes / task.asset.size),
             const SizedBox(height: 4),
-            Text(
-              task.bytes == task.asset.size
-                  ? '正在校验 SHA-256…'
-                  : '${(100 * task.bytes / task.asset.size).floor()}% · ${(task.speed / 1048576).toStringAsFixed(1)} MiB/s',
-            ),
+            Text(updateDownloadProgressText(task)),
             if (release != null) const Text('关闭弹窗后可在“设置 → 关于”查看进度。'),
           ],
           if (ready && task != null) ...[
