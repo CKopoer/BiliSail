@@ -190,6 +190,7 @@ void main() {
           danmakuFontScale: 1.5,
           danmakuFont: DanmakuFontPreference.system,
           highEnergyProgressEnabled: !defaults.highEnergyProgressEnabled,
+          featuredOverlayMode: FeaturedOverlayMode.hidden,
           featuredOverlayBackgroundOpacity: 0,
           playerControlsMode:
               defaults.playerControlsMode == PlayerControlsMode.click
@@ -247,6 +248,7 @@ void main() {
         expect(settings.autoCollapsePlaybackSidebar, isFalse);
         expect(settings.rememberPlaybackRate, isTrue);
         expect(settings.subtitlePreference, SubtitlePreference.off);
+        expect(settings.featuredOverlayMode, FeaturedOverlayMode.shown);
         expect(settings.featuredOverlayBackgroundOpacity, 54);
         expect(settings.featuredAutoPlay, isTrue);
         expect(settings.featuredAutoAdvance, isFalse);

@@ -370,6 +370,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(playerControlsMode: value));
   Future<void> setPlayerDoubleTapAction(PlayerDoubleTapAction value) =>
       update((current) => current.copyWith(playerDoubleTapAction: value));
+  Future<void> setFeaturedOverlayMode(FeaturedOverlayMode value) =>
+      update((current) => current.copyWith(featuredOverlayMode: value));
   Future<void> setFeaturedOverlayBackgroundOpacity(double value) => update(
     (current) => current.copyWith(featuredOverlayBackgroundOpacity: value),
   );

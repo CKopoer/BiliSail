@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 106;
+  static const _snapshotVersion = 107;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _fontMigrationKey = 'onboarding.removedHarmonyOsSans.v1';
@@ -412,6 +412,11 @@ class SqliteSettingsRepository
               .where((item) => item.name == decoded['playerDoubleTapAction'])
               .firstOrNull ??
           defaultPlayerDoubleTapAction,
+      featuredOverlayMode:
+          FeaturedOverlayMode.values
+              .where((mode) => mode.name == decoded['featuredOverlayMode'])
+              .firstOrNull ??
+          defaults.featuredOverlayMode,
       featuredOverlayBackgroundOpacity: number(
         'featuredOverlayBackgroundOpacity',
         defaults.featuredOverlayBackgroundOpacity,
@@ -707,6 +712,7 @@ class SqliteSettingsRepository
         'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
         'playerControlsMode': value.playerControlsMode.name,
         'playerDoubleTapAction': value.playerDoubleTapAction.name,
+        'featuredOverlayMode': value.featuredOverlayMode.name,
         'featuredOverlayBackgroundOpacity':
             value.featuredOverlayBackgroundOpacity,
         'preferredQuality': value.preferredQuality,

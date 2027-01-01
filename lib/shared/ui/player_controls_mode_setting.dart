@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/settings/domain/app_settings.dart';
+import 'settings_group.dart';
 
 class PlayerControlsModeSetting extends StatelessWidget {
   const PlayerControlsModeSetting({
@@ -71,5 +72,28 @@ class PlayerControlsModeSetting extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+class FeaturedOverlayModeSetting extends StatelessWidget {
+  const FeaturedOverlayModeSetting({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  static const title = '精选／上下滑 · 视频信息和互动按钮';
+  final FeaturedOverlayMode value;
+  final ValueChanged<FeaturedOverlayMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SettingChoice(
+    title: title,
+    subtitle: value == FeaturedOverlayMode.followControls
+        ? '随播放控件一起显示和隐藏。动态模式下，鼠标移入画面即可显示。'
+        : '进入时应用此设置，播放时可用眼睛按钮临时切换。',
+    value: value,
+    choices: FeaturedOverlayMode.choices,
+    onChanged: onChanged,
   );
 }

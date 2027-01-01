@@ -1628,6 +1628,12 @@ final class _SettingsCategoryPageState
         controller.setHighEnergyProgressEnabled,
         '显示视频热度曲线；有章节时优先显示章节',
       ),
+      if (!TelevisionScope.active(context))
+        FeaturedOverlayModeSetting(
+          value: s.featuredOverlayMode,
+          onChanged: (mode) =>
+              unawaited(_save(() => controller.setFeaturedOverlayMode(mode))),
+        ),
       _SettingSlider(
         title: '精选／上下滑背景不透明度',
         value: s.featuredOverlayBackgroundOpacity,

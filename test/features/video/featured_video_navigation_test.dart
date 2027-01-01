@@ -29,6 +29,7 @@ import 'package:bilisail/features/playback/domain/playback_repository.dart'
 import 'package:bilisail/features/playback/presentation/mini_player.dart';
 import 'package:bilisail/features/playback/presentation/playback_panel.dart';
 import 'package:bilisail/features/playback/presentation/playback_timeline_bar.dart';
+import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/settings/domain/shortcut_settings.dart';
 import 'package:bilisail/features/video/application/featured_video_preparation.dart';
@@ -59,6 +60,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../support/input_test_app.dart';
 import '../../support/material_tooltip_finder.dart';
+import '../../support/memory_settings_repository.dart';
 import '../../support/system_media_playback_fixture.dart';
 import '../../support/text_selection.dart';
 import '../../support/video_card_fake_engine.dart';
@@ -67,7 +69,168 @@ import 'video_actions_bar_test.dart'
     show FakeActions, FakeAuth, FakeVideoFeedback;
 
 void main() {
+  for (final mode in PlayerControlsMode.values) {
+    final dynamicMode = mode == PlayerControlsMode.dynamic;
+    testWidgets(
+      'featured overlays follow ${mode.name} controls without intercepting hidden taps',
+      (tester) async {
+        final engine = _PlaybackEngine();
+        final preferences = MemorySettingsRepository()
+          ..value = AppSettings.defaults(
+            playerControlsMode: mode,
+            featuredOverlayMode: FeaturedOverlayMode.followControls,
+          );
+        await _pumpPlayer(
+          tester,
+          _Videos(),
+          engine,
+          _FeaturedWindow(tester),
+          seeded: !dynamicMode,
+          preferences: preferences,
+        );
+        final overlay = find.byType(FeaturedVideoOverlay);
+        final element = tester.element(overlay);
+        final title = find.descendant(of: overlay, matching: find.text('片段 1'));
+        final more = find.descendant(
+          of: overlay,
+          matching: findMaterialTooltip('更多'),
+        );
+        final controls = find.byKey(const ValueKey('player-controls'));
+        final fade = find
+            .ancestor(of: overlay, matching: find.byType(FadeTransition))
+            .first;
+        void check(bool visible) {
+          final expected = visible ? findsOneWidget : findsNothing;
+          expect(controls.hitTestable(), expected);
+          expect(title.hitTestable(), expected);
+          expect(more.hitTestable(), expected);
+          expect(
+            tester.widget<FadeTransition>(fade).opacity.value,
+            visible ? 1 : 0,
+          );
+          expect(tester.element(overlay), same(element));
+        }
+
+        check(dynamicMode);
+        const center = Offset(450, 300);
+        if (dynamicMode) {
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: const Offset(-10, -10));
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pumpAndSettle();
+          check(false);
+          await mouse.moveTo(center);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          final opacity = tester.widget<FadeTransition>(fade).opacity.value;
+          expect(opacity, inExclusiveRange(0, 1));
+          expect(
+            opacity,
+            tester.widget<FeaturedVideoOverlay>(overlay).controlsOpacity.value,
+          );
+          await tester.pumpAndSettle();
+          check(true);
+          await mouse.moveTo(tester.getCenter(more));
+          await tester.pump(const Duration(seconds: 3));
+          check(true);
+          await tester.tap(more);
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 3));
+          expect(find.text('重新加载'), findsOneWidget);
+          expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          await mouse.moveTo(const Offset(-10, -10));
+          await tester.pumpAndSettle();
+          check(false);
+          await mouse.removePointer();
+        } else {
+          await tester.tapAt(center);
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+          check(true);
+          final point = tester.getCenter(more);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          check(false);
+          await tester.tapAt(point);
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+          check(true);
+          expect(find.text('重新加载'), findsNothing);
+        }
+        expect(engine.opens, 1);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(
+        dynamicMode ? TargetPlatform.windows : TargetPlatform.android,
+      ),
+    );
+  }
+
   for (final seeded in [false, true]) {
+    testWidgets(
+      '${seeded ? 'Story' : 'featured'} starts hidden and keeps the eye override across clips',
+      (tester) async {
+        final window = _FeaturedWindow(tester);
+        final engine = _PlaybackEngine();
+        final preferences = MemorySettingsRepository()
+          ..value = const AppSettings.defaults(
+            featuredOverlayMode: FeaturedOverlayMode.hidden,
+          );
+        final session = await _pumpPlayer(
+          tester,
+          _Videos(),
+          engine,
+          window,
+          seeded: seeded,
+          preferences: preferences,
+        );
+        final overlay = find.byType(FeaturedVideoOverlay);
+        expect(overlay, findsNothing);
+        await tester.tapAt(const Offset(450, 300));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        await tester.tap(findMaterialTooltip('显示视频信息和互动按钮'));
+        await tester.pumpAndSettle();
+        expect(find.text('片段 1').hitTestable(), findsOneWidget);
+        final controller = ProviderScope.containerOf(tester.element(overlay))
+            .read(settingsControllerProvider.notifier);
+        await controller.setFeaturedOverlayBackgroundOpacity(25);
+        await tester.pumpAndSettle();
+        expect(overlay, findsOneWidget);
+        expect(
+          preferences.value.featuredOverlayMode,
+          FeaturedOverlayMode.hidden,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(session.part?.cid, '2');
+        expect(find.text('片段 2').hitTestable(), findsOneWidget);
+
+        final opens = engine.opens;
+        await controller.setFeaturedOverlayMode(FeaturedOverlayMode.shown);
+        await tester.pumpAndSettle();
+        await controller.setFeaturedOverlayMode(FeaturedOverlayMode.hidden);
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        expect(window.changes, ['fullscreen', 'restore']);
+        expect(engine.opens, opens);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
     testWidgets(
       'featured danmaku follows the selected clip without stealing vertical drags (seeded: $seeded)',
       (tester) async {
@@ -2489,6 +2652,7 @@ Future<PlaybackSession> _pumpPlayer(
   PlaybackManager? manager,
   _PlaybackEngine Function()? createStandby,
   ValueNotifier<AppSettings>? settings,
+  MemorySettingsRepository? preferences,
   _FeaturedDanmaku? danmaku,
 }) async {
   _size(tester, 1200);
@@ -2516,6 +2680,8 @@ Future<PlaybackSession> _pumpPlayer(
     ProviderScope(
       overrides: [
         videoRepositoryProvider.overrideWithValue(videos),
+        if (preferences != null)
+          settingsRepositoryProvider.overrideWithValue(preferences),
         if (videos.withPanelContent) ...[
           authControllerProvider.overrideWith(_GuestAuth.new),
           videoTagsProvider.overrideWith((ref, id) => ['标签 ${id.value}']),
@@ -2541,16 +2707,27 @@ Future<PlaybackSession> _pumpPlayer(
             videos,
             seeded: seeded,
             onOpenDetails: onOpenDetails,
-            playerBuilder: (_, detail, part) => ValueListenableBuilder(
-              valueListenable: values,
-              builder: (_, value, _) => PlaybackPanel(
+            playerBuilder: (_, detail, part) {
+              Widget player(AppSettings value) => PlaybackPanel(
                 detail: detail,
                 part: part,
                 settings: value,
                 window: window,
                 onToggleComments: () {},
-              ),
-            ),
+              );
+              if (preferences != null) {
+                return Consumer(
+                  builder: (_, ref, _) => player(
+                    ref.watch(settingsControllerProvider).value ??
+                        preferences.value,
+                  ),
+                );
+              }
+              return ValueListenableBuilder(
+                valueListenable: values,
+                builder: (_, value, _) => player(value),
+              );
+            },
           ),
         ),
       ),

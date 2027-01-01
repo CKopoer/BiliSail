@@ -2409,6 +2409,39 @@ void main() {
     }
   });
 
+  test(
+    'featured overlay mode preserves legacy visibility and round trips',
+    () async {
+      expect(
+        (await repository.load()).featuredOverlayMode,
+        FeaturedOverlayMode.shown,
+      );
+      for (final invalid in [null, 'unknown', false, 1]) {
+        await database.writeSetting(
+          'preferences.v1',
+          jsonEncode({
+            'schemaVersion': 106,
+            'featuredOverlayMode': ?invalid,
+            'featuredOverlayBackgroundOpacity': 0,
+            'playerControlsMode': 'dynamic',
+          }),
+        );
+        final legacy = await repository.load();
+        expect(legacy.featuredOverlayMode, FeaturedOverlayMode.shown);
+        expect(legacy.featuredOverlayBackgroundOpacity, 0);
+        expect(legacy.playerControlsMode, PlayerControlsMode.dynamic);
+      }
+      for (final mode in FeaturedOverlayMode.values) {
+        final settings = await repository.load();
+        await repository.save(settings.copyWith(featuredOverlayMode: mode));
+        final saved = await SqliteSettingsRepository(database).load();
+        expect(saved.featuredOverlayMode, mode);
+        expect(saved.featuredOverlayBackgroundOpacity, 0);
+        expect(saved.playerControlsMode, PlayerControlsMode.dynamic);
+      }
+    },
+  );
+
   test('featured overlay opacity defaults and stays within 0–100', () async {
     for (final (fields, expected) in <(Map<String, Object?>, double)>[
       ({}, 54),

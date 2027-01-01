@@ -73,6 +73,19 @@ enum PlayerControlsMode { click, dynamic }
 
 enum PlayerDoubleTapAction { playPause, toggleFullscreen }
 
+enum FeaturedOverlayMode {
+  shown('默认显示'),
+  hidden('默认隐藏'),
+  followControls('跟随播放控件');
+
+  const FeaturedOverlayMode(this.label);
+  final String label;
+
+  static final choices = Map<FeaturedOverlayMode, String>.unmodifiable({
+    for (final mode in values) mode: mode.label,
+  });
+}
+
 enum SubtitlePreference {
   off('默认不显示字幕'),
   preferNonAi('优先选择非 AI 字幕'),
@@ -260,6 +273,7 @@ final class AppSettings {
     this.highEnergyProgressEnabled = false,
     this.playerControlsMode = PlayerControlsMode.click,
     this.playerDoubleTapAction = PlayerDoubleTapAction.toggleFullscreen,
+    this.featuredOverlayMode = FeaturedOverlayMode.shown,
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
@@ -379,6 +393,7 @@ final class AppSettings {
     this.androidDanmakuDefaults,
     this.playerControlsMode = PlayerControlsMode.click,
     this.playerDoubleTapAction = PlayerDoubleTapAction.toggleFullscreen,
+    this.featuredOverlayMode = FeaturedOverlayMode.shown,
     this.featuredOverlayBackgroundOpacity =
         defaultFeaturedOverlayBackgroundOpacity,
     this.fullscreenSwipeControls = true,
@@ -566,6 +581,7 @@ final class AppSettings {
   final bool highEnergyProgressEnabled;
   final PlayerControlsMode playerControlsMode;
   final PlayerDoubleTapAction playerDoubleTapAction;
+  final FeaturedOverlayMode featuredOverlayMode;
   final double featuredOverlayBackgroundOpacity;
   final bool fullscreenSwipeControls;
   final SwipeVolumeTarget swipeVolumeTarget;
@@ -748,6 +764,7 @@ final class AppSettings {
     bool? highEnergyProgressEnabled,
     PlayerControlsMode? playerControlsMode,
     PlayerDoubleTapAction? playerDoubleTapAction,
+    FeaturedOverlayMode? featuredOverlayMode,
     double? featuredOverlayBackgroundOpacity,
     bool? fullscreenSwipeControls,
     SwipeVolumeTarget? swipeVolumeTarget,
@@ -909,6 +926,7 @@ final class AppSettings {
         highEnergyProgressEnabled ?? this.highEnergyProgressEnabled,
     playerControlsMode: playerControlsMode ?? this.playerControlsMode,
     playerDoubleTapAction: playerDoubleTapAction ?? this.playerDoubleTapAction,
+    featuredOverlayMode: featuredOverlayMode ?? this.featuredOverlayMode,
     featuredOverlayBackgroundOpacity:
         featuredOverlayBackgroundOpacity ??
         this.featuredOverlayBackgroundOpacity,

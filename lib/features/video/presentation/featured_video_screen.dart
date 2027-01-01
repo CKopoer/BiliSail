@@ -43,6 +43,8 @@ import '../../comments/application/comments_controller.dart';
 import '../../feed/application/featured_feed_controller.dart';
 import '../../playback/application/playback_manager.dart';
 import '../../playback/application/playback_session.dart';
+import '../../settings/application/settings_controller.dart';
+import '../../settings/domain/app_settings.dart';
 import '../application/video_controller.dart';
 import '../application/video_extras_controller.dart';
 import '../application/featured_video_preparation.dart';
@@ -58,7 +60,7 @@ enum _Info { description, comments }
 
 const _pageScrollThreshold = 24.0;
 
-class FeaturedVideoScreen extends StatelessWidget {
+class FeaturedVideoScreen extends ConsumerWidget {
   const FeaturedVideoScreen({
     super.key,
     required this.createController,
@@ -86,17 +88,29 @@ class FeaturedVideoScreen extends StatelessWidget {
   final ContentLink seedLink;
   final RecommendationPlaybackContext? seedAttribution;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) =>
-        _FeaturedVideoViewer(screen: this, bounds: bounds),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(
+      settingsControllerProvider.select(
+        (s) => s.value?.featuredOverlayMode ?? FeaturedOverlayMode.shown,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) =>
+          _FeaturedVideoViewer(screen: this, bounds: bounds, overlayMode: mode),
+    );
+  }
 }
 
 class _FeaturedVideoViewer extends ConsumerStatefulWidget {
-  const _FeaturedVideoViewer({required this.screen, required this.bounds});
+  const _FeaturedVideoViewer({
+    required this.screen,
+    required this.bounds,
+    required this.overlayMode,
+  });
 
   final FeaturedVideoScreen screen;
   final BoxConstraints bounds;
+  final FeaturedOverlayMode overlayMode;
 
   bool get wide => bounds.maxWidth >= screen.splitWidth;
 
@@ -242,7 +256,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
     _step,
   ).copyWith(scrollbars: false);
   final _visitedParts = <(VideoId, String?)>{};
-  bool _showVideoOverlays = true;
+  // The eye button overrides the preference for this viewer, across clips.
+  late bool _showVideoOverlays =
+      widget.overlayMode != FeaturedOverlayMode.hidden;
   Object? _fullScreenRequest;
   bool get _fullScreen => _fullScreenRequest != null;
   // The workspace may be narrower than the route (e.g. with a sidebar).
@@ -298,6 +314,9 @@ class _FeaturedVideoViewerState extends ConsumerState<_FeaturedVideoViewer>
   @override
   void didUpdateWidget(_FeaturedVideoViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.overlayMode != widget.overlayMode) {
+      _showVideoOverlays = widget.overlayMode != FeaturedOverlayMode.hidden;
+    }
     if (oldWidget.wide && !widget.wide && panel != null) _cancelPaging();
   }
 

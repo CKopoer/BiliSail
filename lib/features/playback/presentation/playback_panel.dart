@@ -2372,6 +2372,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
   final _swipeSeekPreview = ValueNotifier<Duration?>(null);
   final FocusNode _focusNode = FocusNode(debugLabel: 'video player');
   final _featuredControlsOpacity = ValueNotifier(0.0);
+  late final _featuredFade = Animation<double>.fromValueListenable(
+    _featuredControlsOpacity,
+  );
   final GlobalKey _playerBoundsKey = GlobalKey();
   late final _danmakuSurface = GlobalKey();
   bool _composeExpanded = false;
@@ -3023,12 +3026,18 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     final featured = FeaturedPagingScope.maybeOf(context);
     final featuredPicture = FeaturedPictureScope.maybeOf(context);
     final overlay = featured?.videoOverlay?.call(_featuredControlsOpacity);
-    // The featured menu is accessible even when playback controls are hidden.
+    // The independent overlay can open its menu with playback controls hidden.
     final videoOverlay = overlay == null
         ? null
-        : PlayerControlsMenuScope(
-            onChanged: (open) => _onControlsMenuChanged(open, reveal: false),
-            child: overlay,
+        : PlayerControlRegion(
+            interaction: _interaction,
+            trackPress: false,
+            // Only the painted cards consume input.
+            hitTestBehavior: HitTestBehavior.deferToChild,
+            child: PlayerControlsMenuScope(
+              onChanged: (open) => _onControlsMenuChanged(open, reveal: false),
+              child: overlay,
+            ),
           );
     final usesSlotPicture = featured?.inlinePicture != null;
     final featuredNavigation = featured == null
@@ -3202,6 +3211,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                   final controls =
                       !locked &&
                       (widget.controlsVisible.value || session.error != null);
+                  final followControls =
+                      settings.featuredOverlayMode ==
+                      FeaturedOverlayMode.followControls;
                   final mobile =
                       widget.mobile &&
                       WindowSizePolicy.isMobile(Theme.of(context).platform) &&
@@ -4119,14 +4131,13 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                   if (videoOverlay != null && !locked)
                                     LayoutId(
                                       id: _BottomPlayerSlot.featuredOverlay,
-                                      child: PlayerControlRegion(
-                                        interaction: _interaction,
-                                        trackPress: false,
-                                        // Only the painted cards consume input.
-                                        hitTestBehavior:
-                                            HitTestBehavior.deferToChild,
-                                        child: videoOverlay,
-                                      ),
+                                      child: followControls
+                                          ? FadingPlayerControls.transition(
+                                              visible: controls,
+                                              opacity: _featuredFade,
+                                              child: videoOverlay,
+                                            )
+                                          : videoOverlay,
                                     ),
                                   // Paint and hit-test above the featured cards.
                                   if (controls && featured != null)

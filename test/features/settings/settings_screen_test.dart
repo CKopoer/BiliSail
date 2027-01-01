@@ -1894,7 +1894,7 @@ void main() {
   }
   for (final inPlayer in [false, true]) {
     testWidgets(
-      'control mode and double tap save independently (player: $inPlayer)',
+      'control mode, double tap and featured overlays save independently (player: $inPlayer)',
       (tester) async {
         final repository = _SettingsRepository();
         await tester.pumpWidget(
@@ -1928,9 +1928,25 @@ void main() {
         final fullscreen = find.widgetWithText(ChoiceChip, '切换全屏');
         expect(tester.widget<ChoiceChip>(click).selected, isTrue);
         expect(tester.widget<ChoiceChip>(fullscreen).selected, isTrue);
-        Future<void> choose(Finder choice, {bool succeeds = true}) async {
+        Future<void> reveal(Finder choice) async {
+          if (choice.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              choice,
+              150,
+              scrollable: find
+                  .descendant(
+                    of: find.byType(ListView).first,
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            );
+          }
           await Scrollable.ensureVisible(tester.element(choice), alignment: .5);
           await tester.pumpAndSettle();
+        }
+
+        Future<void> choose(Finder choice, {bool succeeds = true}) async {
+          await reveal(choice);
           await tester.tap(choice);
           await tester.pumpAndSettle();
           expect(tester.widget<ChoiceChip>(choice).selected, succeeds);
@@ -1940,6 +1956,7 @@ void main() {
           final container = ProviderScope.containerOf(tester.element(choice));
           container.invalidate(settingsControllerProvider);
           await tester.pumpAndSettle();
+          await reveal(choice);
           expect(tester.widget<ChoiceChip>(choice).selected, succeeds);
         }
 
@@ -1971,6 +1988,26 @@ void main() {
         repository.failSave = true;
         await choose(playPause, succeeds: false);
         expect(tester.widget<ChoiceChip>(fullscreen).selected, isTrue);
+        repository.failSave = false;
+        final hidden = find.widgetWithText(ChoiceChip, '默认隐藏');
+        final follow = find.widgetWithText(ChoiceChip, '跟随播放控件');
+        await choose(hidden);
+        expect(
+          repository.settings.featuredOverlayMode,
+          FeaturedOverlayMode.hidden,
+        );
+        await choose(follow);
+        expect(
+          repository.settings.featuredOverlayMode,
+          FeaturedOverlayMode.followControls,
+        );
+        expect(
+          repository.settings.playerControlsMode,
+          PlayerControlsMode.click,
+        );
+        repository.failSave = true;
+        await choose(hidden, succeeds: false);
+        expect(tester.widget<ChoiceChip>(follow).selected, isTrue);
         expect(tester.takeException(), isNull);
       },
     );

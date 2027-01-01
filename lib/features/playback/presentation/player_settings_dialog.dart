@@ -251,6 +251,18 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           s.featuredAutoPlay,
                           (c, v) => c.copyWith(featuredAutoPlay: v),
                         ),
+                        if (!TelevisionScope.active(context))
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: FeaturedOverlayModeSetting(
+                              value: s.featuredOverlayMode,
+                              onChanged: (mode) => unawaited(
+                                _update(
+                                  (c) => c.copyWith(featuredOverlayMode: mode),
+                                ),
+                              ),
+                            ),
+                          ),
                         SwitchListTile(
                           title: const Text('自动跳过官方片头／片尾'),
                           subtitle: const Text(

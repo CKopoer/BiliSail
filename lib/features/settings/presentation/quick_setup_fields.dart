@@ -7,6 +7,7 @@ import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/app_transitions.dart';
 import '../../../shared/ui/full_screen_direction_setting.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
+import '../../../shared/ui/player_controls_mode_setting.dart';
 import '../../../shared/ui/settings_group.dart';
 import '../../../shared/ui/television_step_slider.dart';
 import '../../../shared/ui/video_continuation_setting.dart';
@@ -586,6 +587,17 @@ class QuickSetupFields extends StatelessWidget {
         (a, x) => a.copyWith(featuredAutoAdvance: x),
         '播完后自动进入下一条，关闭时循环当前视频。',
       ),
+      if (!tv)
+        FeaturedOverlayModeSetting(
+          value: s.featuredOverlayMode,
+          onChanged: (mode) => _set(
+            FeaturedOverlayModeSetting.title,
+            (a) => a.featuredOverlayMode,
+            mode,
+            (a, x) => a.copyWith(featuredOverlayMode: x),
+            (x) => x.label,
+          ),
+        ),
       _toggle(
         '进入播放页默认显示评论区',
         (a) => a.defaultShowComments,

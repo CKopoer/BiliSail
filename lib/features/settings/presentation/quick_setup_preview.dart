@@ -822,6 +822,8 @@ class _PlayerPreviewState extends State<_PlayerPreview> {
           PlaybackMode.singleLoop => ['播完后　从头重播第 2 集'],
         },
         '精选／上下滑　${s.featuredAutoAdvance ? '播完进入下一条' : '循环当前视频'}',
+        if (!TelevisionScope.active(context))
+          '视频信息和互动按钮　${s.featuredOverlayMode.label}',
       ],
       QuickSetupStep.quality => [
         if (widget.networkQuality) ...[

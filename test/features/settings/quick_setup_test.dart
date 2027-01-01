@@ -610,13 +610,16 @@ void main() {
       await _tap(tester, _key('quick-more'));
       await _tap(tester, find.text('精选／上下滑自动连播'));
       expect(find.textContaining('播完进入下一条'), findsOneWidget);
+      await _tap(tester, find.widgetWithText(ChoiceChip, '跟随播放控件'));
+      expect(find.textContaining('视频信息和互动按钮　跟随播放控件'), findsOneWidget);
       await _tap(tester, find.text('快速收藏'));
       await _tap(tester, find.text('高能进度条'));
       await _tap(tester, find.text('允许与其他应用同时播放'));
       await _tap(tester, _key('quick-review'));
       expect(find.textContaining('全屏方向　自动 → 按视频方向'), findsOneWidget);
       expect(find.textContaining('快速收藏　关闭 → 开启'), findsOneWidget);
-      expect(find.text('确认这 7 项更改'), findsOneWidget);
+      expect(find.textContaining('视频信息和互动按钮　默认显示 → 跟随播放控件'), findsOneWidget);
+      expect(find.text('确认这 8 项更改'), findsOneWidget);
       await _tap(tester, find.text('跳过引导'));
       await _tap(tester, find.text('放弃并跳过'));
       expect(repo.writes, 0);

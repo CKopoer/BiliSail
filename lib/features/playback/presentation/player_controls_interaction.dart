@@ -256,6 +256,23 @@ class FadingPlayerControls extends StatefulWidget {
   final ValueNotifier<double>? featuredOpacity;
   final Widget child;
 
+  // Overlays can share the toolbar's animation and release input at the
+  // start of the fade, without unmounting their action and author providers.
+  static Widget transition({
+    required bool visible,
+    required Animation<double> opacity,
+    required Widget child,
+  }) => IgnorePointer(
+    ignoring: !visible,
+    child: ExcludeFocus(
+      excluding: !visible,
+      child: ExcludeSemantics(
+        excluding: !visible,
+        child: FadeTransition(opacity: opacity, child: child),
+      ),
+    ),
+  );
+
   @override
   State<FadingPlayerControls> createState() => _FadingPlayerControlsState();
 }
@@ -343,19 +360,11 @@ class _FadingPlayerControlsState extends State<FadingPlayerControls>
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    ignoring: !widget.visible,
-    child: ExcludeFocus(
-      excluding: !widget.visible,
-      child: ExcludeSemantics(
-        excluding: !widget.visible,
-        child: FadeTransition(
-          opacity: _curve,
-          child: _renderChild || widget.featuredOpacity != null
-              ? TickerMode(enabled: _renderChild, child: widget.child)
-              : const SizedBox.shrink(),
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => FadingPlayerControls.transition(
+    visible: widget.visible,
+    opacity: _curve,
+    child: _renderChild || widget.featuredOpacity != null
+        ? TickerMode(enabled: _renderChild, child: widget.child)
+        : const SizedBox.shrink(),
   );
 }
