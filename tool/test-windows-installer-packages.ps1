@@ -31,6 +31,12 @@ function Assert-PackageNode([xml]$Document, [string]$XPath, [string]$Message) {
   $script:checks++
 }
 
+$cabinets = $msiXml.SelectNodes("//*[local-name()='Media' and @Cabinet]")
+if ($cabinets.Count -lt 2 -or $msiXml.SelectSingleNode("//*[local-name()='Media' and not(@EmbedCab='yes')]")) {
+  throw 'Expected multiple embedded cabinets and no external MSI media.'
+}
+Write-Host "Verified $($cabinets.Count) embedded MSI cabinets ($Architecture)."
+$checks++
 Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='WIXUI_INSTALLDIR' and @Value='INSTALLFOLDER']" 'MSI directory UI is not bound to INSTALLFOLDER.'
 Assert-PackageNode $msiXml "//*[local-name()='Property' and @Id='INSTALLFOLDER' and @Secure='yes']" 'MSI directory choice cannot cross elevation.'
 Assert-PackageNode $msiXml "//*[local-name()='StandardDirectory' and @Id='ProgramFiles64Folder']/*[local-name()='Directory' and @Id='INSTALLFOLDER' and @Name='BiliSail']" 'MSI default directory changed.'

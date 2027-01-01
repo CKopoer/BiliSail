@@ -15,8 +15,10 @@ function cacheFamily(key, flutterRevision) {
   if (sdk) {
     const [, os, version, architecture] = sdk;
     const enabled = `${os}-${architecture}`.toLowerCase();
+    const windowsEngine = enabled.startsWith('windows-') && key.endsWith('-engine-v1');
     return { name: `sdk-${enabled}`, retired: version !== flutterRevision ||
-      !['linux-x64', 'macos-arm64', 'windows-arm64'].includes(enabled) };
+      (!windowsEngine && !['linux-x64', 'macos-arm64', 'windows-arm64'].includes(enabled)),
+      legacy: enabled === 'windows-arm64' && !windowsEngine };
   }
   const pub = /^(bilisail-pub-v2|flutter-pub)-(linux|macos|windows)-(.+)$/i.exec(key);
   if (pub) {

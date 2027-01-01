@@ -100,8 +100,8 @@ try {
   if (@($full | Where-Object cache_writer).target -join ',' -cne 'windows-x64,windows-arm64,macos-arm64') {
     throw 'Each non-Linux host ABI must have exactly one Pub cache writer.'
   }
-  if (@($full | Where-Object cache_sdk).target -join ',' -cne 'android-arm64,android-armv7,windows-arm64,macos-arm64,macos-x64,ios-arm64,linux-x64') {
-    throw 'Only Linux, Apple ARM64 and Windows ARM64 should retain Flutter SDK snapshots.'
+  if (@($full | Where-Object cache_sdk).target -join ',' -cne ($allTargets -join ',')) {
+    throw 'All platforms should restore their host SDK, including both Windows architectures.'
   }
   $iosOnly = ((Invoke-Plan '1.2.5+0' 31 '["ios-arm64"]').matrix | ConvertFrom-Json).include[0]
   if (!$iosOnly.cache_writer -or !$iosOnly.cache_sdk) { throw 'iOS-only builds must own their ARM64 caches.' }

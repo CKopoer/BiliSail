@@ -57,6 +57,14 @@ try {
       throw 'WiX must consume build-only resources from installer-work.'
     }
     $destination = $Parameters[[Array]::IndexOf($Parameters, '-o') + 1]
+    if ($destination.EndsWith('.msi')) {
+      [xml]$template = Get-Content -LiteralPath $Parameters[1] -Raw
+      $media = $template.Wix.Package.MediaTemplate
+      if ($media.CompressionLevel -cne 'high' -or $media.MaximumUncompressedMediaSize -ne '32' -or
+          $media.EmbedCab -cne 'yes' -or $Parameters[[Array]::IndexOf($Parameters, '-ct') + 1] -ne '4') {
+        throw "Expected high compression with four workers and embedded cabinets for $expectedArchitecture."
+      }
+    }
     Set-Content -LiteralPath $destination -Value 'test installer'
   }
   $msi = Join-Path $release 'BiliSail-1.2.6+0-windows-x64.msi'
@@ -95,6 +103,54 @@ try {
     throw 'ARM64 installer packaging violated the release boundary.'
   }
   Write-Output 'Windows installer release-directory boundary checks passed.'
+
+  # Exercise the real process boundary on Linux CI too, with fake native tools.
+  Copy-Item (Join-Path $PSScriptRoot 'windows-build.ps1'), (Join-Path $PSScriptRoot 'build-stage.ps1') -Destination $testRoot
+  @'
+function Initialize-WindowsInstallerTools($Directory) {
+  if ($env:MSIX_CERTIFICATE_BASE64 -or $env:MSIX_CERTIFICATE_PASSWORD) { throw 'Installer inherited signing credentials.' }
+  Write-Host 'Preparing test tools'
+  return (Join-Path $Directory 'wix.exe')
+}
+function Initialize-WindowsInstallerResources($Directory, $Arch) {
+  if ($Arch -eq 'arm64') { throw 'Simulated installer failure' }
+  return @{ Architecture = $Arch; Helper = 'test.dll' }
+}
+'@ | Set-Content -LiteralPath (Join-Path $testRoot 'windows-installers.ps1')
+  . (Join-Path $testRoot 'windows-build.ps1')
+  . (Join-Path $testRoot 'build-stage.ps1')
+  $saved = @{}
+  foreach ($key in 'MSIX_CERTIFICATE_BASE64', 'MSIX_CERTIFICATE_PASSWORD', 'GITHUB_ACTIONS', 'CMAKE_BUILD_PARALLEL_LEVEL') {
+    $saved[$key] = [Environment]::GetEnvironmentVariable($key)
+  }
+  try {
+    $env:MSIX_CERTIFICATE_BASE64 = 'test-certificate'
+    $env:MSIX_CERTIFICATE_PASSWORD = 'test-password'
+    $env:GITHUB_ACTIONS = 'true'
+    $env:CMAKE_BUILD_PARALLEL_LEVEL = $null
+    $prepared = Invoke-WindowsApplicationBuild $work 'x64' {
+      if ($env:MSIX_CERTIFICATE_BASE64 -or $env:MSIX_CERTIFICATE_PASSWORD -or $env:CMAKE_BUILD_PARALLEL_LEVEL -ne '2') {
+        throw 'Unexpected Flutter build environment.'
+      }
+    }
+    if ($prepared.Wix -ne (Join-Path $work 'tools/wix.exe') -or $prepared.Resources -isnot [System.Collections.IDictionary] -or
+        $prepared.Resources.Helper -ne 'test.dll' -or $script:BuildStageTimings.Count -ne 3) {
+      throw 'Lost background installer resources or timings.'
+    }
+    foreach ($failure in 'installer', 'app') {
+      $rejected = $false
+      try {
+        Invoke-WindowsApplicationBuild $work 'arm64' {
+          if ($failure -eq 'app') { throw 'Simulated app failure' }
+        }
+      } catch { $rejected = $_.Exception.Message -like "*Simulated $failure failure*" }
+      if (!$rejected -or $env:CMAKE_BUILD_PARALLEL_LEVEL -or $env:MSIX_CERTIFICATE_BASE64 -ne 'test-certificate' -or
+          $env:MSIX_CERTIFICATE_PASSWORD -ne 'test-password') { throw "Failed to propagate $failure error or restore environment." }
+    }
+    Write-Output 'Windows installer background preparation checks passed.'
+  } finally {
+    foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+  }
 } finally {
   if (Test-Path -LiteralPath $testRoot) {
     if ((Resolve-Path -LiteralPath $testRoot).Path -ne $testRoot) { throw 'Unexpected installer test cleanup path.' }

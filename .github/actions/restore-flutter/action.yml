@@ -35,7 +35,13 @@ runs:
         $arch = $env:SDK_ARCH.ToLowerInvariant()
         $root = Join-Path $env:RUNNER_TOOL_CACHE "flutter-stable/$revision/$arch"
         $pub = Join-Path $env:RUNNER_TOOL_CACHE 'bilisail-pub'
-        "CACHE-KEY=flutter-$platform-stable-$revision-$arch" >> $env:GITHUB_OUTPUT
+        $sdkKey = "flutter-$platform-stable-$revision-$arch"
+        if ($platform -eq 'windows') {
+          # Bootstrap the new snapshot from a matching SDK-only cache when available.
+          "SDK-FALLBACK=$sdkKey" >> $env:GITHUB_OUTPUT
+          $sdkKey += '-engine-v1'
+        }
+        "CACHE-KEY=$sdkKey" >> $env:GITHUB_OUTPUT
         "CACHE-PATH=$root" >> $env:GITHUB_OUTPUT
         "PUB-CACHE-PATH=$pub" >> $env:GITHUB_OUTPUT
         "PUB-CACHE-KEY=bilisail-pub-v2-$platform-$env:RUNNER_ARCH-$revision" >> $env:GITHUB_OUTPUT
@@ -49,6 +55,7 @@ runs:
       with:
         path: ${{ steps.metadata.outputs.CACHE-PATH }}
         key: ${{ steps.metadata.outputs.CACHE-KEY }}
+        restore-keys: ${{ steps.metadata.outputs.SDK-FALLBACK }}
     - name: Restore Pub dependencies
       id: pub
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

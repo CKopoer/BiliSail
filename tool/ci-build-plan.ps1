@@ -50,8 +50,8 @@ $gradleWriter = @('android-arm64', 'android-armv7') | Where-Object { $_ -in $pla
 foreach ($platform in $platforms) {
   $platform.gradle_writer = $platform.target -eq $gradleWriter
   # Linux Pub/SDK writes belong to lint. Apple ARM64 has one build writer,
-  # including an iOS-only release. Only ARM64 retains the Windows SDK.
-  $platform.cache_sdk = $platform.target -ne 'windows-x64'
+  # including an iOS-only release. Each Windows ABI retains its own engine.
+  $platform.cache_sdk = $true
   $platform.cache_writer = $platform.target -in @('windows-x64', 'windows-arm64') -or $platform.target -eq $appleWriter
   # Linux builds can run cold alongside regression. Only regression publishes.
   $platform.mux_cache_writer = $platform.target -ne 'linux-x64'

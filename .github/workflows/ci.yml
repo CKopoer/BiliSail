@@ -316,13 +316,23 @@ jobs:
         with:
           architecture: ${{ matrix.arch }}
           cache-sdk: ${{ matrix.cache_sdk }}
-      - name: Save pinned ARM64 Flutter SDK
-        if: needs.prepare.outputs.cache-write == 'true' && matrix.cache_writer && matrix.cache_sdk && steps.flutter.outputs.sdk-hit != 'true'
+      - name: Precache Windows Flutter engine
+        id: windows-engine
+        if: runner.os == 'Windows' && needs.prepare.outputs.cache-write == 'true' && matrix.cache_writer && matrix.cache_sdk && steps.flutter.outputs.sdk-hit != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          . ./tool/build-dependency-command.ps1
+          Invoke-BuildDependencyCommand flutter @('precache', '--windows')
+      - name: Save pinned platform Flutter SDK
+        if: >-
+          needs.prepare.outputs.cache-write == 'true' && matrix.cache_writer && matrix.cache_sdk &&
+          steps.flutter.outputs.sdk-hit != 'true' && (runner.os != 'Windows' || steps.windows-engine.outcome == 'success')
         uses: ./.github/actions/save-ci-cache
         with:
           key: ${{ steps.flutter.outputs.sdk-key }}
           path: ${{ steps.flutter.outputs.sdk-path }}
-          reserve-bytes: '2800000000'
+          reserve-bytes: ${{ runner.os == 'Windows' && '1200000000' || '2800000000' }}
       - name: Set up the Android mux compiler
         if: (matrix.target == 'android-arm64' || matrix.target == 'android-armv7')
         shell: bash

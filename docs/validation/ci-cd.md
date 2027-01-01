@@ -29,7 +29,9 @@ Flutter 使用 stable channel。所有构建从[项目 SDK 固定值](../../.flu
 
 iOS 使用 27.1 SDK，让系统在 iPhone Duo 展开时提供完整内屏窗口。CI 从最终 IPA 读取 `DTSDKName` 和 `MinimumOSVersion`，检查打包使用的 SDK 和 iOS 15.0 部署下限。[GitHub runner 镜像清单](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) · [Apple 适配说明](https://developer.apple.com/iphone-duo/prepare/)
 
-[依赖恢复组合 Action](../../.github/actions/restore-flutter/action.yml) 分别恢复 SDK 和 Pub 缓存。Linux x64、macOS ARM64 和 Windows ARM64 可保存 SDK，键包含系统、宿主架构和 Flutter 提交。Intel macOS 目标使用 ARM64 宿主。Windows x64 按需安装 SDK，两个 Windows 目标均验证 Dart PE 架构。Pub 缓存按系统、实际宿主 ABI、Flutter 提交及五份锁文件哈希区分。
+[依赖恢复组合 Action](../../.github/actions/restore-flutter/action.yml) 分别恢复 SDK 和 Pub 缓存。Linux x64、macOS ARM64、Windows x64 和 Windows ARM64 可保存 SDK，键包含系统、宿主架构和 Flutter 提交。Intel macOS 目标使用 ARM64 宿主。Windows 两个目标都验证 Dart PE 架构。新缓存键附加 `-engine-v1`，首次可复用同版本同架构的旧 SDK，执行 `flutter precache --windows` 成功后再保存。预热失败时保留正常构建下载路径。Pub 缓存按系统、实际宿主 ABI、Flutter 提交及五份锁文件哈希区分。
+
+Windows 两个架构均在 [Flutter 构建期间](../../tool/windows-build.ps1) 用独立进程准备 WiX、原生安装器辅助 DLL 和界面资源。两个进程均不继承 MSIX 签名凭据。CI 默认用 `CMAKE_BUILD_PARALLEL_LEVEL=2` 调度 MSBuild 工程，保留项目内的 MSVC `/MP` 限制。Flutter 与安装器准备的阶段耗时有重叠，不能直接相加。二者成功后按原顺序打包、签名并检查 MSIX、MSI、EXE。[MSI 模板](../../windows/packaging/Installer.wxs) 保持 `high` 压缩，按 32 MiB 划分内嵌 CAB，由 WiX 四线程压缩。成品反编译检查包含多个 CAB 且无需外置介质。
 
 Linux SDK 与完整 Pub 的唯一写入者是 lint；Pub 只在根应用与四包依赖解析、分析成功后保存，mux／根测试／包测试／Android 与 Linux 构建仅读取。其他 host ABI 各有一个构建写入者；Apple ARM64 写入者按本次选中目标依次选择 macOS ARM64、macOS x64、iOS，全部目标与缺失目标补建均只有一个。构建在正确 host ABI 下严格解析依赖后输出 `pub-resolved=true`，缓存未精确命中且该标志存在时，后续原生编译／打包成功或失败都能保存完整快照，取消时跳过。源码清洁状态仍在 Pub 前记录。自动写入、清理只允许默认分支的 push／手动运行，分支与 PR 仅读取；MSYS2 上游 Action 不提供只读缓存模式，因此非默认分支关闭其缓存。Gradle 独立恢复／受控保存，依赖键覆盖 Android 脚本、properties、Wrapper、全部 Pub 锁文件与 SDK 版本；Wrapper 按自身配置单独缓存，不随 Pub 更新复制，使用固定版本的 `-bin.zip` 和官方 SHA-256。
 

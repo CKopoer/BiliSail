@@ -21,7 +21,8 @@
     <Launch Condition="Installed OR (VersionNT64 AND BILISAIL_WINDOWS_BUILD &gt;= 17763)"
             Message="BiliSail 哔帆需要 Windows 10 1809 或更高版本（x64）。" />
     <?endif?>
-    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <!-- Parallelize high compression across cabinets inside the same MSI. -->
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" MaximumUncompressedMediaSize="32" />
     <Icon Id="AppIcon" SourceFile="$(AppIcon)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
     <Property Id="ARPHELPLINK" Value="https://github.com/CKopoer/BiliSail" />

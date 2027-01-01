@@ -11,6 +11,7 @@ $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'android-version.ps1')
 . (Join-Path $PSScriptRoot 'android-media-notification.ps1')
 . (Join-Path $PSScriptRoot 'windows-installers.ps1')
+. (Join-Path $PSScriptRoot 'windows-build.ps1')
 . (Join-Path $PSScriptRoot 'windows-architecture.ps1')
 . (Join-Path $PSScriptRoot 'windows-msix-identity.ps1')
 . (Join-Path $PSScriptRoot 'macos-release-validation.ps1')
@@ -23,10 +24,9 @@ function Invoke-BuildCommand([string]$Executable, [string[]]$Parameters) {
   if ($LASTEXITCODE -ne 0) { throw "$Executable failed: $LASTEXITCODE" }
 }
 
-function New-SignedWindowsPackages([string]$Staging, [string]$Destination, [string]$Version, [string]$Wix, [string]$WorkingDirectory, [ValidateSet('x64', 'arm64')][string]$Architecture) {
+function New-SignedWindowsPackages([string]$Staging, [string]$Destination, [string]$Version, [string]$Wix, [string]$WorkingDirectory, [ValidateSet('x64', 'arm64')][string]$Architecture, [System.Collections.IDictionary]$InstallerResources) {
   $msi = [System.IO.Path]::ChangeExtension($Destination, '.msi')
   $setup = [System.IO.Path]::ChangeExtension($Destination, '.exe')
-  $installerResources = Invoke-BuildStage 'Windows installer helper and artwork' { Initialize-WindowsInstallerResources $WorkingDirectory $Architecture }
   Invoke-BuildStage 'Windows MSI compression' { New-WindowsMsi $Wix $Staging $msi $Version $WorkingDirectory $Architecture -Resources $installerResources }
   $sdkTool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/makeappx.exe" |
     Sort-Object FullName -Descending | Select-Object -First 1
@@ -351,18 +351,8 @@ try {
     { $_ -in @('windows-x64', 'windows-arm64') } {
       $installerWork = Join-Path $outputRoot 'installer-work'
       New-Item -ItemType Directory -Path $installerWork | Out-Null
-      $wix = Invoke-BuildStage 'WiX tool setup' { Initialize-WindowsInstallerTools (Join-Path $installerWork 'tools') }
-      # Native toolchain diagnostics can print the compiler environment. Signing
-      # happens later and these credentials must not reach build hooks.
-      $msixCertificate = $env:MSIX_CERTIFICATE_BASE64
-      $msixPassword = $env:MSIX_CERTIFICATE_PASSWORD
-      try {
-        $env:MSIX_CERTIFICATE_BASE64 = $null
-        $env:MSIX_CERTIFICATE_PASSWORD = $null
-        Invoke-BuildStage 'Flutter Windows build' { Invoke-BuildDependencyCommand flutter (@('build', 'windows', '--verbose') + $versionArgs) }
-      } finally {
-        $env:MSIX_CERTIFICATE_BASE64 = $msixCertificate
-        $env:MSIX_CERTIFICATE_PASSWORD = $msixPassword
+      $installer = Invoke-WindowsApplicationBuild $installerWork $windowsArch {
+        Invoke-BuildDependencyCommand flutter (@('build', 'windows', '--verbose') + $versionArgs)
       }
       $staging = Join-Path $outputRoot $name
       Copy-Item -LiteralPath "build/windows/$windowsArch/runner/Release" -Destination $staging -Recurse
@@ -380,7 +370,9 @@ try {
       New-Item -ItemType Directory -Path $wixLicenseDir -Force | Out-Null
       Copy-Item -Path 'windows/licenses/wix/*' -Destination $wixLicenseDir
       $package = Join-Path $releaseDir "$name.msix"
-      $signing = Invoke-BuildStage 'Windows packaging and signing' { New-SignedWindowsPackages $staging $package $Version $wix $installerWork $windowsArch }
+      $signing = Invoke-BuildStage 'Windows packaging and signing' {
+        New-SignedWindowsPackages $staging $package $Version $installer.Wix $installerWork $windowsArch $installer.Resources
+      }
     }
     { $_ -in @('macos-arm64', 'macos-x64') } {
       $arm64Only = if ($Target -eq 'macos-arm64') { '--enable-macos-arm64-only' } else { '--no-enable-macos-arm64-only' }
