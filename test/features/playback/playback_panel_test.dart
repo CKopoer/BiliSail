@@ -503,7 +503,8 @@ void main() {
         final title = tester
             .getCenter(find.byKey(const ValueKey('player-mobile-title')))
             .dy;
-        expect(tester.getCenter(find.byIcon(Icons.tune)).dy, navigation);
+        final tool = size.width > size.height ? Icons.tune : Icons.more_horiz;
+        expect(tester.getCenter(find.byIcon(tool)).dy, navigation);
         expect(tester.getCenter(find.byIcon(Icons.battery_5_bar)).dy, title);
         expect(tester.getCenter(find.text('68%')).dy, title);
         expect(tester.getCenter(find.text('19:42')).dy, title);
@@ -2406,39 +2407,25 @@ void main() {
           await _showControls(tester);
           await tester.tap(findMaterialTooltip('更多播放选项'));
           await tester.pumpAndSettle();
-          if (!fullScreen) {
-            final audio = find.widgetWithText(ExpansionTile, '音质');
-            await tester.ensureVisible(audio);
-            await tester.pumpAndSettle();
-            await tester.tap(audio);
-            await tester.pumpAndSettle();
-          }
+          final audio = find.widgetWithText(ExpansionTile, '音质');
+          await tester.ensureVisible(audio);
+          await tester.pumpAndSettle();
+          await tester.tap(audio);
+          await tester.pumpAndSettle();
         }
 
-        String label(String quality) => fullScreen ? '音质 $quality' : quality;
-        Finder choice(String quality) => fullScreen
-            ? find.widgetWithText(
-                CheckedPopupMenuItem<VoidCallback>,
-                label(quality),
-              )
-            : find.byWidgetPredicate(
-                (widget) =>
-                    widget is ListTile &&
-                    widget.title is Text &&
-                    (widget.title as Text).data == quality,
-              );
-        bool checked(String quality) {
-          if (fullScreen) {
-            return tester
-                .widget<CheckedPopupMenuItem<VoidCallback>>(choice(quality))
-                .checked;
-          }
-          return tester.widget<ListTile>(choice(quality)).selected;
-        }
+        Finder choice(String quality) => find.byWidgetPredicate(
+          (widget) =>
+              widget is ListTile &&
+              widget.title is Text &&
+              (widget.title as Text).data == quality,
+        );
+        bool checked(String quality) =>
+            tester.widget<ListTile>(choice(quality)).selected;
 
         await openChoices();
         expect(checked('AAC · 192K'), isTrue);
-        expect(find.text(label('杜比音频')), findsNothing);
+        expect(find.text('杜比音频'), findsNothing);
         final lossless = choice('Hi-Res / FLAC 无损');
         await tester.ensureVisible(lossless);
         await tester.pumpAndSettle();
@@ -2450,8 +2437,7 @@ void main() {
         expect(engine.currentSnapshot.rate, 1.5);
         expect(engine.currentSnapshot.volume, 36);
         expect(engine.currentSnapshot.desiredPlaying, isFalse);
-        if (!fullScreen &&
-            findMaterialTooltip('关闭更多播放选项').evaluate().isNotEmpty) {
+        if (findMaterialTooltip('关闭更多播放选项').evaluate().isNotEmpty) {
           await tester.tap(findMaterialTooltip('关闭更多播放选项'));
           await tester.pumpAndSettle();
         }
@@ -2653,9 +2639,13 @@ void main() {
           expect(findMaterialTooltip('发送弹幕'), findsOneWidget);
           expect(findMaterialTooltip('更多播放选项'), findsOneWidget);
           expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+          final liveQuality = findMaterialTooltip('直播清晰度与线路');
+          expect(
+            liveQuality.hitTestable(),
+            session.isLive && textScale == 1 ? findsOneWidget : findsNothing,
+          );
           for (final tooltip in [
             '清晰度',
-            '直播清晰度与线路',
             '播放速度',
             '音量',
             '字幕',
@@ -2679,9 +2669,10 @@ void main() {
                   .whereType<String>()
                   .toList()
                 ..sort();
+          final pinInMore = session.canListen && content != 'offline';
           final expectedTopButtons = [
             '迷你小窗',
-            '置顶',
+            if (!pinInMore) '置顶',
             '返回',
             '回到主页',
             if (content != 'offline') '投屏',
@@ -2701,6 +2692,10 @@ void main() {
           await tester.tap(findMaterialTooltip('更多播放选项'));
           await tester.pumpAndSettle();
           final drawer = find.byKey(const ValueKey('player-more-dialog'));
+          expect(
+            find.widgetWithText(ListTile, '置顶'),
+            pinInMore ? findsOneWidget : findsNothing,
+          );
           for (final label in [
             '播放',
             '暂停',
@@ -2749,7 +2744,10 @@ void main() {
             session.isLive ? findsOneWidget : findsNothing,
           );
           if (!session.isLive) {
-            await tester.tap(find.widgetWithText(ExpansionTile, '播放速度'));
+            final speeds = find.widgetWithText(ExpansionTile, '播放速度');
+            await tester.ensureVisible(speeds);
+            await tester.pumpAndSettle();
+            await tester.tap(speeds);
             await tester.pumpAndSettle();
             await tester.pump(const Duration(seconds: 6));
             final rate = find.widgetWithText(ListTile, '3.0x');
@@ -3650,9 +3648,6 @@ void main() {
               findMaterialTooltip('重新加载直播').hitTestable(),
               session.isLive ? findsOneWidget : findsNothing,
             );
-            for (final key in ['compact-playback-actions']) {
-              expect(find.byKey(ValueKey(key)), findsNothing);
-            }
             for (final key in ['player-back', 'player-home']) {
               expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
             }
@@ -4081,6 +4076,187 @@ void main() {
     await mouse.removePointer();
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets(
+      'portrait controls use the same width budget with and without fullscreen scale=$scale',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        _usePhoneDisplay(tester);
+        final engine = _FakeEngine();
+        final session = _session(engine);
+        final window = _FakeWindowService(desktop: false);
+        addTearDown(session.close);
+        await tester.pumpWidget(
+          PlaybackInfoScope(
+            showInfo: false,
+            tooltip: '展开视频信息',
+            onToggle: () {},
+            child: _app(
+              session,
+              window,
+              const AppSettings.defaults(),
+              theme: BiliTheme.light().copyWith(
+                platform: TargetPlatform.android,
+              ),
+              playerHeight: 500,
+              textScale: scale,
+              nextPart: () {},
+              composer: (_) => const SizedBox(height: 36, child: TextField()),
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        engine._emit(
+          engine.currentSnapshot.copyWith(
+            videoDimensions: const VideoDimensions(1080, 1920),
+          ),
+        );
+        await _pumpFrames(tester);
+        await _showControls(tester);
+
+        final bar = find.byKey(const ValueKey('small-window-control-row'));
+        final header = find.byKey(const ValueKey('player-control-title-layer'));
+        final more = findMaterialTooltip('更多播放选项');
+        final horizontal = find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              axisDirectionToAxis(widget.axisDirection) == Axis.horizontal,
+        );
+        List<double> positions(bool fullscreen) {
+          expect(bar, findsOneWidget);
+          expect(more, findsOneWidget);
+          expect(
+            find.descendant(of: header, matching: more.hitTestable()),
+            findsOneWidget,
+          );
+          for (final region in [header, bar]) {
+            expect(
+              find.descendant(of: region, matching: horizontal),
+              findsNothing,
+            );
+          }
+          final time = find.byKey(const ValueKey('player-time-label'));
+          final actions = [
+            findMaterialTooltip('暂停（空格）'),
+            findMaterialTooltip('下一集'),
+            time,
+            findMaterialTooltip('发送弹幕'),
+            findMaterialTooltip('关闭弹幕'),
+            findMaterialTooltip(fullscreen ? '返回播放页并展开信息' : '展开视频信息'),
+            findMaterialTooltip(fullscreen ? '退出全屏（Esc）' : '全屏（F）'),
+          ];
+          final xs = <double>[];
+          for (final action in actions) {
+            expect(find.descendant(of: bar, matching: action), findsOneWidget);
+            if (action != time) {
+              expect(action.hitTestable(), findsOneWidget);
+            }
+            xs.add(tester.getCenter(action).dx);
+          }
+          expect(xs, orderedEquals([...xs]..sort()));
+          return xs;
+        }
+
+        final inline = positions(false);
+        await tester.tap(findMaterialTooltip('全屏（F）'));
+        await _pumpFrames(tester);
+        expect(window.orientations.last, FullScreenOrientation.portrait);
+        expect(positions(true), inline);
+        expect(findMaterialTooltip('锁定播放控件').hitTestable(), findsOneWidget);
+        var previous = <String>{};
+        for (final width in [
+          320.0,
+          360.0,
+          390.0,
+          452.0,
+          453.0,
+          500.0,
+          550.0,
+          700.0,
+        ]) {
+          tester.view.physicalSize = Size(width, 844);
+          await _pumpFrames(tester);
+          final direct = <String>{};
+          for (final label in ['清晰度', '播放速度']) {
+            final button = findMaterialTooltip(label);
+            if (button.evaluate().isNotEmpty) {
+              expect(button.hitTestable(), findsOneWidget);
+              direct.add(label);
+            }
+          }
+          expect(direct, containsAll(previous), reason: 'width=$width');
+          previous = direct;
+          if (bar.evaluate().isNotEmpty) {
+            expect(
+              find.descendant(of: bar, matching: horizontal),
+              findsNothing,
+            );
+            await tester.tap(more);
+            await tester.pumpAndSettle();
+            for (final label in ['清晰度', '播放速度']) {
+              expect(
+                find.widgetWithText(ExpansionTile, label),
+                direct.contains(label) ? findsNothing : findsOneWidget,
+              );
+            }
+            await tester.tap(findMaterialTooltip('关闭更多播放选项'));
+            await tester.pumpAndSettle();
+          }
+          expect(tester.takeException(), isNull);
+        }
+        if (scale == 1) expect(previous, containsAll(['清晰度', '播放速度']));
+        expect(engine.opens, 1);
+        expect(engine.maxSurfaces, 1);
+        await tester.pumpWidget(const SizedBox());
+        await _pumpFrames(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    'compact toolbar moves the editor to More when even the send button cannot fit',
+    (tester) async {
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      await tester.pumpWidget(
+        PlaybackInfoScope(
+          showInfo: false,
+          tooltip: '展开视频信息',
+          onToggle: () {},
+          child: _app(
+            session,
+            _FakeWindowService(),
+            const AppSettings.defaults(),
+            width: 240,
+            playerHeight: 300,
+            nextPart: () {},
+            composer: (_) => const TextField(),
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+      await _showControls(tester);
+      expect(findMaterialTooltip('发送弹幕'), findsNothing);
+      expect(findMaterialTooltip('全屏（F）').hitTestable(), findsOneWidget);
+      await tester.tap(findMaterialTooltip('更多播放选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, '发送弹幕'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('player-danmaku-dialog')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('player-more-dialog')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    },
+  );
 
   for (final width in [320.0, 999.0, 1440.0]) {
     testWidgets('video info button stays left of fullscreen at $width', (
@@ -9763,11 +9939,12 @@ void main() {
       await session.pause();
       await session.seek(const Duration(seconds: 45));
       final generation = engine.currentSnapshot.generation;
-      final slider = find.byKey(const ValueKey('player-volume-slider'));
+      final slider = find.byKey(
+        ValueKey(compact ? 'player-more-volume' : 'player-volume-slider'),
+      );
       final menu = findMaterialTooltip(compact ? '更多播放选项' : '音量');
 
       for (final fullscreen in [false, true]) {
-        if (compact && !fullscreen) continue;
         if (fullscreen) {
           await tester.tap(findMaterialTooltip('全屏（F）'));
           await _pumpFrames(tester);
@@ -9779,6 +9956,8 @@ void main() {
         await tester.tap(menu);
         await tester.pumpAndSettle();
         expect(slider, findsOneWidget);
+        await tester.ensureVisible(slider);
+        await tester.pumpAndSettle();
         expect(tester.widget<Slider>(slider).divisions, isNull);
         final rect = tester.getRect(slider);
         final gesture = await tester.startGesture(rect.center);
@@ -9815,6 +9994,8 @@ void main() {
         await tester.tap(menu);
         await tester.pumpAndSettle();
         expect(tester.widget<Slider>(slider).value, 0);
+        await tester.ensureVisible(slider);
+        await tester.pumpAndSettle();
         final reopenedRect = tester.getRect(slider);
         await tester.tapAt(
           Offset(reopenedRect.right - 1, reopenedRect.center.dy),
@@ -10854,10 +11035,6 @@ void main() {
           find.byKey(const ValueKey('small-window-control-row')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey('compact-playback-actions')),
-          findsNothing,
-        );
         expect(field, findsNothing);
         expect(
           tester.getSize(find.byKey(const ValueKey('player-controls'))).height,
@@ -11050,7 +11227,7 @@ void main() {
             await _pumpFrames(tester);
           }
           final next = find.byKey(const ValueKey('player-next-episode'));
-          final bar = find.byKey(const ValueKey('compact-control-row'));
+          final bar = find.byKey(const ValueKey('small-window-control-row'));
           void expectTransportInBar() {
             final pause = findMaterialTooltip('暂停（空格）');
             expect(pause.hitTestable(), findsOneWidget);
@@ -11272,36 +11449,26 @@ void main() {
           await _pumpFrames(tester);
         }
         await session.pause();
-        if (fullscreen) {
-          await tester.tap(findMaterialTooltip('更多播放选项'));
-          await tester.pumpAndSettle();
-          expect(find.text('清晰度 720P'), findsOneWidget);
-          expect(find.text('清晰度 1080P'), findsOneWidget);
-          expect(find.text('播放速度 3.0x'), findsNothing);
-        } else {
-          expect(findMaterialTooltip('更多播放选项'), findsOneWidget);
-          await tester.tap(findMaterialTooltip('更多播放选项'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(ExpansionTile, '清晰度'));
-          await tester.pumpAndSettle();
-          expect(find.widgetWithText(ListTile, '清晰度 720P'), findsOneWidget);
-          expect(find.widgetWithText(ListTile, '清晰度 1080P'), findsOneWidget);
-        }
-        await tester.tapAt(const Offset(1, 1));
+        final more = findMaterialTooltip('更多播放选项');
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('player-control-title-layer')),
+            matching: more.hitTestable(),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(more);
         await tester.pumpAndSettle();
-        if (fullscreen) {
-          await tester.ensureVisible(findMaterialTooltip('播放速度'));
-          await tester.pumpAndSettle();
-          await tester.tap(findMaterialTooltip('播放速度'));
-        } else {
-          await tester.tap(findMaterialTooltip('更多播放选项'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(ExpansionTile, '播放速度'));
-        }
+        await tester.tap(find.widgetWithText(ExpansionTile, '清晰度'));
         await tester.pumpAndSettle();
-        final rate = fullscreen
-            ? find.widgetWithText(PopupMenuItem<double>, '3.0x')
-            : find.widgetWithText(ListTile, '3.0x');
+        expect(find.widgetWithText(ListTile, '清晰度 720P'), findsOneWidget);
+        expect(find.widgetWithText(ListTile, '清晰度 1080P'), findsOneWidget);
+        final speeds = find.widgetWithText(ExpansionTile, '播放速度');
+        await tester.ensureVisible(speeds);
+        await tester.pumpAndSettle();
+        await tester.tap(speeds);
+        await tester.pumpAndSettle();
+        final rate = find.widgetWithText(ListTile, '3.0x');
         await tester.ensureVisible(rate);
         await tester.tap(rate);
         await tester.pumpAndSettle();
@@ -11416,7 +11583,6 @@ void main() {
             await tester.tap(findMaterialTooltip('全屏（F）'));
             await _pumpFrames(tester);
           }
-          final useCompactMenu = compact && fullscreen;
           Future<void> openMenu() async {
             final mouse = await tester.createGesture(
               kind: PointerDeviceKind.mouse,
@@ -11426,7 +11592,7 @@ void main() {
             await tester.tap(
               findMaterialTooltip(compact ? '更多播放选项' : '直播清晰度与线路'),
             );
-            if (compact && !fullscreen) {
+            if (compact) {
               await tester.pumpAndSettle();
               final stream = find.widgetWithText(ListTile, '直播流与线路');
               await tester.ensureVisible(stream);
@@ -11440,50 +11606,31 @@ void main() {
           }
 
           await openMenu();
-          if (!useCompactMenu) {
-            expect(find.text('直播线路 主线'), findsOneWidget);
-            expect(find.text('直播线路 备线2'), findsOneWidget);
-            final line = find.widgetWithText(ListTile, '直播线路 备线1');
-            await tester.ensureVisible(line);
-            await tester.tap(line);
-            expect(engine.opens, 1);
-            await tester.tap(find.text('应用'));
-          } else {
-            final line = find.widgetWithText(
-              CheckedPopupMenuItem<VoidCallback>,
-              '直播线路 备线1',
-            );
-            await tester.ensureVisible(line);
-            await tester.tap(line);
-          }
+          expect(find.text('直播线路 主线'), findsOneWidget);
+          expect(find.text('直播线路 备线2'), findsOneWidget);
+          final line = find.widgetWithText(ListTile, '直播线路 备线1');
+          await tester.ensureVisible(line);
+          await tester.tap(line);
+          expect(engine.opens, 1);
+          await tester.tap(find.text('应用'));
           await tester.pumpAndSettle();
           expect(session.liveLine, 1);
           expect(engine.opens, 2);
           expect(engine.currentSnapshot.desiredPlaying, isFalse);
           expect(engine.currentSnapshot.volume, 32);
           await openMenu();
-          final quality = useCompactMenu
-              ? find.widgetWithText(
-                  CheckedPopupMenuItem<VoidCallback>,
-                  '清晰度 720P 超清',
-                )
-              : find.text('720P 超清');
+          final quality = find.text('720P 超清');
           await tester.ensureVisible(quality);
           await tester.tap(quality);
-          if (!useCompactMenu) await tester.tap(find.text('应用'));
+          await tester.tap(find.text('应用'));
           await tester.pumpAndSettle();
           expect(session.media?.quality, 250);
           expect(session.liveLine, 1);
           await openMenu();
-          final auto = useCompactMenu
-              ? find.widgetWithText(
-                  CheckedPopupMenuItem<VoidCallback>,
-                  '清晰度 自动',
-                )
-              : find.text('自动');
+          final auto = find.text('自动');
           await tester.ensureVisible(auto);
           await tester.tap(auto);
-          if (!useCompactMenu) await tester.tap(find.text('应用'));
+          await tester.tap(find.text('应用'));
           await tester.pumpAndSettle();
           expect(session.requestedQuality, 0);
           expect(session.liveLine, 1);
@@ -11628,13 +11775,12 @@ void main() {
 
   for (final compact in [false, true]) {
     for (final fullscreen in [false, true]) {
-      if (compact && !fullscreen) continue;
       for (final menu in ['quality', 'rate', 'subtitle', 'voice']) {
         testWidgets(
           'dynamic $menu menu applies after idle compact=$compact fullscreen=$fullscreen',
           (tester) async {
             tester.view.devicePixelRatio = 1;
-            tester.view.physicalSize = Size(compact ? 500 : 1400, 900);
+            tester.view.physicalSize = Size(compact ? 320 : 1400, 900);
             addTearDown(tester.view.resetPhysicalSize);
             addTearDown(tester.view.resetDevicePixelRatio);
             final engine = _FakeEngine();
@@ -11659,17 +11805,23 @@ void main() {
             );
             await mouse.addPointer(location: _surfacePoint(tester));
             await tester.pump();
-            final tooltip = compact && menu != 'rate'
-                ? '更多播放选项'
-                : switch (menu) {
-                    'quality' => '清晰度',
-                    'rate' => '播放速度',
-                    'subtitle' => '字幕',
-                    _ => '语音翻译',
-                  };
-            await tester.ensureVisible(findMaterialTooltip(tooltip));
+            final title = switch (menu) {
+              'quality' => '清晰度',
+              'rate' => '播放速度',
+              'subtitle' => '字幕',
+              _ => '语音翻译',
+            };
+            final trigger = findMaterialTooltip(compact ? '更多播放选项' : title);
+            await tester.ensureVisible(trigger);
             await tester.pumpAndSettle();
-            await tester.tap(findMaterialTooltip(tooltip));
+            await tester.tap(trigger);
+            if (compact) {
+              await tester.pumpAndSettle();
+              final section = find.widgetWithText(ExpansionTile, title);
+              await tester.ensureVisible(section);
+              await tester.pumpAndSettle();
+              await tester.tap(section);
+            }
             await tester.pump(const Duration(milliseconds: 300));
             await mouse.moveTo(const Offset(-10, -10));
             await tester.pump(const Duration(seconds: 6));
@@ -11684,7 +11836,8 @@ void main() {
                 .ancestor(
                   of: find.text(label),
                   matching: find.byWidgetPredicate(
-                    (widget) => widget is PopupMenuEntry,
+                    (widget) =>
+                        compact ? widget is ListTile : widget is PopupMenuEntry,
                   ),
                 )
                 .last;
@@ -13396,11 +13549,6 @@ void main() {
               for (final region in [
                 controls,
                 find.byKey(const ValueKey('player-control-title-layer')),
-                if (find
-                    .byKey(const ValueKey('compact-playback-actions'))
-                    .evaluate()
-                    .isNotEmpty)
-                  find.byKey(const ValueKey('compact-playback-actions')),
                 controls,
               ]) {
                 await mouse.moveTo(tester.getCenter(region));
@@ -13555,7 +13703,7 @@ void main() {
             }
             if (compact) {
               expect(
-                find.byKey(const ValueKey('compact-control-row')),
+                find.byKey(const ValueKey('small-window-control-row')),
                 findsOneWidget,
               );
               await tester.tap(findMaterialTooltip('发送弹幕'));
@@ -13894,6 +14042,9 @@ void main() {
           }
           final pause = findMaterialTooltip('暂停（空格）').hitTestable();
           final reload = findMaterialTooltip('重新加载直播').hitTestable();
+          final bar = find.byKey(const ValueKey('player-controls'));
+          expect(find.descendant(of: bar, matching: pause), findsOneWidget);
+          expect(find.descendant(of: bar, matching: reload), findsOneWidget);
           final pauseRect = tester.getRect(pause);
           final reloadRect = tester.getRect(reload);
           expect(reloadRect.center.dy, pauseRect.center.dy);
@@ -14225,6 +14376,8 @@ void main() {
     await tester.tap(findMaterialTooltip('更多播放选项'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.ensureVisible(find.text('播放配置'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('播放配置'));
     await _pumpFrames(tester);
     expect(find.text('播放器设置'), findsOneWidget);

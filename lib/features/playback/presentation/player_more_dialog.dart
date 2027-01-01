@@ -12,6 +12,9 @@ import 'player_control_labels.dart';
 import 'player_bounds_builder.dart';
 import 'listening_sleep_timer_button.dart';
 
+/// Actions that need the tools dialog to close before opening another route.
+typedef PlayerMoreAction = (String, IconData, VoidCallback);
+
 class PlayerMoreDialog extends StatelessWidget {
   const PlayerMoreDialog({
     super.key,
@@ -19,6 +22,9 @@ class PlayerMoreDialog extends StatelessWidget {
     required this.showInfo,
     required this.playerBounds,
     required this.onSettings,
+    required this.actions,
+    required this.showQuality,
+    required this.showRate,
     this.onCapture,
     this.miniPlayerSettings,
   });
@@ -26,7 +32,8 @@ class PlayerMoreDialog extends StatelessWidget {
   final Widget? miniPlayerSettings;
   final PlaybackSession session;
   final VoidCallback? onCapture;
-  final bool showInfo;
+  final bool showInfo, showQuality, showRate;
+  final List<PlayerMoreAction> actions;
   final ValueGetter<Rect?> playerBounds;
   final Future<void> Function(int) onSettings;
 
@@ -153,6 +160,8 @@ class PlayerMoreDialog extends StatelessWidget {
     return [
       if (onCapture case final capture?)
         action('截取当前画面', Icons.photo_camera_outlined, () => leave(capture)),
+      for (final (label, icon, onTap) in actions)
+        action(label, icon, () => Navigator.of(context).pop(onTap)),
       if (!session.isLive)
         ListeningSleepTimerButton(
           session: session,
@@ -168,7 +177,9 @@ class PlayerMoreDialog extends StatelessWidget {
           Icons.refresh,
           () => leave(() => unawaited(session.retry())),
         ),
-      if (media != null && (session.isLive || media.qualities.length > 1))
+      if (showQuality &&
+          media != null &&
+          (session.isLive || media.qualities.length > 1))
         ExpansionTile(
           title: const Text('清晰度'),
           children: [
@@ -187,7 +198,7 @@ class PlayerMoreDialog extends StatelessWidget {
               ),
           ],
         ),
-      if (!session.isLive)
+      if (!session.isLive && showRate)
         ExpansionTile(
           title: const Text('播放速度'),
           subtitle: Text('${snapshot.rate}x'),

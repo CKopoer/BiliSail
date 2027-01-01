@@ -366,7 +366,19 @@ void main() {
             const ValueKey('player-surface-tap-target'),
           );
           final bounds = tester.getRect(surface);
-          await tester.tap(button);
+          if (source == 'parts') {
+            expect(button, findsNothing);
+            await tester.tap(findMaterialTooltip('更多播放选项'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.widgetWithText(ListTile, '选集'));
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('player-more-dialog')),
+              findsNothing,
+            );
+          } else {
+            await tester.tap(button);
+          }
           await _frames(tester);
           final panel = find.byKey(const ValueKey('player-episode-picker'));
           expect(tester.getRect(panel).right, closeTo(bounds.right, 1));
