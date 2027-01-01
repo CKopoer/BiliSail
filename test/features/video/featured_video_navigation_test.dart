@@ -41,6 +41,7 @@ import 'package:bilisail/features/video/domain/video_repository.dart';
 import 'package:bilisail/features/video/presentation/featured_video_overlay.dart';
 import 'package:bilisail/features/video/presentation/featured_video_screen.dart';
 import 'package:bilisail/features/video/presentation/video_actions_bar.dart';
+import 'package:bilisail/features/video/presentation/video_danmaku_composer.dart';
 import 'package:bilisail/features/video/presentation/video_screen.dart';
 import 'package:bilisail/shared/ui/comments_panel.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
@@ -172,6 +173,56 @@ void main() {
   }
 
   for (final seeded in [false, true]) {
+    testWidgets(
+      '${seeded ? 'Story' : 'featured'} keeps the page still while editing inline danmaku',
+      (tester) async {
+        await _pumpPlayer(
+          tester,
+          _Videos(withPanelContent: true),
+          _PlaybackEngine(),
+          _FeaturedWindow(tester),
+          seeded: seeded,
+          withComposer: true,
+        );
+        await tester.tapAt(const Offset(450, 300));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        final field = find.descendant(
+          of: find.byType(VideoDanmakuComposer),
+          matching: find.byType(TextField),
+        );
+        final pages = tester
+            .widget<PageView>(find.byType(PageView))
+            .controller!;
+        // A final page check would miss a small scroll that snaps back.
+        final offsets = <double>[];
+        pages.addListener(() => offsets.add(pages.offset));
+        await tester.tap(
+          field.hitTestable(),
+          kind: defaultTargetPlatform == TargetPlatform.windows
+              ? PointerDeviceKind.mouse
+              : PointerDeviceKind.touch,
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 16));
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(offsets, isEmpty);
+
+        tester.testTextInput.enterText('弹幕' * 40);
+        await tester.pumpAndSettle(const Duration(milliseconds: 16));
+        final editor = tester.state<EditableTextState>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        );
+        expect(editor.renderEditable.offset.pixels, greaterThan(0));
+        expect(offsets, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.windows,
+        TargetPlatform.android,
+      }),
+    );
+
     testWidgets(
       '${seeded ? 'Story' : 'featured'} starts hidden and keeps the eye override across clips',
       (tester) async {
@@ -2654,6 +2705,7 @@ Future<PlaybackSession> _pumpPlayer(
   ValueNotifier<AppSettings>? settings,
   MemorySettingsRepository? preferences,
   _FeaturedDanmaku? danmaku,
+  bool withComposer = false,
 }) async {
   _size(tester, 1200);
   final repository = danmaku ?? SystemMediaFixtureRepository();
@@ -2712,6 +2764,13 @@ Future<PlaybackSession> _pumpPlayer(
                 detail: detail,
                 part: part,
                 settings: value,
+                danmakuComposerBuilder: withComposer
+                    ? (_) => VideoDanmakuComposer(
+                        detail: detail,
+                        part: part,
+                        onLogin: () {},
+                      )
+                    : null,
                 window: window,
                 onToggleComments: () {},
               );

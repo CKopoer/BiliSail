@@ -8,7 +8,6 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,6 +17,7 @@ import '../../../core/presentation/workspace_activity.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/bili_theme.dart';
 import '../../../shared/ui/television_text_field.dart';
+import '../../../shared/ui/text_field_scroll_boundary.dart';
 import '../application/search_discovery_controller.dart';
 import 'search_discovery_panel.dart';
 
@@ -212,7 +212,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                     bindings: {
                       const SingleActivator(LogicalKeyboardKey.escape): _close,
                     },
-                    child: _SearchFieldScrollBoundary(
+                    child: TextFieldScrollBoundary(
                       child: LayoutBuilder(
                         builder: (context, field) {
                           final hint =
@@ -555,27 +555,6 @@ final class _SearchHeaderLayout extends MultiChildLayoutDelegate {
       integrated != oldDelegate.integrated ||
       alignNavigationLeft != oldDelegate.alignNavigationLeft ||
       expansion != oldDelegate.expansion;
-}
-
-final class _SearchFieldScrollBoundary extends SingleChildRenderObjectWidget {
-  const _SearchFieldScrollBoundary({required super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderSearchFieldScrollBoundary();
-}
-
-final class _RenderSearchFieldScrollBoundary extends RenderProxyBox {
-  @override
-  void showOnScreen({
-    RenderObject? descendant,
-    Rect? rect,
-    Duration duration = Duration.zero,
-    Curve curve = Curves.ease,
-  }) {
-    // The entry is already visible when tapped. Let the field scroll its own
-    // text, but keep caret reveal requests out of the page's nested scroll view.
-  }
 }
 
 final class _SearchPage extends StatefulWidget {

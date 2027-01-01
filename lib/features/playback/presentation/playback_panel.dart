@@ -40,6 +40,7 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/danmaku_composer_draft.dart';
 import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
+import '../../../shared/ui/text_field_scroll_boundary.dart';
 import '../../../domain/video.dart';
 import '../../settings/application/settings_controller.dart';
 import '../../settings/domain/app_settings.dart';
@@ -4572,16 +4573,21 @@ class _ControlBar extends StatelessWidget {
       if (session.isLive && session.error == null)
         slot(_LiveReloadButton(session: session, onFocus: onFocus)),
     ];
-    final composerBuilder = danmakuComposerBuilder;
-    final composer = composerBuilder == null
-        ? null
-        : KeyedSubtree(
-            key: composerKey,
-            child: PlayerControlsMenuScope(
-              onChanged: onMenuChanged,
-              child: Builder(builder: composerBuilder),
-            ),
-          );
+    Widget? composer;
+    if (danmakuComposerBuilder case final builder?) {
+      final editor = Builder(builder: builder);
+      composer = KeyedSubtree(
+        key: composerKey,
+        child: PlayerControlsMenuScope(
+          onChanged: onMenuChanged,
+          // The featured PageView caches neighbors via implicit scrolling.
+          // Keep caret padding from scrolling the video toward the next page.
+          child: !fullScreen && FeaturedPagingScope.maybeOf(context) != null
+              ? TextFieldScrollBoundary(child: editor)
+              : editor,
+        ),
+      );
+    }
     final sendDanmakuButton = slot(
       IconButton(
         tooltip: '发送弹幕',
