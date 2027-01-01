@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'native_video_aperture.dart';
 import 'player_contract.dart';
 
 /// The player owns the producer. Inline, fullscreen and mini-player widgets
@@ -148,6 +149,7 @@ final class _VideoBox extends RenderBox {
   final int id;
   static int _nextOwner = 0;
   final int _token = ++_nextOwner;
+  Rect? _pixels;
   Rect? _last;
   bool _scheduled = false;
   VoidCallback? _unregister;
@@ -162,9 +164,8 @@ final class _VideoBox extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     // Ancestor clips constrain the aperture. Flutter paints controls above it.
-    context.canvas.drawRect(
-      offset & size,
-      Paint()..blendMode = BlendMode.clear,
+    context.addLayer(
+      NativeVideoAperture(this, offset, (rect) => _pixels = rect),
     );
     _unregister ??= layer?.addCompositionCallback(_composited);
   }
@@ -176,26 +177,7 @@ final class _VideoBox extends RenderBox {
     _scheduled = true;
     scheduleMicrotask(() {
       _scheduled = false;
-      if (!attached || !current.attached || !hasSize || size.isEmpty) {
-        _place(null);
-        return;
-      }
-      // Target the RenderView explicitly. A null target omits its DPR.
-      final rect = MatrixUtils.transformRect(
-        getTransformTo(owner?.rootNode),
-        Offset.zero & size,
-      );
-      if (!rect.isFinite || rect.isEmpty) {
-        _place(null);
-        return;
-      }
-      final pixels = Rect.fromLTRB(
-        rect.left.roundToDouble(),
-        rect.top.roundToDouble(),
-        rect.right.roundToDouble(),
-        rect.bottom.roundToDouble(),
-      );
-      _place(pixels.isEmpty ? null : pixels);
+      _place(attached && current.attached ? _pixels : null);
     });
   }
 

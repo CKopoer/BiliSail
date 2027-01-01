@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import 'android_layered_video.dart';
 import 'native_player_properties.dart';
+import 'native_video_aperture.dart';
 import 'player_contract.dart';
 
 const _channel = MethodChannel('bilisail/hdr_video');
@@ -653,45 +654,29 @@ final class _DesktopHdrBox extends RenderBox {
   Rect? _placed, _pending;
   Timer? _retry;
   int _attempt = 0;
-  int revision = 0;
+
   @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    final current = ++revision;
-    void afterFrame(Duration _) {
-      if (!attached || revision != current) return;
-      if (hasSize) _place();
-      // A retained layer can move during scroll or zoom without repainting
-      // this box. Observe rendered frames without requesting additional ones.
-      WidgetsBinding.instance.addPostFrameCallback(afterFrame);
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback(afterFrame);
-  }
-
+  bool get alwaysNeedsCompositing => true;
   @override
   void performLayout() => size = constraints.biggest;
   @override
   void paint(PaintingContext context, Offset offset) {
-    _place();
-    context.canvas.drawRect(
-      offset & size,
-      Paint()..blendMode = BlendMode.clear,
+    context.addLayer(
+      NativeVideoAperture(
+        this,
+        offset,
+        _place,
+        // Wayland subsurface positions and viewport sizes use whole GTK units.
+        pixelStep: defaultTargetPlatform == TargetPlatform.linux ? dpr : 1,
+      ),
     );
   }
 
-  void _place() {
-    final box = MatrixUtils.transformRect(
-      getTransformTo(null),
-      Offset.zero & size,
-    );
-    if (!box.isFinite || box.isEmpty) return;
-    final rect = Rect.fromLTRB(
-      (box.left * dpr).roundToDouble(),
-      (box.top * dpr).roundToDouble(),
-      (box.right * dpr).roundToDouble(),
-      (box.bottom * dpr).roundToDouble(),
-    );
+  void _place(Rect? rect) {
+    if (rect == null) {
+      if (_placed != null || _pending != null) _hide();
+      return;
+    }
     if (_placed == rect || _pending == rect) return;
     _retry?.cancel();
     _placed = null;
@@ -736,15 +721,18 @@ final class _DesktopHdrBox extends RenderBox {
     }
   }
 
-  @override
-  void detach() {
+  void _hide() {
     _retry?.cancel();
     _attempt++;
     _placed = _pending = null;
-    revision++;
     unawaited(
       _channel.invokeMethod<void>('hide', {'id': target, 'owner': placementId}),
     );
+  }
+
+  @override
+  void detach() {
+    _hide();
     super.detach();
   }
 }

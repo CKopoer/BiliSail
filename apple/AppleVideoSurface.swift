@@ -315,7 +315,9 @@ private final class VideoPlane {
     }
     host.frame = rect
     if let metal = layer as? PlaybackMetalLayer {
-      fit(metal, host.bounds)
+      // Flutter already fitted the picture and snapped all four edges. A
+      // second aspect fit can uncover a fraction of a pixel inside the hole.
+      fit(metal, host.bounds, fitted: true)
     } else {
       layer.contentsScale = scale
       layer.frame = host.bounds
@@ -646,14 +648,16 @@ private final class MetalHost: UIView, FlutterPlatformView {
 }
 #endif
 
-private func fit(_ target: PlaybackMetalLayer, _ bounds: CGRect) {
+private func fit(_ target: PlaybackMetalLayer, _ bounds: CGRect, fitted: Bool = false) {
   guard !bounds.isEmpty else { return }
   // Resize only the composited image. Changing the Metal layer's bounds here
   // can shrink the swapchain while mpv still draws into a source-sized viewport.
-  let scale = min(bounds.width / target.bounds.width, bounds.height / target.bounds.height)
+  let sx = bounds.width / target.bounds.width
+  let sy = bounds.height / target.bounds.height
+  let scale = min(sx, sy)
   CATransaction.begin()
   CATransaction.setDisableActions(true)
   target.position = CGPoint(x: bounds.midX, y: bounds.midY)
-  target.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+  target.setAffineTransform(CGAffineTransform(scaleX: fitted ? sx : scale, y: fitted ? sy : scale))
   CATransaction.commit()
 }
