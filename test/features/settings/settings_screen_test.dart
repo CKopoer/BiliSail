@@ -520,6 +520,43 @@ void main() {
       },
     );
 
+    testWidgets('clipboard link switch saves or rolls back: $failSave', (
+      tester,
+    ) async {
+      final repository = _SettingsRepository()..failSave = failSave;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+          child: MaterialApp(
+            builder: AppNoticeHost.builder,
+            home: const Scaffold(
+              body: SettingsScreen(category: SettingsCategory.layout),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toggle = find.widgetWithText(SwitchListTile, '自动识别剪贴板播放链接');
+      final container = ProviderScope.containerOf(tester.element(toggle));
+      expect(container.read(clipboardLinksEnabledProvider), isTrue);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(toggle).value, failSave);
+      expect(repository.settings.recognizeClipboardLinks, failSave);
+      expect(container.read(clipboardLinksEnabledProvider), failSave);
+      if (failSave) {
+        expect(find.text('设置保存失败，请重试'), findsOneWidget);
+      } else {
+        await container
+            .read(settingsControllerProvider.notifier)
+            .resetToDefaults();
+        await tester.pumpAndSettle();
+        expect(container.read(clipboardLinksEnabledProvider), isTrue);
+      }
+    });
+
     testWidgets('full text tooltips save or roll back (failure: $failSave)', (
       tester,
     ) async {

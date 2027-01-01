@@ -122,7 +122,7 @@ extension WorkspaceLinkNavigation on BuildContext {
               route is PopupRoute) {
             route.navigator?.pop();
           }
-          navigate(_refreshContentLink(location));
+          navigate(refreshContentLink(location));
           return;
         }
       }
@@ -158,7 +158,7 @@ extension WorkspaceLinkNavigation on BuildContext {
 }
 
 /// Repeated clicks on a retained page must reapply a comment or seek intent.
-String _refreshContentLink(String location) {
+String refreshContentLink(String location) {
   final uri = Uri.parse(location);
   final link = ContentLink.fromUri(uri);
   if (link.comment == null && link.position == null && link.page == null) {

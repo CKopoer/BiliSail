@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/content_link.dart';
+import '../../../shared/application/clipboard_link_controller.dart';
 import '../../../shared/ui/app_transitions.dart';
 import '../../../shared/ui/content_link_scope.dart';
 
@@ -650,7 +651,7 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
 
   Future<void> _copyLink(BuildContext context, String url) async {
     try {
-      await Clipboard.setData(ClipboardData(text: url));
+      await ref.read(clipboardLinkControllerProvider).copy(url);
       if (context.mounted) showAppNotice(context, '链接已复制');
     } on PlatformException {
       if (context.mounted) showAppNotice(context, '复制失败，请重试');

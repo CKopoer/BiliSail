@@ -11,6 +11,7 @@ import 'package:path/path.dart' as path;
 import '../core/input/shortcut_dispatcher.dart';
 import '../core/presentation/television_scope.dart';
 import 'android_interface_host.dart';
+import 'clipboard_link_host.dart';
 import '../shared/ui/app_dialog.dart';
 import '../shared/ui/full_text_tooltip.dart';
 import '../shared/ui/responsive_layout_scope.dart';
@@ -575,6 +576,12 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     }
     final settings =
         loaded.value ?? ref.watch<AppSettings>(settingsDefaultsProvider);
+    final clipboardEnabled = ref.watch(clipboardLinksEnabledProvider);
+    final epoch = ref.watch(
+      authControllerProvider.select(
+        (_) => widget.dependencies.requests.sessionEpoch,
+      ),
+    );
     final cardInteractions = ref.watch(videoCardControllerProvider);
     final liveCardPreviews = ref.watch(liveCardPreviewControllerProvider);
     _input.configure(settings.shortcuts);
@@ -649,8 +656,22 @@ class _BiliAppState extends ConsumerState<BiliApp> {
                                     settings.videoCardHoverPlayback,
                                 child: ResponsiveLayoutScope(
                                   settings: settings.responsiveLayout,
-                                  child: AndroidSystemUi(
-                                    child: child ?? const SizedBox.shrink(),
+                                  child: ClipboardLinkHost(
+                                    enabled:
+                                        clipboardEnabled &&
+                                        !setup &&
+                                        !television &&
+                                        scope?.televisionDisplay != true,
+                                    desktop: widget
+                                        .dependencies
+                                        .window
+                                        .hasDesktopWindow,
+                                    router: _router,
+                                    routes: _input.routes,
+                                    sessionEpoch: epoch,
+                                    child: AndroidSystemUi(
+                                      child: child ?? const SizedBox.shrink(),
+                                    ),
                                   ),
                                 ),
                               ),

@@ -215,6 +215,7 @@ final class AppSettings {
     this.tvResourceMode = TvResourceMode.automatic,
     this.tvSafeInsetPercent = defaultTvSafeInsetPercent,
     this.predictiveBackEnabled = true,
+    this.recognizeClipboardLinks = true,
     this.transitionAnimations = true,
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
@@ -369,6 +370,7 @@ final class AppSettings {
     this.tvResourceMode = TvResourceMode.automatic,
     this.tvSafeInsetPercent = defaultTvSafeInsetPercent,
     this.predictiveBackEnabled = true,
+    this.recognizeClipboardLinks = true,
     this.transitionAnimations = true,
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
@@ -503,6 +505,7 @@ final class AppSettings {
   final TvResourceMode tvResourceMode;
   final int tvSafeInsetPercent;
   final bool predictiveBackEnabled;
+  final bool recognizeClipboardLinks;
   final bool transitionAnimations;
   final bool closeTabOnMiddleClick;
   final bool closeTabOnRightClick;
@@ -708,6 +711,7 @@ final class AppSettings {
     TvResourceMode? tvResourceMode,
     int? tvSafeInsetPercent,
     bool? predictiveBackEnabled,
+    bool? recognizeClipboardLinks,
     bool? transitionAnimations,
     bool? closeTabOnMiddleClick,
     bool? closeTabOnRightClick,
@@ -840,6 +844,8 @@ final class AppSettings {
     tvResourceMode: tvResourceMode ?? this.tvResourceMode,
     tvSafeInsetPercent: tvSafeInsetPercent ?? this.tvSafeInsetPercent,
     predictiveBackEnabled: predictiveBackEnabled ?? this.predictiveBackEnabled,
+    recognizeClipboardLinks:
+        recognizeClipboardLinks ?? this.recognizeClipboardLinks,
     transitionAnimations: transitionAnimations ?? this.transitionAnimations,
     closeTabOnMiddleClick: closeTabOnMiddleClick ?? this.closeTabOnMiddleClick,
     closeTabOnRightClick: closeTabOnRightClick ?? this.closeTabOnRightClick,

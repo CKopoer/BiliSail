@@ -81,6 +81,7 @@ import 'live_stream_picker.dart';
 import 'mini_player.dart';
 import 'playback_audio_notice.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/application/clipboard_link_controller.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/shortcut_hint.dart';
 import '../../settings/domain/shortcut_settings.dart';

@@ -7,6 +7,7 @@ import '../../features/comments/application/comment_image_saver.dart';
 import 'television_text_field.dart';
 import '../../features/comments/application/comments_controller.dart';
 import '../../features/comments/domain/comments_repository.dart';
+import '../application/clipboard_link_controller.dart';
 import 'app_dialog.dart';
 import 'app_notice.dart';
 import 'comment_rich_content.dart';
@@ -123,7 +124,7 @@ Future<void> showCommentMoreMenu({
   switch (selected) {
     case _Action.copy:
       try {
-        await Clipboard.setData(ClipboardData(text: comment.message));
+        await ref.read(clipboardLinkControllerProvider).copy(comment.message);
         notice = '已复制评论';
       } on PlatformException {
         notice = '复制失败，请重试';

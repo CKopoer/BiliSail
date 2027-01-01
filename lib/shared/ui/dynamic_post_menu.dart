@@ -16,6 +16,7 @@ import '../../features/dynamic/domain/dynamic_draft.dart' show DynamicMention;
 import '../../features/image_viewer/application/image_viewer_controller.dart';
 import '../../features/profile/application/profile_actions_controller.dart';
 import '../../features/video/domain/video_card_interactions.dart';
+import '../application/clipboard_link_controller.dart';
 import 'app_dialog.dart';
 import 'app_notice.dart';
 import 'save_widget_image.dart';
@@ -123,7 +124,7 @@ class DynamicPostMenu extends ConsumerWidget {
     );
     Future<void> copy(String value) async {
       try {
-        await Clipboard.setData(ClipboardData(text: value));
+        await ref.read(clipboardLinkControllerProvider).copy(value);
         if (context.mounted) showAppNotice(context, '已复制');
       } on PlatformException {
         if (context.mounted) showAppNotice(context, '复制失败，请重试');

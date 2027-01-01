@@ -1128,6 +1128,14 @@ final class _SettingsCategoryPageState
         '各平台默认使用单标签页。单标签页按访问顺序返回，回到播放页时保留状态。双标签页在 Windows 和 macOS 使用独立播放窗口，在 Android 和 iOS 应用内切换浏览与播放。多标签页可保留多个页面。切换模式保留未关闭页面。macOS 切换到双标签页后需重启应用。',
         style: TextStyle(fontSize: 12),
       ),
+      if (!TelevisionScope.active(context) &&
+          TelevisionScope.maybeOf(context)?.televisionDisplay != true)
+        _toggle(
+          '自动识别剪贴板播放链接',
+          s.recognizeClipboardLinks,
+          controller.setRecognizeClipboardLinks,
+          '启动或切回应用时读取剪贴板，在本地识别哔哩哔哩播放链接，确认后再联网打开。系统可能会提示剪贴板访问。',
+        ),
       if (s.navigationMode == WorkspaceNavigationMode.multipleTabs)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),

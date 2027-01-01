@@ -65,6 +65,16 @@ class InputProtection extends InheritedWidget {
   final FocusNode? activationFocus;
   static InputProtection? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<InputProtection>();
+
+  static bool editingAt(BuildContext? focus) {
+    if (focus == null || !focus.mounted) return false;
+    if (maybeOf(focus)?.editing == true) return true;
+    final editor = focus.widget is EditableText
+        ? focus.widget as EditableText
+        : focus.findAncestorWidgetOfExactType<EditableText>();
+    return editor != null && !editor.readOnly;
+  }
+
   @override
   bool updateShouldNotify(InputProtection oldWidget) => true;
 }

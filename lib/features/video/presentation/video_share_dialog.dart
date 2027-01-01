@@ -7,6 +7,7 @@ import '../../../core/network/api_requests.dart';
 import '../../../core/platform/external_links.dart';
 import '../../../core/platform/system_share.dart';
 import '../../../domain/user.dart';
+import '../../../shared/application/clipboard_link_controller.dart';
 import '../../../shared/ui/app_cover_image.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
@@ -79,7 +80,7 @@ Future<void> showVideoShareDialog(
         final text = choice == _Choice.text
             ? video.text
             : video.link(timed: choice == _Choice.timed).toString();
-        await Clipboard.setData(ClipboardData(text: text));
+        await ref.read(clipboardLinkControllerProvider).copy(text);
         notice(choice == _Choice.text ? '标题和链接已复制' : '视频链接已复制');
       } on PlatformException {
         notice('无法复制视频链接');

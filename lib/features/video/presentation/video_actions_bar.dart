@@ -18,6 +18,7 @@ import '../../../core/platform/external_links.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
+import '../../../shared/application/clipboard_link_controller.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/favorite_folder_edit_dialog.dart';
 import '../../../shared/ui/recommendation_playback_scope.dart';
@@ -546,9 +547,9 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope>
   Future<CommandOutcome> _share() async {
     final revision = _revision;
     try {
-      await Clipboard.setData(
-        ClipboardData(text: _shareTarget().link().toString()),
-      );
+      await ref
+          .read(clipboardLinkControllerProvider)
+          .copy(_shareTarget().link().toString());
     } on PlatformException {
       if (revision == _revision) _notice('无法复制视频链接');
       return CommandOutcome.failed;

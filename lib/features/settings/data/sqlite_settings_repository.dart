@@ -63,7 +63,7 @@ class SqliteSettingsRepository
   });
 
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 107;
+  static const _snapshotVersion = 108;
   static const _firstNeutralThemeVersion = 97;
   static const _firstMobileQualityVersion = 87;
   static const _fontMigrationKey = 'onboarding.removedHarmonyOsSans.v1';
@@ -267,6 +267,7 @@ class SqliteSettingsRepository
       fullTextTooltips: boolean('fullTextTooltips', defaultFullTextTooltips),
       sidebarCollapsed: boolean('sidebarCollapsed', false),
       predictiveBackEnabled: boolean('predictiveBackEnabled', true),
+      recognizeClipboardLinks: boolean('recognizeClipboardLinks', true),
       transitionAnimations: boolean('transitionAnimations', true),
       responsiveLayout: _responsiveLayout(decoded['responsiveLayout']),
       defaultDynamicTab:
@@ -649,6 +650,7 @@ class SqliteSettingsRepository
         'tvResourceMode': value.tvResourceMode.name,
         'tvSafeInsetPercent': value.tvSafeInsetPercent,
         'predictiveBackEnabled': value.predictiveBackEnabled,
+        'recognizeClipboardLinks': value.recognizeClipboardLinks,
         'transitionAnimations': value.transitionAnimations,
         'closeTabOnMiddleClick': value.closeTabOnMiddleClick,
         'closeTabOnRightClick': value.closeTabOnRightClick,

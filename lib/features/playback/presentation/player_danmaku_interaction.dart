@@ -304,7 +304,10 @@ class _DanmakuMenuState extends State<_DanmakuMenu> {
   Future<void> _copy() async {
     if (!_valid) return;
     try {
-      await Clipboard.setData(ClipboardData(text: widget.hit.text));
+      await ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(clipboardLinkControllerProvider).copy(widget.hit.text);
       if (!mounted || !_valid) return;
       showAppNotice(context, '已复制弹幕');
       widget.close();

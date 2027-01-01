@@ -17,6 +17,27 @@ void main() {
   late AppDatabase database;
   late SqliteSettingsRepository repository;
 
+  test('clipboard links default on and preserve an explicit opt-out', () async {
+    expect((await repository.load()).recognizeClipboardLinks, isTrue);
+    for (final value in [null, 'false', 0, false, true]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({'schemaVersion': 107, 'recognizeClipboardLinks': ?value}),
+      );
+      final settings = await repository.load();
+      expect(settings.recognizeClipboardLinks, value != false);
+      await repository.save(
+        settings.copyWith(sidebarCollapsed: true).normalized(),
+      );
+      expect((await repository.load()).recognizeClipboardLinks, value != false);
+      final stored = jsonDecode(
+        (await database.readSetting('preferences.v1'))!,
+      ) as Map<String, Object?>;
+      expect(stored['schemaVersion'], expectedSettingsSnapshotVersion);
+      expect(stored['recognizeClipboardLinks'], value != false);
+    }
+  });
+
   test(
     'subtitle preference migrates the legacy switch and validates new values',
     () async {

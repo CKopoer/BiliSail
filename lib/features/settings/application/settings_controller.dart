@@ -86,6 +86,15 @@ final savedKeepLiveSuperChatsProvider = Provider<bool>((ref) {
       false;
 });
 
+// Stop reads immediately on opt-out. Only start after loading or saving
+// succeeds, even though the switch itself updates optimistically.
+final clipboardLinksEnabledProvider = Provider<bool>((ref) {
+  final settings = ref.watch(settingsControllerProvider).asData?.value;
+  final saved = ref.read(settingsControllerProvider.notifier)._persisted;
+  return settings?.recognizeClipboardLinks == true &&
+      saved?.recognizeClipboardLinks == true;
+});
+
 final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<void> _writeQueue = Future<void>.value();
   AppSettings? _persisted;
@@ -213,6 +222,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(tvSafeInsetPercent: value));
   Future<void> setPredictiveBackEnabled(bool value) =>
       update((current) => current.copyWith(predictiveBackEnabled: value));
+  Future<void> setRecognizeClipboardLinks(bool value) =>
+      update((current) => current.copyWith(recognizeClipboardLinks: value));
   Future<void> setTransitionAnimations(bool value) =>
       update((current) => current.copyWith(transitionAnimations: value));
   Future<void> setCloseTabOnMiddleClick(bool value) =>

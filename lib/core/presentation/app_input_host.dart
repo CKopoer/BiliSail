@@ -488,14 +488,10 @@ class _AppInputHostState<C> extends State<AppInputHost<C>>
 
   ShortcutContext _context({TelevisionKey? remote, bool moving = false}) {
     final focus = FocusManager.instance.primaryFocus?.context;
-    final editor = focus?.widget is EditableText
-        ? focus?.widget as EditableText
-        : focus?.findAncestorWidgetOfExactType<EditableText>();
     final scope = focus == null ? null : InputProtection.maybeOf(focus);
     final television = _television?.enabled == true;
     final editing =
-        scope?.editing == true ||
-        (editor != null && !editor.readOnly) ||
+        InputProtection.editingAt(focus) ||
         (television &&
             focus?.findAncestorWidgetOfExactType<NativeInputRegion>() != null);
     final blocked =
