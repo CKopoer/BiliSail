@@ -1245,6 +1245,9 @@ class _FavoriteDialog extends StatefulWidget {
 }
 
 class _FavoriteDialogState extends State<_FavoriteDialog> {
+  static const _minColumnWidth = 280.0;
+  static const _preferredColumnWidth = 360.0;
+
   late final Set<String> _selected;
 
   @override
@@ -1257,30 +1260,51 @@ class _FavoriteDialogState extends State<_FavoriteDialog> {
     };
   }
 
+  Widget _folderTile(FavoriteFolder folder) => CheckboxListTile(
+    key: ValueKey(folder.id),
+    title: Text(folder.title),
+    value: _selected.contains(folder.id),
+    onChanged: (value) => setState(
+      () => value == true
+          ? _selected.add(folder.id)
+          : _selected.remove(folder.id),
+    ),
+  );
+
+  Widget _folderList(BuildContext context, BoxConstraints constraints) {
+    final folders = widget.folders;
+    final twoColumns = constraints.maxWidth >= 2 * _minColumnWidth;
+    final rows = twoColumns ? (folders.length + 1) ~/ 2 : folders.length;
+    return ListView.builder(
+      shrinkWrap: true,
+      itemCount: rows,
+      itemBuilder: (context, index) {
+        if (!twoColumns) return _folderTile(folders[index]);
+        // Fill the left column first and scroll both columns as one list.
+        final right = index + rows;
+        return Row(
+          children: [
+            Expanded(child: _folderTile(folders[index])),
+            if (right < folders.length)
+              Expanded(child: _folderTile(folders[right]))
+            else
+              const Spacer(),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('收藏到'),
     content: SizedBox(
-      width: 360,
+      width: _preferredColumnWidth * (widget.folders.length > 1 ? 2 : 1),
       child: widget.folders.isEmpty
           ? const Text('还没有收藏夹，请先在哔哩哔哩创建收藏夹。')
           : ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 380),
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final folder in widget.folders)
-                    CheckboxListTile(
-                      title: Text(folder.title),
-                      value: _selected.contains(folder.id),
-                      onChanged: (value) => setState(
-                        () => value == true
-                            ? _selected.add(folder.id)
-                            : _selected.remove(folder.id),
-                      ),
-                    ),
-                ],
-              ),
+              child: LayoutBuilder(builder: _folderList),
             ),
     ),
     actions: [
