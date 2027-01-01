@@ -18,6 +18,8 @@ import '../domain/app_settings.dart';
 import 'quick_setup_art.dart';
 import 'quick_setup_draft.dart';
 import 'quick_setup_fields.dart';
+import 'quick_setup_playback_layout.dart';
+import 'responsive_layout_settings_controls.dart';
 import 'video_output_setting.dart';
 
 VideoSummary _sample(
@@ -56,6 +58,7 @@ class QuickSetupPreview extends StatelessWidget {
   const QuickSetupPreview({
     super.key,
     required this.settings,
+    required this.layoutPage,
     required this.originalScale,
     required this.step,
     required this.availableHeight,
@@ -63,6 +66,7 @@ class QuickSetupPreview extends StatelessWidget {
     required this.networkQuality,
   });
   final AppSettings settings;
+  final PlaybackSplitPage layoutPage;
   final int? originalScale;
   final QuickSetupStep step;
   final double availableHeight;
@@ -70,8 +74,6 @@ class QuickSetupPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final feed =
-        step == QuickSetupStep.appearance || step == QuickSetupStep.home;
     // The wide preview scrolls independently, so its own incoming height is
     // unbounded. Fit the image and its caption to the visible pane instead.
     final inset = compact
@@ -102,24 +104,29 @@ class QuickSetupPreview extends StatelessWidget {
         ),
         child: ResponsiveLayoutScope(
           settings: settings.responsiveLayout,
-          child: feed
-              ? _FeedPreview(
-                  s: settings,
-                  originalScale: originalScale,
-                  availableHeight: height,
-                  compact: compact,
-                  filter: step == QuickSetupStep.home,
-                )
-              : _PlayerPreview(
-                  key: ValueKey((
-                    step,
-                    settings.sponsorBlockMode,
-                    settings.sponsorBlockCategories.contains('sponsor'),
-                  )),
-                  s: settings,
-                  step: step,
-                  networkQuality: networkQuality,
-                ),
+          child: switch (step) {
+            QuickSetupStep.appearance || QuickSetupStep.home => _FeedPreview(
+              s: settings,
+              originalScale: originalScale,
+              availableHeight: height,
+              compact: compact,
+              filter: step == QuickSetupStep.home,
+            ),
+            QuickSetupStep.playbackLayout => _PlaybackLayoutPreview(
+              page: layoutPage,
+              collapsed: settings.autoCollapsePlaybackSidebar,
+            ),
+            _ => _PlayerPreview(
+              key: ValueKey((
+                step,
+                settings.sponsorBlockMode,
+                settings.sponsorBlockCategories.contains('sponsor'),
+              )),
+              s: settings,
+              step: step,
+              networkQuality: networkQuality,
+            ),
+          },
         ),
       ),
     );
@@ -546,6 +553,73 @@ class _FeedPreview extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _PlaybackLayoutPreview extends StatefulWidget {
+  const _PlaybackLayoutPreview({required this.page, required this.collapsed});
+
+  final PlaybackSplitPage page;
+  final bool collapsed;
+
+  @override
+  State<_PlaybackLayoutPreview> createState() => _PlaybackLayoutPreviewState();
+}
+
+class _PlaybackLayoutPreviewState extends State<_PlaybackLayoutPreview> {
+  late int _width = math.max(
+    1280,
+    ResponsiveLayoutScope.of(context).playbackSideBySideWidth,
+  );
+  bool _expanded = false;
+
+  @override
+  void didUpdateWidget(_PlaybackLayoutPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.collapsed != widget.collapsed) _expanded = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = ResponsiveLayoutScope.of(context);
+    final threshold = layout.playbackSideBySideWidth;
+    final maxWidth = math.max(1920, threshold);
+    final width = math.min(_width, maxWidth);
+    final wide = width >= threshold;
+    final visible = !widget.collapsed || _expanded;
+    final style = layout.playbackSplitStyleFor(widget.page);
+    final caption = !visible
+        ? '进入播放页时仅显示画面'
+        : wide
+        ? '左右布局 · ${playbackSplitStyleLabels[style]}'
+        : '上下布局 · 页宽达到 $threshold 时切换为左右布局';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('示例页宽 $width 逻辑像素'),
+        Slider(
+          key: const ValueKey('quick-layout-preview-width'),
+          min: 360,
+          max: maxWidth.toDouble(),
+          value: width.toDouble(),
+          semanticFormatterCallback: (v) => '示例页宽 ${v.round()} 逻辑像素',
+          onChanged: (v) => setState(() => _width = v.round()),
+        ),
+        _PreviewFrame(
+          caption: '${playbackPageLabels[widget.page]}页 · $caption',
+          child: QuickSetupPlaybackLayout(
+            page: widget.page,
+            pageWidth: width.toDouble(),
+            showInfo: visible,
+          ),
+        ),
+        if (widget.collapsed)
+          TextButton(
+            onPressed: () => setState(() => _expanded = !_expanded),
+            child: Text(_expanded ? '收起示例信息' : '展开示例信息'),
+          ),
+      ],
     );
   }
 }

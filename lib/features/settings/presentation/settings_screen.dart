@@ -1713,17 +1713,13 @@ final class _SettingsCategoryPageState
         '视频、影视、直播和课程的左右布局共用，默认 380。窗口较窄时会为播放器保留空间。',
         style: TextStyle(fontSize: 12),
       ),
-      for (final (page, label) in const [
-        (PlaybackSplitPage.video, '视频页左右布局样式'),
-        (PlaybackSplitPage.pgc, '番剧页左右布局样式'),
-        (PlaybackSplitPage.course, '课程页左右布局样式'),
-        (PlaybackSplitPage.live, '直播页左右布局样式'),
-      ])
-        _choices(label, s.responsiveLayout.playbackSplitStyleFor(page), const {
-          PlaybackSplitStyle.automatic: '自动',
-          PlaybackSplitStyle.right: '信息在右侧',
-          PlaybackSplitStyle.below: '信息在下方',
-        }, (style) => controller.setPlaybackSplitStyle(page, style)),
+      for (final entry in playbackPageLabels.entries)
+        _choices(
+          '${entry.value}页左右布局样式',
+          s.responsiveLayout.playbackSplitStyleFor(entry.key),
+          playbackSplitStyleLabels,
+          (style) => controller.setPlaybackSplitStyle(entry.key, style),
+        ),
       const Text(
         '进入左右布局后，自动模式会在画面上下留白足够时将信息放到画面下方。',
         style: TextStyle(fontSize: 12),

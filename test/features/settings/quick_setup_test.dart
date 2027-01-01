@@ -5,6 +5,7 @@ import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/core/presentation/television_scope.dart';
 import 'package:bilisail/core/storage/app_database.dart';
 import 'package:bilisail/domain/recommendation_settings.dart';
+import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
@@ -439,6 +440,13 @@ void main() {
         tester.getSize(_key('quick-preview-frame')).width,
         greaterThan(900),
       );
+      await _tap(tester, _key('quick-step-playbackLayout'));
+      final layoutFrame = tester.getRect(_key('quick-preview-frame'));
+      expect(layoutFrame.width, greaterThan(900));
+      expect(
+        layoutFrame.bottom,
+        lessThan(tester.getTopLeft(_key('quick-next')).dy),
+      );
       await _tap(tester, _key('quick-review'));
       expect(
         tester.getRect(_key('quick-summary')).left,
@@ -752,6 +760,176 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets(
+    'playback layout previews each page and merges only confirmed changes',
+    (tester) async {
+      final repo = _Repository()..entry = QuickSetupEntry.upgrade;
+      repo.settings = repo.settings.copyWith(
+        responsiveLayout: ResponsiveLayoutSettings(
+          playbackSplitStyles: {
+            PlaybackSplitPage.pgc: PlaybackSplitStyle.below,
+          },
+        ),
+      );
+      final container = await _show(tester, repo);
+      await _tap(tester, _key('quick-step-playback'));
+      await _tap(tester, _key('quick-next'));
+      final player = _key('quick-layout-player');
+      final summary = _key('quick-layout-summary');
+      final info = _key('quick-layout-info');
+      Future<void> choose(String text) =>
+          _tap(tester, find.widgetWithText(ChoiceChip, text));
+      void expectRight() {
+        expect(
+          tester.getTopLeft(summary).dx,
+          closeTo(tester.getTopRight(player).dx, .01),
+        );
+        expect(tester.getTopLeft(info), tester.getTopLeft(summary));
+      }
+
+      void expectBelow() {
+        expect(
+          tester.getTopLeft(summary).dy,
+          closeTo(tester.getBottomLeft(player).dy, .01),
+        );
+        expect(tester.getTopLeft(summary).dx, tester.getTopLeft(player).dx);
+        expect(
+          tester.getTopLeft(info).dx,
+          closeTo(tester.getTopRight(player).dx, .01),
+        );
+      }
+
+      expectRight();
+      await choose('番剧');
+      expectBelow();
+      expect(find.text('选集 · 评论'), findsOneWidget);
+      expect(find.text('查看设置'), findsOneWidget);
+      await choose('课程');
+      expectRight();
+      expect(find.text('课时 · 评论'), findsOneWidget);
+      await choose('信息在下方');
+      expectBelow();
+      await choose('直播');
+      expect(find.text('直播聊天'), findsOneWidget);
+      expectRight();
+      await choose('自动');
+      expectBelow();
+      final width = _key('quick-layout-preview-width');
+      tester.widget<Slider>(width).onChanged?.call(1920);
+      await tester.pumpAndSettle();
+      expectRight();
+      await choose('视频');
+      await choose('信息在下方');
+      expectBelow();
+      await choose('信息在右侧');
+      expectRight();
+      expect(repo.writes, 0);
+      await _tap(tester, _key('quick-review'));
+      expect(find.text('确认这 2 项更改'), findsOneWidget);
+      expect(find.textContaining('课程页左右布局样式　信息在右侧 → 信息在下方'), findsOneWidget);
+      expect(find.textContaining('直播页左右布局样式　信息在右侧 → 自动'), findsOneWidget);
+      final controller = container.read(settingsControllerProvider.notifier);
+      await controller.setPlaybackSplitStyle(
+        PlaybackSplitPage.video,
+        PlaybackSplitStyle.automatic,
+      );
+      await controller.setNavigationBreakpoints(720, 1440);
+      await _tap(tester, _key('quick-next'));
+      final saved = repo.settings.responsiveLayout;
+      expect(saved.navigationBarBreakpoint, 720);
+      expect(saved.playbackSplitStyles, {
+        PlaybackSplitPage.video: PlaybackSplitStyle.automatic,
+        PlaybackSplitPage.pgc: PlaybackSplitStyle.below,
+        PlaybackSplitPage.course: PlaybackSplitStyle.below,
+        PlaybackSplitPage.live: PlaybackSplitStyle.automatic,
+      });
+    },
+  );
+
+  testWidgets(
+    'playback layout uses the exact split threshold, sidebar size and initial visibility',
+    (tester) async {
+      final repo = _Repository();
+      await _show(tester, repo);
+      await _tap(tester, _key('quick-step-playbackLayout'));
+      await _tap(tester, find.text('播放页左右布局阈值'));
+      expect(_key('setup-grid-preview-width'), findsNothing);
+      final field = _key('layout-breakpoint-0');
+      await tester.enterText(field, '599');
+      await _tap(tester, find.text('应用到预览'));
+      expect(find.text('请输入 600–6000 之间的整数'), findsOneWidget);
+      await tester.enterText(field, '1281');
+      await _tap(tester, find.text('应用到预览'));
+      final info = _key('quick-layout-info');
+      final player = _key('quick-layout-player');
+      expect(tester.getTopLeft(info), tester.getBottomLeft(player));
+      expect(find.textContaining('上下布局 · 页宽达到 1281'), findsOneWidget);
+      tester
+          .widget<Slider>(_key('quick-layout-preview-width'))
+          .onChanged
+          ?.call(1281);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(info), tester.getTopRight(player));
+      final sidebar = tester.widget<Slider>(_key('quick-播放页右侧栏宽度'));
+      expect(sidebar.divisions, 12);
+      sidebar.onChanged?.call(300);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(info).width /
+            (tester.getSize(info).width + tester.getSize(player).width),
+        closeTo(300 / 1281, .001),
+      );
+      await _tap(tester, find.text('自动收起播放页侧边栏'));
+      expect(info, findsNothing);
+      await _tap(tester, find.text('展开示例信息'));
+      expect(info, findsOneWidget);
+      expect(repo.writes, 0);
+      await _tap(tester, _key('quick-review'));
+      expect(find.text('确认这 3 项更改'), findsOneWidget);
+      expect(
+        find.textContaining('播放页左右布局阈值　1000 逻辑像素 → 1281 逻辑像素'),
+        findsOneWidget,
+      );
+      await _tap(tester, _key('quick-next'));
+      expect(repo.writes, 1);
+      expect(repo.settings.responsiveLayout.playbackSideBySideWidth, 1281);
+      expect(repo.settings.responsiveLayout.playbackSidebarWidth, 300);
+      expect(repo.settings.autoCollapsePlaybackSidebar, isTrue);
+    },
+  );
+
+  testWidgets('narrow playback layout can reset and discard custom widths', (
+    tester,
+  ) async {
+    final repo = _Repository()..entry = QuickSetupEntry.upgrade;
+    repo.settings = repo.settings.copyWith(
+      responsiveLayout: ResponsiveLayoutSettings(
+        playbackSideBySideWidth: 6000,
+        playbackSidebarWidth: 300,
+      ),
+    );
+    await _show(tester, repo, size: const Size(360, 740));
+    await _tap(tester, _key('quick-step-playbackLayout'));
+    expect(find.text('示例页宽 6000 逻辑像素'), findsOneWidget);
+    expect(_key('quick-layout-summary'), findsOneWidget);
+    await _tap(tester, find.text('播放页左右布局阈值'));
+    await _tap(tester, find.text('恢复默认'));
+    await _tap(tester, find.text('应用到预览'));
+    await _tap(tester, find.widgetWithText(ChoiceChip, '信息在下方'));
+    await _tap(tester, _key('quick-review'));
+    expect(
+      find.textContaining('播放页左右布局阈值　6000 逻辑像素 → 1000 逻辑像素'),
+      findsOneWidget,
+    );
+    await _tap(tester, _key('quick-edit-playbackLayout'));
+    expect(find.textContaining('视频页 · 左右布局 · 信息在下方'), findsOneWidget);
+    await _tap(tester, find.text('跳过引导'));
+    await _tap(tester, find.text('放弃并跳过'));
+    expect(repo.writes, 0);
+    expect(repo.settings.responsiveLayout.playbackSideBySideWidth, 6000);
+    expect(repo.settings.responsiveLayout.playbackSplitStyles, isEmpty);
+  });
+
   testWidgets('only the quick setup form moves between steps and review', (
     tester,
   ) async {
@@ -904,7 +1082,7 @@ void main() {
 
   for (final tv in [false, true]) {
     testWidgets(
-      'all six steps fit ${tv ? 'TV' : 'narrow phone with large text'}',
+      'all ${tv ? 'six' : 'seven'} steps fit ${tv ? 'TV' : 'narrow phone with large text'}',
       (tester) async {
         final repo = _Repository();
         await _show(
@@ -915,7 +1093,11 @@ void main() {
           scale: tv ? 1 : 1.4,
         );
         expect(find.text('视频卡片列数阈值'), tv ? findsNothing : findsOneWidget);
-        for (var i = 0; i < 6; i++) {
+        expect(
+          _key('quick-step-playbackLayout'),
+          tv ? findsNothing : findsOneWidget,
+        );
+        for (var i = 0; i < (tv ? 6 : 7); i++) {
           if (!tv) {
             await _tap(tester, find.text('收起预览'));
             await _tap(tester, find.text('展开预览'));

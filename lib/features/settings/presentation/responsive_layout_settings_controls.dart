@@ -14,6 +14,19 @@ import 'video_grid_breakpoint_editor.dart';
 
 enum LayoutBreakpoint { grid, navigation, playback }
 
+const playbackPageLabels = {
+  PlaybackSplitPage.video: '视频',
+  PlaybackSplitPage.pgc: '番剧',
+  PlaybackSplitPage.course: '课程',
+  PlaybackSplitPage.live: '直播',
+};
+
+const playbackSplitStyleLabels = {
+  PlaybackSplitStyle.automatic: '自动',
+  PlaybackSplitStyle.right: '信息在右侧',
+  PlaybackSplitStyle.below: '信息在下方',
+};
+
 class ResponsiveLayoutSettingsControls extends StatelessWidget {
   const ResponsiveLayoutSettingsControls({
     super.key,
@@ -64,27 +77,50 @@ class ResponsiveLayoutSettingsControls extends StatelessWidget {
           ),
         ),
       if (field == null || field == LayoutBreakpoint.playback)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('播放页左右布局阈值'),
-          subtitle: Text(
-            '${settings.playbackSideBySideWidth} 逻辑像素（视频、影视和直播间共用）',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => showAppDialog<void>(
-            context: context,
-            builder: (_) => _BreakpointDialog(
-              title: '播放页左右布局阈值',
-              description: '播放页自身可用宽度达到此值时使用左右布局，否则使用上下布局。',
-              labels: const ['左右布局宽度'],
-              initial: [settings.playbackSideBySideWidth],
-              defaults: const [1000],
-              onSave: (values) => onPlaybackChanged(values?.first ?? 1000),
-            ),
-          ),
+        PlaybackBreakpointTile(
+          value: settings.playbackSideBySideWidth,
+          onChanged: onPlaybackChanged,
         ),
     ],
   );
+}
+
+class PlaybackBreakpointTile extends StatelessWidget {
+  const PlaybackBreakpointTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.draft = false,
+  });
+
+  final int value;
+  final Future<void> Function(int) onChanged;
+  final bool draft;
+
+  @override
+  Widget build(BuildContext context) {
+    const title = '播放页左右布局阈值';
+    const defaults = ResponsiveLayoutSettings.defaults();
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text(title),
+      subtitle: Text('$value 逻辑像素（视频、影视、课程和直播间共用）'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => showAppDialog<void>(
+        context: context,
+        builder: (_) => _BreakpointDialog(
+          title: title,
+          description: '播放页自身可用宽度达到此值时使用左右布局，否则使用上下布局。',
+          labels: const ['左右布局宽度'],
+          initial: [value],
+          defaults: [defaults.playbackSideBySideWidth],
+          draft: draft,
+          onSave: (values) =>
+              onChanged(values?.first ?? defaults.playbackSideBySideWidth),
+        ),
+      ),
+    );
+  }
 }
 
 class VideoGridBreakpointTile extends StatelessWidget {
@@ -224,7 +260,9 @@ class _BreakpointDialogState extends State<_BreakpointDialog> {
             children: [
               Text(widget.description),
               const SizedBox(height: 16),
-              if (widget.draft && !TelevisionScope.active(context))
+              if (widget.grid &&
+                  widget.draft &&
+                  !TelevisionScope.active(context))
                 ResponsiveLayoutScope(
                   settings: ResponsiveLayoutSettings(
                     videoGridMinWidths: _useDefaultRules ? null : _gridValues,
