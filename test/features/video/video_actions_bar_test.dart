@@ -12,6 +12,8 @@ import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/feed/domain/feed_repository.dart';
+import 'package:bilisail/features/feed/application/favorite_folder_controller.dart';
+import 'package:bilisail/features/feed/domain/favorite_folder_repository.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/features/video/application/video_actions_controller.dart';
@@ -900,6 +902,7 @@ Future<void> pumpActions(
   FakeActions repo, {
   bool signedIn = false,
   bool quickFavorite = false,
+  FavoriteFolderRepository? folderRepository,
   VoidCallback? onLogin,
   double textScale = 1,
   VideoDetail detail = testDetail,
@@ -920,6 +923,8 @@ Future<void> pumpActions(
             ..value = AppSettings.defaults(quickFavorite: quickFavorite),
         ),
         videoActionsRepositoryProvider.overrideWithValue(repo),
+        if (folderRepository != null)
+          favoriteFolderRepositoryProvider.overrideWithValue(folderRepository),
         if (feedback != null)
           videoFeedbackRepositoryProvider.overrideWithValue(feedback),
         if (epoch != null) sessionEpochProvider.overrideWithValue(epoch),

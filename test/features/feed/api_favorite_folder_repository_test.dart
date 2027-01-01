@@ -62,8 +62,29 @@ void main() {
     );
     expect(transport.posts, 0);
   });
+  test('creation accepts only a folder owned by the current account', () async {
+    final folder = await repo.create(
+      _target.scope,
+      _edit,
+      RequestCancellation(),
+    );
+    expect(folder.id, '73');
+    expect(folder.title, _edit.title);
+    expect(folder.isPrivate, isTrue);
+    transport.owner = '2';
+    await expectLater(
+      repo.create(_target.scope, _edit, RequestCancellation()),
+      throwsA(isA<FavoriteFolderWriteUncertain>()),
+    );
+    expect(transport.posts, 2);
+    expect(transport.gets, 0);
+  });
   test('scope mismatch blocks reads and writes before transport', () async {
     scope = 'user:2';
+    await expectLater(
+      repo.create(_target.scope, _edit, RequestCancellation()),
+      throwsA(isA<AppFailure>()),
+    );
     await expectLater(
       repo.load(_target, RequestCancellation()),
       throwsA(isA<AppFailure>()),
@@ -159,6 +180,15 @@ final class _Transport implements ApiTransport, ApiFormTransport {
     signal = cancellation;
     posts++;
     if (failure case final error?) throw error;
+    if (uri.path == '/x/v3/fav/folder/add') {
+      return _response({
+        'id': 73,
+        'mid': owner,
+        'title': fields['title'],
+        'intro': fields['intro'],
+        'attr': 3,
+      });
+    }
     return pending == null ? _response(null) : await pending!.future;
   }
 }

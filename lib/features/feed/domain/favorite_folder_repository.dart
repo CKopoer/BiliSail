@@ -35,6 +35,11 @@ final class FavoriteFolderWriteUncertain implements Exception {
 abstract interface class FavoriteFolderRepository {
   String get accountScope;
   int get sessionEpoch;
+  Future<FavoriteFolderInfo> create(
+    String scope,
+    FavoriteFolderEdit edit,
+    RequestCancellation cancellation,
+  );
   Future<FavoriteFolderInfo> load(
     FavoriteFolderTarget target,
     RequestCancellation cancellation,

@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/favorite_content_toolbar.dart';
+import '../../../shared/ui/favorite_folder_edit_dialog.dart';
 import '../../../core/platform/external_links.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/network/api_requests.dart';
@@ -43,7 +44,6 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/workspace_link.dart';
 import 'home_feed_cards.dart';
 import 'pgc_home_header.dart';
-import 'favorite_folder_edit_dialog.dart';
 import '../application/home_controller.dart';
 import '../application/dynamic_authors_controller.dart';
 import '../domain/dynamic_author.dart';
@@ -88,6 +88,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
   bool? _bodyHasLogin;
   bool? _bodyCanUnsubscribe;
   bool? _bodyCanFavorite;
+  bool? _bodyCanCreateFolder;
   Widget? _bodySliver;
   FavoriteQueueRequest? _favoriteRequest;
   UserId? _dynamicAuthor;
@@ -103,6 +104,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     _bodyHasLogin = null;
     _bodyCanUnsubscribe = null;
     _bodyCanFavorite = null;
+    _bodyCanCreateFolder = null;
     _bodySliver = null;
   }
 
@@ -207,6 +209,11 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         ? filteredFollowsProvider((query: query, status: followStatus))
         : homeControllerProvider(query);
     final feed = ref.watch(provider);
+    final canCreateFolder =
+        query.channel == HomeChannel.favorites &&
+        query.section == '我创建的收藏夹' &&
+        query.folderId == null &&
+        !feed.hasMore;
     final dynamicFilter =
         widget.channel == HomeChannel.dynamic ||
             widget.channel == HomeChannel.videoDynamic
@@ -424,7 +431,9 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                         ),
                       ),
                       data: (items) =>
-                          items.isEmpty && feed.timelineDays.isEmpty
+                          items.isEmpty &&
+                              feed.timelineDays.isEmpty &&
+                              !canCreateFolder
                           ? SliverToBoxAdapter(
                               child: StateView.empty(
                                 message: controller.pgcFilters.isNotEmpty
@@ -439,6 +448,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                               query: query,
                               controller: controller,
                               feed: feed,
+                              canCreateFolder: canCreateFolder,
                               watchLaterActions: watchLaterActions,
                               gridFilter:
                                   widget.channel == HomeChannel.videoDynamic
@@ -505,6 +515,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     required HomeQuery query,
     required HomeController controller,
     required HomeState feed,
+    required bool canCreateFolder,
     required WatchLaterRemovalState? watchLaterActions,
     required ContentFilter? gridFilter,
   }) {
@@ -523,6 +534,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         _bodyClearing == (watchLaterActions?.clearing != null) &&
         (widget.onLogin != null) == _bodyHasLogin &&
         canUnsubscribe == _bodyCanUnsubscribe &&
+        canCreateFolder == _bodyCanCreateFolder &&
         canFavorite == _bodyCanFavorite) {
       return cached;
     }
@@ -544,11 +556,12 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     _bodyQuery = query;
     _bodyUnsubscribing = feed.unsubscribing;
     _bodyCanFavorite = canFavorite;
+    _bodyCanCreateFolder = canCreateFolder;
     _bodyWatchLaterPending = watchLaterActions?.pending;
     _bodyClearing = watchLaterActions?.clearing != null;
     _bodyHasLogin = widget.onLogin != null;
     _bodyCanUnsubscribe = canUnsubscribe;
-    if (items.isEmpty) {
+    if (items.isEmpty && !canCreateFolder) {
       return _bodySliver = SliverToBoxAdapter(
         child: StateView.empty(
           message: gridFilter != null
@@ -586,11 +599,19 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
       );
     }
     final grid = SliverResponsiveCardGrid(
-      itemCount: items.length,
-      identityAt: (i) => items[i].timelineDay == null
+      itemCount: items.length + (canCreateFolder ? 1 : 0),
+      identityAt: (i) => i == items.length
+          ? CreateFavoriteFolderCard.identity
+          : items[i].timelineDay == null
           ? (items[i].kind, items[i].id, items[i].previewCid)
           : (items[i].id, items[i].timelineDay, items[i].subtitle),
       itemBuilder: (context, index) {
+        if (index == items.length) {
+          return CreateFavoriteFolderCard(
+            key: const ValueKey(CreateFavoriteFolderCard.identity),
+            onTap: () => _editFolder(query.scope),
+          );
+        }
         final item = items[index];
         final key = item.timelineDay == null
             ? ValueKey((item.kind, item.id))
@@ -642,7 +663,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
               onEdit:
                   widget.section == '我创建的收藏夹' &&
                       item.kind == HomeEntryKind.folder
-                  ? () => _editFolder(item, query.scope)
+                  ? () => _editFolder(query.scope, folderId: item.id)
                   : null,
               onDelete:
                   widget.section == '我创建的收藏夹' &&
@@ -966,19 +987,21 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     }
   }
 
-  Future<void> _editFolder(HomeEntry entry, String scope) async {
-    final saved = await showAppDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          FavoriteFolderEditDialog(target: (id: entry.id, scope: scope)),
+  Future<void> _editFolder(String scope, {String? folderId}) async {
+    final epoch = ref.read(sessionEpochProvider);
+    final startedAt = epoch();
+    final saved = await showFavoriteFolderEditor(
+      context,
+      scope: scope,
+      folderId: folderId,
     );
     if (!mounted ||
-        saved != true ||
+        saved == null ||
+        startedAt != epoch() ||
         ref.read(homeRepositoryProvider).accountScope != scope) {
       return;
     }
-    showAppNotice(context, '收藏夹已修改');
+    showAppNotice(context, folderId == null ? '收藏夹已创建' : '收藏夹已修改');
     await ref
         .read(
           homeControllerProvider((

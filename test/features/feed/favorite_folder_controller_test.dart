@@ -9,7 +9,7 @@ import 'package:bilisail/features/feed/domain/favorite_folder_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _target = (id: '42', scope: 'user:1');
+final _target = FavoriteFolderEditorTarget(id: '42', scope: 'user:1');
 const _original = FavoriteFolderInfo(
   id: '42',
   title: '音乐',
@@ -43,6 +43,65 @@ void main() {
   tearDown(() async {
     container.dispose();
     await auth.stream.close();
+  });
+  final creation = favoriteFolderControllerProvider(
+    FavoriteFolderEditorTarget(scope: 'user:1'),
+  );
+  FavoriteFolderController startCreation() {
+    container.listen(creation, (_, _) {});
+    return container.read(creation.notifier);
+  }
+
+  test('creation needs no metadata read and blocks repeated taps', () async {
+    final create = startCreation();
+    final reads = repo.reads;
+    repo.writePending = Completer<void>();
+    final first = create.save(_edit);
+    expect(container.read(creation).busy, isTrue);
+    expect(await create.save(_edit), isFalse);
+    expect(await create.refresh(), isFalse);
+    expect(repo.reads, reads);
+    expect(repo.writes, 1);
+    repo.writePending?.complete();
+    expect(await first, isTrue);
+    expect(container.read(creation).info?.id, '73');
+    expect(await create.save(_edit), isFalse);
+    expect(repo.writes, 1);
+  });
+  test(
+    'two creation dialogs have independent drafts for the same account',
+    () async {
+      final create = startCreation();
+      final other = favoriteFolderControllerProvider(
+        FavoriteFolderEditorTarget(scope: 'user:1'),
+      );
+      container.listen(other, (_, _) {});
+      expect(await create.save(_edit), isTrue);
+      expect(container.read(other).info, isNull);
+      expect(container.read(other).busy, isFalse);
+    },
+  );
+  test(
+    'an uncertain creation cannot be replayed or mistaken for an edit',
+    () async {
+      final create = startCreation();
+      repo.failure = const FavoriteFolderWriteUncertain();
+      expect(await create.save(_edit), isFalse);
+      expect(container.read(creation).uncertain, isTrue);
+      expect(await create.refresh(), isFalse);
+      expect(await create.save(_edit), isFalse);
+      expect(repo.writes, 1);
+    },
+  );
+  test('same-account login makes a pending creation stale', () async {
+    final create = startCreation();
+    repo.writePending = Completer<void>();
+    final write = create.save(_edit);
+    repo.epoch++;
+    repo.writePending?.complete();
+    expect(await write, isFalse);
+    expect(container.read(creation).active, isFalse);
+    expect(container.read(creation).info, isNull);
   });
   test(
     'busy blocks duplicate submissions, and refresh cannot interrupt save',
@@ -181,6 +240,7 @@ final class _Repository implements FavoriteFolderRepository {
   String scope = 'user:1';
   int epoch = 1;
   int writes = 0;
+  int reads = 0;
   FavoriteFolderInfo info = _original;
   RequestCancellation? signal;
   Object? failure, readFailure;
@@ -195,9 +255,28 @@ final class _Repository implements FavoriteFolderRepository {
     FavoriteFolderTarget target,
     RequestCancellation c,
   ) async {
+    reads++;
     signal = c;
     if (readFailure case final error?) throw error;
     return readPending == null ? info : await readPending!.future;
+  }
+
+  @override
+  Future<FavoriteFolderInfo> create(
+    String scope,
+    FavoriteFolderEdit edit,
+    RequestCancellation c,
+  ) async {
+    signal = c;
+    writes++;
+    if (failure case final error?) throw error;
+    await writePending?.future;
+    return FavoriteFolderInfo(
+      id: '73',
+      title: edit.title,
+      intro: edit.intro,
+      isPrivate: edit.isPrivate,
+    );
   }
 
   @override

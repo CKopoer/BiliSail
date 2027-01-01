@@ -209,7 +209,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 
 2026-10-09 已接入字幕 AI 字段和在线点播语音选择：字幕 `type=1` 表示 AI，`ai_type=0/1` 区分普通识别/翻译；合法空文本 cue 被跳过，协议损坏仍失败。WBI GET `/x/player/wbi/playurl` 的 `language.items` 提供语音能力，使用 `cur_language`、`cur_production_type` 和 `client_attr=1` 重新签名请求；Repository 校验回传语言，PlaybackSession 复用完整 DASH 双轨切换。英、日语音、恢复原声及实际菜单已通过登录态 Windows 原生验证。新版 GET `/x/v2/subtitle/web/view` 是 Web Cookie HTTP Protobuf，仍仅用于独立调查；生产字幕沿用 `/x/player/wbi/v2` 和 JSON 正文。端点、字段、样本与接入边界见 [字幕与 AI 原声翻译](validation/subtitles-translated-audio.md)。
 
-我的收藏现有五类子标签和主页收藏视频读取，仍由现有 HomeRepository/ProfileRepository 编排。自建收藏夹元信息与编辑由 FavoriteFolderRepository 编排，Web Cookie/CSRF 单次提交，未知结果通过读取核对。默认收藏夹 ID、收藏/订阅合集类型、Web 追番/追剧、私密/创建日期及读写验证边界见 [收藏子标签与视频卡片](validation/favorites-tabs.md)。
+我的收藏现有五类子标签和主页收藏视频读取，仍由现有 HomeRepository/ProfileRepository 编排。自建收藏夹元信息、新建与编辑由 FavoriteFolderRepository 编排，写入使用 Web Cookie/CSRF 单次提交。新建使用 `POST /x/v3/fav/folder/add`，与视频收藏分开确认。默认收藏夹 ID、收藏/订阅合集类型、Web 追番/追剧、私密/创建日期及读写验证边界见 [收藏子标签与视频卡片](validation/favorites-tabs.md)。
 
 2026-11-20 收藏夹内搜索与排序复用 Web profile 的 `api.bilibili.com` HTTPS GET `/x/v3/fav/resource/list`。请求传原始 `keyword`、`order=mtime/view/pubtime`、`tid=0` 和 `platform=web`。单夹使用 `type=0`，搜索我的全部视频收藏时使用服务端识别的默认收藏夹 ID 和 `type=1`。列表及其播放队列按同一条件分页，优先依据响应的 `has_more`。Cookie、取消、会话隔离、总 deadline 与读重试沿用现有管线。交互、协议来源及验证范围见[收藏夹搜索与排序](validation/favorites-tabs.md#收藏夹搜索与排序2026-11-20)。
 

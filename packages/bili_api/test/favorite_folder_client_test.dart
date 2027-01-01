@@ -91,6 +91,85 @@ void main() {
     expect(transport.posts, 0);
   });
   test(
+    'create posts one Web form and accepts the empty upper placeholder',
+    () async {
+      transport.result = _response({
+        ..._info,
+        'mid': 7,
+        'upper': {'mid': 0},
+      });
+      final info = await client.create(
+        title: '音乐 & + %',
+        intro: '第一行\n第二行 +&%',
+        isPrivate: true,
+      );
+      expect(
+        transport.uri,
+        Uri.https('api.bilibili.com', '/x/v3/fav/folder/add'),
+      );
+      expect(transport.headers['Cookie'], contains('SESSDATA=fixture'));
+      expect(transport.fields, {
+        'title': '音乐 & + %',
+        'intro': '第一行\n第二行 +&%',
+        'privacy': '1',
+        'cover': '',
+        'csrf': 'fixture-csrf',
+      });
+      expect(transport.posts, 1);
+      expect(info.id, _id);
+      expect(info.ownerMid, '7');
+      expect(info.isPrivate, isTrue);
+      expect(info.title, '音乐');
+    },
+  );
+  test('creation can omit intro without relaxing metadata reads', () async {
+    transport.result = _response({..._info}..remove('intro'));
+    final folder = await client.create(
+      title: '音乐',
+      intro: '简介',
+      isPrivate: true,
+    );
+    expect(folder.intro, '简介');
+  });
+  test('invalid creation inputs or credentials do not send a form', () async {
+    final guest = BiliApiClient(transport: transport);
+    addTearDown(guest.close);
+    await expectLater(
+      client.create(title: '  ', intro: '', isPrivate: false),
+      throwsArgumentError,
+    );
+    await expectLater(
+      FavoriteFolderClient(
+        guest,
+      ).create(title: '音乐', intro: '', isPrivate: false),
+      throwsA(
+        isA<ApiFailure>().having(
+          (e) => e.category,
+          'category',
+          ApiFailureCategory.authentication,
+        ),
+      ),
+    );
+    expect(transport.posts, 0);
+  });
+  test('uncertain folder creation is never replayed', () async {
+    for (final response in [
+      _response({..._info, 'id': 0}),
+      _response({..._info, 'mid': '8'}),
+      _response(null),
+      _response(null, status: 503),
+    ]) {
+      transport.result = response;
+      final before = transport.posts;
+      await expectLater(
+        client.create(title: '音乐', intro: '', isPrivate: false),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(transport.posts, before + 1);
+      expect(transport.fields['privacy'], '0');
+    }
+  });
+  test(
     'form retains raw text and CSRF and uses correct privacy values',
     () async {
       await save();
@@ -183,6 +262,7 @@ final class _Transport implements ApiTransport, ApiFormTransport {
   }) async {
     this.uri = uri;
     this.fields = fields;
+    this.headers = headers;
     posts++;
     return result;
   }

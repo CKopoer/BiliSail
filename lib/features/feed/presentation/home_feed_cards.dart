@@ -68,6 +68,55 @@ final class HomeVideoCard extends StatelessWidget {
   );
 }
 
+final class CreateFavoriteFolderCard extends StatelessWidget {
+  const CreateFavoriteFolderCard({super.key, required this.onTap});
+
+  static const identity = 'create-favorite-folder';
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const label = '新建收藏夹';
+    final card = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: Column(
+          children: [
+            const SizedBox(height: 18),
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(
+                  Icons.add,
+                  size: 40,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(label, style: theme.textTheme.titleSmall),
+          ],
+        ),
+      ),
+    );
+    if (!TelevisionScope.active(context)) return card;
+    return TelevisionBrowseCard(
+      identity: identity,
+      label: label,
+      onOpen: onTap,
+      allowBackground: false,
+      child: card,
+    );
+  }
+}
+
 final class FavoriteFolderCard extends StatefulWidget {
   const FavoriteFolderCard({
     super.key,

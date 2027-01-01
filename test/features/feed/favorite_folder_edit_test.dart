@@ -15,13 +15,184 @@ import 'package:bilisail/features/feed/domain/home_channel.dart';
 import 'package:bilisail/features/feed/domain/home_repository.dart';
 import 'package:bilisail/features/feed/presentation/home_content.dart';
 import 'package:bilisail/features/feed/presentation/home_feed_cards.dart';
+import 'package:bilisail/features/video/domain/video_actions_repository.dart';
 import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/material_tooltip_finder.dart';
+import '../video/video_actions_bar_test.dart' show FakeActions, pumpActions;
+
 void main() {
+  testWidgets('create card follows the last folder and refreshes on success', (
+    tester,
+  ) async {
+    final repository = _EditorRepository();
+    final home = _HomeRepository(repository);
+    await _pump(tester, home, repository);
+    final create = find.byType(CreateFavoriteFolderCard);
+    expect(
+      tester.getTopLeft(create).dx,
+      greaterThan(tester.getTopLeft(find.byType(FavoriteFolderCard)).dx),
+    );
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(find.text('公开，所有人可见'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '  新建列表  ');
+    await tester.enterText(find.byType(TextFormField).last, '简介 & + %');
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(repository.created?.title, '新建列表');
+    expect(repository.created?.intro, '简介 & + %');
+    expect(repository.created?.isPrivate, isTrue);
+    expect(home.loads, 2);
+    expect(find.text('新建列表'), findsOneWidget);
+    expect(create, findsOneWidget);
+    await tester.tap(find.text('新建列表'));
+    await tester.pumpAndSettle();
+    expect(create, findsNothing);
+  });
+
+  testWidgets(
+    'creation stays at the end of the last page and out of subscriptions',
+    (tester) async {
+      final repository = _EditorRepository();
+      final home = _HomeRepository(repository)..paged = true;
+      await _pump(tester, home, repository, active: false);
+      expect(find.text('新建收藏夹'), findsNothing);
+      await tester.tap(find.text('加载更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('第二页'), findsOneWidget);
+      expect(find.byType(CreateFavoriteFolderCard), findsOneWidget);
+      await _pump(tester, home, repository, section: '我的收藏与订阅');
+      expect(find.byType(CreateFavoriteFolderCard), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'empty directory supports creation, validation and cancellation',
+    (tester) async {
+      final repository = _EditorRepository();
+      final home = _HomeRepository(repository)..empty = true;
+      await _pump(tester, home, repository);
+      await tester.tap(find.text('新建收藏夹'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, '  ');
+      await tester.tap(find.text('创建'));
+      await tester.pumpAndSettle();
+      expect(find.text('请输入收藏夹名称'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(repository.writes, 0);
+      expect(home.loads, 1);
+      expect(find.text('新建收藏夹'), findsOneWidget);
+    },
+  );
+
+  testWidgets('failed creation keeps the draft for an explicit retry', (
+    tester,
+  ) async {
+    final repository = _EditorRepository()
+      ..writeFailure = const AppFailure(AppFailureKind.permission, '名称不可用');
+    final home = _HomeRepository(repository);
+    await _pump(tester, home, repository);
+    await tester.tap(find.text('新建收藏夹'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, '新收藏夹');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(find.text('名称不可用'), findsOneWidget);
+    expect(find.text('新收藏夹'), findsOneWidget);
+    expect(repository.writes, 1);
+    expect(home.loads, 1);
+    repository.writeFailure = null;
+    await tester.enterText(find.byType(TextFormField).first, '另一个名称');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(repository.created?.title, '另一个名称');
+    expect(repository.writes, 2);
+  });
+
+  testWidgets(
+    'creating in the picker preserves selections until explicit save',
+    (tester) async {
+      final repository = _EditorRepository();
+      final actions = FakeActions()
+        ..favoriteFolders = const [
+          FavoriteFolder(id: '42', title: '已有收藏夹', containsVideo: true),
+          FavoriteFolder(id: '43', title: '其他收藏夹', containsVideo: false),
+        ];
+      await pumpActions(
+        tester,
+        actions,
+        signedIn: true,
+        folderRepository: repository,
+      );
+      await tester.tap(findMaterialTooltip('已收藏'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('其他收藏夹'));
+      await tester.pump();
+      await tester.tap(find.text('新建收藏夹'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, '刚建的收藏夹');
+      await tester.tap(find.text('创建'));
+      await tester.pumpAndSettle();
+      expect(repository.writes, 1);
+      expect(actions.calls, ['load', 'folders']);
+      for (final title in ['已有收藏夹', '其他收藏夹', '刚建的收藏夹']) {
+        expect(
+          tester
+              .widget<CheckboxListTile>(
+                find.widgetWithText(CheckboxListTile, title),
+              )
+              .value,
+          isTrue,
+        );
+      }
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(actions.calls, ['load', 'folders', 'favorite:43,73:']);
+    },
+  );
+
+  testWidgets('empty picker can create a folder and cancel video changes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = _EditorRepository();
+    final actions = FakeActions()..favoriteFolders = const [];
+    await pumpActions(
+      tester,
+      actions,
+      signedIn: true,
+      folderRepository: repository,
+    );
+    await tester.tap(findMaterialTooltip('收藏 0'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('新建收藏夹'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, '第一个收藏夹');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(find.text('第一个收藏夹'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(repository.writes, 1);
+    expect(actions.calls, ['load', 'folders']);
+  });
+
   testWidgets('TV saves the folder draft locally and Back never writes', (
     tester,
   ) async {
@@ -254,6 +425,8 @@ Future<void> _pump(
   _EditorRepository repository, {
   double scale = 1,
   bool television = false,
+  bool active = true,
+  String section = '我创建的收藏夹',
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -270,10 +443,11 @@ Future<void> _pump(
                 .copyWith(textScaler: TextScaler.linear(scale)),
             child: AppNoticeHost(child: child!),
           ),
-          home: const Scaffold(
+          home: Scaffold(
             body: HomeContent(
               channel: HomeChannel.favorites,
-              section: '我创建的收藏夹',
+              section: section,
+              active: active,
               isSignedIn: true,
             ),
           ),
@@ -288,6 +462,8 @@ final class _HomeRepository implements HomeRepository {
   _HomeRepository(this.editor);
   final _EditorRepository editor;
   int loads = 0;
+  bool empty = false;
+  bool paged = false;
   @override
   String get accountScope => 'user:1';
   @override
@@ -298,21 +474,36 @@ final class _HomeRepository implements HomeRepository {
     required RequestCancellation cancellation,
   }) async {
     loads++;
+    if (page == 2) {
+      return const HomePage([
+        HomeEntry(id: '60', title: '第二页', kind: HomeEntryKind.folder),
+      ], hasMore: false);
+    }
     return HomePage([
-      HomeEntry(
-        id: '42',
-        title: editor.info.title,
-        kind: HomeEntryKind.folder,
-        contentCount: 11,
-        viewCount: 20000,
-        isPrivate: editor.info.isPrivate,
-        createdAt: DateTime(2021, 4, 7),
-      ),
-    ], hasMore: false);
+      if (editor.created case final created?)
+        HomeEntry(
+          id: created.id,
+          title: created.title,
+          kind: HomeEntryKind.folder,
+          contentCount: 0,
+          isPrivate: created.isPrivate,
+        ),
+      if (!empty)
+        HomeEntry(
+          id: '42',
+          title: editor.info.title,
+          kind: HomeEntryKind.folder,
+          contentCount: 11,
+          viewCount: 20000,
+          isPrivate: editor.info.isPrivate,
+          createdAt: DateTime(2021, 4, 7),
+        ),
+    ], hasMore: paged);
   }
 }
 
 final class _EditorRepository implements FavoriteFolderRepository {
+  FavoriteFolderInfo? created;
   FavoriteFolderInfo info = const FavoriteFolderInfo(
     id: '42',
     title: '音乐',
@@ -326,6 +517,22 @@ final class _EditorRepository implements FavoriteFolderRepository {
   String get accountScope => 'user:1';
   @override
   int get sessionEpoch => 1;
+  @override
+  Future<FavoriteFolderInfo> create(
+    String scope,
+    FavoriteFolderEdit edit,
+    RequestCancellation c,
+  ) async {
+    writes++;
+    if (writeFailure case final error?) throw error;
+    return created = FavoriteFolderInfo(
+      id: '73',
+      title: edit.title,
+      intro: edit.intro,
+      isPrivate: edit.isPrivate,
+    );
+  }
+
   @override
   Future<FavoriteFolderInfo> load(
     FavoriteFolderTarget target,

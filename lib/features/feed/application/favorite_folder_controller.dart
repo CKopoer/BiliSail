@@ -5,6 +5,13 @@ import '../../../domain/request_cancellation.dart';
 import '../../auth/application/auth_controller.dart';
 import '../domain/favorite_folder_repository.dart';
 
+/// Each dialog owns its draft, even if two windows create folders for one user.
+final class FavoriteFolderEditorTarget {
+  FavoriteFolderEditorTarget({required this.scope, this.id});
+  final String scope;
+  final String? id;
+}
+
 final favoriteFolderRepositoryProvider = Provider<FavoriteFolderRepository>(
   (ref) => throw UnimplementedError('FavoriteFolderRepository'),
 );
@@ -12,7 +19,7 @@ final favoriteFolderControllerProvider = NotifierProvider.autoDispose
     .family<
       FavoriteFolderController,
       FavoriteFolderEditorState,
-      FavoriteFolderTarget
+      FavoriteFolderEditorTarget
     >(FavoriteFolderController.new);
 
 final class FavoriteFolderEditorState {
@@ -32,10 +39,11 @@ final class FavoriteFolderEditorState {
 final class FavoriteFolderController
     extends Notifier<FavoriteFolderEditorState> {
   FavoriteFolderController(this.target);
-  final FavoriteFolderTarget target;
+  final FavoriteFolderEditorTarget target;
   RequestCancellation _cancellation = RequestCancellation();
   int _generation = 0;
   int? _loadedEpoch;
+  int? _creationEpoch;
   FavoriteFolderEdit? _attempt;
 
   @override
@@ -54,10 +62,18 @@ final class FavoriteFolderController
       _cancellation.cancel();
     });
     final active = auth.isSignedIn && target.scope == 'user:${auth.mid}';
-    if (active) Future<void>.microtask(refresh);
+    final loading = active && target.id != null;
+    if (loading) Future<void>.microtask(refresh);
+    if (active && target.id == null) {
+      _cancellation = RequestCancellation();
+      _creationEpoch ??= ref
+          .read(favoriteFolderRepositoryProvider)
+          .sessionEpoch;
+      _loadedEpoch = _creationEpoch;
+    }
     return FavoriteFolderEditorState(
       active: active,
-      loading: active,
+      loading: loading,
       message: active ? null : '登录状态已变化，请关闭后重新打开',
     );
   }
@@ -80,7 +96,8 @@ final class FavoriteFolderController
 
   /// Returns true when a previously uncertain save is confirmed by a read.
   Future<bool> refresh() async {
-    if (!ref.mounted || !state.active || state.busy) return false;
+    final id = target.id;
+    if (id == null || !ref.mounted || !state.active || state.busy) return false;
     final repository = ref.read(favoriteFolderRepositoryProvider);
     final epoch = repository.sessionEpoch;
     final generation = ++_generation;
@@ -94,7 +111,10 @@ final class FavoriteFolderController
       uncertain: uncertain,
     );
     try {
-      final info = await repository.load(target, _cancellation);
+      final info = await repository.load((
+        id: id,
+        scope: target.scope,
+      ), _cancellation);
       if (!_current(generation, epoch)) return false;
       _loadedEpoch = epoch;
       final confirmed = uncertain && _attempt?.matches(info) == true;
@@ -116,9 +136,10 @@ final class FavoriteFolderController
   }
 
   Future<bool> save(FavoriteFolderEdit edit) async {
+    final id = target.id;
     if (!ref.mounted ||
         !state.active ||
-        state.info == null ||
+        (id == null ? state.info != null : state.info == null) ||
         state.busy ||
         state.loading ||
         state.uncertain) {
@@ -142,16 +163,24 @@ final class FavoriteFolderController
     _attempt = normalized;
     state = FavoriteFolderEditorState(info: state.info, busy: true);
     try {
-      await repository.update(target, normalized, _cancellation);
-      if (!_current(generation, epoch)) return false;
-      state = FavoriteFolderEditorState(
-        info: FavoriteFolderInfo(
-          id: target.id,
+      final FavoriteFolderInfo info;
+      if (id == null) {
+        info = await repository.create(target.scope, normalized, _cancellation);
+      } else {
+        await repository.update(
+          (id: id, scope: target.scope),
+          normalized,
+          _cancellation,
+        );
+        info = FavoriteFolderInfo(
+          id: id,
           title: normalized.title,
           intro: normalized.intro,
           isPrivate: normalized.isPrivate,
-        ),
-      );
+        );
+      }
+      if (!_current(generation, epoch)) return false;
+      state = FavoriteFolderEditorState(info: info);
       _attempt = null;
       return true;
     } catch (error) {
@@ -159,9 +188,12 @@ final class FavoriteFolderController
       state = FavoriteFolderEditorState(
         info: state.info,
         uncertain: error is FavoriteFolderWriteUncertain,
-        message: error is FavoriteFolderWriteUncertain
-            ? '保存结果暂时无法确认，请先重新读取服务器信息'
-            : _message(error),
+        message: switch (error) {
+          FavoriteFolderWriteUncertain() when id == null =>
+            '创建结果暂时无法确认，请先刷新“我创建的收藏夹”核对，避免重复创建',
+          FavoriteFolderWriteUncertain() => '保存结果暂时无法确认，请先重新读取服务器信息',
+          _ => _message(error),
+        },
       );
       return false;
     }

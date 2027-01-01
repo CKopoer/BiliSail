@@ -1,14 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/presentation/television_scope.dart';
-import '../../../shared/ui/television_form_field.dart';
-import '../application/favorite_folder_controller.dart';
-import '../domain/favorite_folder_repository.dart';
+import '../../core/presentation/television_scope.dart';
+import '../../features/feed/application/favorite_folder_controller.dart';
+import '../../features/feed/domain/favorite_folder_repository.dart';
+import 'app_dialog.dart';
+import 'television_form_field.dart';
+
+Future<FavoriteFolderInfo?> showFavoriteFolderEditor(
+  BuildContext context, {
+  required String scope,
+  String? folderId,
+}) {
+  final target = FavoriteFolderEditorTarget(id: folderId, scope: scope);
+  return showAppDialog<FavoriteFolderInfo>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => FavoriteFolderEditDialog(target: target),
+  );
+}
 
 final class FavoriteFolderEditDialog extends ConsumerStatefulWidget {
   const FavoriteFolderEditDialog({super.key, required this.target});
-  final FavoriteFolderTarget target;
+  final FavoriteFolderEditorTarget target;
   @override
   ConsumerState<FavoriteFolderEditDialog> createState() =>
       _FavoriteFolderEditDialogState();
@@ -40,7 +54,12 @@ final class _FavoriteFolderEditDialogState
             isPrivate: _isPrivate,
           ),
         );
-    if (mounted && saved) Navigator.of(context).pop(true);
+    if (mounted && saved) _finish();
+  }
+
+  void _finish() {
+    final state = ref.read(favoriteFolderControllerProvider(widget.target));
+    Navigator.of(context).pop(state.info);
   }
 
   Future<void> _refresh() async {
@@ -49,7 +68,7 @@ final class _FavoriteFolderEditDialogState
         .refresh();
     if (!mounted) return;
     if (confirmed) {
-      Navigator.of(context).pop(true);
+      _finish();
     } else {
       final state = ref.read(favoriteFolderControllerProvider(widget.target));
       if (state.active && !state.uncertain && state.info != null) {
@@ -63,6 +82,7 @@ final class _FavoriteFolderEditDialogState
   @override
   Widget build(BuildContext context) {
     final tv = TelevisionScope.active(context);
+    final creating = widget.target.id == null;
     String? validateTitle(String? value) =>
         value?.trim().isNotEmpty == true ? null : '请输入收藏夹名称';
     final state = ref.watch(favoriteFolderControllerProvider(widget.target));
@@ -74,14 +94,14 @@ final class _FavoriteFolderEditDialogState
     }
     final enabled =
         state.active &&
-        state.info != null &&
+        (creating || state.info != null) &&
         !state.loading &&
         !state.busy &&
         !state.uncertain;
     return PopScope(
       canPop: !state.busy,
       child: AlertDialog(
-        title: const Text('编辑收藏夹'),
+        title: Text(creating ? '新建收藏夹' : '编辑收藏夹'),
         scrollable: true,
         content: SizedBox(
           width: 420,
@@ -92,7 +112,7 @@ final class _FavoriteFolderEditDialogState
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (state.loading) const LinearProgressIndicator(),
-                if (state.info != null) ...[
+                if (state.active && (creating || state.info != null)) ...[
                   const SizedBox(height: 16),
                   if (tv)
                     TelevisionFormField(
@@ -105,6 +125,7 @@ final class _FavoriteFolderEditDialogState
                   else
                     TextFormField(
                       controller: _title,
+                      autofocus: creating,
                       enabled: enabled,
                       decoration: const InputDecoration(labelText: '收藏夹名称'),
                       validator: validateTitle,
@@ -140,7 +161,8 @@ final class _FavoriteFolderEditDialogState
                   const SizedBox(height: 12),
                   Text(message),
                 ],
-                if (state.active &&
+                if (!creating &&
+                    state.active &&
                     !state.loading &&
                     !state.busy &&
                     (state.info == null || state.uncertain))
@@ -151,14 +173,16 @@ final class _FavoriteFolderEditDialogState
         ),
         actions: [
           TextButton(
-            onPressed: state.busy
-                ? null
-                : () => Navigator.of(context).pop(false),
+            onPressed: state.busy ? null : () => Navigator.of(context).pop(),
             child: const Text('取消'),
           ),
           FilledButton(
             onPressed: enabled ? _save : null,
-            child: Text(state.busy ? '保存中…' : '保存'),
+            child: Text(
+              creating
+                  ? (state.busy ? '创建中…' : '创建')
+                  : (state.busy ? '保存中…' : '保存'),
+            ),
           ),
         ],
       ),

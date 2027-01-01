@@ -125,13 +125,49 @@ final class FavoriteFolderClient {
       endpoint,
       context: context,
     );
+    return _parseInfo(info, endpoint, expectedId: id);
+  }
+
+  Future<ApiFavoriteFolderInfo> create({
+    required String title,
+    required String intro,
+    required bool isPrivate,
+    ApiRequestContext? context,
+  }) async {
+    if (title.trim().isEmpty) throw ArgumentError.value(title, 'title');
+    const endpoint = 'favorite_folder_add';
+    final info = await api.submitForm('/x/v3/fav/folder/add', endpoint, {
+      'title': title,
+      'intro': intro,
+      'privacy': isPrivate ? '1' : '0',
+      'cover': '',
+    }, context: context);
+    if (info is! Map<String, Object?>) {
+      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+    }
+    // The add response can omit the optional introduction. A later edit
+    // still requires a complete, fresh metadata response.
+    return _parseInfo({...info, 'intro': info['intro'] ?? intro}, endpoint);
+  }
+
+  static ApiFavoriteFolderInfo _parseInfo(
+    Map<String, Object?> info,
+    String endpoint, {
+    String? expectedId,
+  }) {
+    final id = _id(info['id']);
     final upper = info['upper'];
-    final upperMid = upper is Map<String, Object?> ? upper['mid'] : null;
+    final rawMid = upper is Map<String, Object?> ? upper['mid'] : null;
+    // Newly created folders can have a placeholder upper.mid alongside mid.
+    final upperMid = expectedId == null && (rawMid == 0 || rawMid == '0')
+        ? null
+        : rawMid;
     final owner = _id(info['mid'] ?? upperMid);
     final title = info['title'];
     final intro = info['intro'];
     final attr = info['attr'];
-    if (_id(info['id']) != id ||
+    if (id == null ||
+        (expectedId != null && id != expectedId) ||
         owner == null ||
         (upperMid != null && _id(upperMid) != owner) ||
         title is! String ||
@@ -139,7 +175,7 @@ final class FavoriteFolderClient {
         intro is! String ||
         attr is! int ||
         attr < 0) {
-      throw const ApiFailure(ApiFailureCategory.protocol, endpoint);
+      throw ApiFailure(ApiFailureCategory.protocol, endpoint);
     }
     return ApiFavoriteFolderInfo(
       id: id,

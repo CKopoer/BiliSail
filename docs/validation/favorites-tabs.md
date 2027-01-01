@@ -27,6 +27,16 @@
 
 [普通视频](../../test/features/video/video_actions_bar_test.dart)和[精选](../../test/features/video/featured_video_overlay_test.dart)的离线测试覆盖点按、长按、修改、重复提交保护和旧提示隔离。未使用真实账号写入，移动端实机手感待验证。
 
+## 新建收藏夹
+
+视频的「收藏到」弹窗和「我的 → 我的收藏 → 我创建的收藏夹」共用[收藏夹表单](../../lib/shared/ui/favorite_folder_edit_dialog.dart)。名称去除首尾空白后不能为空，简介可选，默认公开，可切换为私密。创建列表在末页最后一张卡片后提供「新建收藏夹」，没有自建夹时也可创建。成功后从第一页刷新。夹内视频、订阅和 UP 主主页不显示这张卡片。
+
+在「收藏到」里点「创建」即提交新夹。返回后新夹显示在列表顶部并勾选，其他勾选不变。点「保存」才提交视频收藏差集，取消不会删除已创建的夹。
+
+协议对照 PiliPlus 的[创建请求](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/http/fav.dart#L512-L538)和[收藏面板](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/fav_panel/view.dart#L148-L163)。`POST https://api.bilibili.com/x/v3/fav/folder/add` 使用 Web Cookie 和 `application/x-www-form-urlencoded`，提交 `title`、`intro`、`privacy`（0 公开，1 私密）、空 `cover` 和 Cookie 中的 `csrf`。无 `media_id`、WBI、App 签名或分页。JSON 成功响应从 `data` 读取收藏夹 ID、标题、简介和 `attr`，校验拥有者与当前账号一致。兼容[响应示例](https://github.com/Goooler/bilibili-API-collect/blob/c8bb8c9df0992e0db9e2ba2f26b3ec45e96795db/docs/fav/action.md#新建收藏夹)中 `upper.mid=0` 且顶层 `mid` 有效的情况。
+
+请求绑定账号和会话代次，遵守 25 秒总期限，不自动重放。结果不明时提示先刷新创建列表核对，避免按同名误认新夹。离线测试覆盖表单、归属校验、并发、分页、空列表和视频勾选。未使用真实账号创建收藏夹。
+
 ## 端点登记
 
 以下读端点为 `api.bilibili.com`、Web profile、HTTPS GET、JSON，使用已有 Web Cookie 和收藏夹权限，无 App token、签名或 CSRF。共享总 deadline 与读请求最多额外两次网络/5xx 重试；权限/风控/协议错误不切换备用接口。
