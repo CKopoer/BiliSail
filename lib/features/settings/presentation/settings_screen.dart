@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/platform/android_playback_links.dart';
 import '../../../core/platform/system_media_volume.dart';
 import '../../../core/platform/windows_media_controls.dart';
 import '../../../core/presentation/page_back_scope.dart';
@@ -40,6 +41,7 @@ import '../application/settings_controller.dart';
 import '../domain/app_settings.dart';
 import '../domain/app_update.dart';
 import '../domain/settings_category.dart';
+import 'android_link_settings.dart';
 import 'app_icon_settings.dart';
 import 'app_update_host.dart';
 import 'update_download_panel.dart';
@@ -1308,13 +1310,16 @@ final class _SettingsSections {
         style: TextStyle(fontSize: 12),
       ),
       if (!TelevisionScope.active(context) &&
-          TelevisionScope.maybeOf(context)?.televisionDisplay != true)
+          TelevisionScope.maybeOf(context)?.televisionDisplay != true) ...[
+        if (_option(androidPlaybackLinksProvider) case final links?)
+          androidLinkSettings(context, links),
         _toggle(
           '自动识别剪贴板播放链接',
           s.recognizeClipboardLinks,
           controller.setRecognizeClipboardLinks,
           '启动或切回应用时读取剪贴板，在本地识别哔哩哔哩播放链接，确认后再联网打开。系统可能会提示剪贴板访问。',
         ),
+      ],
       if (s.navigationMode == WorkspaceNavigationMode.multipleTabs)
         Padding(
           key: const SettingTitleKey('关闭标签页（可多选）'),

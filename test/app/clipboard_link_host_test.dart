@@ -4,6 +4,7 @@ import 'dart:ui' show ViewFocusDirection, ViewFocusEvent, ViewFocusState;
 import 'package:bilisail/app/clipboard_link_host.dart';
 import 'package:bilisail/app/shell.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/core/platform/android_playback_links.dart';
 import 'package:bilisail/core/presentation/app_input_host.dart';
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
@@ -11,6 +12,7 @@ import 'package:bilisail/features/settings/domain/app_settings.dart';
 import 'package:bilisail/shared/application/bilibili_link_resolver.dart';
 import 'package:bilisail/shared/application/clipboard_link_controller.dart';
 import 'package:bilisail/shared/ui/app_dialog.dart';
+import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +24,12 @@ import '../support/app_lifecycle.dart';
 class _Fixture implements BilibiliLinkRepository {
   _Fixture(this.tester, {this.mode}) {
     final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      expect(call.method, 'take');
+      final event = pending;
+      pending = null;
+      return event;
+    });
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       switch (call.method) {
         case 'Clipboard.getData':
@@ -36,6 +44,7 @@ class _Fixture implements BilibiliLinkRepository {
       return null;
     });
     addTearDown(() {
+      messenger.setMockMethodCallHandler(_channel, null);
       messenger.setMockMethodCallHandler(SystemChannels.platform, null);
       router.dispose();
       container.dispose();
@@ -43,6 +52,21 @@ class _Fixture implements BilibiliLinkRepository {
   }
 
   final WidgetTester tester;
+  static const _channel = MethodChannel('bilisail/playback_links');
+  bool androidLinks = false;
+  Map<String, String>? pending;
+
+  Future<void> deliver([Map<String, String>? event]) async {
+    pending = event;
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      _channel.name,
+      _channel.codec.encodeMethodCall(const MethodCall('available')),
+      null,
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+  }
+
   final WorkspaceNavigationMode? mode;
   final routes = InputRouteObserver();
   Widget? page;
@@ -108,13 +132,16 @@ class _Fixture implements BilibiliLinkRepository {
         container: container,
         child: MaterialApp.router(
           routerConfig: router,
-          builder: (_, child) => ClipboardLinkHost(
-            enabled: enabled,
-            desktop: desktop,
-            router: router,
-            routes: routes,
-            sessionEpoch: epoch,
-            child: child ?? const SizedBox.shrink(),
+          builder: (_, child) => AppNoticeHost(
+            child: ClipboardLinkHost(
+              androidLinks: androidLinks ? const AndroidPlaybackLinks() : null,
+              enabled: enabled,
+              desktop: desktop,
+              router: router,
+              routes: routes,
+              sessionEpoch: epoch,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
@@ -140,6 +167,136 @@ class _Fixture implements BilibiliLinkRepository {
 }
 
 void main() {
+  testWidgets('cold VIEW waits for setup and wins over the clipboard once', (
+    tester,
+  ) async {
+    final app = _Fixture(tester)
+      ..enabled = false
+      ..pending = {
+        'url': 'https://www.bilibili.com/video/BV17x411w7KC?p=2&t=35',
+      };
+    await app.mount();
+    expect(app.current.path, '/');
+    app.androidLinks = app.enabled = true;
+    await app.mount();
+    await app.settle();
+    expect(app.current.path, '/video/BV17x411w7KC');
+    expect(
+      app.current.queryParameters,
+      containsPair('start_progress', '35000'),
+    );
+    expect(app.current.queryParameters, containsPair('p', '2'));
+    expect(app.reads, 0);
+    final first = app.current;
+    await app.deliver();
+    expect(app.current, first);
+    await app.resume();
+    expect(app.reads, 1);
+    expect(find.text('直播间 123'), findsOneWidget);
+  });
+
+  testWidgets(
+    'warm scheme and shared short links work with clipboard disabled',
+    (tester) async {
+      final app = _Fixture(tester)
+        ..androidLinks = true
+        ..enabled = false;
+      await app.mount();
+      await sendAppLifecycleState(tester, AppLifecycleState.paused);
+      await app.deliver({'url': 'bilibili://pgc/season/ep/123'});
+      expect(app.current.path, '/');
+      await sendAppLifecycleState(tester, AppLifecycleState.resumed);
+      await app.settle();
+      expect(app.current.path, '/pgc/episode/123');
+      await app.deliver({'text': '【分享视频】https://b23.tv/Ab-12?token=private'});
+      expect(app.calls.single.toString(), 'https://b23.tv/Ab-12');
+      expect(app.current.path, '/live/555');
+      expect(app.reads, 0);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
+  testWidgets('an explicit intent replaces a pending clipboard prompt', (
+    tester,
+  ) async {
+    final app = _Fixture(tester)..androidLinks = true;
+    await app.mount();
+    await app.settle();
+    expect(find.text('直播间 123'), findsOneWidget);
+    await app.deliver({'url': 'bilibili://live/22'});
+    await app.settle();
+    expect(app.current.path, '/live/22');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets(
+    'multiple shares wait for a choice and only resolve the chosen URL',
+    (tester) async {
+      final app = _Fixture(tester)..androidLinks = true;
+      await app.mount();
+      await app.deliver({
+        'text': 'https://b23.tv/short1 https://live.bilibili.com/111',
+      });
+      expect(find.text('选择要打开的链接'), findsOneWidget);
+      expect(app.calls, isEmpty);
+      await app.tap('直播间 111');
+      expect(app.current.path, '/live/111');
+      expect(app.calls, isEmpty);
+      expect(app.reads, 0);
+    },
+  );
+
+  testWidgets('unsupported Android VIEW cannot be interpreted as share text', (
+    tester,
+  ) async {
+    final app = _Fixture(tester)..androidLinks = true;
+    await app.mount();
+    await app.deliver({'url': 'bilibili://browser?url=https://b23.tv/short1'});
+    await app.settle();
+    expect(find.text('未找到支持的哔哩哔哩播放链接'), findsOneWidget);
+    expect(app.calls, isEmpty);
+    expect(app.current.path, '/');
+    expect(app.reads, 0);
+  });
+
+  testWidgets(
+    'an unsupported short link can be copied or retried without looping',
+    (tester) async {
+      final app = _Fixture(tester)
+        ..androidLinks = true
+        ..lookup = () async => '/user/123';
+      await app.mount();
+      await app.deliver({'url': 'https://b23.tv/short1?private=abc'});
+      expect(find.text('没有找到支持的站内播放内容'), findsOneWidget);
+      expect(app.current.path, '/');
+      await app.tap('复制链接');
+      expect(app.text, 'https://b23.tv/short1');
+      app.lookup = () async => '/live/456';
+      await app.tap('重试');
+      expect(app.current.path, '/live/456');
+      expect(app.calls, hasLength(2));
+    },
+  );
+
+  testWidgets('new VIEW cancels a slow Android lookup and stale results', (
+    tester,
+  ) async {
+    final delayed = Completer<String?>();
+    final app = _Fixture(tester)
+      ..androidLinks = true
+      ..lookup = () => delayed.future;
+    await app.mount();
+    await app.deliver({'url': 'bilibili://video/170001'});
+    expect(app.calls.single.path, '/video/av170001');
+    await app.deliver({'url': 'https://live.bilibili.com/888'});
+    await app.settle();
+    expect(app.requests.single.isCancelled, isTrue);
+    delayed.complete('/video/BV17x411w7KC');
+    await tester.pumpAndSettle();
+    expect(app.current.path, '/live/888');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   for (final mode in WorkspaceNavigationMode.values) {
     testWidgets('confirmed playback follows the $mode tab policy', (
       tester,

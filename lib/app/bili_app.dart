@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 
 import '../core/input/shortcut_dispatcher.dart';
+import '../core/platform/android_playback_links.dart';
 import '../core/presentation/television_scope.dart';
 import 'android_interface_host.dart';
 import 'clipboard_link_host.dart';
@@ -577,6 +578,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
     final settings =
         loaded.value ?? ref.watch<AppSettings>(settingsDefaultsProvider);
     final clipboardEnabled = ref.watch(clipboardLinksEnabledProvider);
+    final androidLinks = setup ? null : ref.watch(androidPlaybackLinksProvider);
     final epoch = ref.watch(
       authControllerProvider.select(
         (_) => widget.dependencies.requests.sessionEpoch,
@@ -657,6 +659,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
                                 child: ResponsiveLayoutScope(
                                   settings: settings.responsiveLayout,
                                   child: ClipboardLinkHost(
+                                    androidLinks: androidLinks,
                                     enabled:
                                         clipboardEnabled &&
                                         !setup &&

@@ -162,6 +162,7 @@ import '../features/settings/application/system_fonts_controller.dart';
 import '../features/settings/data/sqlite_settings_repository.dart';
 import '../features/settings/data/json_settings_files.dart';
 import '../core/platform/android_device.dart';
+import '../core/platform/android_playback_links.dart';
 import 'platform_defaults.dart';
 import '../features/playback/application/playback_viewers_controller.dart';
 import '../features/playback/application/casting_controller.dart';
@@ -1020,6 +1021,10 @@ class AppDependencies {
         }),
         if (Platform.isIOS || Platform.isLinux)
           commentImageSaverProvider.overrideWithValue(saveCommentImageFile),
+        if (Platform.isAndroid)
+          androidPlaybackLinksProvider.overrideWithValue(
+            const AndroidPlaybackLinks(),
+          ),
         if (Platform.isAndroid || Platform.isIOS) ...[
           bilibiliLoginOpenerProvider.overrideWithValue(openBilibiliLogin),
           playerBatteryReaderProvider.overrideWithValue(readPlayerBattery),

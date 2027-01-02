@@ -21,6 +21,7 @@ import java.io.File
 
 class MainActivity : AudioServiceActivity() {
     private lateinit var startup: StartupLog
+    private val playbackLinks = PlaybackLinks(this)
     private var applicationExit: MethodChannel? = null
     private var share: MethodChannel? = null
     private var bilibiliLogin: MethodChannel? = null
@@ -78,6 +79,7 @@ class MainActivity : AudioServiceActivity() {
             FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId()) != null,
         )
         startup.record(StartupLog.Event.activityCreated)
+        setIntent(playbackLinks.capture(intent, restored = savedInstanceState != null))
         super.onCreate(savedInstanceState)
         val decor = window.decorView
         decor.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
@@ -87,6 +89,10 @@ class MainActivity : AudioServiceActivity() {
                 decor.post { decor.viewTreeObserver.removeOnDrawListener(this) }
             }
         })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(playbackLinks.capture(intent))
     }
 
     override fun onFlutterUiDisplayed() {
@@ -102,6 +108,7 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         startup.record(StartupLog.Event.engineAttached)
         super.configureFlutterEngine(flutterEngine)
+        playbackLinks.attach(flutterEngine.dartExecutor.binaryMessenger)
         bilibiliLogin = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/bilibili_login")
         bilibiliLogin?.setMethodCallHandler { call, result ->
             if (call.method != "open") {
@@ -280,6 +287,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        playbackLinks.detach()
         bilibiliLogin?.setMethodCallHandler(null)
         bilibiliLogin = null
         share?.setMethodCallHandler(null)

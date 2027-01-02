@@ -30,23 +30,59 @@ final class ClipboardPlaybackLink {
   static final _shortCode = RegExp(r'^/([a-zA-Z0-9_-]{1,64})/?$');
   static final _numericId = RegExp(r'^[1-9][0-9]{0,127}$');
 
-  static ClipboardPlaybackLink? parse(String text) {
-    if (text.isEmpty || text.length > 8192) return null;
-    ClipboardPlaybackLink? bare;
+  /// An Android VIEW must match as a whole, even for an explicit Intent
+  /// that bypassed the manifest filters. Never search it for embedded IDs.
+  static ClipboardPlaybackLink? parseView(String text) {
+    if (text.isEmpty ||
+        text.length > 2048 ||
+        text.contains(RegExp(r'[\x00-\x20\\\x7f]'))) {
+      return null;
+    }
+    final address = text.split(RegExp('[?#]')).first;
+    if (!RegExp(
+      r'^(?:https?|bilibili)://[a-zA-Z0-9.]+(?::[0-9]+)?/[-a-zA-Z0-9_/]+(?:\.html)?$',
+    ).hasMatch(address)) {
+      return null;
+    }
+    final uri = Uri.tryParse(text);
+    if (uri == null) return null;
+    if (uri.scheme == 'bilibili' &&
+        !const {'video', 'live', 'pgc'}.contains(uri.host)) {
+      return null;
+    }
+    return _fromUri(uri);
+  }
+
+  static ClipboardPlaybackLink? parse(String text) =>
+      _candidates(text).firstOrNull;
+
+  /// Prefer real URLs over IDs in a share title, as with the clipboard.
+  static List<ClipboardPlaybackLink> parseShare(String text) {
+    final seen = <Uri>{};
+    return _candidates(text).where((link) => seen.add(link.target)).toList();
+  }
+
+  static Iterable<ClipboardPlaybackLink> _candidates(String text) sync* {
+    if (text.isEmpty || text.length > 8192) return;
+    final bare = <ClipboardPlaybackLink>[];
+    var hasUrl = false;
     for (final match in _tokens.allMatches(text)) {
       if (match.end - match.start > 2048) continue;
       final token = trimPublicLinkPunctuation(match[0] ?? '');
       final video = bareBilibiliVideoUri(token);
       if (video != null) {
-        bare ??= _fromUri(video);
+        if (_fromUri(video) case final link?) bare.add(link);
         continue;
       }
       final uri = parsePublicLinkText(token);
       if (uri == null) continue;
       final link = _fromUri(uri);
-      if (link != null) return link;
+      if (link != null) {
+        hasUrl = true;
+        yield link;
+      }
     }
-    return bare;
+    if (!hasUrl) yield* bare;
   }
 
   static ClipboardPlaybackLink? _fromUri(Uri uri) {

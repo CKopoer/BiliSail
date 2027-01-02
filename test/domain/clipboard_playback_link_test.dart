@@ -5,6 +5,72 @@ void main() {
   const bv = 'BV17x411w7KC';
   final parse = ClipboardPlaybackLink.parse;
 
+  test('Android VIEW accepts only a complete playback URL', () {
+    for (final entry in <String, String>{
+      'https://www.bilibili.com/video/$bv?p=2&t=90&from=share':
+          '/video/$bv?p=2&start_progress=90000',
+      'http://m.bilibili.com/video/av170001.html?cid=456':
+          '/video/av170001?cid=456',
+      'https://bilibili.com/bangumi/play/ss23': '/pgc/season/23',
+      'https://m.bilibili.com/cheese/play/ep78': '/course/episode/78',
+      'https://live.bilibili.com/blanc/77': '/live/77',
+      'bilibili://video/170001?t=2': '/video/av170001?start_progress=2000',
+      'bilibili://video/$bv?p=2': '/video/$bv?p=2',
+      'bilibili://pgc/season/ep/123': '/pgc/episode/123',
+      'bilibili://live/445': '/live/445',
+      'https://b23.tv/ab-3_z?tracking=1': '/short/ab-3_z',
+    }.entries) {
+      expect(
+        ClipboardPlaybackLink.parseView(entry.key)?.target.toString(),
+        entry.value,
+        reason: entry.key,
+      );
+    }
+    for (final value in [
+      bv,
+      '/video/$bv',
+      '分享 https://b23.tv/test',
+      '//b23.tv/test',
+      'https://www.bilibili.com.evil.test/video/$bv',
+      'https://evil.test/?next=https://b23.tv/test',
+      'https://user@b23.tv/test',
+      'https://b23.tv:444/test',
+      'https://b23.tv/a/../test',
+      'https://b23.tv/%2e%2e/test',
+      'bilibili://browser?url=https://b23.tv/test',
+      'bilibili://video/0',
+      'bilibili://pgc/season/ep/0',
+      'bilibili://cheese/season/1',
+      'bilibili://live/2/other',
+      'https://passport.bilibili.com/video/$bv',
+      'https://b23.tv/a b',
+      'https://b23.tv/test?x=${'x' * 2048}',
+    ]) {
+      expect(ClipboardPlaybackLink.parseView(value), isNull, reason: value);
+    }
+  });
+
+  test('Android shares deduplicate playback intents and ignore title IDs', () {
+    final links = ClipboardPlaybackLink.parseShare(
+      '【av123】https://b23.tv/abc?secret=xyz https://b23.tv/abc '
+      'https://www.bilibili.com/video/$bv?p=2 bilibili://video/$bv?p=3',
+    );
+    expect(links.map((link) => link.target.toString()), [
+      '/short/abc',
+      '/video/$bv?p=2',
+      '/video/$bv?p=3',
+    ]);
+    expect(links.first.lookup.toString(), 'https://b23.tv/abc');
+    expect(ClipboardPlaybackLink.parseShare('$bv av170001'), hasLength(2));
+    expect(
+      ClipboardPlaybackLink.parseShare(
+        'bilibili://browser?url=https://b23.tv/test',
+      ),
+      isEmpty,
+    );
+    expect(ClipboardPlaybackLink.parseShare('av2 ' * 2049), isEmpty);
+  });
+
   test(
     'recognizes playback destinations and preserves only validated intent',
     () {

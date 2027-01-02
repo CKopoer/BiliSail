@@ -4,6 +4,20 @@
 
 2026-12-13 起各平台默认使用单标签页。首次启动、保存值缺失或非法、恢复默认时使用单标签页。已保存的单／双／多标签选择继续生效。2026-12-12 起采用下述会话复用规则，后续旧章节保留历史记录。
 
+## Android 从其他应用打开播放链接
+
+手机和平板可在「设置 → 导航与布局 → 工作区 → 用哔帆打开 B 站链接」进入系统设置。Android 12 及以上在「默认打开」开启「打开支持的链接」并添加所需域名。域名已关联官方客户端时，先解除冲突的关联。返回哔帆后重新读取系统状态。旧版系统或无法直接打开此页时，进入当前包的应用详情。关联由系统管理，不写入偏好或设置备份。详见 [Android 第三方域名关联说明](https://developer.android.com/training/app-links/verify-applinks)。
+
+[Android 清单](../../android/app/src/main/AndroidManifest.xml)通过独立的 PlaybackLinkActivity 接收系统链接，不显示界面或创建 Flutter 引擎。它把限长的地址或分享文本交给应用任务中的 MainActivity，保留原有 singleTop、电视入口和图标别名。关闭 Flutter 的 Android 默认深链路由。[原生通道](../../android/app/src/main/kotlin/dev/bilisail/bilisail/PlaybackLinks.kt)只保留最新一份未消费的输入，忽略历史任务重放。支持三种来源。
+
+- HTTP(S) 的 `www.bilibili.com`、`m.bilibili.com` 和 `bilibili.com` 视频、影视和课程路径，另支持 `live.bilibili.com` 直播间与 `b23.tv` 播放短链。
+- `bilibili://video`、`bilibili://live`、`bilibili://pgc/season/`。不接收 `bilibili://browser`，扫码登录继续指定官方客户端。网页内的确认框、指定包名的跳转及内置浏览器的拦截由来源应用控制。
+- Android 系统分享的 `text/plain` 文本，包括带标题的链接和独立 BV／AV。多条不同的播放链接先让用户选择。无需修改默认应用即可使用分享。
+
+[主窗口](../../lib/app/clipboard_link_host.dart)在快速设置完成后接收，当前有编辑、全屏或弹窗时等其结束。显式打开优先于本次自动剪贴板检查，关闭剪贴板识别也能打开。单目标直接进入现有播放导航，保留分 P、CID、有效时间和评论定位。AV 和短链复用已有解析，失败可复制去掉附加参数的地址或重试，不自动回送给系统。切换账号、主动导航及新请求会取消正在进行的旧解析。
+
+离线检查覆盖[清单声明](../../test/core/platform/android_playback_links_test.dart)、[解析](../../test/domain/clipboard_playback_link_test.dart)、[模拟系统消息](../../test/app/clipboard_link_host_test.dart)与[设置入口](../../test/features/settings/android_link_settings_test.dart)。尚未构建或实机验证。实机请分别测试冷启动、播放中切回、官方客户端共存、切换图标后打开、分享及扫码登录。Android 12 及以上可用 `adb shell pm get-app-links --user cur dev.bilisail.bilisail.test` 查看测试包的手动关联结果。测试系统分发时不要在打开命令里指定包名。
+
 ## 剪贴板播放链接（2027-01-01）
 
 「设置 → 导航与布局 → 工作区 → 自动识别剪贴板播放链接」默认开启。设置快照升级到 108，旧版缺少该项时开启，保存的关闭选择会保留。设置尚未加载成功、快速设置未完成、电视设备或电视模式下不自动读取。移动系统可能显示剪贴板访问提示或粘贴授权框。
