@@ -8,6 +8,8 @@ import 'package:bilisail/features/auth/application/auth_controller.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/presentation/video_collection_panel.dart';
+import 'package:bilisail/features/video/presentation/video_episode_list.dart';
+import 'package:bilisail/shared/ui/full_text_tooltip.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,6 +120,48 @@ void _expectVisible(WidgetTester tester, String title) {
 }
 
 void main() {
+  testWidgets('player episode titles follow the full text tooltip setting', (
+    tester,
+  ) async {
+    const title = 'A collection video with a title too long to fit in one row';
+    final video = _video(current: 0, count: 2, partCount: 2, firstTitle: title);
+    VideoPart? selected;
+    final picker = ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 240,
+            child: VideoCollectionPicker(
+              video: video,
+              selected: video.parts.first,
+              onSelect: (_, part) => selected = part,
+            ),
+          ),
+        ),
+      ),
+    );
+    final longTitle = find.text(title, findRichText: true);
+    final shortTitle = find.text('分 P 2', findRichText: true);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    for (final enabled in [true, false]) {
+      await tester.pumpWidget(
+        FullTextTooltipScope(enabled: enabled, child: picker),
+      );
+      await mouse.moveTo(tester.getCenter(shortTitle));
+      await tester.pumpAndSettle();
+      expect(shortTitle, findsOneWidget);
+      expect(longTitle, findsOneWidget);
+      await mouse.moveTo(tester.getCenter(longTitle));
+      await tester.pumpAndSettle();
+      expect(longTitle, enabled ? findsNWidgets(2) : findsOneWidget);
+      expect(findMaterialTooltip('收起分 P'), findsOneWidget);
+    }
+    await mouse.removePointer();
+    await tester.tap(shortTitle);
+    expect(selected, video.parts.last);
+  });
+
   testWidgets('hover reveals only truncated collection video titles', (
     tester,
   ) async {

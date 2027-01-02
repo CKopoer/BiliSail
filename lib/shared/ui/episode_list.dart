@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/television_scope.dart';
+import 'highlighted_text.dart';
 
 /// Title rows use the same height in the player and under a playlist card.
 double episodeTitleHeight(BuildContext context) =>
@@ -42,10 +43,11 @@ class EpisodeTitle extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: HighlightedText(
                     title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    query: '',
+                    showOverflowTooltip: true,
+                    tooltipTriggerMode: TooltipTriggerMode.manual,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: selected ? theme.colorScheme.primary : null,
                       fontWeight: selected || onTap == null
