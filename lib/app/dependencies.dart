@@ -1008,8 +1008,6 @@ class AppDependencies {
           const NativeSystemFontCatalog(),
         ),
         authRepositoryProvider.overrideWithValue(session),
-        if (Platform.isAndroid)
-          bilibiliLoginOpenerProvider.overrideWithValue(openBilibiliLogin),
         originalImageRepositoryProvider.overrideWith((ref) {
           ref.watch(imageViewerSessionProvider);
           final transport = PublicImageTransport();
@@ -1019,6 +1017,7 @@ class AppDependencies {
         if (Platform.isIOS || Platform.isLinux)
           commentImageSaverProvider.overrideWithValue(saveCommentImageFile),
         if (Platform.isAndroid || Platform.isIOS) ...[
+          bilibiliLoginOpenerProvider.overrideWithValue(openBilibiliLogin),
           playerBatteryReaderProvider.overrideWithValue(readPlayerBattery),
           playerScreenshotProvider.overrideWith(
             (ref) => PlayerScreenshot(

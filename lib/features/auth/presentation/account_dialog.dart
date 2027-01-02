@@ -49,6 +49,8 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
     if (_openingPasswordSms || _closed) return;
     final repository = _repository;
     if (state == AppLifecycleState.resumed) {
+      // A temporary loss of focus can precede the actual app switch.
+      if (!_inBackground) return;
       _inBackground = false;
       if (_externalQr != null && repository is AppLoginRepository) {
         setState(_clearLaunch);
@@ -56,7 +58,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
       }
       return;
     }
-    // Android sends hidden on the way out and again on the way back.
+    // Flutter sends hidden on the way out and again on the way back.
     if (_inBackground ||
         (state != AppLifecycleState.paused &&
             state != AppLifecycleState.hidden)) {
@@ -91,18 +93,20 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
         ModalRoute.isCurrentOf(context) != true) {
       return;
     }
-    // Android may hide the activity before the platform call returns.
+    // The app may enter the background before the platform call returns.
     setState(() {
       _externalQr = qr;
       _launchFailed = false;
     });
-    // Split-screen launches may leave this activity in the foreground.
+    // Split-screen launches may leave this app in the foreground.
     final timeout = _launchTimeout = Timer(const Duration(seconds: 4), () {
       setState(_clearLaunch);
     });
     final opened = await open(qr);
     if (!mounted || _closed || _launchTimeout != timeout || opened) return;
-    if (_inBackground) _repository.cancelSignIn();
+    // A delayed platform reply can time out while suspended. Resume the
+    // original poll on return and let Passport decide the login result.
+    if (_inBackground) return;
     setState(() {
       _clearLaunch();
       _launchFailed = true;

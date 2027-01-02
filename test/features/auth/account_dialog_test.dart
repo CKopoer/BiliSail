@@ -1,5 +1,6 @@
 import '../../support/material_tooltip_finder.dart';
 
+import 'package:bilisail/core/platform/bilibili_login.dart';
 import 'package:bilisail/domain/user.dart';
 
 import 'dart:async';
@@ -11,6 +12,7 @@ import 'package:bilisail/features/auth/presentation/account_menu.dart';
 import 'package:bilisail/features/auth/application/account_overview_controller.dart';
 import 'package:bilisail/features/auth/domain/account_overview.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -138,6 +140,44 @@ void main() {
     expect(repository.cancelCalls, greaterThan(0));
     expect(repository.current.qrUri, isNull);
   });
+
+  testWidgets(
+    'iOS resumes the QR even if the launch reply times out while away',
+    (tester) async {
+      final repository = _FakeAuthRepository();
+      addTearDown(repository.dispose);
+      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final reply = Completer<bool>();
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(launcher, (call) {
+        calls.add(call);
+        return reply.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
+      await tester.pumpWidget(_app(repository, open: openBilibiliLogin));
+      await tester.tap(findMaterialTooltip('登录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('跳转哔哩哔哩登录'));
+      await tester.pumpAndSettle();
+      expect(calls.single.method, 'launch');
+      final qr = repository.current.qrUri;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      _background(tester);
+      await tester.pump(const Duration(seconds: 8));
+      expect(repository.paused, isTrue);
+      _resume(tester);
+      reply.complete(true);
+      await tester.pumpAndSettle();
+      expect(repository.paused, isFalse);
+      expect(repository.current.qrUri, qr);
+      expect(repository.cancelCalls, 0);
+      expect(repository.starts, [AppClientKind.androidPhone]);
+      expect(find.textContaining('无法打开哔哩哔哩'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets('a QR that expires while away stays expired on return', (
     tester,
