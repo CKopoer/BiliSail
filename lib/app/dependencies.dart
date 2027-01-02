@@ -160,6 +160,7 @@ import '../features/settings/data/installed_app_version.dart';
 import '../features/settings/data/sqlite_update_check_store.dart';
 import '../features/settings/application/system_fonts_controller.dart';
 import '../features/settings/data/sqlite_settings_repository.dart';
+import '../features/settings/data/json_settings_files.dart';
 import '../core/platform/android_device.dart';
 import 'platform_defaults.dart';
 import '../features/playback/application/playback_viewers_controller.dart';
@@ -993,6 +994,9 @@ class AppDependencies {
           ),
         ),
         settingsRepositoryProvider.overrideWithValue(settings),
+        settingsFileRepositoryProvider.overrideWithValue(
+          JsonSettingsFiles(settings),
+        ),
         quickSetupRepositoryProvider.overrideWith(
           (_) => playback.sessions.isEmpty ? settings : null,
         ),

@@ -30,7 +30,14 @@ class ImagePickerChannel::Impl final {
     }
     channel_.SetMethodCallHandler([this](const auto& call, auto result) {
       const bool directory = call.method_name() == "pickDownloadDirectory";
-      if (!directory && call.method_name() != "pickImages") {
+      auto mode = image_picker::Mode::kImages;
+      if (directory) {
+        mode = image_picker::Mode::kDownloadDirectory;
+      } else if (call.method_name() == "openSettings") {
+        mode = image_picker::Mode::kOpenSettings;
+      } else if (call.method_name() == "saveSettings") {
+        mode = image_picker::Mode::kSaveSettings;
+      } else if (call.method_name() != "pickImages") {
         result->NotImplemented();
         return;
       }
@@ -64,8 +71,6 @@ class ImagePickerChannel::Impl final {
         return;
       }
       try {
-        const auto mode = directory ? image_picker::Mode::kDownloadDirectory
-                                    : image_picker::Mode::kImages;
         std::string initial;
         if (directory) {
           const auto it = args->find(EncodableValue("initialDirectory"));

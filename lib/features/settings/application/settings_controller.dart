@@ -15,6 +15,10 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
       throw UnimplementedError('SettingsRepository must be provided by app'),
 );
 
+final settingsFileRepositoryProvider = Provider<SettingsFileRepository>(
+  (ref) => throw UnimplementedError('Settings files must be provided by app'),
+);
+
 final networkQualitySupportedProvider = Provider<bool>((ref) => false);
 
 final quickSetupRepositoryProvider = Provider<QuickSetupRepository?>(
@@ -102,15 +106,36 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   int _interfaceRevision = 0;
   int _shortcutCommitRevision = 0;
   bool iconRestoreFailed = false;
-  Future<void>? _setupWrite;
+  Future<void>? _draftWrite;
+
+  Future<bool> exportSettings(int viewId) async {
+    await _writeQueue;
+    final saved = _persisted;
+    if (!ref.mounted || saved == null) throw StateError('Settings unavailable');
+    return ref.read(settingsFileRepositoryProvider).export(viewId, saved);
+  }
+
+  Future<void> importSettings(AppSettings imported) => _commitDraft(
+    apply: (saved) => imported.copyWith(
+      appIcon: saved.appIcon,
+      androidInterfaceMode: saved.androidInterfaceMode,
+      sponsorBlockServerUrl: saved.sponsorBlockServerUrl,
+      updateMirror: saved.updateMirror,
+    ),
+  );
 
   /// Commit only the user's edits against the last successful write. Unlike
   /// ordinary toggles, a draft never becomes visible before storage succeeds.
   Future<void> commitQuickSetup({
     AppSettings Function(AppSettings)? apply,
     QuickSetupOutcome? outcome,
+  }) => _commitDraft(apply: apply, outcome: outcome);
+
+  Future<void> _commitDraft({
+    AppSettings Function(AppSettings)? apply,
+    QuickSetupOutcome? outcome,
   }) async {
-    if (_setupWrite != null) throw StateError('Quick setup already saving');
+    if (_draftWrite != null) throw StateError('Settings already saving');
     final write = _writeQueue.then((_) async {
       final saved = _persisted;
       if (!ref.mounted || saved == null) {
@@ -135,11 +160,11 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       (_) {},
       onError: (Object _, StackTrace _) {},
     );
-    _setupWrite = _writeQueue;
+    _draftWrite = _writeQueue;
     try {
       await write;
     } finally {
-      _setupWrite = null;
+      _draftWrite = null;
     }
   }
 
@@ -172,7 +197,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   }
 
   Future<void> setShortcuts(ShortcutSettings value) async {
-    if (_setupWrite case final pending?) await pending;
+    if (_draftWrite case final pending?) await pending;
     if (value.conflict case final String conflict) {
       throw ArgumentError(conflict);
     }
@@ -563,7 +588,7 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     bool commitsHdr = false,
     bool commitsMediaControls = false,
   }) async {
-    if (_setupWrite case final pending?) await pending;
+    if (_draftWrite case final pending?) await pending;
     final previous = state.asData?.value ?? await future;
     final shortcutRevision = _shortcutCommitRevision;
     final candidate = cb(previous);

@@ -729,6 +729,12 @@ Linux 按用户选择同样使用 Skia。[GTK Runner](../linux/runner/my_applica
 
 分类按稳定名称解析。新增的 `layout`、`quality`、`controls` 分别承接导航与布局、画质与声音、播放界面与手势。旧 `cache` 链接定位到图片缓存，`subtitles` 直接打开字幕。官方片头片尾跳过只在「播放与进度」编辑，空降助手提供定位入口。分类和窗口变化不写入偏好，不改变 `preferences.v1`、平台默认值或播放器内设置的保存规则。
 
+[设置搜索](../lib/features/settings/presentation/settings_search.dart)按当前设备可见的分类、控件名称、选项和常用别名查找，支持用空格组合关键词。点选结果沿用设置页的分类导航，定位并短暂高亮对应控件。快捷键可按动作和已绑定的组合键查找。搜索内容不写入历史。
+
+宽屏在工具栏选择「导入导出」，窄屏在「更多操作」选择「导入设置」或「导出设置」。[设置文件](../lib/features/settings/data/json_settings_files.dart)为单独的 UTF-8 JSON，格式标识为 `BiliSail.settings.v1`，首版使用偏好快照版本 108，大小上限 2 MiB。导出等待排队中的保存完成，包含快捷键和明文过滤关键词。文件不包含凭据、历史记录、下载内容、诊断日志或引导状态。应用图标、普通／电视模式、空降助手服务器及更新镜像保留本机值。
+
+导入先校验文件，用户确认后通过原设置写入队列保存，成功后才应用。取消或失败时保留原设置。Windows 和 macOS 选择器绑定发起操作的窗口，Android 和 iOS 使用系统文档选择器，Linux 使用已有文件选择插件。文件格式和界面回归分别见[设置文件测试](../test/features/settings/settings_files_test.dart)和[搜索与导入确认测试](../test/features/settings/settings_search_test.dart)。
+
 ## D105：Android 播放库独立发布
 
 Android 的 mpv 补丁与依赖配方由[独立仓库](https://github.com/CKopoer/bilisail-mpv-android)维护。每次变更通过 GitHub Actions 构建三个 ABI，验证后发布版本化 JAR 和对应源码。独立仓库的附件不参与应用 Release 的数量清理，旧的应用提交可以继续按原版本重建。

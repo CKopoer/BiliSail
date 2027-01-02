@@ -10,7 +10,10 @@ import '../../../core/platform/windows_media_controls.dart';
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../domain/app_failure.dart';
 import '../../../domain/content_filter.dart';
+import '../../../domain/shortcut_command.dart';
+import '../../../shared/ui/bili_icons.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
@@ -50,8 +53,11 @@ import 'quick_setup_screen.dart';
 import 'recommendation_settings_section.dart';
 import 'responsive_layout_settings_controls.dart';
 import 'settings_directory.dart';
+import 'settings_search.dart';
 import 'settings_theme_picker.dart';
 import 'shortcut_settings_section.dart';
+
+part 'settings_search_index.dart';
 
 const _usageNotice = <Widget>[
   Text('本应用是哔哩哔哩第三方客户端，视频、影视、直播、课程及相关内容均来自哔哩哔哩，与官方无隶属关系。'),
@@ -81,6 +87,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late SettingsCategory _category =
       widget.category ?? SettingsCategory.appearance;
   bool? _detail;
+  final _searchTarget = ValueNotifier<_SearchTarget?>(null);
   final _officialSkip = GlobalKey();
   final _imageCache = GlobalKey();
   late GlobalKey? _pendingAnchor = widget.category == SettingsCategory.cache
@@ -105,8 +112,9 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (widget.category != null) widget.onDirectory?.call();
   }
 
-  final _categoryPages = <SettingsCategory, Widget>{};
+  final _categoryPages = <SettingsCategory, _SettingsCategoryPage>{};
   bool _resetting = false;
+  bool _transferring = false;
   // The retained settings page must not own the home channel strip's progress.
   late final _progress = TabPagingProgress(_category.index.toDouble());
 
@@ -128,6 +136,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   void dispose() {
+    _searchTarget.dispose();
     _progress.dispose();
     super.dispose();
   }
@@ -136,13 +145,97 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _pendingAnchor = anchor;
     _requested = category;
     final onChanged = widget.onCategoryChanged;
-    if (onChanged == null) {
+    if (onChanged == null ||
+        (category == _category && anchor != null && _detail == true)) {
       setState(() {
         _category = category;
         _detail = true;
       });
     } else {
       onChanged(category);
+    }
+  }
+
+  Future<void> _searchSettings() async {
+    final settings = ref.read(settingsControllerProvider).value;
+    if (settings == null) return;
+    final controller = ref.read(settingsControllerProvider.notifier);
+    final index = [
+      for (final category in settingsDirectoryOrder)
+        ..._sectionResults(
+          context,
+          category,
+          _SettingsSections(
+            context,
+            ref,
+            _page(category),
+            indexing: true,
+          ).rows(settings, controller),
+        ),
+    ];
+    final result = await showSettingsSearch(context, index);
+    if (!mounted || result == null || !WorkspaceActivity.isActive(context)) {
+      return;
+    }
+    final target = _SearchTarget(result);
+    _searchTarget.value = target;
+    _selectCategory(result.category, anchor: target.key);
+  }
+
+  Future<void> _settingsFile(String action) async {
+    if (_transferring || _resetting) return;
+    setState(() => _transferring = true);
+    final exporting = action == 'export-settings';
+    final viewId = View.of(context).viewId;
+    final controller = ref.read(settingsControllerProvider.notifier);
+    try {
+      if (exporting) {
+        final saved = await controller.exportSettings(viewId);
+        if (mounted && saved) {
+          showAppNotice(context, '设置已导出为 JSON 文件，包含过滤关键词，请妥善保管');
+        }
+        return;
+      }
+      final draft = await ref.read(settingsFileRepositoryProvider).open(viewId);
+      if (!mounted || draft == null || !WorkspaceActivity.isActive(context)) {
+        return;
+      }
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('导入设置'),
+          content: const Text(
+            '将覆盖当前的外观、播放、快捷键和过滤规则等偏好，包括剪贴板识别和上报开关。请只导入可信的设置文件。\n\n'
+            '保留本机的应用图标、普通或电视模式、空降助手服务器和更新镜像。账号、历史记录和下载内容不受影响。',
+          ),
+          actions: [
+            TextButton(
+              autofocus: TelevisionScope.active(context),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认导入'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      await controller.importSettings(draft);
+      if (mounted) showAppNotice(context, '设置已导入');
+    } on AppFailure catch (error) {
+      if (mounted) showAppNotice(context, error.message);
+    } catch (_) {
+      if (mounted) {
+        showAppNotice(
+          context,
+          exporting ? '导出设置失败，请检查保存位置后重试' : '导入设置失败，当前设置未更改',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _transferring = false);
     }
   }
 
@@ -192,7 +285,56 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final showCategory = detail || (integrated && !tv && wide);
     final theme = Theme.of(context);
     final back = detail ? _directory : widget.onExit;
-    final canReset = !_resetting && loaded;
+    final canReset = !_resetting && !_transferring && loaded;
+    final showLabels = wide && !tv;
+    final searchAction = showLabels
+        ? TextButton.icon(
+            key: const ValueKey('settings-search'),
+            onPressed: canReset ? _searchSettings : null,
+            icon: const Icon(BiliIcons.search),
+            label: const Text('搜索设置'),
+          )
+        : IconButton(
+            key: const ValueKey('settings-search'),
+            tooltip: '搜索设置',
+            onPressed: canReset ? _searchSettings : null,
+            icon: const Icon(BiliIcons.search),
+          );
+    final fileAction = PopupMenuButton<String>(
+      key: const ValueKey('settings-files'),
+      tooltip: '导入与导出设置',
+      enabled: canReset,
+      onSelected: _settingsFile,
+      itemBuilder: (_) => LogExportButton.fileItems(canReset),
+      icon: showLabels ? null : const Icon(Icons.import_export),
+      borderRadius: BorderRadius.circular(20),
+      child: !showLabels
+          ? null
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.import_export,
+                    size: 18,
+                    color: canReset
+                        ? theme.colorScheme.primary
+                        : theme.disabledColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '导入导出',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: canReset
+                          ? theme.colorScheme.primary
+                          : theme.disabledColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
     final setupAction = showSetupLabel
         ? TextButton.icon(
             key: const ValueKey('quick-setup'),
@@ -211,6 +353,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       compact: compact,
       overflow: compact && !tv,
       onReset: canReset ? _resetSettings : null,
+      onSettingsFile: canReset ? _settingsFile : null,
     );
     return Material(
       color: theme.colorScheme.surface,
@@ -252,7 +395,9 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ),
+              if (!tv) searchAction,
               if (!detail && !tv) setupAction,
+              if (!compact && !tv) fileAction,
               if (!tv) logAction,
               if (!compact || tv)
                 if (compact)
@@ -270,7 +415,9 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     label: const Text('恢复默认设置'),
                   ),
               // On TV, Up from the first category must reach reset first.
+              if (tv) searchAction,
               if (tv) setupAction,
+              if (tv) fileAction,
               if (tv) logAction,
             ],
           ),
@@ -288,18 +435,22 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     progress: _progress,
     onChanged: _selectCategory,
     pageConfiguration: SettingsCategory.values,
-    pageBuilder: (context, category, active) => _categoryPages.putIfAbsent(
-      category,
-      () => _SettingsCategoryPage(
-        category: category,
-        officialSkip: _officialSkip,
-        imageCache: _imageCache,
-        showOfficialSkip: () {
-          _selectCategory(SettingsCategory.playback, anchor: _officialSkip);
-        },
-      ),
-    ),
+    pageBuilder: (context, category, active) => _page(category),
   );
+
+  _SettingsCategoryPage _page(SettingsCategory category) =>
+      _categoryPages.putIfAbsent(
+        category,
+        () => _SettingsCategoryPage(
+          search: _searchTarget,
+          category: category,
+          officialSkip: _officialSkip,
+          imageCache: _imageCache,
+          showOfficialSkip: () {
+            _selectCategory(SettingsCategory.playback, anchor: _officialSkip);
+          },
+        ),
+      );
 
   Widget _overlayTabs(BuildContext context) {
     return SizedBox(
@@ -440,7 +591,7 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 loaded: loaded,
                 wide: wide,
                 compact: bounds.maxWidth < 600 * scale,
-                showSetupLabel: bounds.maxWidth >= 320 * scale,
+                showSetupLabel: bounds.maxWidth >= 360 * scale,
                 detail: detail,
                 tv: tv,
               ),
@@ -606,28 +757,102 @@ final class _TelevisionCategoriesState extends State<_TelevisionCategories> {
   );
 }
 
-final class _SettingsCategoryPage extends ConsumerStatefulWidget {
+final class _SettingsCategoryPage extends ConsumerWidget {
   const _SettingsCategoryPage({
     required this.category,
     required this.officialSkip,
     required this.imageCache,
     required this.showOfficialSkip,
+    required this.search,
   });
   final GlobalKey officialSkip, imageCache;
   final VoidCallback showOfficialSkip;
   final SettingsCategory category;
+  final ValueListenable<_SearchTarget?> search;
   @override
-  ConsumerState<_SettingsCategoryPage> createState() =>
-      _SettingsCategoryPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(settingsControllerProvider.notifier);
+    final tv = TelevisionScope.active(context);
+    return ListView(
+      key: PageStorageKey('settings-${category.name}'),
+      primary: false,
+      padding: tv
+          ? const EdgeInsets.all(16)
+          : EdgeInsets.only(
+              top: 10,
+              bottom: 24 + MediaQuery.paddingOf(context).bottom,
+            ),
+      children: [
+        ref
+            .watch(settingsControllerProvider)
+            .when(
+              loading: () => const StateView.loading(),
+              error: (_, _) => StateView.error(
+                message: '设置加载失败',
+                onAction: () => ref.invalidate(settingsControllerProvider),
+              ),
+              data: (s) => ValueListenableBuilder(
+                valueListenable: search,
+                builder: (context, target, child) => SettingsRowDecoration(
+                  target: target?.result.category == category
+                      ? target?.result
+                      : null,
+                  decorate: (row) =>
+                      target?.highlight(context, category, row) ?? row,
+                  child: child ?? const SizedBox.shrink(),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _SettingsSections(
+                    context,
+                    ref,
+                    this,
+                  ).rows(s, controller),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
 }
 
-final class _SettingsCategoryPageState
-    extends ConsumerState<_SettingsCategoryPage> {
+/// Build the same row descriptions for the active page and for search. Indexing
+/// does not mount offscreen controls, register listeners or start requests.
+final class _SettingsSections {
+  _SettingsSections(
+    this.context,
+    this.ref,
+    this.widget, {
+    this.indexing = false,
+  });
+  final BuildContext context;
+  final WidgetRef ref;
+  final _SettingsCategoryPage widget;
+  final bool indexing;
+
+  T _option<T>(Provider<T> provider) =>
+      indexing ? ref.read(provider) : ref.watch(provider);
+
+  List<Widget> rows(AppSettings s, SettingsController controller) =>
+      switch (widget.category) {
+        SettingsCategory.appearance => _appearance(s, controller),
+        SettingsCategory.layout => _layout(s, controller),
+        SettingsCategory.recommendation => _recommendation(s, controller),
+        SettingsCategory.playback => _playback(s, controller),
+        SettingsCategory.quality => _quality(s, controller),
+        SettingsCategory.controls => _controls(s, controller),
+        SettingsCategory.danmaku => _danmaku(s, controller),
+        SettingsCategory.subtitles => _subtitles(s, controller),
+        SettingsCategory.sponsorBlock => _sponsor(s, controller),
+        SettingsCategory.shortcuts => _shortcuts(s, controller),
+        SettingsCategory.cache => _cache(s, controller),
+        SettingsCategory.about => _about(s, controller),
+      };
   Future<void> _save(Future<void> Function() action) async {
     try {
       await action();
     } catch (_) {
-      if (mounted) {
+      if (context.mounted) {
         showAppNotice(context, '设置保存失败，请重试');
       }
     }
@@ -681,52 +906,6 @@ final class _SettingsCategoryPageState
     divisions: divisions,
     save: (v) => _save(() => save(v)),
   );
-  @override
-  Widget build(BuildContext context) {
-    final controller = ref.read(settingsControllerProvider.notifier);
-    final tv = TelevisionScope.active(context);
-    return ListView(
-      key: PageStorageKey('settings-${widget.category.name}'),
-      primary: false,
-      padding: tv
-          ? const EdgeInsets.all(16)
-          : EdgeInsets.only(
-              top: 10,
-              bottom: 24 + MediaQuery.paddingOf(context).bottom,
-            ),
-      children: [
-        ref
-            .watch(settingsControllerProvider)
-            .when(
-              loading: () => const StateView.loading(),
-              error: (_, _) => StateView.error(
-                message: '设置加载失败',
-                onAction: () => ref.invalidate(settingsControllerProvider),
-              ),
-              data: (s) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: switch (widget.category) {
-                  SettingsCategory.appearance => _appearance(s, controller),
-                  SettingsCategory.layout => _layout(s, controller),
-                  SettingsCategory.recommendation => _recommendation(
-                    s,
-                    controller,
-                  ),
-                  SettingsCategory.playback => _playback(s, controller),
-                  SettingsCategory.quality => _quality(s, controller),
-                  SettingsCategory.controls => _controls(s, controller),
-                  SettingsCategory.danmaku => _danmaku(s, controller),
-                  SettingsCategory.subtitles => _subtitles(s, controller),
-                  SettingsCategory.sponsorBlock => _sponsor(s, controller),
-                  SettingsCategory.shortcuts => _shortcuts(s, controller),
-                  SettingsCategory.cache => _cache(s, controller),
-                  SettingsCategory.about => _about(s, controller),
-                },
-              ),
-            ),
-      ],
-    );
-  }
 
   List<Widget> _shortcuts(AppSettings s, SettingsController controller) => [
     ShortcutSettingsSection(
@@ -865,7 +1044,7 @@ final class _SettingsCategoryPageState
   ) => [
     RecommendationSettingsSection(
       settings: s.recommendations,
-      defaultSettings: ref.watch(settingsDefaultsProvider).recommendations,
+      defaultSettings: _option(settingsDefaultsProvider).recommendations,
       save: (change) => controller.update(
         (current) =>
             current.copyWith(recommendations: change(current.recommendations)),
@@ -1015,7 +1194,7 @@ final class _SettingsCategoryPageState
             value: s.theme,
             onChanged: (v) => _save(() => controller.setTheme(v)),
           ),
-        if (ref.watch(appIconServiceProvider).surface !=
+        if (_option(appIconServiceProvider).surface !=
             AppIconSurface.unsupported)
           AppIconSettings(value: s.appIcon),
       ]),
@@ -1138,6 +1317,7 @@ final class _SettingsCategoryPageState
         ),
       if (s.navigationMode == WorkspaceNavigationMode.multipleTabs)
         Padding(
+          key: const SettingTitleKey('关闭标签页（可多选）'),
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1410,7 +1590,7 @@ final class _SettingsCategoryPageState
 
   List<Widget> _quality(AppSettings s, SettingsController controller) => [
     SettingsGroup('清晰度', [
-      if (ref.watch(networkQualitySupportedProvider) &&
+      if (_option(networkQualitySupportedProvider) &&
           !TelevisionScope.active(context))
         NetworkQualitySettings(
           settings: s,
@@ -1766,6 +1946,7 @@ final class _SettingsCategoryPageState
     ]),
     SettingsGroup('片段类别（可多选）', [
       Wrap(
+        key: const SettingTitleKey('片段类别（可多选）'),
         spacing: 8,
         runSpacing: 8,
         children: [

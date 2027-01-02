@@ -21,6 +21,8 @@ class NetworkQualitySettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final decoration = SettingsRowDecoration.maybeOf(context);
+    Widget setting(Widget child) => decoration?.decorate(child) ?? child;
     Widget group(String title, {required bool live}) {
       final choices = live ? _liveOptions : videoQualityOptions;
       final wifi = SettingChoice<int>(
@@ -52,6 +54,7 @@ class NetworkQualitySettings extends StatelessWidget {
         ),
       );
       return Column(
+        key: SettingTitleKey(title),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
@@ -80,24 +83,27 @@ class NetworkQualitySettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        group('视频默认清晰度', live: false),
-        group('直播默认清晰度', live: true),
+        setting(group('视频默认清晰度', live: false)),
+        setting(group('直播默认清晰度', live: true)),
         Text(
           '打开新内容时按网络选择，直播「自动」由服务端决定。实际清晰度受片源和权限限制。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('B站定向流量支持'),
-          subtitle: const Text(
-            '已开通套餐时，可在移动数据下为点播和下载尝试 B站代理或 TF 镜像。失败后会回退普通线路，可能消耗通用流量。',
-          ),
-          value: settings.directedTrafficEnabled,
-          onChanged: (value) => unawaited(
-            onUpdate((s) => s.copyWith(directedTrafficEnabled: value)),
+        setting(
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('B站定向流量支持'),
+            subtitle: const Text(
+              '已开通套餐时，可在移动数据下为点播和下载尝试 B站代理或 TF 镜像。失败后会回退普通线路，可能消耗通用流量。',
+            ),
+            value: settings.directedTrafficEnabled,
+            onChanged: (value) => unawaited(
+              onUpdate((s) => s.copyWith(directedTrafficEnabled: value)),
+            ),
           ),
         ),
         const ExpansionTile(
+          key: PageStorageKey('directed-traffic-help'),
           tilePadding: EdgeInsets.zero,
           title: Text('B站定向流量说明'),
           children: [

@@ -149,21 +149,10 @@ class SqliteSettingsRepository
     if (decoded is! Map<String, Object?>) {
       throw const FormatException('Invalid settings snapshot');
     }
-    bool boolean(String key, bool fallback) =>
-        decoded[key] is bool ? decoded[key] as bool : fallback;
-    int integer(String key, int fallback) =>
-        decoded[key] is int ? decoded[key] as int : fallback;
-    double number(String key, double fallback) {
-      final value = decoded[key];
-      return value is num ? value.toDouble() : fallback;
-    }
-
-    List<String> strings(String key, List<String> fallback) {
-      final value = decoded[key];
-      return value is List ? value.whereType<String>().toList() : fallback;
-    }
-
-    final version = integer('schemaVersion', 0);
+    final version = switch (decoded['schemaVersion']) {
+      final int v => v,
+      _ => 0,
+    };
     if (version < _firstNeutralThemeVersion &&
         decoded['theme'] == 'darkAmoled') {
       decoded['theme'] = AppThemePreference.darkNeutral.name;
@@ -198,6 +187,24 @@ class SqliteSettingsRepository
       }
       await database.writeSetting(_snapshotKey, jsonEncode(decoded));
       await database.writeSetting(_fontMigrationKey, migrated.join(','));
+    }
+    return decodePreferences(decoded);
+  });
+
+  // File previews must never run startup migrations or write to SQLite.
+  AppSettings decodePreferences(Map<String, Object?> decoded) {
+    bool boolean(String key, bool fallback) =>
+        decoded[key] is bool ? decoded[key] as bool : fallback;
+    int integer(String key, int fallback) =>
+        decoded[key] is int ? decoded[key] as int : fallback;
+    double number(String key, double fallback) {
+      final value = decoded[key];
+      return value is num ? value.toDouble() : fallback;
+    }
+
+    List<String> strings(String key, List<String> fallback) {
+      final value = decoded[key];
+      return value is List ? value.whereType<String>().toList() : fallback;
     }
 
     final danmakuArea = number('danmakuArea', defaultDanmakuArea);
@@ -597,186 +604,183 @@ class SqliteSettingsRepository
         defaults.sponsorBlockBottomPadding,
       ),
     ).normalized();
-  });
+  }
 
   @override
-  Future<void> save(AppSettings settings) {
-    final value = settings.normalized();
-    return database.writeSetting(
-      _snapshotKey,
-      jsonEncode({
-        'schemaVersion': _snapshotVersion,
-        'appIcon': value.appIcon.name,
-        'recommendations': value.recommendations.toJson(),
-        'commentFilter': value.commentFilter.toJson(),
-        'dynamicFilter': value.dynamicFilter.toJson(),
-        'navigationBarMode': value.navigationBarMode.name,
-        'hiddenHomeTabs': [for (final tab in value.hiddenHomeTabs) tab.name],
-        'homeTabOrder': value.homeTabOrder.toJson(),
-        'showSidebarInPlaybackTabs': value.showSidebarInPlaybackTabs,
-        'fullTextTooltips': value.fullTextTooltips,
-        'sidebarStyle': value.sidebarStyle.name,
-        'wideTabAlignment': value.wideTabAlignment.name,
-        'sidebarCollapsed': value.sidebarCollapsed,
-        'responsiveLayout': {
-          'videoGridMinWidths': value.responsiveLayout.videoGridMinWidths,
-          'cardCoverRatios': {
-            for (final group in CardCoverGroup.values)
-              group.name: value.responsiveLayout.cardCoverRatioFor(group).name,
-          },
-          'navigationBarBreakpoint':
-              value.responsiveLayout.navigationBarBreakpoint,
-          'sidebarExpandedWidth': value.responsiveLayout.sidebarExpandedWidth,
-          'playbackSplitStyles': {
-            for (final page in PlaybackSplitPage.values)
-              page.name: value.responsiveLayout
-                  .playbackSplitStyleFor(page)
-                  .name,
-          },
-          'playbackSideBySideWidth':
-              value.responsiveLayout.playbackSideBySideWidth,
-          // Keep the original preference key when sharing the width.
-          'videoSidebarWidth': value.responsiveLayout.playbackSidebarWidth,
-          'articleWidthFraction': value.responsiveLayout.articleWidthFraction,
-        },
-        'defaultDynamicTab': value.defaultDynamicTab.name,
-        'fullscreenSwipeControls': value.fullscreenSwipeControls,
-        'swipeVolumeTarget': value.swipeVolumeTarget.name,
-        'playerFullscreenGestureReverse': value.playerFullscreenGestureReverse,
-        'playerFullscreenGesture': value.playerFullscreenGesture,
-        'playerShrinkVideo': value.playerShrinkVideo,
-        'navigationMode': value.navigationMode.name,
-        'androidInterfaceMode': value.androidInterfaceMode.name,
-        'tvResourceMode': value.tvResourceMode.name,
-        'tvSafeInsetPercent': value.tvSafeInsetPercent,
-        'predictiveBackEnabled': value.predictiveBackEnabled,
-        'recognizeClipboardLinks': value.recognizeClipboardLinks,
-        'transitionAnimations': value.transitionAnimations,
-        'closeTabOnMiddleClick': value.closeTabOnMiddleClick,
-        'closeTabOnRightClick': value.closeTabOnRightClick,
-        'closeTabOnDoubleClick': value.closeTabOnDoubleClick,
-        'allowConcurrentPlayback': value.allowConcurrentPlayback,
-        'playbackTabLimit': value.playbackTabLimit,
-        'cacheImages': value.cacheImages,
-        'recordSearchHistory': value.recordSearchHistory,
-        'checkPrereleaseUpdates': value.checkPrereleaseUpdates,
-        'updateMirror': normalizeUpdateMirror(value.updateMirror) ?? '',
-        'wheelDampingRatio': value.wheelDampingRatio,
-        'wheelScrollAnimation': value.wheelScrollAnimation.name,
-        'chromiumScrollCurve': value.chromiumScrollCurve.name,
-        'wheelScrollDistanceMultiplier': value.wheelScrollDistanceMultiplier,
-        'wheelScrollDurationMultiplier': value.wheelScrollDurationMultiplier,
-        'shortcuts': value.shortcuts.toJson(),
-        'theme': value.theme.name,
-        'orientation': value.orientation.name,
-        'fullScreenDirection': value.fullScreenDirection.name,
-        'font': value.font.name,
-        'interfaceScalePercent': value.interfaceScale.percent,
-        'systemFontFamily': value.systemFontFamily,
-        'danmakuSystemFontFamily': value.danmakuSystemFontFamily,
-        'danmakuEnabled': value.danmakuEnabled,
-        'keepLiveSuperChats': value.keepLiveSuperChats,
-        'danmakuOpacity': value.danmakuOpacity,
-        'danmakuSendMode': value.danmakuSendStyle.mode,
-        'danmakuSendColor': value.danmakuSendStyle.color,
-        'danmakuSendColorful': value.danmakuSendStyle.colorful,
-        'danmakuShowVip': value.danmakuShowVip,
-        if (value.androidDanmakuDefaults == null)
-          'danmakuFontScale': value.danmakuFontScale,
-        'autoPlay': value.autoPlay,
-        'featuredAutoPlay': value.featuredAutoPlay,
-        'featuredAutoAdvance': value.featuredAutoAdvance,
-        'backgroundPlayback': value.backgroundPlayback,
-        'windowsMediaControls': value.windowsMediaControls,
-        'mobileMiniPlayerMode': value.mobileMiniPlayerMode.name,
-        'autoMiniPlayerOnBack': value.autoMiniPlayerOnBack,
-        'allowAudioMixing': value.allowAudioMixing,
-        'defaultShowComments': value.defaultShowComments,
-        'autoCollapsePlaybackSidebar': value.autoCollapsePlaybackSidebar,
-        'videoCardHoverPlayback': value.videoCardHoverPlayback,
-        'continuousPlayback': value.continuousPlayback,
-        'continuousRelatedPlayback': value.continuousRelatedPlayback,
-        if (!value.videoContinuation.relatedAtEndOnly)
-          'videoContinuation': {
-            'order': value.videoContinuation.order
-                .map((item) => item.name)
-                .toList(),
-            'enabled': value.videoContinuation.active
-                .map((item) => item.name)
-                .toList(),
-            'allowLeavingQueue': value.videoContinuation.allowLeavingQueue,
-          },
-        'playbackMode': value.playbackMode.name,
-        'resumePlayback': value.resumePlayback,
-        'playbackProgressReporting': value.playbackProgressReporting.name,
-        'showCollapsedProgress': value.showCollapsedProgress,
-        'quickFavorite': value.quickFavorite,
-        'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
-        'playerControlsMode': value.playerControlsMode.name,
-        'playerDoubleTapAction': value.playerDoubleTapAction.name,
-        'featuredOverlayMode': value.featuredOverlayMode.name,
-        'featuredOverlayBackgroundOpacity':
-            value.featuredOverlayBackgroundOpacity,
-        'preferredQuality': value.preferredQuality,
-        'preferredLiveQuality': value.preferredLiveQuality,
-        'preferredMobileQuality': value.preferredMobileQuality,
-        'preferredMobileLiveQuality': value.preferredMobileLiveQuality,
-        'liveStreamPreference': value.liveStreamPreference.toJson(),
-        'preferredAudioQuality': value.preferredAudioQuality.name,
-        'preferredVideoCodec': value.preferredVideoCodec.name,
-        'mediaCdn': value.mediaCdn.name,
-        'directedTrafficEnabled': value.directedTrafficEnabled,
-        'superResolution': value.superResolution.name,
-        'animeOnlySuperResolution': value.animeOnlySuperResolution,
-        'frameInterpolation': value.frameInterpolation,
-        'videoDecoding': value.videoDecoding.name,
-        'windowsHdrSwitch': value.windowsHdrSwitch.name,
-        'androidAudioDriver': value.androidAudioOutput.driver.name,
-        'androidAudioPerformanceMode': value.androidAudioOutput.mode.name,
-        'androidVideoOutput': value.androidVideoOutput.name,
-        'nativeVideoLayer': value.nativeVideoLayer,
-        'videoForwardCacheMiB': value.playbackCache.videoForwardMiB,
-        'videoBackwardCacheMiB': value.playbackCache.videoBackwardMiB,
-        'liveForwardCacheMiB': value.playbackCache.liveForwardMiB,
-        'playbackBackend': value.playbackBackend.name,
-        'defaultPlaybackRate': value.defaultPlaybackRate,
-        'playbackRates': value.playbackRates,
-        'rememberPlaybackRate': value.rememberPlaybackRate,
-        'defaultVolume': value.defaultVolume,
-        'rememberVolumeGlobally': value.rememberVolumeGlobally,
-        'audioNormalization': value.audioNormalization.name,
-        'danmakuArea': value.danmakuArea,
-        'danmakuTopMargin': value.danmakuTopMargin,
-        'danmakuLineSpacing': value.danmakuLineSpacing,
-        'danmakuSpeed': value.danmakuSpeed,
-        'danmakuMaxPerSecond': value.danmakuMaxPerSecond,
-        'danmakuMaxOnScreen': value.danmakuMaxOnScreen,
-        'danmakuScrollEnabled': value.danmakuScrollEnabled,
-        'danmakuTopEnabled': value.danmakuTopEnabled,
-        'danmakuBottomEnabled': value.danmakuBottomEnabled,
-        'danmakuFont': value.danmakuFont.name,
-        'danmakuBold': value.danmakuBold,
-        'danmakuStyle': value.danmakuStyle.name,
-        'danmakuInteractionEnabled': value.danmakuInteractionEnabled,
-        'danmakuMergeDuplicates': value.danmakuMergeDuplicates,
-        'danmakuBlockColored': value.danmakuBlockColored,
-        'danmakuMinimumWeight': value.danmakuMinimumWeight,
-        'danmakuOffsetMs': value.danmakuOffset.inMilliseconds,
-        'danmakuBlockedWords': value.danmakuBlockedWords,
-        'subtitlePreference': value.subtitlePreference.name,
-        'subtitleFont': value.subtitleFont.name,
-        'subtitleSystemFontFamily': value.subtitleSystemFontFamily,
-        'subtitleFontScale': value.subtitleFontScale,
-        'subtitleBackgroundOpacity': value.subtitleBackgroundOpacity,
-        'subtitleBottomPadding': value.subtitleBottomPadding,
-        'sponsorBlockMode': value.sponsorBlockMode.name,
-        'sponsorBlockServerUrl': value.sponsorBlockServerUrl,
-        'autoSkipPgcIntroOutro': value.autoSkipPgcIntroOutro,
-        'sponsorBlockBottomPadding': value.sponsorBlockBottomPadding,
-        'sponsorBlockCategories': value.sponsorBlockCategories,
-      }),
-    );
-  }
+  Future<void> save(AppSettings settings) => database.writeSetting(
+    _snapshotKey,
+    jsonEncode(encodePreferences(settings)),
+  );
+
+  Map<String, Object?> encodePreferences(AppSettings settings) =>
+      _snapshot(settings.normalized());
+
+  Map<String, Object?> _snapshot(AppSettings value) => {
+    'schemaVersion': _snapshotVersion,
+    'appIcon': value.appIcon.name,
+    'recommendations': value.recommendations.toJson(),
+    'commentFilter': value.commentFilter.toJson(),
+    'dynamicFilter': value.dynamicFilter.toJson(),
+    'navigationBarMode': value.navigationBarMode.name,
+    'hiddenHomeTabs': [for (final tab in value.hiddenHomeTabs) tab.name],
+    'homeTabOrder': value.homeTabOrder.toJson(),
+    'showSidebarInPlaybackTabs': value.showSidebarInPlaybackTabs,
+    'fullTextTooltips': value.fullTextTooltips,
+    'sidebarStyle': value.sidebarStyle.name,
+    'wideTabAlignment': value.wideTabAlignment.name,
+    'sidebarCollapsed': value.sidebarCollapsed,
+    'responsiveLayout': {
+      'videoGridMinWidths': value.responsiveLayout.videoGridMinWidths,
+      'cardCoverRatios': {
+        for (final group in CardCoverGroup.values)
+          group.name: value.responsiveLayout.cardCoverRatioFor(group).name,
+      },
+      'navigationBarBreakpoint': value.responsiveLayout.navigationBarBreakpoint,
+      'sidebarExpandedWidth': value.responsiveLayout.sidebarExpandedWidth,
+      'playbackSplitStyles': {
+        for (final page in PlaybackSplitPage.values)
+          page.name: value.responsiveLayout.playbackSplitStyleFor(page).name,
+      },
+      'playbackSideBySideWidth': value.responsiveLayout.playbackSideBySideWidth,
+      // Keep the original preference key when sharing the width.
+      'videoSidebarWidth': value.responsiveLayout.playbackSidebarWidth,
+      'articleWidthFraction': value.responsiveLayout.articleWidthFraction,
+    },
+    'defaultDynamicTab': value.defaultDynamicTab.name,
+    'fullscreenSwipeControls': value.fullscreenSwipeControls,
+    'swipeVolumeTarget': value.swipeVolumeTarget.name,
+    'playerFullscreenGestureReverse': value.playerFullscreenGestureReverse,
+    'playerFullscreenGesture': value.playerFullscreenGesture,
+    'playerShrinkVideo': value.playerShrinkVideo,
+    'navigationMode': value.navigationMode.name,
+    'androidInterfaceMode': value.androidInterfaceMode.name,
+    'tvResourceMode': value.tvResourceMode.name,
+    'tvSafeInsetPercent': value.tvSafeInsetPercent,
+    'predictiveBackEnabled': value.predictiveBackEnabled,
+    'recognizeClipboardLinks': value.recognizeClipboardLinks,
+    'transitionAnimations': value.transitionAnimations,
+    'closeTabOnMiddleClick': value.closeTabOnMiddleClick,
+    'closeTabOnRightClick': value.closeTabOnRightClick,
+    'closeTabOnDoubleClick': value.closeTabOnDoubleClick,
+    'allowConcurrentPlayback': value.allowConcurrentPlayback,
+    'playbackTabLimit': value.playbackTabLimit,
+    'cacheImages': value.cacheImages,
+    'recordSearchHistory': value.recordSearchHistory,
+    'checkPrereleaseUpdates': value.checkPrereleaseUpdates,
+    'updateMirror': normalizeUpdateMirror(value.updateMirror) ?? '',
+    'wheelDampingRatio': value.wheelDampingRatio,
+    'wheelScrollAnimation': value.wheelScrollAnimation.name,
+    'chromiumScrollCurve': value.chromiumScrollCurve.name,
+    'wheelScrollDistanceMultiplier': value.wheelScrollDistanceMultiplier,
+    'wheelScrollDurationMultiplier': value.wheelScrollDurationMultiplier,
+    'shortcuts': value.shortcuts.toJson(),
+    'theme': value.theme.name,
+    'orientation': value.orientation.name,
+    'fullScreenDirection': value.fullScreenDirection.name,
+    'font': value.font.name,
+    'interfaceScalePercent': value.interfaceScale.percent,
+    'systemFontFamily': value.systemFontFamily,
+    'danmakuSystemFontFamily': value.danmakuSystemFontFamily,
+    'danmakuEnabled': value.danmakuEnabled,
+    'keepLiveSuperChats': value.keepLiveSuperChats,
+    'danmakuOpacity': value.danmakuOpacity,
+    'danmakuSendMode': value.danmakuSendStyle.mode,
+    'danmakuSendColor': value.danmakuSendStyle.color,
+    'danmakuSendColorful': value.danmakuSendStyle.colorful,
+    'danmakuShowVip': value.danmakuShowVip,
+    if (value.androidDanmakuDefaults == null)
+      'danmakuFontScale': value.danmakuFontScale,
+    'autoPlay': value.autoPlay,
+    'featuredAutoPlay': value.featuredAutoPlay,
+    'featuredAutoAdvance': value.featuredAutoAdvance,
+    'backgroundPlayback': value.backgroundPlayback,
+    'windowsMediaControls': value.windowsMediaControls,
+    'mobileMiniPlayerMode': value.mobileMiniPlayerMode.name,
+    'autoMiniPlayerOnBack': value.autoMiniPlayerOnBack,
+    'allowAudioMixing': value.allowAudioMixing,
+    'defaultShowComments': value.defaultShowComments,
+    'autoCollapsePlaybackSidebar': value.autoCollapsePlaybackSidebar,
+    'videoCardHoverPlayback': value.videoCardHoverPlayback,
+    'continuousPlayback': value.continuousPlayback,
+    'continuousRelatedPlayback': value.continuousRelatedPlayback,
+    if (!value.videoContinuation.relatedAtEndOnly)
+      'videoContinuation': {
+        'order': value.videoContinuation.order
+            .map((item) => item.name)
+            .toList(),
+        'enabled': value.videoContinuation.active
+            .map((item) => item.name)
+            .toList(),
+        'allowLeavingQueue': value.videoContinuation.allowLeavingQueue,
+      },
+    'playbackMode': value.playbackMode.name,
+    'resumePlayback': value.resumePlayback,
+    'playbackProgressReporting': value.playbackProgressReporting.name,
+    'showCollapsedProgress': value.showCollapsedProgress,
+    'quickFavorite': value.quickFavorite,
+    'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
+    'playerControlsMode': value.playerControlsMode.name,
+    'playerDoubleTapAction': value.playerDoubleTapAction.name,
+    'featuredOverlayMode': value.featuredOverlayMode.name,
+    'featuredOverlayBackgroundOpacity': value.featuredOverlayBackgroundOpacity,
+    'preferredQuality': value.preferredQuality,
+    'preferredLiveQuality': value.preferredLiveQuality,
+    'preferredMobileQuality': value.preferredMobileQuality,
+    'preferredMobileLiveQuality': value.preferredMobileLiveQuality,
+    'liveStreamPreference': value.liveStreamPreference.toJson(),
+    'preferredAudioQuality': value.preferredAudioQuality.name,
+    'preferredVideoCodec': value.preferredVideoCodec.name,
+    'mediaCdn': value.mediaCdn.name,
+    'directedTrafficEnabled': value.directedTrafficEnabled,
+    'superResolution': value.superResolution.name,
+    'animeOnlySuperResolution': value.animeOnlySuperResolution,
+    'frameInterpolation': value.frameInterpolation,
+    'videoDecoding': value.videoDecoding.name,
+    'windowsHdrSwitch': value.windowsHdrSwitch.name,
+    'androidAudioDriver': value.androidAudioOutput.driver.name,
+    'androidAudioPerformanceMode': value.androidAudioOutput.mode.name,
+    'androidVideoOutput': value.androidVideoOutput.name,
+    'nativeVideoLayer': value.nativeVideoLayer,
+    'videoForwardCacheMiB': value.playbackCache.videoForwardMiB,
+    'videoBackwardCacheMiB': value.playbackCache.videoBackwardMiB,
+    'liveForwardCacheMiB': value.playbackCache.liveForwardMiB,
+    'playbackBackend': value.playbackBackend.name,
+    'defaultPlaybackRate': value.defaultPlaybackRate,
+    'playbackRates': value.playbackRates,
+    'rememberPlaybackRate': value.rememberPlaybackRate,
+    'defaultVolume': value.defaultVolume,
+    'rememberVolumeGlobally': value.rememberVolumeGlobally,
+    'audioNormalization': value.audioNormalization.name,
+    'danmakuArea': value.danmakuArea,
+    'danmakuTopMargin': value.danmakuTopMargin,
+    'danmakuLineSpacing': value.danmakuLineSpacing,
+    'danmakuSpeed': value.danmakuSpeed,
+    'danmakuMaxPerSecond': value.danmakuMaxPerSecond,
+    'danmakuMaxOnScreen': value.danmakuMaxOnScreen,
+    'danmakuScrollEnabled': value.danmakuScrollEnabled,
+    'danmakuTopEnabled': value.danmakuTopEnabled,
+    'danmakuBottomEnabled': value.danmakuBottomEnabled,
+    'danmakuFont': value.danmakuFont.name,
+    'danmakuBold': value.danmakuBold,
+    'danmakuStyle': value.danmakuStyle.name,
+    'danmakuInteractionEnabled': value.danmakuInteractionEnabled,
+    'danmakuMergeDuplicates': value.danmakuMergeDuplicates,
+    'danmakuBlockColored': value.danmakuBlockColored,
+    'danmakuMinimumWeight': value.danmakuMinimumWeight,
+    'danmakuOffsetMs': value.danmakuOffset.inMilliseconds,
+    'danmakuBlockedWords': value.danmakuBlockedWords,
+    'subtitlePreference': value.subtitlePreference.name,
+    'subtitleFont': value.subtitleFont.name,
+    'subtitleSystemFontFamily': value.subtitleSystemFontFamily,
+    'subtitleFontScale': value.subtitleFontScale,
+    'subtitleBackgroundOpacity': value.subtitleBackgroundOpacity,
+    'subtitleBottomPadding': value.subtitleBottomPadding,
+    'sponsorBlockMode': value.sponsorBlockMode.name,
+    'sponsorBlockServerUrl': value.sponsorBlockServerUrl,
+    'autoSkipPgcIntroOutro': value.autoSkipPgcIntroOutro,
+    'sponsorBlockBottomPadding': value.sponsorBlockBottomPadding,
+    'sponsorBlockCategories': value.sponsorBlockCategories,
+  };
 
   AndroidAudioOutput _androidAudioOutput(Map<String, Object?> snapshot) {
     final driver =

@@ -77,23 +77,23 @@ final class ShortcutSettings {
     );
   }
 
-  Map<String, Object?> toJson() =>
-      storedJson ??
-      {
-        'seekSeconds': seekSeconds,
-        'holdDelayMs': holdDelayMs,
-        'holdRate': holdRate,
-        'enabled': enabled,
-        'disabled': [
-          for (final action in _disabled)
-            if (action != ShortcutAction.bossKey) action.name,
-        ],
-        // Legacy snapshots have no opt-in for the boss key.
-        if (isEnabled(ShortcutAction.bossKey)) 'bossKeyEnabled': true,
-        'bindings': {
-          for (final entry in _overrides.entries) entry.key.name: entry.value,
-        },
-      };
+  Map<String, Object?> toJson() => storedJson ?? effectiveBindingsJson();
+
+  Map<String, Object?> effectiveBindingsJson() => {
+    'seekSeconds': seekSeconds,
+    'holdDelayMs': holdDelayMs,
+    'holdRate': holdRate,
+    'enabled': enabled,
+    'disabled': [
+      for (final action in _disabled)
+        if (action != ShortcutAction.bossKey) action.name,
+    ],
+    // Legacy snapshots have no opt-in for the boss key.
+    if (isEnabled(ShortcutAction.bossKey)) 'bossKeyEnabled': true,
+    'bindings': {
+      for (final entry in _overrides.entries) entry.key.name: entry.value,
+    },
+  };
   static ShortcutSettings fromJson(
     Object? value, {
     bool useAppleDefaults = false,

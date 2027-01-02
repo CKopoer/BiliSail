@@ -29,6 +29,7 @@ class MainActivity : AudioServiceActivity() {
     private var downloadStorage: DownloadStorageHandler? = null
     private var imageExport: ImageExportHandler? = null
     private var logExport: LogExportHandler? = null
+    private var settingsFile: SettingsFileHandler? = null
     private var windowBrightness: WindowBrightnessHandler? = null
     private var systemMediaVolume: SystemMediaVolumeHandler? = null
     private var mobileWindow: MobileWindowHandler? = null
@@ -196,6 +197,7 @@ class MainActivity : AudioServiceActivity() {
         }
         imageExport = ImageExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         logExport = LogExportHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        settingsFile = SettingsFileHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         windowBrightness = WindowBrightnessHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         systemMediaVolume = SystemMediaVolumeHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         mobileWindow = MobileWindowHandler(this, flutterEngine.dartExecutor.binaryMessenger, icons::setTaskTitle)
@@ -267,6 +269,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         downloadStorage?.onActivityResult(requestCode)
+        settingsFile?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -307,6 +310,8 @@ class MainActivity : AudioServiceActivity() {
         imageExport = null
         logExport?.close()
         logExport = null
+        settingsFile?.close()
+        settingsFile = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

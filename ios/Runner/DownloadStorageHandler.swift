@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 final class DownloadStorageHandler: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
   private let channel: FlutterMethodChannel
   private var picker: UIDocumentPickerViewController?
+  private enum Purpose { case directory, openSettings, saveSettings(URL) }
+  private var purpose = Purpose.directory
   private var selection: FlutterResult?
   private var copies: [String: Progress] = [:]
   private let worker = DispatchQueue(label: "dev.bilisail.download.files", qos: .utility)
@@ -23,7 +25,15 @@ final class DownloadStorageHandler: NSObject, UIDocumentPickerDelegate, UIAdapti
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     switch call.method {
     case "pickDownloadDirectory":
-      pick(result)
+      pick(.directory, result)
+    case "openSettings":
+      pick(.openSettings, result)
+    case "saveSettings":
+      guard let path = call.arguments as? String else {
+        result(FlutterError(code: "storage", message: nil, details: nil))
+        return
+      }
+      pick(.saveSettings(URL(fileURLWithPath: path)), result)
     case "cancel":
       if let id = call.arguments as? String { copies[id]?.cancel() }
       result(nil)
@@ -104,7 +114,7 @@ final class DownloadStorageHandler: NSObject, UIDocumentPickerDelegate, UIAdapti
     }
   }
 
-  private func pick(_ result: @escaping FlutterResult) {
+  private func pick(_ purpose: Purpose, _ result: @escaping FlutterResult) {
     guard selection == nil else {
       result(FlutterError(code: "picker_busy", message: nil, details: nil))
       return
@@ -119,7 +129,16 @@ final class DownloadStorageHandler: NSObject, UIDocumentPickerDelegate, UIAdapti
       result(FlutterError(code: "picker_busy", message: nil, details: nil))
       return
     }
-    let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+    let controller: UIDocumentPickerViewController
+    switch purpose {
+    case .directory:
+      controller = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+    case .openSettings:
+      controller = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: false)
+    case .saveSettings(let source):
+      controller = UIDocumentPickerViewController(forExporting: [source], asCopy: true)
+    }
+    self.purpose = purpose
     controller.allowsMultipleSelection = false
     controller.delegate = self
     controller.presentationController?.delegate = self
@@ -132,8 +151,32 @@ final class DownloadStorageHandler: NSObject, UIDocumentPickerDelegate, UIAdapti
     guard controller === picker, let reply = selection else { return }
     selection = nil
     picker = nil
+    if case .saveSettings = purpose {
+      reply(true)
+      return
+    }
     guard let url = urls.first, url.isFileURL else {
       reply(FlutterError(code: "permission", message: nil, details: nil))
+      return
+    }
+    if case .openSettings = purpose {
+      run(reply) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var error: NSError?
+        var contents: Data?
+        let limit = 2 * 1024 * 1024
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { file in
+          guard let handle = try? FileHandle(forReadingFrom: file) else { return }
+          defer { try? handle.close() }
+          contents = try? handle.read(upToCount: limit + 1)
+        }
+        guard error == nil, let contents else { throw DownloadFileError.missing }
+        guard contents.count <= limit else {
+          return FlutterError(code: "too_large", message: nil, details: nil)
+        }
+        return FlutterStandardTypedData(bytes: contents)
+      }
       return
     }
     run(reply) {
@@ -147,7 +190,7 @@ final class DownloadStorageHandler: NSObject, UIDocumentPickerDelegate, UIAdapti
     let reply = selection
     selection = nil
     picker = nil
-    reply?([String]())
+    if case .directory = purpose { reply?([String]()) } else { reply?(nil) }
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

@@ -26,7 +26,7 @@ class ShortcutSettingsSection extends StatelessWidget {
   final ShortcutSettings settings;
   final bool grouped;
   final Future<void> Function(ShortcutSettings) save;
-  static const _pageActions = [
+  static const pageActions = [
     ShortcutAction.closeTab,
     ShortcutAction.newTab,
     ShortcutAction.nextTab,
@@ -178,25 +178,37 @@ class ShortcutSettingsSection extends StatelessWidget {
         child: const Text('恢复默认快捷键'),
       ),
     );
-    final pageActions = _pageActions.where(settings.supportsAction);
+    final supportedPages = pageActions.where(settings.supportsAction);
     final playerActions = ShortcutAction.values.where(
       (action) =>
-          settings.supportsAction(action) && !_pageActions.contains(action),
+          settings.supportsAction(action) && !pageActions.contains(action),
     );
-    Widget bindings(String title, Iterable<ShortcutAction> actions) =>
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          shape: const Border(),
-          collapsedShape: const Border(),
-          title: Text(title),
-          children: [for (final action in actions) _binding(context, action)],
-        );
+    final decoration = SettingsRowDecoration.maybeOf(context);
+    Widget bindings(String title, Iterable<ShortcutAction> actions) {
+      final target = decoration?.target;
+      final reveal = actions.any((action) => action.label == target?.title);
+      Widget binding(ShortcutAction action) {
+        final tile = _binding(context, action);
+        return decoration?.decorate(tile) ?? tile;
+      }
+
+      return ExpansionTile(
+        key: PageStorageKey((title, reveal ? target : null)),
+        initiallyExpanded: reveal,
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text(title),
+        children: [for (final action in actions) binding(action)],
+      );
+    }
+
     if (sections) {
       return Column(
         children: [
           SettingsGroup('快捷键', [
             ...switches,
-            bindings('标签页与页面', pageActions),
+            bindings('标签页与页面', supportedPages),
             bindings('播放控制', playerActions),
             reset,
           ]),
@@ -207,7 +219,7 @@ class ShortcutSettingsSection extends StatelessWidget {
     final controls = <Widget>[
       ...switches,
       const ListTile(contentPadding: EdgeInsets.zero, title: Text('标签页与页面')),
-      for (final action in _pageActions.where(settings.supportsAction))
+      for (final action in pageActions.where(settings.supportsAction))
         _binding(context, action),
       const ListTile(contentPadding: EdgeInsets.zero, title: Text('播放控制')),
       ...parameters,
@@ -220,7 +232,7 @@ class ShortcutSettingsSection extends StatelessWidget {
   }
 }
 
-class _ShortcutSlider extends StatefulWidget {
+class _ShortcutSlider extends StatefulWidget implements NamedSetting {
   const _ShortcutSlider({
     required this.label,
     required this.value,
@@ -230,6 +242,8 @@ class _ShortcutSlider extends StatefulWidget {
     required this.save,
   });
   final String label;
+  @override
+  String get title => label;
   final double value, min, max;
   final int divisions;
   final ValueChanged<double> save;

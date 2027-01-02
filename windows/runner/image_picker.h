@@ -27,7 +27,7 @@ class Dialog {
   virtual void Cancel() noexcept = 0;
 };
 
-enum class Mode { kImages, kDownloadDirectory };
+enum class Mode { kImages, kDownloadDirectory, kOpenSettings, kSaveSettings };
 std::unique_ptr<Dialog> CreateDialogForMode(Mode mode, std::string initial);
 HWND ResolveOwner(const std::function<HWND(int64_t)>& resolve_view,
                   int64_t view_id);

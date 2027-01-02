@@ -490,7 +490,7 @@ final class _DanmakuSettingsControlsState
   }
 }
 
-final class _DanmakuSlider extends StatefulWidget {
+final class _DanmakuSlider extends StatefulWidget implements NamedSetting {
   const _DanmakuSlider({
     super.key,
     required this.title,
@@ -502,7 +502,9 @@ final class _DanmakuSlider extends StatefulWidget {
     required this.suffix,
     this.divisions,
   });
-  final String title, suffix;
+  @override
+  final String title;
+  final String suffix;
   final bool grouped;
   final double value, min, max;
   final int? divisions;

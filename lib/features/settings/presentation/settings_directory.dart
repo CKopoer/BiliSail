@@ -28,6 +28,17 @@ const _groups = {
   ],
 };
 
+Iterable<SettingsCategory> get settingsDirectoryOrder sync* {
+  for (final group in _groups.values) {
+    for (final (category, _, _) in group) {
+      yield category;
+      if (category == SettingsCategory.danmaku) {
+        yield SettingsCategory.subtitles;
+      }
+    }
+  }
+}
+
 extension SettingsDirectoryEntry on SettingsCategory {
   SettingsCategory get directoryEntry =>
       this == SettingsCategory.subtitles ? SettingsCategory.danmaku : this;

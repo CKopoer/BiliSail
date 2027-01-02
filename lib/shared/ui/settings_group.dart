@@ -3,6 +3,33 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/presentation/television_scope.dart';
 import 'bili_theme.dart';
 
+/// Allows the settings page to highlight a row even inside a nested editor.
+class SettingsRowDecoration extends InheritedWidget {
+  const SettingsRowDecoration({
+    super.key,
+    required this.target,
+    required this.decorate,
+    required super.child,
+  });
+  final NamedSetting? target;
+  final Widget Function(Widget) decorate;
+
+  static SettingsRowDecoration? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SettingsRowDecoration>();
+
+  @override
+  bool updateShouldNotify(SettingsRowDecoration oldWidget) =>
+      target != oldWidget.target;
+}
+
+class SettingTitleKey extends ValueKey<String> {
+  const SettingTitleKey(super.value);
+}
+
+abstract interface class NamedSetting {
+  String get title;
+}
+
 /// One related group of preferences. Rows grow with the user's text scale.
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup(this.title, this.children, {super.key});
@@ -13,6 +40,7 @@ class SettingsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final decoration = SettingsRowDecoration.maybeOf(context);
     final compact = MediaQuery.sizeOf(context).width < 600;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -69,11 +97,11 @@ class SettingsGroup extends StatelessWidget {
                           color: colors.onSurfaceVariant,
                           height: 1.5,
                         ),
-                        child: children[i],
+                        child: decoration?.decorate(children[i]) ?? children[i],
                       ),
                     )
                   else
-                    children[i],
+                    decoration?.decorate(children[i]) ?? children[i],
                 ],
               ],
             ),

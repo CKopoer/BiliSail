@@ -39,9 +39,10 @@ class ShellDialog final : public Dialog {
       : mode_(mode), initial_(std::move(initial)) {}
 
   HRESULT Show(HWND owner) override {
-    auto status =
-        CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                         IID_PPV_ARGS(&dialog_));
+    const bool save = mode_ == Mode::kSaveSettings;
+    auto status = CoCreateInstance(
+        save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr,
+        CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog_));
     if (FAILED(status)) return status;
     FILEOPENDIALOGOPTIONS options{};
     status = dialog_->GetOptions(&options);
@@ -54,6 +55,23 @@ class ShellDialog final : public Dialog {
       if (FAILED(status)) return status;
       SetInitialFolder();
       status = dialog_->SetTitle(L"\u9009\u62e9\u4e0b\u8f7d\u76ee\u5f55");
+      return FAILED(status) ? status : dialog_->Show(owner);
+    }
+    if (save || mode_ == Mode::kOpenSettings) {
+      status = dialog_->SetOptions(options | FOS_STRICTFILETYPES |
+                                   (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+      if (FAILED(status)) return status;
+      const COMDLG_FILTERSPEC json{L"BiliSail (*.json)", L"*.json"};
+      status = dialog_->SetFileTypes(1, &json);
+      if (FAILED(status)) return status;
+      status = dialog_->SetDefaultExtension(L"json");
+      if (FAILED(status)) return status;
+      if (save) {
+        status = dialog_->SetFileName(L"BiliSail-settings.json");
+        if (FAILED(status)) return status;
+      }
+      status = dialog_->SetTitle(save ? L"\u5bfc\u51fa\u8bbe\u7f6e"
+                                      : L"\u5bfc\u5165\u8bbe\u7f6e");
       return FAILED(status) ? status : dialog_->Show(owner);
     }
     status = dialog_->SetOptions(options | FOS_ALLOWMULTISELECT |
@@ -69,19 +87,23 @@ class ShellDialog final : public Dialog {
 
   HRESULT ReadPaths(std::vector<std::string>& paths) override {
     ComPtr<IShellItemArray> items;
-    auto status = dialog_->GetResults(&items);
-    if (FAILED(status)) return status;
-    DWORD count = 0;
-    status = items->GetCount(&count);
-    if (FAILED(status)) return status;
-    // Dynamic drafts have the largest attachment budget. Do not accumulate an
-    // unbounded Shell selection before Dart validates the remaining slots.
-    if (count == 0) return E_FAIL;
-    if (count > (mode_ == Mode::kDownloadDirectory ? 1u : 18u))
-      return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+    DWORD count = 1;
+    if (mode_ == Mode::kImages) {
+      ComPtr<IFileOpenDialog> open;
+      auto status = dialog_.As(&open);
+      if (FAILED(status)) return status;
+      status = open->GetResults(&items);
+      if (FAILED(status)) return status;
+      status = items->GetCount(&count);
+      if (FAILED(status)) return status;
+      // Dynamic drafts have the largest attachment budget.
+      if (count == 0) return E_FAIL;
+      if (count > 18) return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+    }
     for (DWORD index = 0; index < count; ++index) {
       ComPtr<IShellItem> item;
-      status = items->GetItemAt(index, &item);
+      auto status = items ? items->GetItemAt(index, &item)
+                          : dialog_->GetResult(&item);
       if (FAILED(status)) return status;
       wchar_t* raw_path = nullptr;
       status = item->GetDisplayName(SIGDN_FILESYSPATH, &raw_path);
@@ -133,7 +155,7 @@ class ShellDialog final : public Dialog {
 
   const Mode mode_;
   const std::string initial_;
-  ComPtr<IFileOpenDialog> dialog_;
+  ComPtr<IFileDialog> dialog_;
 };
 }  // namespace
 

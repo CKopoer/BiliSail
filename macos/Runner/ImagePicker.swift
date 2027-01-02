@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 enum PickerPurpose {
   case images
+  case openSettings
+  case saveSettings
   case downloadDirectory(URL?)
 }
 
@@ -15,11 +17,25 @@ protocol ImageSelectionPanel: AnyObject {
 }
 
 private final class SystemImageSelectionPanel: ImageSelectionPanel {
-  private let panel = NSOpenPanel()
+  private let panel: NSSavePanel
 
   init(_ purpose: PickerPurpose) {
     switch purpose {
+    case .saveSettings:
+      let save = NSSavePanel()
+      save.title = "导出设置"
+      save.nameFieldStringValue = "BiliSail-settings.json"
+      save.allowedContentTypes = [.json]
+      save.canCreateDirectories = true
+      self.panel = save
+    case .openSettings:
+      let open = NSOpenPanel()
+      open.title = "导入设置"
+      open.allowedContentTypes = [.json]
+      self.panel = open
     case .images:
+      let panel = NSOpenPanel()
+      self.panel = panel
       panel.title = "选择图片"
       panel.canChooseFiles = true
       panel.canChooseDirectories = false
@@ -27,6 +43,8 @@ private final class SystemImageSelectionPanel: ImageSelectionPanel {
       panel.allowsMultipleSelection = true
       panel.allowedContentTypes = [.jpeg, .png, .gif]
     case .downloadDirectory(let initial):
+      let panel = NSOpenPanel()
+      self.panel = panel
       panel.title = "选择下载目录"
       panel.prompt = "选择目录"
       panel.canChooseFiles = false
@@ -37,7 +55,10 @@ private final class SystemImageSelectionPanel: ImageSelectionPanel {
     }
   }
 
-  var urls: [URL] { panel.urls }
+  var urls: [URL] {
+    if let open = panel as? NSOpenPanel { return open.urls }
+    return panel.url.map { [$0] } ?? []
+  }
 
   func begin(for window: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     // AppKit stays on the main thread, but the Flutter channel does not enter
@@ -134,6 +155,8 @@ final class ImageSelectionCoordinator {
             return
           }
           switch purpose {
+          case .openSettings, .saveSettings:
+            self.finish(request, with: urls.count == 1 ? .selected([urls[0].path]) : .failed)
           case .images:
             self.finish(request, with: .selected(urls.map { $0.path }))
           case .downloadDirectory:
@@ -256,7 +279,7 @@ final class ImagePickerChannel {
         }
         return
       }
-      guard call.method == "pickImages" || call.method == "pickDownloadDirectory" else {
+      guard ["pickImages", "pickDownloadDirectory", "openSettings", "saveSettings"].contains(call.method) else {
         result(FlutterMethodNotImplemented)
         return
       }
@@ -268,7 +291,13 @@ final class ImagePickerChannel {
         return
       }
       let initial = (args["initialDirectory"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
-      let purpose: PickerPurpose = call.method == "pickImages" ? .images : .downloadDirectory(initial)
+      let purpose: PickerPurpose
+      switch call.method {
+      case "pickImages": purpose = .images
+      case "openSettings": purpose = .openSettings
+      case "saveSettings": purpose = .saveSettings
+      default: purpose = .downloadDirectory(initial)
+      }
       self.coordinator.pick(viewID: viewID, purpose: purpose) { [bookmarks = self.bookmarks] selection in
         switch selection {
         case .selected(let paths): result(paths)

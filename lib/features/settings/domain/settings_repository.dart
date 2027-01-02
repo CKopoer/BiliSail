@@ -5,6 +5,12 @@ abstract interface class SettingsRepository {
   Future<void> save(AppSettings settings);
 }
 
+/// A cancelled system picker returns null (open) or false (save).
+abstract interface class SettingsFileRepository {
+  Future<AppSettings?> open(int viewId);
+  Future<bool> export(int viewId, AppSettings settings);
+}
+
 enum MigratedFont { interface, danmaku, subtitle }
 
 /// An upgrade can be interrupted before the workspace is ready to show dialogs.

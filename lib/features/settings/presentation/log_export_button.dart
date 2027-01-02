@@ -13,10 +13,30 @@ final class LogExportButton extends ConsumerWidget {
     this.compact = false,
     this.overflow = false,
     this.onReset,
+    this.onSettingsFile,
   });
 
   final bool compact, overflow;
   final VoidCallback? onReset;
+  final ValueChanged<String>? onSettingsFile;
+
+  static List<PopupMenuEntry<String>> fileItems(bool enabled) => [
+    for (final (value, icon, label) in const [
+      ('import-settings', Icons.file_open_outlined, '导入设置'),
+      ('export-settings', Icons.save_alt, '导出设置'),
+    ])
+      PopupMenuItem(
+        value: value,
+        enabled: enabled,
+        child: Row(
+          children: [
+            Icon(icon),
+            const SizedBox(width: 12),
+            Flexible(child: Text(label)),
+          ],
+        ),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,11 +92,15 @@ final class LogExportButton extends ConsumerWidget {
         onSelected: (value) {
           if (value == 'reset') {
             onReset?.call();
-          } else {
+          } else if (value == 'export') {
             onPressed?.call();
+          } else {
+            onSettingsFile?.call(value);
           }
         },
         itemBuilder: (context) => [
+          ...fileItems(onSettingsFile != null),
+          const PopupMenuDivider(),
           PopupMenuItem(
             value: 'export',
             enabled: onPressed != null,
