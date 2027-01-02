@@ -166,8 +166,17 @@ void main() {
     tester,
   ) async {
     await mount(tester, width: 390);
-    await tester.tap(find.byKey(const ValueKey('message-search-toggle')));
+    final toggle = find.byKey(const ValueKey('message-search-toggle'));
+    expect(
+      find.descendant(of: toggle, matching: find.byIcon(Icons.search)),
+      findsOneWidget,
+    );
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: toggle, matching: find.byIcon(Icons.close)),
+      findsOneWidget,
+    );
     await tester.enterText(
       find.byKey(const ValueKey('message-search-field')),
       '另一',
@@ -178,7 +187,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('message-unread-filter')));
     await tester.pumpAndSettle();
     expect(find.text('已加载的会话中没有匹配结果'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('message-search-toggle')));
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(find.text('测试会话'), findsOneWidget);
     expect(find.text('另一会话'), findsNothing);

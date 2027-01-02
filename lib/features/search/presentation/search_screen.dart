@@ -129,7 +129,7 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
                             height: 280,
                             child: StateView.empty(
                               message: '输入关键词开始搜索',
-                              icon: Icons.search_rounded,
+                              icon: Icons.search,
                             ),
                           ),
                         )

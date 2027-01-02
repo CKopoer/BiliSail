@@ -14,7 +14,6 @@ import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/content_filter.dart';
 import '../../../domain/shortcut_command.dart';
-import '../../../shared/ui/bili_icons.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/mobile_mini_player_settings.dart';
@@ -293,14 +292,14 @@ final class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ? TextButton.icon(
             key: const ValueKey('settings-search'),
             onPressed: canReset ? _searchSettings : null,
-            icon: const Icon(BiliIcons.search),
+            icon: const Icon(Icons.search),
             label: const Text('搜索设置'),
           )
         : IconButton(
             key: const ValueKey('settings-search'),
             tooltip: '搜索设置',
             onPressed: canReset ? _searchSettings : null,
-            icon: const Icon(BiliIcons.search),
+            icon: const Icon(Icons.search),
           );
     final fileAction = PopupMenuButton<String>(
       key: const ValueKey('settings-files'),

@@ -67,7 +67,15 @@ void main() {
   final dialog = find.byType(Dialog);
   final input = find.descendant(of: dialog, matching: find.byType(TextField));
   Future<void> locate(WidgetTester tester, String query, String label) async {
+    expect(
+      find.descendant(of: search, matching: find.byIcon(Icons.search)),
+      findsOneWidget,
+    );
     await tap(tester, search);
+    expect(
+      find.descendant(of: input, matching: find.byIcon(Icons.search)),
+      findsOneWidget,
+    );
     await tester.enterText(input, query);
     await tester.pumpAndSettle();
     await tap(

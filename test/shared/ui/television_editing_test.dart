@@ -47,6 +47,21 @@ Future<void> _pump(WidgetTester tester, Widget child, {bool tv = true}) async {
 }
 
 void main() {
+  testWidgets('compact TV search keeps its icon when a filter is active', (
+    tester,
+  ) async {
+    for (final query in ['', '音乐']) {
+      await _pump(
+        tester,
+        TelevisionSearchButton(iconOnly: true, query: query, onPressed: () {}),
+      );
+      expect(find.byIcon(Icons.search), findsOneWidget);
+      final button = tester.widget<IconButton>(find.byType(IconButton));
+      expect(button.isSelected, query.isNotEmpty);
+      expect(button.tooltip, query.isEmpty ? '搜索' : '搜索 · 音乐');
+    }
+  });
+
   testWidgets(
     'private numeric drafts stay masked and suppress IME suggestions',
     (tester) async {

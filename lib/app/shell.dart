@@ -2930,7 +2930,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     '/me' => _sectionIcon(WorkspaceSection.mine),
     '/messages' => _sectionIcon(WorkspaceSection.messages),
     '/downloads' => _sectionIcon(WorkspaceSection.downloads),
-    '/search' => BiliIcons.search,
+    '/search' => Icons.search,
     '/history' => BiliIcons.history,
     '/settings' => _sectionIcon(WorkspaceSection.settings),
     _ when tab.isTopic => Icons.tag_rounded,

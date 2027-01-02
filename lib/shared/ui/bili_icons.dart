@@ -25,7 +25,6 @@ abstract final class BiliIcons {
   static const favorite = IconData(0xe673, fontFamily: 'BiliIcons');
   static const favoriteFilled = IconData(0xe674, fontFamily: 'BiliIcons');
   static const fullscreen = IconData(0xe678, fontFamily: 'BiliIcons');
-  static const search = IconData(0xe679, fontFamily: 'BiliIcons');
   static const history = IconData(0xe67b, fontFamily: 'BiliIcons');
   static const settings = IconData(0xe685, fontFamily: 'BiliIcons');
   static const watchLater = IconData(0xe68b, fontFamily: 'BiliIcons');

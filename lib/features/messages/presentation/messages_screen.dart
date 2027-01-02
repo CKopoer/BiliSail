@@ -867,11 +867,7 @@ class _InboxListState extends ConsumerState<_InboxList> {
                       _search.text = _query;
                     }
                   }),
-                  icon: Icon(
-                    _searching
-                        ? Icons.search_off_rounded
-                        : Icons.search_rounded,
-                  ),
+                  icon: Icon(_searching ? Icons.close : Icons.search),
                 ),
               FilterChip(
                 key: const ValueKey('message-unread-filter'),

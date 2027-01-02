@@ -310,7 +310,6 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
                     isDense: true,
                     counterText: '',
                     hintText: '搜索全部关注',
-                    prefixIcon: const Icon(Icons.search, size: 20),
                     suffixIcon: IconButton(
                       tooltip: keyword.isEmpty ? '搜索关注' : '清除搜索',
                       onPressed: () {
@@ -318,8 +317,8 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
                         controller.searchFollowing(_search.text);
                       },
                       icon: Icon(
-                        keyword.isEmpty ? Icons.arrow_forward : Icons.close,
-                        size: 18,
+                        keyword.isEmpty ? Icons.search : Icons.close,
+                        size: 20,
                       ),
                     ),
                   ),

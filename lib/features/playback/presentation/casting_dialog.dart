@@ -252,7 +252,7 @@ class _CastAddressFieldState extends State<_CastAddressField> {
         suffixIcon: IconButton(
           tooltip: '按 IP 查找设备',
           onPressed: enabled ? _search : null,
-          icon: const Icon(Icons.search_rounded),
+          icon: const Icon(Icons.search),
         ),
       ),
     );

@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform/text_input_settings.dart';
 import '../../core/presentation/workspace_activity.dart';
 import 'app_dialog.dart';
-import 'bili_icons.dart';
 
 /// The workspace opens search discovery. Local filters open their own editor
 /// and display the active filter on the button when space permits.
@@ -37,14 +36,15 @@ class TelevisionSearchButton extends StatelessWidget {
           autofocus: autofocus,
           tooltip: query.isEmpty ? tooltip : '$tooltip · $query',
           onPressed: onPressed,
-          icon: Icon(query.isEmpty ? BiliIcons.search : Icons.saved_search),
+          isSelected: query.isNotEmpty,
+          icon: const Icon(Icons.search),
         );
       }
       final button = FilledButton.tonalIcon(
         focusNode: focusNode,
         autofocus: autofocus,
         onPressed: onPressed,
-        icon: const Icon(BiliIcons.search, size: 20),
+        icon: const Icon(Icons.search, size: 20),
         label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         style: FilledButton.styleFrom(
           minimumSize: const Size(80, 44),

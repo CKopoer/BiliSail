@@ -14,7 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/television_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
-import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/bili_theme.dart';
 import '../../../shared/ui/television_text_field.dart';
 import '../../../shared/ui/text_field_scroll_boundary.dart';
@@ -187,7 +186,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
             : () => widget.controller.text.trim().isEmpty
                   ? _show()
                   : _submit(widget.controller.text),
-        icon: const Icon(BiliIcons.search, size: 18),
+        icon: const Icon(Icons.search, size: 18),
       );
       final pill = widget.integrated
           ? OutlineInputBorder(

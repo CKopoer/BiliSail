@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/television_scope.dart';
 import '../../../shared/ui/app_dialog.dart';
-import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/settings_group.dart';
 import '../../../shared/ui/television_text_field.dart';
 import '../domain/settings_category.dart';
@@ -119,7 +118,7 @@ class _SettingsSearchDialogState extends State<_SettingsSearchDialog> {
                                     onChanged: _filter,
                                     textInputAction: TextInputAction.search,
                                     decoration: InputDecoration(
-                                      prefixIcon: const Icon(BiliIcons.search),
+                                      prefixIcon: const Icon(Icons.search),
                                       hintText: '搜索设置',
                                       border: InputBorder.none,
                                       suffixIcon: _query.text.isEmpty

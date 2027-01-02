@@ -458,10 +458,7 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
                             controller: _searchController,
                             onChanged: _filter,
                             decoration: InputDecoration(
-                              prefixIcon: const Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                              ),
+                              prefixIcon: const Icon(Icons.search, size: 20),
                               hintText: _completed ? '搜索合集、标题或分集' : '搜索标题或分集',
                             ),
                           ),

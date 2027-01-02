@@ -104,6 +104,10 @@ void main() {
       final rowRect = tester.getRect(row);
       final field = find.byKey(const ValueKey('workspace-search'));
       final fieldTop = tester.getTopLeft(field).dy;
+      expect(
+        find.descendant(of: field, matching: find.byIcon(Icons.search)),
+        findsOneWidget,
+      );
 
       await tester.tap(field);
       await tester.pumpAndSettle();
