@@ -1,3 +1,4 @@
+import 'package:bili_player/bili_player.dart';
 import 'package:bilisail/domain/media_cdn.dart';
 import 'package:bilisail/features/playback/application/vod_route_health.dart';
 import 'package:bilisail/features/playback/domain/playback_repository.dart';
@@ -20,6 +21,70 @@ void main() {
     headers: const {},
   );
 
+  test(
+    'automatic selection rewards sustained refills only on the same network',
+    () async {
+      final routes = vodRoutes(media, audioOnly: false);
+      var elapsed = Duration.zero;
+      final health = VodRouteHealth(
+        readNetwork: () async => 5,
+        now: () => elapsed,
+      );
+      VodRoute? pick(int network) =>
+          health.select(routes, scope: 'g', epoch: 0, network: network);
+      await health.recordStable('g', 0, routes.last, 2, () => false);
+      expect(pick(5), routes.first);
+      await health.recordStable('g', 0, routes.last, 2, () => true);
+      expect(pick(5), routes.last);
+      expect(pick(6), routes.first);
+      elapsed = const Duration(seconds: 60);
+      expect(pick(5), routes.first);
+    },
+  );
+  for (final scenario in ['stable', 'stall', 'seek', 'depleting']) {
+    test('observed media supply at double speed: $scenario', () {
+      final observation = VodRouteObservation();
+      int? score;
+      for (var i = 0; i <= 12; i++) {
+        score = observation.observe(
+          PlaybackSnapshot(
+            phase: PlaybackPhase.playing,
+            desiredPlaying: true,
+            generation: 1,
+            rate: 2,
+            position: Duration(seconds: i * 2),
+            buffered: Duration(
+              seconds: 16 + i * (scenario == 'depleting' ? 1 : 2),
+            ),
+            isSeeking: scenario == 'seek' && i == 4,
+            isBuffering: scenario == 'stall' && i == 8,
+          ),
+        );
+        if (i < 12) expect(score, isNull);
+      }
+      expect(score, switch (scenario) {
+        'stable' => 2,
+        'depleting' => 0,
+        _ => null,
+      });
+    });
+  }
+  test('a missing backup on the depleted track never rotates only the healthy track', () {
+    final routes = vodRoutes(media, audioOnly: false);
+    expect(
+      selectVodRoute(
+        routes,
+        health: null,
+        scope: 'g',
+        epoch: 0,
+        network: null,
+        media: media,
+        exclude: routes.first,
+        starvedTrack: StarvedTrack.video,
+      ),
+      routes.first,
+    );
+  });
   test(
     'unequal directed backups keep the other track compatible during recovery',
     () {
@@ -50,14 +115,9 @@ void main() {
       expect(usesOrdinaryFallback(source, routes[1]), isFalse);
       expect(routes[2], (video: primary, audio: sound));
       expect(usesOrdinaryFallback(source, routes[2]), isTrue);
-      final retry = vodRoutes(
-        source,
-        audioOnly: false,
-        failedRoute: routes.first,
-      );
       expect(
         selectVodRoute(
-          retry,
+          routes,
           media: source,
           health: null,
           scope: 'guest',

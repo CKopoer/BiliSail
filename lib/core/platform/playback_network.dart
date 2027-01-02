@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-/// Ephemeral scope for recent playback failures. Never persist interface data.
+/// Ephemeral scope for recent route observations. Never persist interface data.
 Future<int?> playbackNetworkFingerprint() async {
   try {
     final interfaces = await NetworkInterface.list().timeout(

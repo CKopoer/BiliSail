@@ -94,6 +94,7 @@ final class MediaKitBackend
   bool _muted = false;
   bool? _liveCache;
   NativeStandbyCache? _standbyCache;
+  NativeVodCache? _vodCache;
   int _generation = 0;
   int _seekRevision = 0;
   NativeReadinessStage? _readinessStage;
@@ -104,7 +105,22 @@ final class MediaKitBackend
   NativeBufferingDiagnostics? _bufferDiagnostics;
   NativePlaybackSampler? _cacheSampler;
   @override
-  Future<NativePlaybackState?> sampleCache() async => _cacheSampler?.sample();
+  Future<NativePlaybackState?> sampleCache() async {
+    final cache = _vodCache;
+    final state = await _cacheSampler?.sample();
+    if (cache != null &&
+        identical(cache, _vodCache) &&
+        state != null &&
+        !_disposed &&
+        _standbyCache == null &&
+        _snapshot.desiredPlaying &&
+        _snapshot.phase == PlaybackPhase.buffering &&
+        !_snapshot.isSeeking) {
+      cache.observeWait(state);
+    }
+    return state;
+  }
+
   DiagnosticSourceKind? diagnosticSourceKind;
   NativeReadinessStage? get readinessStage => _readinessStage;
   double get appliedAudioGainDb => _audioGain?.gainDb ?? 0;
@@ -715,6 +731,20 @@ final class MediaKitBackend
         window != null &&
         window > NativeStandbyCache.window;
     _standbyCache = limitStandby ? NativeStandbyCache(options) : null;
+    _vodCache =
+        _liveCache == false &&
+            options.requestedBufferAhead == null &&
+            source is! DashVideoSource
+        ? NativeVodCache(
+            bitsPerSecond:
+                (video.bandwidth ?? 0) > 0 &&
+                    (plan.audio == null || (plan.audio?.bandwidth ?? 0) > 0)
+                ? (video.bandwidth ?? 0) + (plan.audio?.bandwidth ?? 0)
+                : 0,
+            limits: options.cacheLimits ?? defaultVodCacheLimits,
+            rate: options.rate,
+          )
+        : null;
     final fileOptions = {
       if (appleJoc != null) 'audio-spdif': appleJoc.option,
       // The native guard reads the selected track's profile before its first
@@ -1229,10 +1259,13 @@ final class MediaKitBackend
         _videoOutput.updateVideoDimensions(dimensions);
         event(BackendEvent(BackendEventKind.sample, dimensions: dimensions));
       }),
-      player.stream.position.listen(
-        (value) =>
-            event(BackendEvent(BackendEventKind.sample, position: value)),
-      ),
+      player.stream.position.listen((value) {
+        event(BackendEvent(BackendEventKind.sample, position: value));
+        if (active() && _standbyCache == null && _vodCache != null) {
+          final changes = _vodCache?.advance(snapshot());
+          if (changes != null) _applyCacheWindow(changes);
+        }
+      }),
       player.stream.duration.listen(
         (value) =>
             event(BackendEvent(BackendEventKind.sample, duration: value)),
@@ -1243,6 +1276,7 @@ final class MediaKitBackend
       ),
       player.stream.buffering.listen((value) {
         if (!active()) return;
+        if (value) _vodCache?.interrupt();
         event(BackendEvent(BackendEventKind.buffering, value: value));
         _bufferDiagnostics?.bufferingChanged(value);
       }),
@@ -1316,9 +1350,7 @@ final class MediaKitBackend
           }
           // FFmpeg reports TLS and I/O read failures on the log stream even
           // when mpv keeps the file open and emits no SDK error.
-          if (networkSource &&
-              _liveCache == false &&
-              summary.isMediaAccessRejected) {
+          if (networkSource && summary.isMediaAccessRejected) {
             if (_probeDirectHdr && !_events.hasListener) {
               _rejectedBeforeBinding = true;
             }
@@ -1445,6 +1477,7 @@ final class MediaKitBackend
     final live = _liveCache;
     final player = _player;
     if (live == null || player == null) return;
+    _vodCache?.limits = limits;
     for (final entry in nativeCacheByteOptions(limits, live: live).entries) {
       player.setProperty('file-local-options/${entry.key}', entry.value);
     }

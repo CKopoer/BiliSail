@@ -1,8 +1,42 @@
 import 'package:bili_player/bili_player.dart';
 
 import '../../../domain/app_failure.dart';
+import '../../../domain/media_cdn.dart';
 import '../domain/playback_repository.dart';
 import 'vod_route_health.dart';
+
+/// Re-signed lines may have moved. A pinned stream must still have the
+/// original endpoint and media path, never just the same array index.
+int? refreshedLiveLine(
+  PlaybackMedia previous,
+  PlaybackMedia fresh, {
+  required Uri? pinned,
+  required Set<Uri> tried,
+  required bool requireNewAddress,
+}) {
+  if (fresh.liveRoomId != previous.liveRoomId ||
+      fresh.kind != previous.kind ||
+      fresh.quality != previous.quality ||
+      fresh.liveStream != previous.liveStream ||
+      fresh.video.codec != previous.video.codec) {
+    return null;
+  }
+  int? fallback;
+  final now = DateTime.now();
+  for (final (index, uri) in fresh.video.urls.indexed) {
+    if (mediaAddressNeedsRefresh(uri, now)) continue;
+    if (pinned != null &&
+        (uri.host != pinned.host ||
+            uri.port != pinned.port ||
+            uri.scheme != pinned.scheme ||
+            uri.path != pinned.path)) {
+      continue;
+    }
+    if (!tried.contains(uri)) return index;
+    if (!requireNewAddress) fallback ??= index;
+  }
+  return fallback;
+}
 
 /// Selects the actual CDN line and media tracks for one resolved request.
 ({ResolvedMediaSource source, int liveLineIndex}) selectPlaybackSource(

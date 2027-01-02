@@ -59,6 +59,14 @@ List<Uri> orderMediaCdnUrls(Iterable<Uri> urls, MediaCdnPreference preference) {
 
 const _tfProxy = 'proxy-tf-all-ws.bilivideo.com';
 
+bool mediaAddressNeedsRefresh(Uri uri, DateTime now) {
+  if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+  final deadline = mediaCdnDeadline(uri);
+  return deadline != null &&
+      deadline > 0 &&
+      deadline <= now.millisecondsSinceEpoch ~/ 1000 + 60;
+}
+
 /// The proxy keeps the original signature deadline inside its URL parameter.
 int? mediaCdnDeadline(Uri uri) {
   final deadline = int.tryParse(uri.queryParameters['deadline'] ?? '');

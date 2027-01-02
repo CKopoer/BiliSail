@@ -2,9 +2,101 @@ import 'dart:convert';
 
 import 'package:bili_player/src/native_media_options.dart';
 import 'package:bili_player/src/player_contract.dart';
+import 'package:bili_player/src/player_diagnostics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final limited in [false, true]) {
+    test(
+      'repeated cache waits retune only the next refill, byte pressure=$limited',
+      () {
+        final cache = NativeVodCache(
+          bitsPerSecond: 2000000,
+          rate: 2,
+          limits: (forwardMiB: 16, backwardMiB: 8),
+        );
+        final waits = <String>[];
+        void play(int start, int end) {
+          for (var i = start; i <= end; i++) {
+            final options = cache.advance(
+              PlaybackSnapshot(
+                phase: PlaybackPhase.playing,
+                desiredPlaying: true,
+                generation: 1,
+                position: Duration(seconds: i * 2),
+                duration: const Duration(minutes: 3),
+                rate: 2,
+              ),
+            );
+            if (options?['cache-pause-wait'] case final wait?) waits.add(wait);
+          }
+        }
+
+        void pause() {
+          cache.interrupt();
+          for (var i = 0; i < 3; i++) {
+            cache.observeWait(
+              NativePlaybackState(
+                pausedForCache: true,
+                cacheReading: true,
+                cacheEof: false,
+                cacheDurationMs: 0,
+                cacheBytes: limited ? 16000000 : 1024,
+              ),
+            );
+          }
+        }
+
+        play(0, 6);
+        pause();
+        play(7, 12);
+        expect(waits, isEmpty);
+        pause();
+        play(13, 14);
+        expect(waits, isEmpty);
+        play(15, 65);
+        expect(waits, limited ? isEmpty : ['8', '6', '5']);
+      },
+    );
+  }
+  test('default VOD readahead grows with playback, honors bytes and ignores short speed gestures', () {
+    final cache = NativeVodCache(
+      bitsPerSecond: 2 * 1024 * 1024,
+      rate: 1,
+      limits: (forwardMiB: 16, backwardMiB: 8),
+    );
+    Map<String, String>? tick(int position, [double rate = 1]) => cache.advance(
+      PlaybackSnapshot(
+        phase: PlaybackPhase.playing,
+        desiredPlaying: true,
+        generation: 1,
+        position: Duration(seconds: position),
+        duration: const Duration(minutes: 5),
+        rate: rate,
+      ),
+    );
+    for (var i = 0; i < 12; i++) {
+      expect(tick(i), isNull);
+    }
+    expect(tick(12), {
+      'cache-secs': '30.000',
+      'demuxer-hysteresis-secs': '20.000',
+    });
+    cache.interrupt();
+    expect(tick(100), isNull);
+    expect(tick(101, 3), isNull);
+    expect(tick(104, 3), isNull);
+    for (var i = 105; i < 150; i++) {
+      expect(tick(i), isNull);
+    }
+    expect(tick(150, 2), isNull);
+    expect(tick(152, 2), isNull);
+    expect(tick(154, 2)?['cache-secs'], '60.000');
+    expect(tick(156, 2)?['cache-secs'], '64.000');
+    cache.limits = (forwardMiB: 1, backwardMiB: 0);
+    expect(tick(158, 2)?['cache-secs'], '32.000');
+    expect(tick(160, 2), isNull);
+  });
   test('only SDK network read and network open errors can request a retry', () {
     for (final message in [
       'tcp: ffurl_read returned -5',

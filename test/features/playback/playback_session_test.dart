@@ -459,6 +459,91 @@ void main() {
     },
   );
 
+  for (final switchNetwork in [true, false]) {
+    testWidgets(
+      'passive route observation discards late network identity: $switchNetwork',
+      (tester) async {
+        final engine = _FakeEngine();
+        final network = ValueNotifier(PlaybackNetwork.wifi);
+        addTearDown(network.dispose);
+        final fingerprint = Completer<int?>();
+        var queries = 0;
+        final health = VodRouteHealth(
+          readNetwork: () {
+            queries++;
+            return fingerprint.future;
+          },
+        );
+        final session = PlaybackSession(
+          engine: engine,
+          repository: _FakeRepository(autoResolve: true)
+            ..resolvedMedia = _backupMedia(),
+          progress: _FakeProgress(),
+          accountScope: () => 'guest',
+          playbackNetwork: network,
+          vodRouteHealth: health,
+        );
+        addTearDown(session.close);
+        await session.open(_detail('one'), _part('one'), desiredPlaying: true);
+        expect(queries, 0);
+        for (var i = 1; i <= 20; i++) {
+          engine.emit(
+            engine.currentSnapshot.copyWith(
+              position: Duration(seconds: i),
+              buffered: Duration(seconds: 16 + i),
+            ),
+          );
+        }
+        expect(queries, 1);
+        if (switchNetwork) network.value = PlaybackNetwork.mobile;
+        fingerprint.complete(7);
+        await tester.pump();
+        expect(health.hasObservations, !switchNetwork);
+        expect(engine.sources, hasLength(1));
+      },
+    );
+  }
+  testWidgets('audio starvation keeps video and waits for stable 2x progress', (
+    tester,
+  ) async {
+    final engine = _FakeEngine(openBufferAhead: Duration.zero);
+    final media = _backupMedia();
+    final health = VodRouteHealth(readNetwork: () async => 7);
+    final session = PlaybackSession(
+      engine: engine,
+      repository: _FakeRepository(autoResolve: true)..resolvedMedia = media,
+      progress: _FakeProgress(),
+      accountScope: () => 'guest',
+      vodRouteHealth: health,
+    );
+    addTearDown(session.close);
+    await session.open(_detail('one'), _part('one'), desiredPlaying: true);
+    engine.emit(
+      engine.currentSnapshot.copyWith(
+        position: const Duration(seconds: 10),
+        rate: 2,
+      ),
+    );
+    engine._failures.add(
+      PlayerFailure(
+        PlayerFailureKind.cacheUnderrun,
+        'audio',
+        engine.currentSnapshot.generation,
+        starvedTrack: StarvedTrack.audio,
+      ),
+    );
+    await tester.pump(Duration.zero);
+    final pair = engine.sources.last as DashPairSource;
+    expect(pair.video.uri, media.video.urls.first);
+    expect(pair.audio?.uri, media.audio!.urls[1]);
+    for (var i = 11; i <= 20; i++) {
+      engine.emit(
+        engine.currentSnapshot.copyWith(position: Duration(seconds: i)),
+      );
+      if (i < 18) expect(health.hasObservations, false);
+    }
+    expect(health.hasObservations, true);
+  });
   testWidgets(
     'successful VOD underrun recovery scopes the next automatic open',
     (tester) async {
@@ -1779,6 +1864,41 @@ void main() {
         await session.close();
         await previews.close();
       }
+    },
+  );
+  test(
+    'only a depleted foreground buffer releases the competing card preview',
+    () async {
+      final previews = CardPreviewPlayback(createEngine: CardFakeEngine.new);
+      addTearDown(previews.close);
+      final engine = _FakeEngine();
+      final session = PlaybackSession(
+        engine: engine,
+        cardPreviews: previews,
+        repository: _FakeRepository(autoResolve: true),
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+      );
+      addTearDown(session.close);
+      await session.open(_detail('one'), _part('one'), desiredPlaying: true);
+      final token = RequestCancellation();
+      await previews.start(cardPreviewMedia(), token);
+      final playing = engine.currentSnapshot;
+      final buffering = playing.copyWith(
+        phase: PlaybackPhase.buffering,
+        isBuffering: true,
+      );
+      engine.emit(buffering);
+      expect(token.isCancelled, isFalse);
+      engine.emit(playing);
+      engine.emit(
+        buffering.copyWith(buffered: playing.position, isSeeking: true),
+      );
+      expect(token.isCancelled, isFalse);
+      engine.emit(playing);
+      engine.emit(buffering.copyWith(buffered: playing.position));
+      expect(token.isCancelled, isTrue);
+      expect(engine.sources, hasLength(1));
     },
   );
   test('audio-only open leaves the preview video output alone', () async {
@@ -3104,6 +3224,41 @@ void main() {
       },
     );
 
+    testWidgets(
+      'initial network failure prefers another host over a second signature',
+      (tester) async {
+        setupSession();
+        final source = _backupMedia();
+        PlaybackTrack signed(PlaybackTrack track) => PlaybackTrack(
+          urls: [
+            track.urls.first,
+            track.urls.first.replace(query: 'k=other'),
+            track.urls.last,
+          ],
+          codec: track.codec,
+          bandwidth: track.bandwidth,
+        );
+        repository.resolvedMedia = PlaybackMedia(
+          video: signed(source.video),
+          audio: signed(source.audio!),
+          quality: source.quality,
+          qualities: source.qualities,
+          duration: source.duration,
+          headers: source.headers,
+        );
+        engine.nextOpenFailure = PlayerFailureKind.networkOpen;
+        await open();
+        expect(engine.openedUris, [
+          source.video.urls.first,
+          source.video.urls.last,
+        ]);
+        expect(
+          (engine.sources.last as DashPairSource).audio!.uri,
+          source.audio!.urls.last,
+        );
+      },
+    );
+
     for (final otherHost in [true, false]) {
       testWidgets(
         'VOD underrun prefers a different host pair when available ($otherHost)',
@@ -3780,6 +3935,131 @@ void main() {
   });
 
   testWidgets(
+    'live third retry renews exhausted URLs and charges one attempt',
+    (tester) async {
+      final engine = _FakeEngine();
+      final content = _FakeContentRepository()..liveLineCount = 2;
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(),
+        contentRepository: content,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        isRoomLive: (_, _) async => true,
+      );
+      addTearDown(session.close);
+      await session.open(null, null, target: const LivePlaybackTarget('42'));
+      final urls = session.media!.video.urls;
+      void failRead() => engine._failures.add(
+        PlayerFailure(
+          PlayerFailureKind.networkRead,
+          'read',
+          engine.currentSnapshot.generation,
+        ),
+      );
+      for (final uri in urls) {
+        failRead();
+        await tester.pump(Duration.zero);
+        expect(engine.openedUris.last, uri);
+      }
+      expect(content.targets, hasLength(1));
+      content.liveLineCount = 3;
+      failRead();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(content.targets, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(content.targets, hasLength(2));
+      expect(engine.openedUris.last.path, '/live-2.m3u8');
+      failRead();
+      await tester.pump(const Duration(seconds: 5));
+      expect(engine.sources, hasLength(4));
+      expect(content.targets, hasLength(2));
+      expect(session.error, isNotNull);
+    },
+  );
+  for (final scenario in [
+    'reordered',
+    'missing',
+    'quality',
+    'protocol',
+    'pause',
+    'timeout',
+    'expired',
+    'unchanged',
+  ]) {
+    testWidgets('live refresh keeps the pinned endpoint: $scenario', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final content = _FakeContentRepository()..liveLineCount = 2;
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(),
+        contentRepository: content,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        isRoomLive: (_, _) async => true,
+      );
+      addTearDown(session.close);
+      await session.open(null, null, target: const LivePlaybackTarget('42'));
+      await session.changeLiveLine(1);
+      final source = session.media!;
+      final selected = engine.openedUris.last;
+      final renewed = selected.replace(query: 'sign=renewed');
+      final opens = engine.sources.length;
+      final resolutions = content.targets.length;
+      final response = content.pending = Completer<PlaybackMedia>();
+      final rejection = PlayerFailure(
+        PlayerFailureKind.networkRejected,
+        '403',
+        engine.currentSnapshot.generation,
+      );
+      engine._failures.add(rejection);
+      await tester.pump(Duration.zero);
+      engine._failures.add(rejection);
+      await tester.pump(Duration.zero);
+      expect(content.targets.length, resolutions + 1);
+      expect(content.qualities.last, source.quality);
+      if (scenario == 'pause') await session.pause();
+      if (scenario == 'timeout') await tester.pump(const Duration(seconds: 9));
+      response.complete(
+        PlaybackMedia(
+          video: PlaybackTrack(
+            urls: [
+              if (scenario == 'unchanged')
+                selected
+              else if (scenario == 'expired')
+                selected.replace(query: 'deadline=1')
+              else if (scenario != 'missing')
+                renewed,
+              source.video.urls.first,
+            ],
+            codec: source.video.codec,
+            bandwidth: 0,
+          ),
+          audio: null,
+          quality: scenario == 'quality' ? 999 : source.quality,
+          qualities: source.qualities,
+          duration: Duration.zero,
+          headers: const {},
+          kind: scenario == 'protocol'
+              ? PlaybackMediaKind.liveFlv
+              : source.kind,
+        ),
+      );
+      await tester.pump();
+      expect(session.isRecovering, isFalse);
+      expect(content.cancellations.last.isCancelled, isTrue);
+      expect(engine.sources.length, opens + (scenario == 'reordered' ? 1 : 0));
+      if (scenario == 'reordered') {
+        expect(session.liveLine, 0);
+        expect(engine.openedUris.last, renewed);
+      } else if (scenario != 'pause') {
+        expect(session.error, isNotNull);
+      }
+    });
+  }
+  testWidgets(
     'terminal live reads retry the selected line with a bound and respect pause',
     (tester) async {
       final engine = _FakeEngine();
@@ -3827,7 +4107,7 @@ void main() {
       terminateRead();
       expect(session.isRecovering, isFalse);
       expect(session.error, isNotNull);
-      expect(content.targets.length, resolutions);
+      expect(content.targets.length, resolutions + 1);
       await session.retry();
       terminateRead();
       expect(session.isRecovering, isTrue);
@@ -3950,7 +4230,7 @@ void main() {
       ]);
       expect(engine.sources, hasLength(4));
       expect(engine.openedUris.toSet(), hasLength(1));
-      expect(content.targets, hasLength(1));
+      expect(content.targets, hasLength(2));
       expect(session.isRecovering, isFalse);
       expect(session.error, isNotNull);
     },

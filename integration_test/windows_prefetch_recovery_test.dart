@@ -87,12 +87,21 @@ void main() {
         engine.currentSnapshot.buffered - engine.currentSnapshot.position,
       );
     });
-    final session = PlaybackSession(
-      engine: engine,
-      repository: _Repository(source),
-      progress: _Progress(),
-      accountScope: () => 'guest',
-    )..configureSettings(AppSettings(autoPlay: true, resumePlayback: false));
+    final session =
+        PlaybackSession(
+          engine: engine,
+          repository: _Repository(source),
+          progress: _Progress(),
+          accountScope: () => 'guest',
+        )..configureSettings(
+          // Injection uses the SDK widget controller. Windows native layers
+          // render without mounting a media_kit_video Video widget.
+          AppSettings(
+            autoPlay: true,
+            resumePlayback: false,
+            nativeVideoLayer: false,
+          ),
+        );
     try {
       await tester.pumpWidget(MaterialApp(home: VideoSurface(engine: engine)));
       await _frames(tester, session.open(_detail, _part, volume: 0));
@@ -125,6 +134,7 @@ void main() {
         AppSettings(
           autoPlay: true,
           resumePlayback: false,
+          nativeVideoLayer: false,
           playbackCache: (
             videoForwardMiB: 24,
             videoBackwardMiB: 10,

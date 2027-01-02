@@ -135,7 +135,8 @@ final class OpenOptions {
   final bool hasNetworkAlternative;
 
   /// Explicit media-time windows are limited to two minutes. With no override,
-  /// VOD uses 16 seconds scaled by the initial rate and live uses mpv's default.
+  /// VOD starts at 16 seconds scaled by rate and can grow during playback.
+  /// Live uses mpv's default.
   /// The packet byte limit can stop prefetching before the time limit.
   Duration get maxBufferAhead =>
       requestedBufferAhead ?? const Duration(seconds: 16);
@@ -294,9 +295,18 @@ enum PlayerFailureKind {
   disposed,
 }
 
+/// Identified only when the paired reader has confirmed data on the other track.
+enum StarvedTrack { audio, video }
+
 final class PlayerFailure implements Exception {
-  const PlayerFailure(this.kind, this.message, this.generation);
+  const PlayerFailure(
+    this.kind,
+    this.message,
+    this.generation, {
+    this.starvedTrack,
+  });
   final PlayerFailureKind kind;
+  final StarvedTrack? starvedTrack;
 
   /// Static, safe text only; never include native errors, URLs or headers.
   final String message;

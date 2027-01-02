@@ -601,8 +601,7 @@ class SharedPlayerEngine
     if (!_current(generation, backend)) return;
     // A ranged read can be rejected well before the last cached frame plays.
     // Remember it through pause and cached playback, but not a real refill.
-    if (!_live &&
-        event.kind == BackendEventKind.networkError &&
+    if (event.kind == BackendEventKind.networkError &&
         event.failureKind == PlayerFailureKind.networkRejected) {
       _rejectedBufferEnd = backend.buffered ?? _snapshot.buffered;
     } else if (event.kind == BackendEventKind.sample &&
@@ -700,7 +699,9 @@ class SharedPlayerEngine
         _stopAudioCheck();
         _audioReadWarning = false;
         _underruns?.reset();
-        if (_live && _snapshot.desiredPlaying && _networkRetry != null) {
+        if (_live &&
+            _snapshot.desiredPlaying &&
+            (_networkRetry != null || _rejectedBufferEnd != null)) {
           // A completed callback can beat the pending SDK network-error timer.
           unawaited(_fail(PlayerFailureKind.liveReadTerminated));
           return;
@@ -845,7 +846,13 @@ class SharedPlayerEngine
           !_seeking &&
           _snapshot.desiredPlaying) {
         // Replay the brief observation interval so no dialogue is skipped.
-        unawaited(_fail(PlayerFailureKind.networkRead, resumePosition: resume));
+        unawaited(
+          _fail(
+            PlayerFailureKind.networkRead,
+            resumePosition: resume,
+            starvedTrack: StarvedTrack.audio,
+          ),
+        );
       }
     });
   }
@@ -914,7 +921,7 @@ class SharedPlayerEngine
       sample: (backend as NativeCacheReader).sampleCache,
       snapshot: () => _snapshot,
       now: () => _networkClock.elapsed,
-      onUnderrun: (state) {
+      onUnderrun: (state, track) {
         if (!_current(generation, backend) || _seeking || _terminal) {
           return;
         }
@@ -930,7 +937,9 @@ class SharedPlayerEngine
         if (_current(generation, backend) &&
             !_seeking &&
             _snapshot.desiredPlaying) {
-          unawaited(_fail(PlayerFailureKind.cacheUnderrun));
+          unawaited(
+            _fail(PlayerFailureKind.cacheUnderrun, starvedTrack: track),
+          );
         }
       },
     );
@@ -954,12 +963,14 @@ class SharedPlayerEngine
     PlayerFailureKind kind, {
     bool interruptNative = false,
     Duration? resumePosition,
+    StarvedTrack? starvedTrack,
   }) {
     if (_failing case final failing?) return failing;
     if (_rejectedBufferEnd != null &&
         const {
           PlayerFailureKind.networkOpen,
           PlayerFailureKind.networkRead,
+          PlayerFailureKind.liveReadTerminated,
           PlayerFailureKind.cacheUnderrun,
           PlayerFailureKind.videoInterrupted,
           PlayerFailureKind.nativePlayback,
@@ -968,14 +979,21 @@ class SharedPlayerEngine
     }
     final generation = _generation;
     final backend = _backend;
-    final failure = PlayerFailure(kind, switch (kind) {
-      PlayerFailureKind.unsupportedVideoColor => '当前播放后端无法正确显示此视频色彩',
-      PlayerFailureKind.audioOutput => '无法初始化音频输出，请检查系统声音输出设备后重试',
-      PlayerFailureKind.videoInterrupted => '视频加载中断，已暂停播放',
-      PlayerFailureKind.invalidSource => '无效的媒体源或播放参数',
-      PlayerFailureKind.unsupportedHeaders => '不支持的媒体请求头',
-      _ => '音视频播放失败，请重新加载或切换线路',
-    }, generation);
+    final failure = PlayerFailure(
+      kind,
+      switch (kind) {
+        PlayerFailureKind.unsupportedVideoColor => '当前播放后端无法正确显示此视频色彩',
+        PlayerFailureKind.audioOutput => '无法初始化音频输出，请检查系统声音输出设备后重试',
+        PlayerFailureKind.videoInterrupted => '视频加载中断，已暂停播放',
+        PlayerFailureKind.invalidSource => '无效的媒体源或播放参数',
+        PlayerFailureKind.unsupportedHeaders => '不支持的媒体请求头',
+        _ => '音视频播放失败，请重新加载或切换线路',
+      },
+      generation,
+      starvedTrack: kind == PlayerFailureKind.networkRejected
+          ? null
+          : starvedTrack,
+    );
     final result = Completer<PlayerFailure>();
     _failing = result.future;
     if (kind == PlayerFailureKind.videoInterrupted) {

@@ -65,6 +65,7 @@ void main() {
     final burst = Completer<void>(), finish = Completer<void>();
     final sockets = <Socket>{};
     var badRequests = 0, goodRequests = 0;
+    final backupTracks = <String>{};
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final serving = server.listen((request) async {
       final parts = request.uri.pathSegments;
@@ -78,6 +79,7 @@ void main() {
         badRequests++;
       } else {
         goodRequests++;
+        backupTracks.add(parts.last);
       }
       final bytes = files[parts.last]!;
       final match = RegExp(r'^bytes=(\d+)-(\d*)$')
@@ -219,6 +221,7 @@ void main() {
           },
         ]);
         if (lostAudio) {
+          expect(backupTracks, {'audio.m4a'});
           final stall = diagnostics.singleWhere(
             (event) => event.stallReason == PlaybackStallReason.audioClock,
           );

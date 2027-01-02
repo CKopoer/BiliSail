@@ -5,10 +5,72 @@ import 'package:bili_player/src/cache_underrun_monitor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final live in [false, true]) {
+    for (final scenario in [
+      'flat',
+      'bursts',
+      'frequent',
+      'recovered',
+      'idle',
+      'expired',
+    ]) {
+      testWidgets('native cache evidence: live=$live $scenario', (
+        tester,
+      ) async {
+        final start = tester.binding.clock.now();
+        var ahead = 0, calls = 0, switches = 0;
+        final monitor = CacheUnderrunMonitor(
+          live: live,
+          now: () => tester.binding.clock.now().difference(start),
+          snapshot: () => const PlaybackSnapshot(
+            generation: 1,
+            phase: PlaybackPhase.buffering,
+            desiredPlaying: true,
+            duration: Duration(minutes: 3),
+          ),
+          sample: () async {
+            calls++;
+            if (scenario == 'bursts' && calls.isOdd) ahead += 150;
+            if (scenario == 'recovered' && calls >= 7) ahead += 2500;
+            return NativePlaybackState(
+              pausedForCache: true,
+              cacheReading: scenario != 'idle',
+              cacheEof: false,
+              cacheDurationMs: ahead,
+            );
+          },
+          onUnderrun: (_, _) => switches++,
+        );
+        addTearDown(monitor.reset);
+        if (scenario == 'frequent' || scenario == 'expired') {
+          for (var i = 0; i < 4; i++) {
+            monitor.advanced();
+            monitor.bufferingChanged(true);
+            await tester.pump(const Duration(seconds: 3));
+            monitor.bufferingChanged(false);
+            if (i < 3) expect(switches, 0);
+            await tester.pump(
+              Duration(seconds: scenario == 'expired' ? 15 : 1),
+            );
+          }
+          expect(switches, scenario == 'frequent' ? 1 : 0);
+        } else {
+          monitor.advanced();
+          monitor.bufferingChanged(true);
+          for (var tick = 0; tick < 8; tick++) {
+            await tester.pump(const Duration(seconds: 2));
+            if (tick < 6) expect(switches, 0);
+          }
+          expect(switches, ['flat', 'bursts'].contains(scenario) ? 1 : 0);
+        }
+      });
+    }
+  }
   group('repeated VOD stalls', () {
     late CacheUnderrunMonitor monitor;
     late Duration elapsed;
     late int recoveries;
+    StarvedTrack? starved;
     NativePlaybackState? state;
     const empty = NativePlaybackState(
       pausedForCache: true,
@@ -32,7 +94,10 @@ void main() {
           rate: 2,
         ),
         sample: () async => state,
-        onUnderrun: (_) => recoveries++,
+        onUnderrun: (_, track) {
+          recoveries++;
+          starved = track;
+        },
       );
     });
 
@@ -48,6 +113,26 @@ void main() {
       monitor.bufferingChanged(true);
     }
 
+    for (final stable in [true, false]) {
+      testWidgets(
+        'two native samples required for audio attribution: $stable',
+        (tester) async {
+          stall();
+          await ticks(tester, stable ? 5 : 6);
+          state = const NativePlaybackState(
+            pausedForCache: true,
+            cacheReading: true,
+            cacheEof: false,
+            cacheDurationMs: 0,
+            audioCacheDurationMs: 0,
+            videoCacheDurationMs: 3200,
+          );
+          await ticks(tester, stable ? 2 : 1);
+          expect(recoveries, 1);
+          expect(starved, stable ? StarvedTrack.audio : null);
+        },
+      );
+    }
     testWidgets('a second long empty pause recovers once after playback', (
       tester,
     ) async {
@@ -143,7 +228,7 @@ void main() {
           cacheEof: false,
           cacheDurationMs: ahead += 400,
         ),
-        onUnderrun: (_) => recoveries++,
+        onUnderrun: (_, _) => recoveries++,
       );
       for (final expected in [0, 1]) {
         monitor.advanced();
@@ -198,7 +283,7 @@ void main() {
             },
           );
         },
-        onUnderrun: (_) => underruns++,
+        onUnderrun: (_, _) => underruns++,
       );
       if (scenario != 'startup') monitor.advanced();
       monitor.bufferingChanged(true);
@@ -226,7 +311,7 @@ void main() {
         calls++;
         return state.future;
       },
-      onUnderrun: (_) => fail('stale'),
+      onUnderrun: (_, _) => fail('stale'),
     );
     monitor.advanced();
     monitor.bufferingChanged(true);
@@ -257,7 +342,7 @@ void main() {
             cacheEof: false,
             cacheDurationMs: 0,
           ),
-          onUnderrun: (_) => underruns++,
+          onUnderrun: (_, _) => underruns++,
         );
         for (var i = 0; i < 3; i++) {
           monitor.advanced();

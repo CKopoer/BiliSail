@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../playback_cache_limits.dart';
 import 'player_contract.dart';
+import 'player_diagnostics.dart';
 
 /// The pinned backend takes User-Agent and Referer separately from header fields.
 ({String? userAgent, String? referer, Map<String, String> fields})
@@ -63,6 +65,120 @@ Map<String, String> nativeCacheWindowOptions(Duration window, double rate) {
     'cache-secs': seconds.toStringAsFixed(3),
     'demuxer-hysteresis-secs': (seconds / 1.5).toStringAsFixed(3),
   };
+}
+
+/// Expand only the default online window, never the user's byte budget.
+/// Position deltas avoid counting time spent paused or waiting for the network.
+final class NativeVodCache {
+  NativeVodCache({
+    required this.bitsPerSecond,
+    required this.limits,
+    required double rate,
+  }) : _rate = rate,
+       _applied = 16 * rate;
+
+  final int bitsPerSecond;
+  PlaybackCacheLimits limits;
+  double _rate, _applied;
+  double _played = 0, _atRate = 0;
+  Duration? _position;
+  (int, double, int, int)? _lastPlan;
+  double? _lastWait;
+  bool _repeated = false;
+  int _appliedWait = 5;
+
+  /// Reuse the underrun monitor's samples. Don't change a wait already in
+  /// progress, or raise the threshold if the other track fills the byte cap.
+  void observeWait(NativePlaybackState state) {
+    if (state.pausedForCache != true ||
+        state.cacheEof != false ||
+        state.cacheReading != true ||
+        (state.cacheDurationMs ?? 5000) >= 5000) {
+      return;
+    }
+    if ((state.cacheBytes ?? 0) >= limits.forwardMiB * 1024 * 1024 * .8) {
+      _lastWait = null;
+      _repeated = false;
+      return;
+    }
+    final last = _lastWait;
+    if (last == _played) return;
+    _repeated = last != null && _played - last < 45;
+    _lastWait = _played;
+  }
+
+  void interrupt() {
+    _position = null;
+    _atRate = 0;
+  }
+
+  Map<String, String>? advance(PlaybackSnapshot snapshot) {
+    if (snapshot.phase != PlaybackPhase.playing ||
+        !snapshot.desiredPlaying ||
+        snapshot.isSeeking ||
+        snapshot.isBuffering) {
+      interrupt();
+      return null;
+    }
+    final previous = _position;
+    _position = snapshot.position;
+    final rate = snapshot.rate;
+    if (rate != _rate) {
+      _rate = rate;
+      _atRate = 0;
+      return null;
+    }
+    if (previous == null) return null;
+    final elapsed =
+        (snapshot.position - previous).inMicroseconds / (rate * 1e6);
+    if (elapsed <= 0 || elapsed > 2) {
+      if (elapsed != 0) _atRate = 0;
+      return null;
+    }
+    _played += elapsed;
+    _atRate += elapsed;
+    // Debounce speed gestures. A pause or seek never shrinks a full window.
+    if (_atRate < 2) return null;
+    final seconds =
+        _played >= 60 && snapshot.duration >= const Duration(minutes: 3)
+        ? 60
+        : _played >= 12
+        ? 30
+        : 16;
+    final sinceWait = _played - (_lastWait ?? 0);
+    final extra = !_repeated || sinceWait >= 45
+        ? 0
+        : sinceWait >= 20
+        ? 1
+        : 3;
+    final plan = (seconds, rate, limits.forwardMiB, extra);
+    if (_lastPlan == plan) return null;
+    _lastPlan = plan;
+    final capacity = bitsPerSecond > 0
+        ? limits.forwardMiB * 8 * 1024 * 1024 / bitsPerSecond
+        : 0.0;
+    // Keep the original floor for VBR. mpv enforces the hard byte ceiling.
+    final target = math.max(
+      16 * rate,
+      math.min(capacity, math.min(120.0, seconds * rate)),
+    );
+    // Only repeated, confirmed underruns qualify. Leave headroom for VBR.
+    final wait = math
+        .min(5 + extra, math.min(6 * rate, capacity * .75).floor())
+        .clamp(5, 8);
+    if (target == _applied && wait == _appliedWait) return null;
+    final changes = {
+      if (target != _applied)
+        ...nativeCacheWindowOptions(
+          Duration(microseconds: (target * 1e6).round()),
+          1,
+        ),
+      if (wait != _appliedWait) 'cache-pause-wait': '$wait',
+    };
+    _applied = target;
+    _appliedWait = wait;
+    return changes;
+  }
 }
 
 /// A muted standby limits readahead until its first presentation. Only the

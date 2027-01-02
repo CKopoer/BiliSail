@@ -9,7 +9,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  testWidgets('media_kit rolling 16-second VOD cache with hysteresis', (
+  testWidgets('media_kit grows the VOD cache after sustained playback', (
     tester,
   ) async {
     initializePlayerBackend();
@@ -79,6 +79,7 @@ void main() {
     );
     MediaTrack track(String path) => MediaTrack(
       uri: Uri.parse('http://127.0.0.1:${server.port}$path'),
+      bandwidth: path.endsWith('.m4a') ? 64000 : 100000,
       requestPolicy: MediaRequestPolicy(),
     );
     final source = DashPairSource(
@@ -161,6 +162,27 @@ void main() {
     );
     await engine.pause();
     await checkWindow('seek');
+    final generation = engine.currentSnapshot.generation;
+    await engine.play();
+    await _until(tester, () {
+      final state = engine.currentSnapshot;
+      return state.buffered - state.position >= const Duration(seconds: 22);
+    });
+    expect(engine.currentSnapshot.generation, generation);
+    debugPrint(
+      'PLAYER_BUFFER expanded aheadMs=${(engine.currentSnapshot.buffered - engine.currentSnapshot.position).inMilliseconds}',
+    );
+    await engine.setRate(2);
+    await _until(tester, () {
+      final state = engine.currentSnapshot;
+      return state.buffered - state.position >= const Duration(seconds: 45);
+    });
+    expect(engine.currentSnapshot.generation, generation);
+    expect(engine.currentSnapshot.rate, 2);
+    debugPrint(
+      'PLAYER_BUFFER sustained2x aheadMs=${(engine.currentSnapshot.buffered - engine.currentSnapshot.position).inMilliseconds}',
+    );
+    await engine.pause();
     if (engine case final MediaKitEngine native) {
       expect(native.inspectDiagnostics().hasDecodedVideo, isTrue);
     }

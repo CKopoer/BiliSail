@@ -263,6 +263,7 @@ void main() {
     backend.cache = videoOnly(5000);
     await tester.pump(const Duration(milliseconds: 250));
     expect(failures.single.kind, PlayerFailureKind.networkRead);
+    expect(failures.single.starvedTrack, StarvedTrack.audio);
     expect(
       events.where((e) => e.stallReason == PlaybackStallReason.audioClock),
       hasLength(1),
@@ -644,6 +645,45 @@ void main() {
     await resume;
   });
 
+  for (final refill in [false, true]) {
+    test(
+      'live rejection waits for terminal evidence and clears on refill: $refill',
+      () async {
+        final backend = _Backend();
+        final engine = SharedPlayerEngine(createBackend: () => backend);
+        addTearDown(engine.dispose);
+        final failures = <PlayerFailure>[];
+        engine.failures.listen(failures.add);
+        await engine.open(
+          ManifestSource(track('live'), isLive: true),
+          const OpenOptions(play: true),
+        );
+        backend.signals.add(
+          const BackendEvent(
+            BackendEventKind.networkError,
+            failureKind: PlayerFailureKind.networkRejected,
+          ),
+        );
+        await tick();
+        expect(failures, isEmpty);
+        if (refill) {
+          backend.signals.add(
+            const BackendEvent(
+              BackendEventKind.sample,
+              buffered: Duration(minutes: 2),
+            ),
+          );
+        }
+        backend.signals.add(const BackendEvent(BackendEventKind.ended));
+        await tick();
+        if (refill) {
+          expect(failures, isEmpty);
+        } else {
+          expect(failures.single.kind, PlayerFailureKind.networkRejected);
+        }
+      },
+    );
+  }
   for (final pendingReadError in [false, true]) {
     test(
       'live playback EOF with pending network error: $pendingReadError',
