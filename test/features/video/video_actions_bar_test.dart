@@ -631,7 +631,7 @@ void main() {
   ];
 
   testWidgets(
-    'favorite picker reflows by column and keeps pending selections',
+    'favorite picker fills rows left to right and keeps pending selections',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 800);
@@ -653,13 +653,14 @@ void main() {
 
       tester.view.physicalSize = const Size(1920, 800);
       await tester.pumpAndSettle();
-      expect(position(2).dx, position(1).dx);
+      expect(position(2).dx, greaterThan(position(1).dx));
+      expect(position(2).dy, position(1).dy);
       expect(position(3).dx, position(1).dx);
       expect(position(3).dy, greaterThan(position(2).dy));
-      expect(position(4).dx, greaterThan(position(1).dx));
-      expect(position(4).dy, position(1).dy);
-      expect(position(5).dx, position(4).dx);
-      expect(position(5).dy, position(2).dy);
+      expect(position(4).dx, position(2).dx);
+      expect(position(4).dy, position(3).dy);
+      expect(position(5).dx, position(1).dx);
+      expect(position(5).dy, greaterThan(position(4).dy));
       expect(tile(tester, folders[1]).value, isTrue);
       await tester.tap(find.text('收藏夹 5'));
       await tester.pump();
@@ -690,8 +691,8 @@ void main() {
     await pumpActions(tester, repo, signedIn: true);
     await tester.tap(findMaterialTooltip('收藏 0'));
     await tester.pumpAndSettle();
-    expect(find.text('收藏夹 46').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('收藏夹 46'));
+    expect(find.text('收藏夹 2').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('收藏夹 2'));
     await tester.pump();
     await tester.scrollUntilVisible(
       find.text('收藏夹 90'),
@@ -702,12 +703,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('收藏夹 45').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('收藏夹 45'));
+    expect(find.text('收藏夹 89').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('收藏夹 89'));
     await tester.pump();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(repo.calls, ['load', 'folders', 'favorite:46,45:']);
+    expect(repo.calls, ['load', 'folders', 'favorite:2,89:']);
   });
 
   testWidgets('quick favorite saves once and modify can move the video', (

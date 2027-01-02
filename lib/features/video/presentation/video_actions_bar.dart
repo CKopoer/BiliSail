@@ -1316,11 +1316,11 @@ class _FavoriteDialogState extends State<_FavoriteDialog> {
       itemCount: rows,
       itemBuilder: (context, index) {
         if (!twoColumns) return _folderTile(_folders[index]);
-        // Fill the left column first and scroll both columns as one list.
-        final right = index + rows;
+        final left = index * 2;
+        final right = left + 1;
         return Row(
           children: [
-            Expanded(child: _folderTile(_folders[index])),
+            Expanded(child: _folderTile(_folders[left])),
             if (right < _folders.length)
               Expanded(child: _folderTile(_folders[right]))
             else
