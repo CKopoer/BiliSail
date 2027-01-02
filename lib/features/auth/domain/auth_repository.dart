@@ -57,4 +57,7 @@ abstract interface class AuthRepository {
 abstract interface class AppLoginRepository implements AuthRepository {
   @override
   Future<void> signIn({AppClientKind clientKind = AppClientKind.androidPhone});
+
+  /// Pause new polls during an external confirmation without extending the QR.
+  void setQrPollingPaused(bool paused);
 }

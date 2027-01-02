@@ -78,6 +78,7 @@ void main() {
       ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(auth),
+          bilibiliLoginOpenerProvider.overrideWithValue((_) async => true),
           accountOverviewProvider.overrideWith((_) async => null),
           if (captcha != null)
             loginCaptchaPresenterProvider.overrideWithValue(captcha),
@@ -128,7 +129,9 @@ void main() {
     (tester) async {
       await mount(tester);
       expect(auth.qrStarts, 0);
+      expect(find.text('跳转哔哩哔哩登录'), findsNothing);
       await _press(tester, _select);
+      expect(find.text('跳转哔哩哔哩登录'), findsNothing);
       final qr = find.byType(QrImageView);
       expect(tester.getSize(qr).width, greaterThan(320));
       final initial = tester.getSize(qr).width;
@@ -461,6 +464,9 @@ final class _Auth implements PasswordSmsAuthRepository {
     cancels++;
     if (!current.isSignedIn) emit(const AuthState());
   }
+
+  @override
+  void setQrPollingPaused(bool paused) {}
 
   @override
   Future<void> signOut() async => emit(const AuthState());

@@ -212,6 +212,45 @@ void main() {
     await repository.dispose();
   });
 
+  test(
+    'resuming after the QR deadline expires cannot submit another poll',
+    () async {
+      final requests = ApiRequests();
+      final credentials = _FakeCredentials(null);
+      final paths = <String>[];
+      var now = DateTime.now();
+      final repository = SessionRepository(
+        api: BiliApiClient(sessionProvider: requests),
+        requests: requests,
+        credentials: credentials,
+        onSessionChanged: (_) async {},
+        loginClientFactory: () => BiliApiClient(
+          transport: _FakeTransport((uri) {
+            paths.add(uri.path);
+            return _qrTransport().handler(uri);
+          }),
+        ),
+        clock: () => now,
+        pollInterval: Duration.zero,
+      );
+      addTearDown(repository.api.close);
+      addTearDown(repository.dispose);
+      final ready = repository.changes.firstWhere(
+        (state) => state.qrUri != null,
+      );
+      final login = repository.signIn();
+      await ready;
+      repository.setQrPollingPaused(true);
+      await Future<void>.delayed(Duration.zero);
+      now = now.add(const Duration(minutes: 3));
+      repository.setQrPollingPaused(false);
+      await login;
+      expect(repository.current.status, AuthStatus.expired);
+      expect(paths, ['/x/passport-tv-login/qrcode/auth_code']);
+      expect(credentials.value, isNull);
+    },
+  );
+
   test('QR secure-store failure never promotes main session', () async {
     final requests = ApiRequests();
     final credentials = _FakeCredentials(null)..failWrite = true;

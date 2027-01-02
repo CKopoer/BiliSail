@@ -9,6 +9,7 @@ import '../core/platform/app_request_device.dart';
 import '../core/platform/casting_support.dart';
 import '../core/platform/live_network.dart';
 import '../core/platform/mobile_playback_network.dart';
+import '../core/platform/bilibili_login.dart';
 import '../core/platform/bilibili_webview.dart';
 import '../core/platform/playback_network.dart';
 import '../features/playback/application/vod_route_health.dart';
@@ -1007,6 +1008,8 @@ class AppDependencies {
           const NativeSystemFontCatalog(),
         ),
         authRepositoryProvider.overrideWithValue(session),
+        if (Platform.isAndroid)
+          bilibiliLoginOpenerProvider.overrideWithValue(openBilibiliLogin),
         originalImageRepositoryProvider.overrideWith((ref) {
           ref.watch(imageViewerSessionProvider);
           final transport = PublicImageTransport();

@@ -29,6 +29,11 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
   final _password = FocusNode(), _switch = FocusNode();
   AppClientKind _clientKind = AppClientKind.androidPhone;
   bool _openingPasswordSms = false;
+  bool _openNextQr = false;
+  bool _inBackground = false;
+  bool _launchFailed = false;
+  Uri? _externalQr;
+  Timer? _launchTimeout;
   bool _closed = false;
   int _generation = 0;
 
@@ -42,11 +47,66 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_openingPasswordSms || _closed) return;
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      _generation++;
-      _repository.cancelSignIn();
+    final repository = _repository;
+    if (state == AppLifecycleState.resumed) {
+      _inBackground = false;
+      if (_externalQr != null && repository is AppLoginRepository) {
+        setState(_clearLaunch);
+        repository.setQrPollingPaused(false);
+      }
+      return;
     }
+    // Android sends hidden on the way out and again on the way back.
+    if (_inBackground ||
+        (state != AppLifecycleState.paused &&
+            state != AppLifecycleState.hidden)) {
+      return;
+    }
+    _inBackground = true;
+    _openNextQr = false;
+    if (_externalQr != null &&
+        repository is AppLoginRepository &&
+        repository.current.qrUri == _externalQr) {
+      _launchTimeout?.cancel();
+      repository.setQrPollingPaused(true);
+      return;
+    }
+    _generation++;
+    repository.cancelSignIn();
+  }
+
+  void _clearLaunch() {
+    _launchTimeout?.cancel();
+    _launchTimeout = null;
+    _externalQr = null;
+  }
+
+  Future<void> _openBilibili(Uri qr) async {
+    final open = ref.read(bilibiliLoginOpenerProvider);
+    if (open == null ||
+        _closed ||
+        _externalQr != null ||
+        _repository.current.qrUri != qr ||
+        _repository.current.status != AuthStatus.waitingScan ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    // Android may hide the activity before the platform call returns.
+    setState(() {
+      _externalQr = qr;
+      _launchFailed = false;
+    });
+    // Split-screen launches may leave this activity in the foreground.
+    final timeout = _launchTimeout = Timer(const Duration(seconds: 4), () {
+      setState(_clearLaunch);
+    });
+    final opened = await open(qr);
+    if (!mounted || _closed || _launchTimeout != timeout || opened) return;
+    if (_inBackground) _repository.cancelSignIn();
+    setState(() {
+      _clearLaunch();
+      _launchFailed = true;
+    });
   }
 
   Future<void> _openPasswordSmsLogin() async {
@@ -73,6 +133,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
   @override
   void dispose() {
     _generation++;
+    _clearLaunch();
     WidgetsBinding.instance.removeObserver(this);
     if (!_closed) _repository.cancelSignIn();
     _password.dispose();
@@ -110,10 +171,12 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
     }
   }
 
-  void _startQr() {
+  void _startQr({bool openInApp = false}) {
     if (_closed || _openingPasswordSms || _repository.current.isBusy) {
       return;
     }
+    _openNextQr = openInApp;
+    _launchFailed = false;
     ref.read(authControllerProvider.notifier).signIn(_clientKind);
   }
 
@@ -123,6 +186,19 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
     final controller = ref.read(authControllerProvider.notifier);
     final tv = TelevisionScope.active(context);
     final tvQr = tv && auth.qrUri != null;
+    final canOpenBilibili =
+        !tv &&
+        controller.canSelectAppClient &&
+        ref.watch(bilibiliLoginOpenerProvider) != null;
+    if (canOpenBilibili) {
+      ref.listen(authControllerProvider, (previous, next) {
+        if (previous?.qrUri != null && next.qrUri == null) _clearLaunch();
+        if (_openNextQr && previous?.status == AuthStatus.creatingQr) {
+          _openNextQr = false;
+          if (next.qrUri case final qr?) unawaited(_openBilibili(qr));
+        }
+      });
+    }
     if (tv) {
       ref.listen(authControllerProvider.select((auth) => auth.qrUri != null), (
         previous,
@@ -146,6 +222,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
         if (didPop) {
           _closed = true;
           _generation++;
+          _clearLaunch();
           controller.cancelSignIn();
         }
       },
@@ -266,6 +343,23 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 12),
+                            if (canOpenBilibili &&
+                                auth.status == AuthStatus.waitingScan) ...[
+                              FilledButton(
+                                onPressed: _externalQr == null
+                                    ? () => unawaited(_openBilibili(uri))
+                                    : null,
+                                child: const Text('跳转哔哩哔哩登录'),
+                              ),
+                              if (_launchFailed)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 8),
+                                  child: Text(
+                                    '无法打开哔哩哔哩，请确认已安装官方 App，或使用其他设备扫码。',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                            ],
                             TextButton(
                               onPressed: auth.isBusy
                                   ? null
@@ -331,6 +425,15 @@ class _AccountDialogState extends ConsumerState<AccountDialog>
                                     : '获取登录二维码',
                               ),
                             ),
+                            if (canOpenBilibili) ...[
+                              const SizedBox(height: 12),
+                              OutlinedButton(
+                                onPressed: auth.isBusy || _openingPasswordSms
+                                    ? null
+                                    : () => _startQr(openInApp: true),
+                                child: const Text('跳转哔哩哔哩登录'),
+                              ),
+                            ],
                             if (controller.passwordSmsSupported) ...[
                               const SizedBox(height: 12),
                               OutlinedButton(

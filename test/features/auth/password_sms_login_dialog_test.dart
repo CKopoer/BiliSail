@@ -447,6 +447,8 @@ class _Auth implements PasswordSmsAuthRepository {
   @override
   void cancelSignIn() => cancels++;
   @override
+  void setQrPollingPaused(bool paused) {}
+  @override
   Future<void> restore() async {}
   @override
   Future<void> signIn({

@@ -1,7 +1,9 @@
 package dev.bilisail.bilisail
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Process
@@ -21,6 +23,7 @@ class MainActivity : AudioServiceActivity() {
     private lateinit var startup: StartupLog
     private var applicationExit: MethodChannel? = null
     private var share: MethodChannel? = null
+    private var bilibiliLogin: MethodChannel? = null
     private var playerBattery: MethodChannel? = null
     private var confirmedExit = false
     private var downloadStorage: DownloadStorageHandler? = null
@@ -98,6 +101,27 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         startup.record(StartupLog.Event.engineAttached)
         super.configureFlutterEngine(flutterEngine)
+        bilibiliLogin = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/bilibili_login")
+        bilibiliLogin?.setMethodCallHandler { call, result ->
+            if (call.method != "open") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val link = (call.arguments as? String)?.let { Uri.parse(it) }
+            if (isFinishing || isDestroyed || link?.scheme != "bilibili" || link.authority != "browser") {
+                result.success(false)
+                return@setMethodCallHandler
+            }
+            // Never hand a login QR to a browser or another scheme handler.
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, link).setPackage("tv.danmaku.bili"))
+                result.success(true)
+            } catch (_: ActivityNotFoundException) {
+                result.success(false)
+            } catch (_: SecurityException) {
+                result.success(false)
+            }
+        }
         share = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilisail/share")
         share?.setMethodCallHandler { call, result ->
             val text = call.argument<String>("text")
@@ -253,6 +277,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        bilibiliLogin?.setMethodCallHandler(null)
+        bilibiliLogin = null
         share?.setMethodCallHandler(null)
         share = null
         applicationExit?.setMethodCallHandler(null)

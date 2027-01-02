@@ -9,6 +9,9 @@ import '../../../domain/app_failure.dart';
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => throw UnimplementedError('AuthRepository'),
 );
+final bilibiliLoginOpenerProvider = Provider<Future<bool> Function(Uri)?>(
+  (ref) => null,
+);
 final authControllerProvider = NotifierProvider<AuthController, AuthState>(
   AuthController.new,
 );

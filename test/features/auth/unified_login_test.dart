@@ -489,6 +489,50 @@ void main() {
     );
   }
 
+  test(
+    'an external confirmation pauses polls and resumes the same HD login',
+    () async {
+      transport.hd = true;
+      final ready = session.changes.firstWhere((state) => state.qrUri != null);
+      final login = session.signIn(clientKind: AppClientKind.androidHd);
+      await ready;
+      session.setQrPollingPaused(true);
+      session.setQrPollingPaused(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(transport.paths, ['/x/passport-tv-login/qrcode/auth_code']);
+      expect(secure.writes, 0);
+      session.setQrPollingPaused(false);
+      await login;
+      expect(transport.paths, [
+        '/x/passport-tv-login/qrcode/auth_code',
+        '/x/passport-tv-login/qrcode/poll',
+        '/x/web-interface/nav',
+      ]);
+      expect(session.current.appClientKind, AppClientKind.androidHd);
+      expect(secure.writes, 1);
+    },
+  );
+
+  test(
+    'cancelling a paused login releases it without affecting the next QR',
+    () async {
+      final ready = session.changes.firstWhere((state) => state.qrUri != null);
+      final login = session.signIn();
+      await ready;
+      session.setQrPollingPaused(true);
+      await Future<void>.delayed(Duration.zero);
+      session.cancelSignIn();
+      final next = session.signIn();
+      await Future.wait([login, next]);
+      expect(
+        transport.paths.where((path) => path.endsWith('/poll')),
+        hasLength(1),
+      );
+      expect(secure.writes, 1);
+      expect(session.current.isSignedIn, isTrue);
+    },
+  );
+
   test('one Android phone scan commits Cookie and token together and immediately enables App recommendation', () async {
     await session.signIn();
     expect(session.current.isSignedIn, isTrue);

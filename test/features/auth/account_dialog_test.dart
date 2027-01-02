@@ -14,6 +14,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+void _background(WidgetTester tester) {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+}
+
+void _resume(WidgetTester tester) {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+}
+
 void main() {
   testWidgets('signed in account opens own profile and closes dialog', (
     tester,
@@ -69,14 +81,140 @@ void main() {
     await tester.pumpWidget(_app(repository));
     await tester.tap(findMaterialTooltip('登录'));
     await tester.pumpAndSettle();
+    expect(find.text('跳转哔哩哔哩登录'), findsNothing);
     await tester.tap(find.text('获取登录二维码'));
     await tester.pumpAndSettle();
+    expect(find.text('跳转哔哩哔哩登录'), findsNothing);
     expect(find.text('使用哔哩哔哩手机客户端扫一扫'), findsOneWidget);
 
     await tester.tap(findMaterialTooltip('关闭'));
     await tester.pumpAndSettle();
     expect(find.byType(AccountDialog), findsNothing);
     expect(repository.cancelCalls, greaterThanOrEqualTo(1));
+  });
+
+  testWidgets('direct launch preserves the selected QR across one app switch', (
+    tester,
+  ) async {
+    final repository = _FakeAuthRepository();
+    addTearDown(repository.dispose);
+    final opened = <Uri>[];
+    final launch = Completer<bool>();
+    await tester.pumpWidget(
+      _app(
+        repository,
+        open: (uri) {
+          opened.add(uri);
+          return launch.future;
+        },
+      ),
+    );
+    await tester.tap(findMaterialTooltip('登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Android 平板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳转哔哩哔哩登录'));
+    await tester.pumpAndSettle();
+    expect(repository.starts, [AppClientKind.androidHd]);
+    expect(opened.single, repository.current.qrUri);
+    await tester.tap(find.text('跳转哔哩哔哩登录'));
+    expect(opened, hasLength(1));
+
+    _background(tester);
+    expect(repository.paused, isTrue);
+    launch.complete(true);
+    await tester.pump(const Duration(seconds: 8));
+    _resume(tester);
+    await tester.pumpAndSettle();
+    expect(repository.paused, isFalse);
+    expect(repository.cancelCalls, 0);
+    expect(repository.current.qrUri, opened.single);
+    expect(repository.current.isSignedIn, isFalse);
+    expect(repository.starts, hasLength(1));
+
+    _background(tester);
+    _resume(tester);
+    await tester.pumpAndSettle();
+    expect(repository.cancelCalls, greaterThan(0));
+    expect(repository.current.qrUri, isNull);
+  });
+
+  testWidgets('a QR that expires while away stays expired on return', (
+    tester,
+  ) async {
+    final repository = _FakeAuthRepository();
+    addTearDown(repository.dispose);
+    await tester.pumpWidget(_app(repository, open: (_) async => true));
+    await tester.tap(findMaterialTooltip('登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳转哔哩哔哩登录'));
+    await tester.pumpAndSettle();
+    _background(tester);
+    repository.emit(
+      const AuthState(status: AuthStatus.expired, message: '二维码已过期，请刷新'),
+    );
+    await tester.pump();
+    _resume(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('二维码已过期，请刷新'), findsOneWidget);
+    expect(repository.starts, hasLength(1));
+  });
+
+  testWidgets(
+    'a failed launch leaves the displayed QR available for scanning',
+    (tester) async {
+      final repository = _FakeAuthRepository();
+      addTearDown(repository.dispose);
+      final opened = <Uri>[];
+      await tester.pumpWidget(
+        _app(
+          repository,
+          open: (uri) async {
+            opened.add(uri);
+            return false;
+          },
+        ),
+      );
+      await tester.tap(findMaterialTooltip('登录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('获取登录二维码'));
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      final qr = repository.current.qrUri;
+      await tester.tap(find.text('跳转哔哩哔哩登录'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('无法打开哔哩哔哩'), findsOneWidget);
+      expect(opened.single, qr);
+      expect(repository.starts, [AppClientKind.androidPhone]);
+      expect(repository.cancelCalls, 0);
+      repository.emit(AuthState(status: AuthStatus.waitingConfirm, qrUri: qr));
+      await tester.pumpAndSettle();
+      expect(find.text('已扫描，请在手机上确认'), findsOneWidget);
+      expect(find.text('跳转哔哩哔哩登录'), findsNothing);
+      expect(find.textContaining('无法打开哔哩哔哩'), findsNothing);
+    },
+  );
+
+  testWidgets('switching login method ignores a late launch failure', (
+    tester,
+  ) async {
+    final repository = _FakeAuthRepository();
+    addTearDown(repository.dispose);
+    final launch = Completer<bool>();
+    await tester.pumpWidget(_app(repository, open: (_) => launch.future));
+    await tester.tap(findMaterialTooltip('登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳转哔哩哔哩登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('切换登录方式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('获取登录二维码'));
+    await tester.pumpAndSettle();
+    launch.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('无法打开哔哩哔哩'), findsNothing);
+    expect(repository.starts, hasLength(2));
+    expect(repository.cancelCalls, 1);
   });
 
   testWidgets('force-unmounting an active dialog cancels sign in', (
@@ -106,7 +244,9 @@ void main() {
     });
     final repository = _FakeAuthRepository();
     addTearDown(repository.dispose);
-    await tester.pumpWidget(_app(repository, textScale: 2));
+    await tester.pumpWidget(
+      _app(repository, textScale: 2, open: (_) async => false),
+    );
     await tester.tap(findMaterialTooltip('登录'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -120,8 +260,12 @@ Widget _app(
   _FakeAuthRepository repository, {
   double textScale = 1,
   ValueChanged<String>? onNavigate,
+  Future<bool> Function(Uri)? open,
 }) => ProviderScope(
-  overrides: [authRepositoryProvider.overrideWithValue(repository)],
+  overrides: [
+    authRepositoryProvider.overrideWithValue(repository),
+    if (open != null) bilibiliLoginOpenerProvider.overrideWithValue(open),
+  ],
   child: MaterialApp(
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context)
@@ -134,10 +278,17 @@ Widget _app(
   ),
 );
 
-final class _FakeAuthRepository implements AuthRepository {
-  final _changes = StreamController<AuthState>.broadcast(sync: true);
+final class _FakeAuthRepository implements AppLoginRepository {
+  final _changes = StreamController<AuthState>.broadcast();
   AuthState _current = const AuthState();
   int cancelCalls = 0;
+  final starts = <AppClientKind>[];
+  bool paused = false;
+
+  void emit(AuthState state) {
+    _current = state;
+    if (!_changes.isClosed) _changes.add(state);
+  }
 
   @override
   AuthState get current => _current;
@@ -149,16 +300,27 @@ final class _FakeAuthRepository implements AuthRepository {
   Future<void> restore() async {}
 
   @override
-  Future<void> signIn() async {
-    _current = AuthState(
-      status: AuthStatus.waitingScan,
-      qrUri: Uri.parse('https://example.test/qr'),
+  Future<void> signIn({
+    AppClientKind clientKind = AppClientKind.androidPhone,
+  }) async {
+    starts.add(clientKind);
+    emit(const AuthState(status: AuthStatus.creatingQr));
+    emit(
+      AuthState(
+        status: AuthStatus.waitingScan,
+        qrUri: Uri.https('passport.bilibili.com', '/qr/${starts.length}'),
+      ),
     );
-    _changes.add(_current);
   }
 
   @override
-  void cancelSignIn() => cancelCalls++;
+  void setQrPollingPaused(bool value) => paused = value;
+
+  @override
+  void cancelSignIn() {
+    cancelCalls++;
+    if (!_current.isSignedIn) emit(const AuthState());
+  }
 
   @override
   Future<void> signOut() async {}

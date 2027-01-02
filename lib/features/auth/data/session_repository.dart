@@ -63,6 +63,7 @@ class SessionRepository
   String _scope = 'guest';
   int _generation = 0;
   ApiCancellation? _loginCancellation;
+  Completer<void>? _qrResume;
   Future<void> _credentialQueue = Future.value();
   bool _disposed = false;
   _PasswordSmsContext? _passwordSms;
@@ -514,6 +515,16 @@ class SessionRepository
   }
 
   @override
+  void setQrPollingPaused(bool paused) {
+    if (paused) {
+      if (_current.qrUri != null) _qrResume ??= Completer<void>();
+    } else {
+      _qrResume?.complete();
+      _qrResume = null;
+    }
+  }
+
+  @override
   Future<void> signIn({
     AppClientKind clientKind = AppClientKind.androidPhone,
   }) async {
@@ -546,6 +557,15 @@ class SessionRepository
           cancellation.whenCancelled,
         ]);
         if (generation != _generation || cancellation.isCancelled) return;
+        if (_qrResume case final resume?) {
+          try {
+            await resume.future.timeout(deadline.difference(_clock()));
+          } on TimeoutException {
+            break;
+          }
+          if (generation != _generation || cancellation.isCancelled) return;
+        }
+        if (!_clock().isBefore(deadline)) break;
         final result = await passport.poll(
           buvid: device,
           authCode: qr.authCode,
@@ -612,7 +632,10 @@ class SessionRepository
     } finally {
       cancellation.cancel();
       client.close();
-      if (generation == _generation) _loginCancellation = null;
+      if (generation == _generation) {
+        setQrPollingPaused(false);
+        _loginCancellation = null;
+      }
     }
   }
 
@@ -809,6 +832,7 @@ class SessionRepository
   @override
   void cancelSignIn() {
     _generation++;
+    setQrPollingPaused(false);
     _loginCancellation?.cancel();
     _loginCancellation = null;
     _passwordSms?.close();

@@ -2,6 +2,14 @@
 
 全平台（含 Android TV）已移除“官网登录”和从网页登录页导入 Cookie 的流程。保留扫码、密码和短信登录，极验仍使用独立 WebView，绑定手机号二次验证继续可用。已有仅含 Cookie 的安全快照仍可恢复，不自动兑换 App token。下文按日期保留历次方案。
 
+## Android 跳转哔哩哔哩登录
+
+Android 标准界面的[登录弹窗](../lib/features/auth/presentation/account_dialog.dart)提供“跳转哔哩哔哩登录”。从登录方式页进入时，按已选的手机或平板身份申请二维码。从扫码页进入时，复用正在等待扫描的二维码。在本机哔哩哔哩 App 确认后，返回哔帆即可继续登录。电视界面和其他平台保留原入口。
+
+[平台适配器](../lib/core/platform/bilibili_login.dart)参考 [PiliPlus 2.2.1 的扫码跳转](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/217fb54f51f6764176319bbdedab2a7522d75401/lib/pages/login/view.dart#L93-L101)，将 Passport 的 HTTPS 二维码地址编码为 `bilibili://browser` 的 `url` 参数。[Android 入口](../android/app/src/main/kotlin/dev/bilisail/bilisail/MainActivity.kt)只向国内版 `tv.danmaku.bili` 发起跳转。无法打开时保留二维码，允许其他设备扫码。
+
+主动跳转后，哔帆在后台暂停发起新轮询，返回时沿用原二维码和三分钟总期限。普通切后台、关闭弹窗或切换登录方式仍取消本次扫码。登录成功以原有轮询和账号一致性校验为准，凭据格式不变。离线测试覆盖链接编码、唤起失败、切换应用、过期和取消。官方 App 的实际唤起与登录确认待 Android 实机验证。
+
 ## 2026-12-26 登录时选择 Android 手机或平板
 
 [登录弹窗](../lib/features/auth/presentation/account_dialog.dart)每次打开默认选择 Android 手机。开始扫码、密码或短信登录时固定本次身份，刷新二维码、极验、绑定手机验证和授权码交换沿用该选择。返回选择页可改选，旧尝试由取消信号和登录代次隔离。账号页和菜单显示当前身份。更换已登录的身份需要退出后重登，设备标识沿用已有值。
