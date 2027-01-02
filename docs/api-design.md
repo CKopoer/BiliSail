@@ -195,7 +195,7 @@ ApiPage<T> { items, nextCursor, hasMore }
 | 收藏/稍后再看 M3 | `/x/v3/fav/folder/*`、`/x/v3/fav/resource/list`、`/x/v2/history/toview` | PiliPlus FavHttp、K FavoriteService | Web Cookie，账号隔离、分页、删除操作反馈，见[收藏夹登记](validation/favorites-tabs.md) |
 | 稍后再看批量清理 | `api.bilibili.com/x/v2/history/toview/clear` | PiliPlus `lib/http/user.dart` 的 `toViewClear`，见[稍后再看队列](validation/watch-later-queue.md) | Web POST 表单，Cookie 和 CSRF，无 WBI、无分页。清空全部省略 `clean_type`，仅清理已看完传 `clean_type=2`。确认后单次提交，JSON 的 `code=0` 表示成功，结果不明不自动重试。 |
 | 历史/进度 M2/M3 | `/x/v2/history/report`、`/x/click-interface/web/heartbeat` | K `Services/Services.User/Core/ViewHistoryClient.cs`、PlayerClient；[客户端观看历史](#客户端观看历史与播放心跳) | 登录后云端优先续播，按设置选择上报接口 |
-| 评论 M3 | CommentClient 中的读取及写入方法 | K `Services/Services.Comment/Core/CommentClient.cs` | CommentRepository；root/rpid、游标，先读后写 |
+| 评论 M3 | 视频主列表 `GET /x/v2/reply/wbi/main`，其他业务主列表 `GET /x/v2/reply` | 官方网页评论组件，K `Services/Services.Comment/Core/CommentClient.cs` | `api.bilibili.com`，Web 可选 Cookie，JSON，无 CSRF。视频用 WBI 和游标，其他业务无 WBI，按页码分页。沿用有界只读重试，按 `config`、`control` 和业务码识别[评论区开放状态与精选提示](validation/video-comments.md#评论区开放状态与精选提示) |
 | 评论发送扩展 | Web `mention/search`、`upload_bfs`、`reply/add` | PiliPlus 指定提交的发布页与 HTTP 字段 | 共享 CommentsController；@映射、图片 multipart 单次上传、显式同步动态，见 [协议与验证](validation/comment-composer-2026-10-31.md) |
 | 动态/用户 M3 | MomentClient、MyClient、RelationshipService | K Services.Moment、Services.User | 各模块单独登记可用协议，MVP 不承诺完整 gRPC 迁移 |
 | 动态 UP 主筛选 | Web `portal`、`uplist`、`feed/all` 的 `host_mid` | PiliPlus `4fce4bb5a35c425aee759ef9263352316a29e355` HTTP 动态接口及官网脚本 | Cookie JSON 只读，目录／内容游标独立、账号与工作区隔离，见 [协议与验证](validation/dynamic-author-filter-2026-11-08.md) |

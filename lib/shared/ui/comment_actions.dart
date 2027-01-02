@@ -17,7 +17,8 @@ class CommentActions extends StatelessWidget {
 
   final CommentEntry comment;
   final bool busy;
-  final VoidCallback onLike, onReply;
+  final VoidCallback onLike;
+  final VoidCallback? onReply;
   final ValueChanged<BuildContext>? onMore;
   final bool hasReplyPreview;
 
@@ -46,14 +47,16 @@ class CommentActions extends StatelessWidget {
                     onPressed: busy ? null : onLike,
                   ),
                 ),
-                const SizedBox(width: 12),
-                _CommentActionButton(
-                  icon: BiliIcons.reply,
-                  label: '回复',
-                  semanticLabel: '回复评论',
-                  style: style,
-                  onPressed: busy ? null : onReply,
-                ),
+                if (onReply != null) ...[
+                  const SizedBox(width: 12),
+                  _CommentActionButton(
+                    icon: BiliIcons.reply,
+                    label: '回复',
+                    semanticLabel: '回复评论',
+                    style: style,
+                    onPressed: busy ? null : onReply,
+                  ),
+                ],
               ],
             ),
           ),

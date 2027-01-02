@@ -78,6 +78,210 @@ void main() {
     container.dispose();
     auth.changesController.close();
   });
+
+  Future<void> showPanel(WidgetTester tester) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: VideoCommentsPanel(detail: _detail),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('selected comments explain visibility before and after sending', (
+    tester,
+  ) async {
+    const prompt = '评论被up主精选后，对所有人可见';
+    repo.pending = Completer<CommentPage>()
+      ..complete(
+        const CommentPage(
+          items: [],
+          hasMore: false,
+          access: CommentAccess(selected: true, rootNotice: prompt),
+        ),
+      );
+    await controller.load(refresh: true);
+    await showPanel(tester);
+    expect(find.text('精选评论'), findsOneWidget);
+    expect(find.text('最新'), findsNothing);
+    expect(find.text('暂无精选评论'), findsOneWidget);
+    expect(find.text('还没有评论，来聊聊吧'), findsNothing);
+    expect(find.text(prompt), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '测试内容');
+    await tester.pumpAndSettle();
+    expect(find.text(prompt), findsOneWidget);
+    await tester.tap(find.text('发布'));
+    await tester.pumpAndSettle();
+    expect(repo.writes, 1);
+    expect(find.text('评论已提交，须经 UP 主精选后才会公开显示'), findsOneWidget);
+    expect(find.text('暂无精选评论'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('guests see selection rules alongside the sign-in prompt', (
+    tester,
+  ) async {
+    repo.pending = Completer<CommentPage>()
+      ..complete(
+        const CommentPage(
+          items: [root],
+          hasMore: false,
+          access: CommentAccess(selected: true),
+        ),
+      );
+    auth.emit(const AuthState(status: AuthStatus.guest));
+    await showPanel(tester);
+    expect(find.text('评论经 UP 主精选后才会公开显示'), findsOneWidget);
+    expect(find.text('登录后参与评论'), findsOneWidget);
+    expect(await controller.send('test'), isFalse);
+    expect(repo.writes, 0);
+  });
+
+  testWidgets(
+    'read-only comments keep threads readable and block posting until refresh',
+    (tester) async {
+      repo.pending = Completer<CommentPage>()
+        ..complete(
+          const CommentPage(
+            items: [root],
+            hasMore: false,
+            access: CommentAccess(
+              readOnly: true,
+              rootNotice: '当前评论区不可新增评论',
+              replyNotice: '暂时无法回复',
+            ),
+          ),
+        );
+      await controller.load(refresh: true);
+      await showPanel(tester);
+      expect(find.text('当前评论区不可新增评论'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byIcon(BiliIcons.reply), findsNothing);
+      controller.target(root);
+      expect(state().replyTarget, isNull);
+      expect(await controller.send('test'), isFalse);
+      await tester.tap(find.text('共 3 条回复 ›'));
+      await tester.pumpAndSettle();
+      expect(find.text('暂时无法回复'), findsOneWidget);
+      expect(state().replyItems.single, child);
+      expect(find.byIcon(BiliIcons.reply), findsNothing);
+      expect(await controller.send('test'), isFalse);
+      expect(repo.writes, 0);
+      await tester.tap(findMaterialTooltip('返回评论'));
+      await tester.pumpAndSettle();
+      repo.pending = null;
+      await tester.tap(findMaterialTooltip('刷新评论'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前评论区不可新增评论'), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byIcon(BiliIcons.reply), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a section closed during paging clears stale rows and can be refreshed',
+    (tester) async {
+      repo.pending = Completer<CommentPage>();
+      final loading = controller.load();
+      repo.pending!.completeError(const CommentSectionClosed());
+      await loading;
+      await showPanel(tester);
+      expect(state().items, isEmpty);
+      expect(state().hasMore, isFalse);
+      expect(state().loadFailed, isFalse);
+      expect(find.text('评论区已关闭'), findsOneWidget);
+      expect(find.text('暂时无法加载评论'), findsNothing);
+      expect(find.text('还没有评论，来聊聊吧'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(await controller.send('test'), isFalse);
+      expect(repo.writes, 0);
+      repo.pending = null;
+      await tester.tap(findMaterialTooltip('刷新评论'));
+      await tester.pumpAndSettle();
+      expect(find.text('评论区已关闭'), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+    },
+  );
+
+  test(
+    'later pages keep the rules until a fresh first page replaces them',
+    () async {
+      repo.pending = Completer<CommentPage>()
+        ..complete(
+          const CommentPage(
+            items: [root],
+            hasMore: true,
+            access: CommentAccess(selected: true, rootNotice: '评论精选后可见'),
+          ),
+        );
+      await controller.load(refresh: true);
+      repo.pending = Completer<CommentPage>()
+        ..complete(const CommentPage(items: [child], hasMore: false));
+      await controller.load();
+      expect(state().items, [root, child]);
+      expect(state().postingNotice, '评论精选后可见');
+      await controller.load(refresh: true);
+      expect(state().postingNotice, isNull);
+      expect(state().access.selected, isFalse);
+    },
+  );
+
+  testWidgets('ordinary and read-only empty sections have distinct prompts', (
+    tester,
+  ) async {
+    repo.pending = Completer<CommentPage>()
+      ..complete(const CommentPage(items: [], hasMore: false));
+    await controller.load(refresh: true);
+    await showPanel(tester);
+    expect(find.text('还没有评论，来聊聊吧'), findsOneWidget);
+    repo.pending = Completer<CommentPage>()
+      ..complete(
+        const CommentPage(
+          items: [],
+          hasMore: false,
+          access: CommentAccess(readOnly: true),
+        ),
+      );
+    await controller.load(refresh: true);
+    await tester.pumpAndSettle();
+    expect(find.text('还没有评论，来聊聊吧'), findsNothing);
+    expect(find.text('当前评论区仅供浏览，暂时无法发表评论'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  test(
+    'a late closure from an abandoned thread cannot close the section',
+    () async {
+      repo.replyPending = Completer<CommentPage>();
+      final loading = controller.openReplies(root);
+      controller.closeReplies();
+      repo.replyPending!.completeError(const CommentSectionClosed());
+      await loading;
+      expect(state().access.canPost, isTrue);
+      expect(state().items.single, root);
+    },
+  );
+
+  test(
+    'a closed response on submit stops further writes and exits the thread',
+    () async {
+      await controller.openReplies(root);
+      repo.failure = const CommentSectionClosed();
+      expect(await controller.send('test'), isFalse);
+      expect(state().openRoot, isNull);
+      expect(state().access.closed, isTrue);
+      expect(await controller.send('test'), isFalse);
+      expect(repo.writes, 1);
+    },
+  );
   testWidgets(
     'new video reference forms navigate through the shared comment panel',
     (tester) async {

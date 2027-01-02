@@ -325,6 +325,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
 
   Future<void> _send() async {
     final state = ref.read(_provider);
+    if (!state.access.canPost) return;
     if (widget.composerOnly && state.replyTarget == null) return;
     if (!state.signedIn) {
       _login();
@@ -337,7 +338,11 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     if (TelevisionScope.active(context)) {
       final recipient = state.replyTarget?.author;
       final summary = [
-        if (recipient != null) '回复 @$recipient' else '将公开发布这条评论。',
+        if (recipient != null) '回复 @$recipient',
+        if (state.postingNotice case final notice?)
+          notice
+        else if (recipient == null)
+          '将公开发布这条评论。',
         if (_images.isNotEmpty) '将上传 ${_images.length} 张图片。',
         if (_syncToDynamic) '同时分享到动态。',
       ];
@@ -569,6 +574,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
           (state) => (
             state.activeSort,
             state.totalCount,
+            state.access,
             state.busy,
             state.message,
             state.openRoot?.id,
@@ -623,7 +629,12 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                 alignment: MainAxisAlignment.spaceBetween,
                 overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  sortButtons,
+                  if (state.access.closed)
+                    const SizedBox.shrink()
+                  else if (state.access.selected)
+                    Text('精选评论', style: styles.sectionTitle)
+                  else
+                    sortButtons,
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -722,6 +733,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             state.loading,
             state.replyLoading,
             state.signedIn,
+            state.access,
             state.uncertain.contains('send'),
             state.replyTarget,
             state.openRoot?.id,
@@ -734,6 +746,20 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       final root = state.openRoot;
       final target = widget.target;
       final styles = CommentTextStyles(theme);
+      if (state.access.closed && !widget.composerOnly) {
+        return const SizedBox.shrink();
+      }
+      final notice = state.postingNotice;
+      if (!state.access.canPost) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            notice ?? '暂时无法发表评论',
+            textAlign: TextAlign.center,
+            style: styles.empty,
+          ),
+        );
+      }
       final iconStyle = IconButton.styleFrom(
         minimumSize: const Size.square(32),
         padding: const EdgeInsets.all(6),
@@ -763,6 +789,15 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (notice != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        notice,
+                        style: styles.footer,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   if (state.replyTarget != null)
                     Row(
                       children: [
@@ -1196,7 +1231,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             state.openRoot == null ? state.loading : state.replyLoading,
             state.openRoot == null ? state.hasMore : state.replyHasMore,
             state.openRoot == null ? state.loadFailed : state.replyLoadFailed,
-            state.message,
+            state.access,
             state.openRoot == null ? state.totalCount : null,
             state.focusedCommentId,
           ),
@@ -1241,6 +1276,23 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             comments[index].id: index,
         };
       }
+      String emptyMessage() {
+        if (root == null ? state.loadFailed : state.replyLoadFailed) {
+          return '暂时无法加载评论';
+        }
+        if (state.access.closed) return CommentAccess.closedNotice;
+        if (rows.isNotEmpty && visible.isEmpty) return '已过滤当前列表中的全部评论';
+        if (root == null && state.access.selected) return '暂无精选评论';
+        if (state.access.notice(replying: root != null) != null) {
+          return root == null ? '暂无评论' : '暂无回复';
+        }
+        if ((root?.replyCount ?? state.totalCount ?? 0) > 0 ||
+            (root == null && (widget.replyCount ?? 0) > 0)) {
+          return '当前会话未返回可展示的评论';
+        }
+        return '还没有评论，来聊聊吧';
+      }
+
       Widget footer(BuildContext context) {
         if (loading) {
           return const Padding(
@@ -1259,15 +1311,9 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             child: Column(
               children: [
                 Text(
-                  state.message != null
-                      ? '暂时无法加载评论'
-                      : rows.isNotEmpty && visible.isEmpty
-                      ? '已过滤当前列表中的全部评论'
-                      : (root?.replyCount ?? state.totalCount ?? 0) > 0 ||
-                            (root == null && (widget.replyCount ?? 0) > 0)
-                      ? '当前会话未返回可展示的评论'
-                      : '还没有评论，来聊聊吧',
+                  emptyMessage(),
                   style: CommentTextStyles(Theme.of(context)).empty,
+                  textAlign: TextAlign.center,
                 ),
                 if (more) _loadMore(root),
               ],
@@ -1351,12 +1397,8 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
             'footer',
             loading,
             more,
+            comments.isEmpty ? emptyMessage() : null,
             comments.length,
-            rows.isNotEmpty && visible.isEmpty,
-            state.message,
-            state.totalCount,
-            root?.replyCount,
-            widget.replyCount,
           ),
         ],
         findChildIndexCallback: (key) {
@@ -1635,12 +1677,15 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
                   Consumer(
                     builder: (context, ref, _) {
                       final busy = _busy(ref);
+                      final canPost = ref.watch(
+                        widget.provider.select((state) => state.access.canPost),
+                      );
                       return CommentActions(
                         comment: c,
                         busy: busy,
                         hasReplyPreview: hasReplyPreview,
                         onLike: _like,
-                        onReply: _reply,
+                        onReply: canPost ? _reply : null,
                         onMore: (anchor) => widget.onMore(anchor, c),
                       );
                     },

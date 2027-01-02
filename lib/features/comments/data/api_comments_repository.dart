@@ -75,7 +75,32 @@ final class ApiCommentsRepository
     parentId: v.parentId,
     replies: List.unmodifiable(v.replies.map(_entry)),
   );
+  static CommentAccess _access(ApiCommentControl control) {
+    final readOnly = control.readOnly || control.inputDisabled;
+    // Ordinary placeholders and the generic level-up guide are not gates.
+    // A posting condition in the prompt alone is advisory, never a ban.
+    String? notice(String? text) {
+      if (text == null) return null;
+      if (control.inputDisabled || (!readOnly && control.webSelection)) {
+        return text;
+      }
+      return _postingCondition.hasMatch(text) ? text : null;
+    }
+
+    return CommentAccess(
+      readOnly: readOnly,
+      selected: control.webSelection,
+      rootNotice: notice(control.rootInputText),
+      replyNotice: notice(control.childInputText),
+    );
+  }
+
+  static final _postingCondition = RegExp(
+    r'才[能可]|可(?:以)?(?:发|评论|回复|留言)|可见|仅限|不可新增|禁止评论|需要?关注',
+  );
+
   static CommentPage _page(ApiCommentPage p) => CommentPage(
+    access: _access(p.control),
     upperId: UserId.tryParse(p.upperMid),
     items: List.unmodifiable(p.items.map(_entry)),
     hasMore: p.hasMore,
@@ -107,6 +132,41 @@ final class ApiCommentsRepository
     ),
   };
 
+  Future<T> _request<T>(
+    Future<T> Function(ApiRequestContext) operation, {
+    required RequestCancellation cancellation,
+    bool write = false,
+  }) => requests.run((ctx) async {
+    try {
+      return await operation(ctx);
+    } on ApiFailure catch (error) {
+      if (ctx.cancellation?.isCancelled == true) rethrow;
+      if (error.endpointId != 'wbi_key' &&
+          const {12002, 12052, 12061}.contains(error.businessCode)) {
+        throw const CommentSectionClosed();
+      }
+      if (error.endpointId == 'comment_add') {
+        final reason = switch (error.businessCode) {
+          12003 => '当前评论不允许回复',
+          12035 => '你已被 UP 主加入评论黑名单',
+          12045 => '购买后才能发表评论',
+          _ => null,
+        };
+        if (reason != null) throw AppFailure(AppFailureKind.permission, reason);
+      }
+      if (write &&
+          const {
+            ApiFailureCategory.network,
+            ApiFailureCategory.timeout,
+            ApiFailureCategory.protocol,
+            ApiFailureCategory.http,
+          }.contains(error.category)) {
+        throw const CommentWriteUncertain();
+      }
+      rethrow;
+    }
+  }, cancellation: cancellation);
+
   @override
   Future<CommentPage> load(
     String oid,
@@ -114,7 +174,7 @@ final class ApiCommentsRepository
     CommentSort sort,
     RequestCancellation cancellation, {
     String? cursor,
-  }) => requests.run(
+  }) => _request(
     (ctx) async => _page(
       type == CommentTargetType.video
           ? await api.getVideoCommentsByCursor(
@@ -141,7 +201,7 @@ final class ApiCommentsRepository
     RequestCancellation cancellation, {
     required CommentSort? sort,
     String? cursor,
-  }) => requests.run(
+  }) => _request(
     (ctx) async => _page(
       sort == null || sort == CommentSort.earliest
           ? await api.getVideoReplies(
@@ -190,7 +250,7 @@ final class ApiCommentsRepository
     CommentLocation location,
     RequestCancellation cancellation,
   ) async {
-    return requests.run((ctx) async {
+    return _request((ctx) async {
       final result = await api.getVideoCommentLocation(
         oid,
         location.rootId,
@@ -208,23 +268,8 @@ final class ApiCommentsRepository
 
   Future<T> _write<T>(
     Future<T> Function(ApiRequestContext) operation,
-    RequestCancellation c,
-  ) => requests.run((ctx) async {
-    try {
-      return await operation(ctx);
-    } on ApiFailure catch (e) {
-      if (ctx.cancellation?.isCancelled == true) rethrow;
-      if ([
-        ApiFailureCategory.network,
-        ApiFailureCategory.timeout,
-        ApiFailureCategory.protocol,
-        ApiFailureCategory.http,
-      ].contains(e.category)) {
-        throw const CommentWriteUncertain();
-      }
-      rethrow;
-    }
-  }, cancellation: c);
+    RequestCancellation cancellation,
+  ) => _request(operation, cancellation: cancellation, write: true);
   @override
   Future<void> like(
     String oid,

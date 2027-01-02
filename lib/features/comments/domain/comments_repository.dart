@@ -139,6 +139,48 @@ final class CommentEntry {
   );
 }
 
+/// Selection delays public visibility but still allows submissions.
+final class CommentAccess {
+  const CommentAccess({
+    this.closed = false,
+    this.readOnly = false,
+    this.selected = false,
+    this.rootNotice,
+    this.replyNotice,
+  });
+
+  final bool closed, readOnly, selected;
+  final String? rootNotice, replyNotice;
+  bool get canPost => !closed && !readOnly;
+  static const closedNotice = '评论区已关闭';
+
+  String? notice({required bool replying}) {
+    if (closed) return closedNotice;
+    final text = replying ? replyNotice ?? rootNotice : rootNotice;
+    if (readOnly) return text ?? '当前评论区仅供浏览，暂时无法发表评论';
+    if (selected) return text ?? '评论经 UP 主精选后才会公开显示';
+    return text;
+  }
+
+  // A thread or continuation may omit the controls from the first page.
+  CommentAccess withPage(CommentAccess next) {
+    if (closed || next.closed) return const CommentAccess(closed: true);
+    if (readOnly != next.readOnly) return readOnly ? this : next;
+    if (selected != next.selected) return selected ? this : next;
+    if (next.rootNotice == null && next.replyNotice == null) return this;
+    return CommentAccess(
+      readOnly: readOnly,
+      selected: selected,
+      rootNotice: next.rootNotice ?? rootNotice,
+      replyNotice: next.replyNotice ?? replyNotice,
+    );
+  }
+}
+
+final class CommentSectionClosed implements Exception {
+  const CommentSectionClosed();
+}
+
 final class CommentPage {
   const CommentPage({
     required this.items,
@@ -146,8 +188,10 @@ final class CommentPage {
     this.totalCount,
     this.nextCursor,
     this.upperId,
+    this.access = const CommentAccess(),
   });
   final UserId? upperId;
+  final CommentAccess access;
   final List<CommentEntry> items;
   final bool hasMore;
   final int? totalCount;

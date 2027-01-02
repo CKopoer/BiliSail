@@ -1467,6 +1467,19 @@ final class BiliApiClient {
     }
   }
 
+  static ApiCommentControl _commentControl(Map<String, Object?> data) {
+    final control = _commentMap(data['control']);
+    String? prompt(Object? value) =>
+        _text(value is String ? value.trim() : null);
+    return ApiCommentControl(
+      readOnly: _bool(_commentMap(data['config'])['read_only']) == true,
+      inputDisabled: _bool(control['input_disable']) == true,
+      webSelection: _bool(control['web_selection']) == true,
+      rootInputText: prompt(control['root_input_text']),
+      childInputText: prompt(control['child_input_text']),
+    );
+  }
+
   ApiCommentPage _commentCursorPage(
     Map<String, Object?> data,
     List<ApiVideoComment> items,
@@ -1485,6 +1498,7 @@ final class BiliApiClient {
     }
     return ApiCommentPage(
       List.unmodifiable(items),
+      control: _commentControl(data),
       upperMid: _userMid(_commentMap(data['upper'])['mid']),
       hasMore: hasMore,
       nextCursor: hasMore ? next as String : null,
@@ -1664,6 +1678,7 @@ final class BiliApiClient {
       final hasMore = page > 1 && result.items.isNotEmpty;
       return ApiCommentPage(
         List.unmodifiable(result.items.reversed),
+        control: result.control,
         upperMid: result.upperMid,
         totalCount: result.totalCount,
         hasMore: hasMore,
@@ -1767,6 +1782,7 @@ final class BiliApiClient {
     if (count == 0 && size == 0 && data['replies'] == null && items.isEmpty) {
       return ApiCommentPage(
         const [],
+        control: _commentControl(data),
         hasMore: false,
         totalCount: 0,
         upperMid: _userMid(_commentMap(data['upper'])['mid']),
@@ -1778,6 +1794,7 @@ final class BiliApiClient {
     final hasMore = items.isNotEmpty && page * size < count;
     return ApiCommentPage(
       List.unmodifiable(items),
+      control: _commentControl(data),
       upperMid: _userMid(_commentMap(data['upper'])['mid']),
       hasMore: hasMore,
       nextCursor: hasMore ? '${page + 1}' : null,

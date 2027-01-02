@@ -191,6 +191,20 @@ final class ApiVideoPage {
 
 enum ApiCommentSort { hot, latest }
 
+/// Subject-wide controls, independent of an individual comment's visibility.
+final class ApiCommentControl {
+  const ApiCommentControl({
+    this.readOnly = false,
+    this.inputDisabled = false,
+    this.webSelection = false,
+    this.rootInputText,
+    this.childInputText,
+  });
+
+  final bool readOnly, inputDisabled, webSelection;
+  final String? rootInputText, childInputText;
+}
+
 final class ApiCommentPage extends ApiPage<ApiVideoComment> {
   const ApiCommentPage(
     super.items, {
@@ -198,8 +212,10 @@ final class ApiCommentPage extends ApiPage<ApiVideoComment> {
     super.nextCursor,
     super.totalCount,
     this.upperMid,
+    this.control = const ApiCommentControl(),
   });
   final String? upperMid;
+  final ApiCommentControl control;
 }
 
 final class ApiVideoComment {

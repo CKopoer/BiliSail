@@ -17,6 +17,95 @@ Map<String, Object?> comment(
 };
 
 void main() {
+  test('an empty selected WBI page keeps the visibility condition', () async {
+    const prompt = '评论被up主精选后，对所有人可见';
+    final transport = _Transport()
+      ..data = {
+        'cursor': {'is_end': true},
+        'replies': null,
+        'config': {'read_only': false},
+        'control': {
+          'web_selection': true,
+          'input_disable': false,
+          'root_input_text': prompt,
+          'child_input_text': ' $prompt ',
+          'show_type': 2,
+          'answer_guide_text': '需要升级成为lv2会员后才可以评论',
+        },
+      };
+    final api = BiliApiClient(transport: transport);
+    addTearDown(api.close);
+    final page = await api.getVideoCommentsByCursor('117002609891274');
+    expect(page.items, isEmpty);
+    expect(page.totalCount, isNull);
+    expect(page.hasMore, isFalse);
+    expect(page.control.webSelection, isTrue);
+    expect(page.control.inputDisabled, isFalse);
+    expect(page.control.readOnly, isFalse);
+    expect(page.control.rootInputText, prompt);
+    expect(page.control.childInputText, prompt);
+  });
+
+  test(
+    'subject restrictions survive numbered and reversed reply pages',
+    () async {
+      final transport = _Transport()
+        ..data = {
+          'page': {'count': 0, 'size': 0},
+          'config': {'read_only': true},
+          'control': {
+            'input_disable': true,
+            'root_input_text': '当前评论区不可新增评论',
+            'child_input_text': '当前评论区不可回复',
+          },
+        };
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final empty = await api.getVideoComments('42');
+      expect(empty.control.readOnly, isTrue);
+      expect(empty.control.rootInputText, '当前评论区不可新增评论');
+      transport.data.addAll({
+        'page': {'count': 1, 'size': 20},
+        'replies': [comment('12')],
+      });
+      final replies = await api.getVideoRepliesByCursor(
+        '42',
+        '10',
+        sort: ApiCommentSort.latest,
+        replyCount: 1,
+      );
+      expect(replies.items.single.id, '12');
+      expect(replies.control.inputDisabled, isTrue);
+      expect(replies.control.childInputText, '当前评论区不可回复');
+    },
+  );
+
+  test(
+    'malformed controls and display mode do not restrict comments',
+    () async {
+      final transport = _Transport()
+        ..data = {
+          'cursor': {'is_end': true},
+          'config': {'read_only': 'true'},
+          'control': {
+            'input_disable': 1,
+            'web_selection': 'false',
+            'show_type': 2,
+            'root_input_text': '  ',
+            'child_input_text': 123,
+          },
+        };
+      final api = BiliApiClient(transport: transport);
+      addTearDown(api.close);
+      final access = (await api.getVideoCommentsByCursor('42')).control;
+      expect(access.readOnly, isFalse);
+      expect(access.inputDisabled, isFalse);
+      expect(access.webSelection, isFalse);
+      expect(access.rootInputText, isNull);
+      expect(access.childInputText, isNull);
+    },
+  );
+
   test('hot replies follow the thread ranking and opaque cursor', () async {
     final transport = _Transport();
     final api = BiliApiClient(transport: transport);

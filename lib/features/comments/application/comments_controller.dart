@@ -50,6 +50,7 @@ final class CommentsState {
     this.emotesLoading = false,
     this.emotesMessage,
     this.items = const [],
+    this.access = const CommentAccess(),
     this.sort = CommentSort.hot,
     this.page = 0,
     this.nextCursor,
@@ -82,6 +83,7 @@ final class CommentsState {
   final bool emotesLoading;
   final String? emotesMessage;
   final List<CommentEntry> items, replyItems;
+  final CommentAccess access;
   final CommentSort sort;
   final CommentSort? replySort;
   final int page, replyPage;
@@ -95,6 +97,8 @@ final class CommentsState {
   final String? focusedCommentId;
   // A message jump shows the addressed reply first, outside normal sorting.
   CommentSort? get activeSort => openRoot == null ? sort : replySort;
+  String? get postingNotice =>
+      access.notice(replying: openRoot != null || replyTarget != null);
   final UserId? viewerId, upperId;
   bool get isUpper => signedIn && viewerId != null && upperId == viewerId;
   bool canDelete(CommentEntry comment) =>
@@ -125,11 +129,13 @@ final class CommentsState {
     bool? emotesLoading,
     String? emotesMessage,
     List<CommentEntry>? items,
+    CommentAccess? access,
     CommentSort? sort,
     int? page,
     String? nextCursor,
     bool clearCursor = false,
     int? totalCount,
+    bool clearTotalCount = false,
     bool? hasMore,
     bool? loading,
     bool? loadFailed,
@@ -154,10 +160,11 @@ final class CommentsState {
     emotesLoading: emotesLoading ?? this.emotesLoading,
     emotesMessage: emotesMessage,
     items: items ?? this.items,
+    access: access ?? this.access,
     sort: sort ?? this.sort,
     page: page ?? this.page,
     nextCursor: clearCursor ? null : nextCursor ?? this.nextCursor,
-    totalCount: totalCount ?? this.totalCount,
+    totalCount: clearTotalCount ? null : totalCount ?? this.totalCount,
     hasMore: hasMore ?? this.hasMore,
     loading: loading ?? this.loading,
     loadFailed: loadFailed ?? this.loadFailed,
@@ -304,6 +311,22 @@ class CommentsController extends Notifier<CommentsState> {
             ? null
             : e.message
       : '评论加载失败，请稍后重试';
+
+  void _closeSection() {
+    ++_generation;
+    ++_replyGeneration;
+    _cancel();
+    state = CommentsState(
+      accountScope: state.accountScope,
+      sessionEpoch: state.sessionEpoch,
+      signedIn: state.signedIn,
+      viewerId: state.viewerId,
+      uncertain: state.uncertain,
+      access: const CommentAccess(closed: true),
+      hasMore: false,
+    );
+  }
+
   Future<void> load({CommentSort? sort, bool refresh = false}) async {
     if (!ref.mounted || state.busy) return;
     final reset = refresh || sort != null;
@@ -328,6 +351,7 @@ class CommentsController extends Notifier<CommentsState> {
       items: reset ? [] : null,
       page: reset ? 0 : null,
       clearCursor: reset,
+      clearTotalCount: reset,
       closeRoot: reset,
       clearTarget: reset,
       clearFocus: reset,
@@ -355,6 +379,7 @@ class CommentsController extends Notifier<CommentsState> {
       );
       state = state.copy(
         items: items,
+        access: page == 1 ? p.access : state.access.withPage(p.access),
         page: page,
         nextCursor: p.nextCursor,
         clearCursor: p.nextCursor == null,
@@ -366,6 +391,7 @@ class CommentsController extends Notifier<CommentsState> {
       );
     } catch (e) {
       if (_current(generation, scope, epoch)) {
+        if (e is CommentSectionClosed) return _closeSection();
         state = state.copy(
           loading: false,
           loadFailed: true,
@@ -376,7 +402,7 @@ class CommentsController extends Notifier<CommentsState> {
   }
 
   Future<void> locate(CommentLocation location) async {
-    if (state.busy) return;
+    if (state.busy || state.access.closed) return;
     final repository = _repository;
     if (repository is! CommentLocationRepository) {
       state = state.copy(message: '当前评论区不支持定位');
@@ -418,6 +444,7 @@ class CommentsController extends Notifier<CommentsState> {
       );
       state = state.copy(
         openRoot: result.root,
+        access: state.access.withPage(result.page.access),
         upperId: result.page.upperId,
         loading: false,
         focusedCommentId: location.focusId,
@@ -433,6 +460,7 @@ class CommentsController extends Notifier<CommentsState> {
     } catch (error) {
       if (_current(generation, scope, epoch) &&
           replyGeneration == _replyGeneration) {
+        if (error is CommentSectionClosed) return _closeSection();
         state = state.copy(
           loading: false,
           replyLoading: false,
@@ -462,7 +490,7 @@ class CommentsController extends Notifier<CommentsState> {
     CommentSort sort, {
     required bool clearTarget,
   }) async {
-    if (state.busy) return;
+    if (state.busy || state.access.closed) return;
     _replies.cancel();
     ++_replyGeneration;
     state = state.copy(
@@ -529,6 +557,7 @@ class CommentsController extends Notifier<CommentsState> {
       );
       state = state.copy(
         replyItems: items,
+        access: state.access.withPage(p.access),
         upperId: p.upperId,
         replyPage: page,
         replyCursor: p.nextCursor,
@@ -541,6 +570,7 @@ class CommentsController extends Notifier<CommentsState> {
     } catch (e) {
       if (_current(generation, scope, epoch) &&
           replyGeneration == _replyGeneration) {
+        if (e is CommentSectionClosed) return _closeSection();
         state = state.copy(
           replyLoading: false,
           replyLoadFailed: true,
@@ -584,7 +614,10 @@ class CommentsController extends Notifier<CommentsState> {
     }
   }
 
-  void target(CommentEntry entry) => state = state.copy(replyTarget: entry);
+  void target(CommentEntry entry) {
+    if (state.access.canPost) state = state.copy(replyTarget: entry);
+  }
+
   void cancelTarget() => state = state.copy(clearTarget: true);
   void acknowledgeSend() => state = state.copy(
     uncertain: Set.unmodifiable(state.uncertain.where((v) => v != 'send')),
@@ -594,6 +627,7 @@ class CommentsController extends Notifier<CommentsState> {
     Future<void> Function(CommentsRepository) operation,
   ) async {
     if (!state.signedIn ||
+        state.access.closed ||
         !isCurrentAccount(state.accountScope, state.sessionEpoch) ||
         state.busy ||
         state.loading ||
@@ -614,6 +648,10 @@ class CommentsController extends Notifier<CommentsState> {
       return true;
     } catch (e) {
       if (!_current(generation, scope, epoch)) return false;
+      if (e is CommentSectionClosed) {
+        _closeSection();
+        return false;
+      }
       state = state.copy(
         busy: false,
         message: e is CommentWriteUncertain
@@ -763,6 +801,7 @@ class CommentsController extends Notifier<CommentsState> {
     Map<String, UserId> mentions = const {},
     bool syncToDynamic = false,
   }) async {
+    if (!state.access.canPost) return false;
     final text = message.trim();
     if ((text.isEmpty && images.isEmpty) ||
         text.runes.length > 1000 ||
@@ -821,7 +860,9 @@ class CommentsController extends Notifier<CommentsState> {
     if (!ok || entry == null) return false;
     final label = rootId == null ? '评论' : '回复';
     final serverMessage = entry.submissionMessage?.trim();
-    final notice = entry.visibility == CommentVisibility.restricted
+    final notice = state.access.selected
+        ? '$label已提交，须经 UP 主精选后才会公开显示'
+        : entry.visibility == CommentVisibility.restricted
         ? '$label已提交，暂未公开，请稍后查看'
         : serverMessage != null && serverMessage.isNotEmpty
         ? serverMessage
