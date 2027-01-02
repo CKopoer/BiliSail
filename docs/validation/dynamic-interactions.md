@@ -37,6 +37,14 @@
 
 Linux 下 `tool/check.ps1 -SkipPub` 通过，根应用和四包共 8,958 项测试通过，37 项因平台或原生环境限制跳过，其中包括未配置 `BILI_MUX_LIBRARY` 的 14 项封装测试。另有 7 项 iOS 工具测试因缺少 Swift 编译器跳过。未在实机上用真实账号验证网页、参与或领奖。
 
+### 2027-01-02 Android 网页登录态
+
+同一账号在 Windows 参与后，Android 重新打开抽奖页仍显示未参与。`webview_all` 1.5.0 的 Android 实现将 Cookie 值再次做 URI 编码。用模拟凭据在 Android 16 模拟器上核对原生 `CookieManager`，确认 `%2C` 被写成 `%252C`。插件读回时会解码一次，单靠读回比对会漏掉这个问题。Windows WebView2、Apple WKWebView 和 Linux WebKitGTK 的插件直接传值。
+
+[共享网页入口](../../lib/core/platform/bilibili_webview.dart)使用 Dart 的 `Cookie` 生成 `Set-Cookie`，保留原始值和凭据属性。[抽奖](../../test/features/dynamic/dynamic_lottery_test.dart)和[消息详情](../../test/core/platform/message_webview_test.dart)回归检查写入前的字段和序列化结果。升级插件时需复核 Android 是否仍通过 `forUrlStore` 和 `toSetCookieHeader()` 写入。
+
+修复后从 Flutter 测试环境取得 Android 插件发往原生层的模拟 Cookie，在无联网权限的 Android 16 模拟器测试应用中写入。原生读回确认 `www.bilibili.com`、`api.vc.bilibili.com` 和 `api.bilibili.com` 均保留原值，站外域名读不到。未用真实账号提交关注、转发或抽奖。
+
 ## 交互与状态
 
 在 iOS 上，动态详情弹窗内可使用侧滑返回。打开楼中楼时，首次返回回到一级评论，下一次返回关闭弹窗。图文动态在窄屏专栏阅读器里还会先从评论列表回到正文。

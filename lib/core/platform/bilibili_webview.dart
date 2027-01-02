@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Cookie;
 
 import 'package:bili_api/bili_api.dart';
 import 'package:flutter/services.dart';
@@ -154,6 +155,36 @@ Future<bool> _showPage(
   }
 }
 
+/// The jar already holds HTTP cookie values. webview_all 1.5.0 normally
+/// URI-encodes them when building Android's Set-Cookie header (%2C -> %252C).
+/// Keep the same value for both header-based and field-based stores.
+final class _PageCookie extends WebViewCookie {
+  _PageCookie(Cookie cookie)
+    : super(
+        name: cookie.name,
+        value: cookie.value,
+        domain: '.bilibili.com',
+        isSecure: true,
+        isHttpOnly: cookie.httpOnly,
+        expires: cookie.expires,
+      );
+
+  @override
+  String toSetCookieHeader({
+    bool includeDomain = true,
+    bool encodeName = true,
+  }) {
+    validate(allowEmptyDomain: !includeDomain);
+    return (Cookie(encodeName ? Uri.encodeComponent(name) : name, value)
+          ..domain = includeDomain ? domain : null
+          ..path = path
+          ..secure = isSecure == true
+          ..httpOnly = isHttpOnly == true
+          ..expires = expires)
+        .toString();
+  }
+}
+
 class _BilibiliPage extends StatefulWidget {
   const _BilibiliPage(
     this.uri,
@@ -209,16 +240,7 @@ class _BilibiliPageState extends State<_BilibiliPage> {
       }
       for (final cookie in cookies) {
         if (!_active || _failed) return;
-        await store.setCookie(
-          WebViewCookie(
-            name: cookie.name,
-            value: cookie.value,
-            domain: '.bilibili.com',
-            isSecure: true,
-            isHttpOnly: cookie.httpOnly,
-            expires: cookie.expires,
-          ),
-        );
+        await store.setCookie(_PageCookie(cookie));
       }
       final controller = environment.session.controller;
       await controller.setNavigationDelegate(

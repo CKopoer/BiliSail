@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
 import 'package:bilisail/core/platform/bilibili_webview.dart';
@@ -23,9 +25,12 @@ void main() {
       final uri = Uri.parse(
         'https://member.bilibili.com/platform/home?from=im#/creator',
       );
+      const session = 'fixture%2Cpart%2ftail%3D%25+/=';
+      final expires = DateTime.utc(2099, 1, 1);
       final jar = ApiCookieJar()
         ..receive(Uri.https('member.bilibili.com', '/'), [
-          'SESSDATA=fixture; Domain=.bilibili.com; Path=/; Secure; HttpOnly',
+          'SESSDATA=$session; Domain=.bilibili.com; Path=/; Secure; HttpOnly; '
+              'Expires=${HttpDate.format(expires)}',
           'bili_jct=fixture; Domain=.bilibili.com; Path=/; Secure',
           'DedeUserID=1; Path=/',
           'DedeUserID__ckMd5=fixture; Domain=.bilibili.com; Path=/auth',
@@ -53,6 +58,27 @@ void main() {
         isTrue,
       );
       expect(cookies.first.isHttpOnly, isTrue);
+      // Native field-based stores use value directly. Android serializes a
+      // Set-Cookie header and decodes it again on plugin readback.
+      expect(cookies.first.value, session);
+      final written = cookies
+          .map(
+            (cookie) => Cookie.fromSetCookieValue(
+              cookie.forUrlStore.toSetCookieHeader(),
+            ),
+          )
+          .toList();
+      expect(written.first.value, session);
+      expect(written.first.expires, expires);
+      expect(written.first.httpOnly, isTrue);
+      expect(written.last.value, 'fixture');
+      expect(written.last.httpOnly, isFalse);
+      expect(written.last.expires, isNull);
+      for (final cookie in written) {
+        expect(cookie.domain, '.bilibili.com');
+        expect(cookie.path, '/');
+        expect(cookie.secure, isTrue);
+      }
       controller.navigation.finished?.call(uri.toString());
       Future<NavigationDecision> navigate(String url) async =>
           controller.navigation.request!(
@@ -80,7 +106,7 @@ void main() {
       expect(await opened, isFalse);
       expect(find.text('消息详情'), findsNothing);
       expect(controller.closes, 1);
-      expect(jar.headerFor(uri), isNotNull);
+      expect(jar.headerFor(uri), contains('SESSDATA=$session'));
     },
   );
 }

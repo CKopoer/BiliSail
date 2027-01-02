@@ -51,7 +51,7 @@ void main() {
   }) async {
     final jar = ApiCookieJar()
       ..receive(Uri.https('www.bilibili.com', '/'), [
-        'SESSDATA=fixture; Domain=.bilibili.com; Path=/; Secure; HttpOnly',
+        'SESSDATA=fixture%2Ctail%3D; Domain=.bilibili.com; Path=/; Secure; HttpOnly',
         'other=ignore; Domain=.bilibili.com; Path=/',
       ]);
     await tester.pumpWidget(
@@ -139,6 +139,10 @@ void main() {
       await loaded(tester, _url);
       expect(platform.cookies.written.single.name, 'SESSDATA');
       expect(platform.cookies.written.single.isHttpOnly, isTrue);
+      expect(
+        platform.cookies.written.single.forUrlStore.toSetCookieHeader(),
+        startsWith('SESSDATA=fixture%2Ctail%3D;'),
+      );
       expect(links, isEmpty);
       expect(find.text('动态详情'), findsNothing);
       expect(repository.reposts, isEmpty);
