@@ -105,21 +105,7 @@ final class MediaKitBackend
   NativeBufferingDiagnostics? _bufferDiagnostics;
   NativePlaybackSampler? _cacheSampler;
   @override
-  Future<NativePlaybackState?> sampleCache() async {
-    final cache = _vodCache;
-    final state = await _cacheSampler?.sample();
-    if (cache != null &&
-        identical(cache, _vodCache) &&
-        state != null &&
-        !_disposed &&
-        _standbyCache == null &&
-        _snapshot.desiredPlaying &&
-        _snapshot.phase == PlaybackPhase.buffering &&
-        !_snapshot.isSeeking) {
-      cache.observeWait(state);
-    }
-    return state;
-  }
+  Future<NativePlaybackState?> sampleCache() async => _cacheSampler?.sample();
 
   DiagnosticSourceKind? diagnosticSourceKind;
   NativeReadinessStage? get readinessStage => _readinessStage;

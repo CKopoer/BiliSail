@@ -114,6 +114,9 @@ final class CacheUnderrunMonitor {
           before != null &&
           elapsed != null &&
           ahead - before >= elapsed.inMilliseconds * current.rate * .75;
+      // Earlier gaps cannot tell whether this pause is already recovering.
+      // Require two consecutive low, flat samples before using their history.
+      final stillStalled = _waitingSince != null && lowCache && before == ahead;
       var prolonged = false, frequent = false;
       if (!lowCache || refilling || (before != null && ahead < before)) {
         _waitingSince = _lastLow = null;
@@ -132,6 +135,7 @@ final class CacheUnderrunMonitor {
             ahead - firstLowAhead < waited.inMilliseconds * current.rate * .25;
         _waits.removeWhere((wait) => time - wait.end >= _window);
         frequent =
+            stillStalled &&
             _waits.length >= 3 &&
             _waits.fold(waited, (total, wait) => total + wait.duration) >=
                 const Duration(seconds: 10);
@@ -164,7 +168,7 @@ final class CacheUnderrunMonitor {
           stalledIntervals >= 3 && _stalls.length >= 2 ||
           stalledIntervals >= 1 && _stalls.length >= 3;
       final recover = live
-          ? confirmedSamples >= 2 && _episodes.length >= 3
+          ? stillStalled && _episodes.length >= 3
           : lowCache &&
                 (repeatedStall ||
                     slowIntervals >= 3 ||

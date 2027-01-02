@@ -2,63 +2,40 @@ import 'dart:convert';
 
 import 'package:bili_player/src/native_media_options.dart';
 import 'package:bili_player/src/player_contract.dart';
-import 'package:bili_player/src/player_diagnostics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final limited in [false, true]) {
-    test(
-      'repeated cache waits retune only the next refill, byte pressure=$limited',
-      () {
-        final cache = NativeVodCache(
-          bitsPerSecond: 2000000,
-          rate: 2,
-          limits: (forwardMiB: 16, backwardMiB: 8),
+  test(
+    'repeated waits at 2x change prefetch but keep the native resume threshold',
+    () {
+      final cache = NativeVodCache(
+        bitsPerSecond: 2000000,
+        rate: 2,
+        limits: (forwardMiB: 16, backwardMiB: 8),
+      );
+      final options = nativeCacheOptions(
+        live: false,
+        window: const Duration(seconds: 16),
+        rate: 2,
+      );
+      for (var i = 0; i <= 65; i++) {
+        if (i == 7 || i == 13 || i == 18) cache.interrupt();
+        final changes = cache.advance(
+          PlaybackSnapshot(
+            phase: PlaybackPhase.playing,
+            desiredPlaying: true,
+            generation: 1,
+            position: Duration(seconds: i * 2),
+            duration: const Duration(minutes: 3),
+            rate: 2,
+          ),
         );
-        final waits = <String>[];
-        void play(int start, int end) {
-          for (var i = start; i <= end; i++) {
-            final options = cache.advance(
-              PlaybackSnapshot(
-                phase: PlaybackPhase.playing,
-                desiredPlaying: true,
-                generation: 1,
-                position: Duration(seconds: i * 2),
-                duration: const Duration(minutes: 3),
-                rate: 2,
-              ),
-            );
-            if (options?['cache-pause-wait'] case final wait?) waits.add(wait);
-          }
-        }
-
-        void pause() {
-          cache.interrupt();
-          for (var i = 0; i < 3; i++) {
-            cache.observeWait(
-              NativePlaybackState(
-                pausedForCache: true,
-                cacheReading: true,
-                cacheEof: false,
-                cacheDurationMs: 0,
-                cacheBytes: limited ? 16000000 : 1024,
-              ),
-            );
-          }
-        }
-
-        play(0, 6);
-        pause();
-        play(7, 12);
-        expect(waits, isEmpty);
-        pause();
-        play(13, 14);
-        expect(waits, isEmpty);
-        play(15, 65);
-        expect(waits, limited ? isEmpty : ['8', '6', '5']);
-      },
-    );
-  }
+        if (changes != null) options.addAll(changes);
+        expect(options['cache-pause-wait'], '5');
+      }
+      expect(double.parse(options['cache-secs']!), greaterThan(60));
+    },
+  );
   test('default VOD readahead grows with playback, honors bytes and ignores short speed gestures', () {
     final cache = NativeVodCache(
       bitsPerSecond: 2 * 1024 * 1024,

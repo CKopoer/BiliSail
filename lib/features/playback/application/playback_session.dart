@@ -302,7 +302,7 @@ class PlaybackSession extends ChangeNotifier {
   VodRouteObservation? _routeObservation;
   int _networkRevision = 0;
   void Function()? _confirmRoute;
-  Duration? _routePlayingFrom;
+  ({Duration start, Duration elapsed})? _routeProgress;
   bool _liveLinePinned = false;
   final void Function(int generation, OpenedPlaybackRoute route)? onRouteOpened;
   final PlaybackRepository repository;
@@ -385,19 +385,10 @@ class PlaybackSession extends ChangeNotifier {
       }
       invalidAddress =
           rejected || mediaAddressNeedsRefresh(url, DateTime.now());
-      if (!_liveLinePinned &&
-          (_liveReadRetries.isNotEmpty ||
-              invalidAddress ||
-              kind == PlayerFailureKind.cacheUnderrun)) {
-        for (var offset = 1; offset < urls.length; offset++) {
-          final index = (_liveLine + offset) % urls.length;
-          if (urls[index] != url &&
-              !mediaAddressNeedsRefresh(urls[index], DateTime.now()) &&
-              !_liveReadRetries.any((attempt) => attempt.url == urls[index])) {
-            nextLine = index;
-            break;
-          }
-        }
+      if (_liveReadRetries.isNotEmpty ||
+          invalidAddress ||
+          kind == PlayerFailureKind.cacheUnderrun) {
+        nextLine = _untriedLiveLine(source);
       }
       refreshLive =
           !_liveReadRetries.any((attempt) => attempt.refresh) &&
@@ -461,6 +452,22 @@ class PlaybackSession extends ChangeNotifier {
     return true;
   }
 
+  int? _untriedLiveLine(PlaybackMedia source) {
+    if (_liveLinePinned) return null;
+    final urls = source.video.urls;
+    final now = DateTime.now();
+    for (var offset = 1; offset < urls.length; offset++) {
+      final index = (_liveLine + offset) % urls.length;
+      final url = urls[index];
+      if (url != urls[_liveLine] &&
+          !mediaAddressNeedsRefresh(url, now) &&
+          !_liveReadRetries.any((attempt) => attempt.url == url)) {
+        return index;
+      }
+    }
+    return null;
+  }
+
   Future<void> _refreshLive(
     LivePlaybackTarget target,
     PlaybackMedia source,
@@ -471,38 +478,67 @@ class PlaybackSession extends ChangeNotifier {
     final token = _liveRecoveryRequest = RequestCancellation();
     _notify();
     try {
-      if (resolver == null) {
-        throw const AppFailure(AppFailureKind.playback, '内容播放服务未配置');
+      PlaybackMedia? fresh;
+      try {
+        if (resolver == null) {
+          throw const AppFailure(AppFailureKind.playback, '内容播放服务未配置');
+        }
+        final request = resolver is LiveStreamPlaybackRepository
+            ? (resolver as LiveStreamPlaybackRepository).resolveLive(
+                target,
+                quality: source.quality,
+                preference: source.liveStream ?? _liveStreamPreference,
+                cancellation: token,
+              )
+            : resolver.resolve(
+                target,
+                quality: source.quality,
+                cancellation: token,
+              );
+        fresh = await request.timeout(const Duration(seconds: 8));
+      } on Exception catch (failure) {
+        if (token.isCancelled || !current()) return;
+        final transient = switch (failure) {
+          TimeoutException() ||
+          AppFailure(
+            kind: AppFailureKind.network || AppFailureKind.timeout,
+          ) => true,
+          _ => false,
+        };
+        if (!transient) {
+          error = '无法刷新直播地址，请重新加载。';
+          return;
+        }
       }
-      final request = resolver is LiveStreamPlaybackRepository
-          ? (resolver as LiveStreamPlaybackRepository).resolveLive(
-              target,
-              quality: source.quality,
-              preference: source.liveStream ?? _liveStreamPreference,
-              cancellation: token,
-            )
-          : resolver.resolve(
-              target,
-              quality: source.quality,
-              cancellation: token,
-            );
-      final fresh = await request.timeout(const Duration(seconds: 8));
       if (token.isCancelled || !current()) return;
-      final line = refreshedLiveLine(
-        source,
-        fresh,
-        pinned: _liveLinePinned ? source.video.urls[_liveLine] : null,
-        tried: {for (final attempt in _liveReadRetries) attempt.url},
-        requireNewAddress: invalidAddress,
-      );
-      if (line != null) {
-        await _retry(fresh, liveLine: line);
-        return;
+      if (fresh != null) {
+        final line = refreshedLiveLine(
+          source,
+          fresh,
+          pinned: _liveLinePinned ? source.video.urls[_liveLine] : null,
+          tried: {for (final attempt in _liveReadRetries) attempt.url},
+          requireNewAddress: invalidAddress,
+        );
+        if (line != null) {
+          await _retry(fresh, liveLine: line);
+          return;
+        }
       }
-      error = _liveLinePinned ? '所选直播线路已不可用，请切换线路。' : '当前直播流已不可用，请重新加载。';
-    } on Exception {
-      if (token.isCancelled || !current()) return;
-      error = '无法刷新直播地址，请重新加载。';
+      // Recheck pins and expiry after the request. A fallback belongs to
+      // this same attempt and requires a confirmed on-air room.
+      if (isRoomLive != null &&
+          (fresh == null || fresh.liveRoomId == source.liveRoomId)) {
+        final backup = _untriedLiveLine(source);
+        if (backup != null) {
+          await _retry(source, liveLine: backup);
+          return;
+        }
+      }
+      error = fresh == null
+          ? '无法刷新直播地址，请重新加载。'
+          : _liveLinePinned
+          ? '所选直播线路已不可用，请切换线路。'
+          : '当前直播流已不可用，请重新加载。';
     } finally {
       token.cancel();
       if (identical(_liveRecoveryRequest, token)) {
@@ -1549,7 +1585,7 @@ class PlaybackSession extends ChangeNotifier {
     _vodRoute = null;
     _routeObservation = null;
     _confirmRoute = null;
-    _routePlayingFrom = null;
+    _routeProgress = null;
     _cancelRecovery();
     if (_interruptedGeneration != null) unawaited(_releaseAudioFocus());
     _reopening = retryMedia != null;
@@ -2540,16 +2576,21 @@ class PlaybackSession extends ChangeNotifier {
           !value.desiredPlaying ||
           value.position < stalledAt ||
           value.position < previous.position) {
-        _routePlayingFrom = null;
+        _routeProgress = null;
       } else {
-        _routePlayingFrom ??= value.position;
-        final advanced = value.position - _routePlayingFrom!;
+        // Count each position delta at the speed that was in effect.
+        final progress = _routeProgress;
+        final start = progress?.start ?? value.position;
+        final elapsed = progress == null
+            ? Duration.zero
+            : progress.elapsed +
+                  (value.position - previous.position) * (1 / previous.rate);
+        _routeProgress = (start: start, elapsed: elapsed);
         final replenished =
             value.buffered - value.position >=
             const Duration(seconds: 3) * value.rate;
-        if (advanced >= const Duration(seconds: 4) &&
-            (replenished ||
-                advanced >= const Duration(seconds: 4) * value.rate)) {
+        if (value.position - start >= const Duration(seconds: 4) &&
+            (replenished || elapsed >= const Duration(seconds: 4))) {
           _confirmRoute = null;
           confirm();
         }
@@ -4057,7 +4098,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> seek(Duration target) async {
     if (isLive || _disposed || _closing) return;
-    _routePlayingFrom = null;
+    _routeProgress = null;
     if (_recoveryTimer != null) _cancelRecovery();
     if (target < Duration.zero) target = Duration.zero;
     final revision = ++_seekRevision;

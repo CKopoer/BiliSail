@@ -50,7 +50,7 @@ class SharedPlayerEngine
   bool _audioReadWarning = false;
   CacheUnderrunMonitor? _underruns;
   bool _canMonitorUnderruns = false;
-  Duration? _rejectedBufferEnd;
+  ({Duration end, bool rejected})? _pendingRead;
   final _networkClock = Stopwatch()..start();
   Duration? _lastNetworkError;
   PlaybackBackend? _backend;
@@ -274,7 +274,7 @@ class SharedPlayerEngine
     _cancelNetworkRetry();
     _underruns = null;
     _canMonitorUnderruns = false;
-    _rejectedBufferEnd = null;
+    _pendingRead = null;
     if (!retainPresentation) {
       _output.clearRetainedFrame();
       if (!keepBackend) _interrupt(_backend);
@@ -548,7 +548,7 @@ class SharedPlayerEngine
         if (!_current(generation, backend)) return;
         _publish(_snapshot.copyWith(phase: _phase()));
         if (!_current(generation, backend)) return;
-        _checkRejectedRead(generation, backend);
+        _checkPendingRead(generation, backend);
         _diagnose(PlayerDiagnosticKind.openReady);
       } on SourceSuperseded {
         // The queued lifecycle operation owns release; don't dispose a newer source.
@@ -599,16 +599,26 @@ class SharedPlayerEngine
 
   void _event(BackendEvent event, int generation, PlaybackBackend backend) {
     if (!_current(generation, backend)) return;
-    // A ranged read can be rejected well before the last cached frame plays.
-    // Remember it through pause and cached playback, but not a real refill.
-    if (event.kind == BackendEventKind.networkError &&
-        event.failureKind == PlayerFailureKind.networkRejected) {
-      _rejectedBufferEnd = backend.buffered ?? _snapshot.buffered;
+    // A live read error or a rejected range can precede the last cached
+    // frame. Keep the evidence until new data arrives or the source changes.
+    final pending = _pendingRead;
+    if (event.kind == BackendEventKind.networkError) {
+      final rejected = event.failureKind == PlayerFailureKind.networkRejected;
+      if (rejected || _live) {
+        _pendingRead = (
+          end: backend.buffered ?? _snapshot.buffered,
+          rejected: rejected || pending?.rejected == true,
+        );
+      }
     } else if (event.kind == BackendEventKind.sample &&
+        pending != null &&
         event.buffered != null &&
-        _rejectedBufferEnd != null &&
-        event.buffered! > _rejectedBufferEnd!) {
-      _rejectedBufferEnd = null;
+        event.buffered! > pending.end) {
+      _pendingRead = null;
+      if (pending.rejected) {
+        _networkRetry?.cancel();
+        _networkRetry = null;
+      }
     }
     if (_opening &&
         _liveLoadAccepted &&
@@ -687,7 +697,7 @@ class SharedPlayerEngine
                 : PlaybackPhase.playing,
           ),
         );
-        _checkRejectedRead(generation, backend);
+        _checkPendingRead(generation, backend);
         if (!_backendBuffering) _checkAudio(generation, backend);
       case BackendEventKind.playing:
         // Native state is evidence, never a new user intent. A delayed play
@@ -701,7 +711,7 @@ class SharedPlayerEngine
         _underruns?.reset();
         if (_live &&
             _snapshot.desiredPlaying &&
-            (_networkRetry != null || _rejectedBufferEnd != null)) {
+            (_networkRetry != null || _pendingRead != null)) {
           // A completed callback can beat the pending SDK network-error timer.
           unawaited(_fail(PlayerFailureKind.liveReadTerminated));
           return;
@@ -739,7 +749,7 @@ class SharedPlayerEngine
           ),
         );
       case BackendEventKind.networkError:
-        if (_rejectedBufferEnd == null || _backendBuffering) {
+        if (_pendingRead?.rejected != true || _backendBuffering) {
           _checkNetwork(generation, backend);
         }
       case BackendEventKind.audioReadWarning:
@@ -763,8 +773,8 @@ class SharedPlayerEngine
     }
   }
 
-  void _checkRejectedRead(int generation, PlaybackBackend backend) {
-    if (_rejectedBufferEnd != null &&
+  void _checkPendingRead(int generation, PlaybackBackend backend) {
+    if (_pendingRead != null &&
         _backendBuffering &&
         _current(generation, backend)) {
       _checkNetwork(generation, backend);
@@ -861,7 +871,7 @@ class SharedPlayerEngine
     if (!_snapshot.desiredPlaying || _networkRetry != null) return;
     final now = _networkClock.elapsed;
     final last = _lastNetworkError;
-    final rejected = _rejectedBufferEnd != null;
+    final rejected = _pendingRead?.rejected == true;
     if (!rejected &&
         !_live &&
         last != null &&
@@ -870,21 +880,29 @@ class SharedPlayerEngine
     }
     _lastNetworkError = now;
     final errorPosition = _snapshot.position;
-    final liveCachePause =
-        _live && _backendBuffering && backend.pausedForCache == true;
-    _networkRetry = Timer(const Duration(seconds: 3), () {
+    _networkRetry = Timer(const Duration(seconds: 3), () async {
+      // core-idle and paused-for-cache can arrive in either order. Judge
+      // recovery by the current reader and its progress during the grace time.
+      final playing =
+          _live &&
+          !_backendBuffering &&
+          _snapshot.position > errorPosition &&
+          backend.pausedForCache != true;
+      var ended = false;
+      if (playing && backend is NativeCacheReader) {
+        // A terminated FLV reader may still release its final cached packets.
+        // Check once on error, without polling healthy streams.
+        final timer = _networkRetry;
+        final state = await (backend as NativeCacheReader).sampleCache();
+        if (!identical(timer, _networkRetry)) return;
+        ended = state?.cacheEof == true && state?.cacheReading == false;
+      }
       _networkRetry = null;
       if (!_current(generation, backend) ||
           _terminal ||
           _seeking ||
-          (rejected && _rejectedBufferEnd == null) ||
-          !_snapshot.desiredPlaying) {
-        return;
-      }
-      if (liveCachePause &&
-          !_backendBuffering &&
-          _snapshot.position > errorPosition &&
-          backend.pausedForCache == false) {
+          !_snapshot.desiredPlaying ||
+          (playing && !ended)) {
         return;
       }
       if (_live || _starvedForNetwork(backend)) {
@@ -966,7 +984,7 @@ class SharedPlayerEngine
     StarvedTrack? starvedTrack,
   }) {
     if (_failing case final failing?) return failing;
-    if (_rejectedBufferEnd != null &&
+    if (_pendingRead?.rejected == true &&
         const {
           PlayerFailureKind.networkOpen,
           PlayerFailureKind.networkRead,
@@ -1146,7 +1164,7 @@ class SharedPlayerEngine
         _timeline(buffered: backend.buffered)
             .copyWith(phase: _phase(), isBuffering: _backendBuffering),
       );
-      _checkRejectedRead(generation, backend);
+      _checkPendingRead(generation, backend);
       _checkAudio(generation, backend);
     } on SourceSuperseded {
       final failing = _failing;

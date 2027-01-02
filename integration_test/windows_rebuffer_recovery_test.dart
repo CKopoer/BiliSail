@@ -13,7 +13,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-enum _Fault { temporaryGap, slowStart, brokenRead, slowAfterStartup, lostAudio }
+enum _Fault {
+  temporaryGap,
+  repeatedGaps,
+  slowStart,
+  brokenRead,
+  slowAfterStartup,
+  lostAudio,
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
@@ -24,6 +31,8 @@ void main() {
     expect(directory, isNotNull, reason: 'Use tool/test-windows-buffer.ps1');
     final root = Directory(directory!).uri;
     final lostAudio = fault == _Fault.lostAudio;
+    final repeated = fault == _Fault.repeatedGaps;
+    final cutoffs = repeated ? [6, 16, 26, 32.5, 36, 40] : [4, 7, 14];
     final files = <String, Uint8List>{};
     final stops = <String, List<int>>{};
     for (final name in ['video.mp4', 'audio.m4a']) {
@@ -46,7 +55,7 @@ void main() {
       stops[name] = [
         if (fault == _Fault.slowStart)
           int.parse(packets.first['pos'] as String),
-        for (final second in [4, 7, 14])
+        for (final second in cutoffs)
           packets
               .where((p) => double.parse(p['pts_time'] as String) < second)
               .map(
@@ -61,8 +70,8 @@ void main() {
         stops[name]![0] -= 40;
       }
     }
-    final shortBurst = Completer<void>();
-    final burst = Completer<void>(), finish = Completer<void>();
+    final bursts = List.generate(cutoffs.length - 1, (_) => Completer<void>());
+    final finish = Completer<void>();
     final sockets = <Socket>{};
     var badRequests = 0, goodRequests = 0;
     final backupTracks = <String>{};
@@ -90,6 +99,9 @@ void main() {
         bytes.length - 1,
       );
       final response = request.response;
+      // Each detached socket serves exactly one range. Do not let the
+      // next burst wait behind a completed range on a reused connection.
+      if (repeated) response.persistentConnection = false;
       response.contentLength = end - start + 1;
       response.headers.set('Accept-Ranges', 'bytes');
       if (match != null) {
@@ -136,17 +148,15 @@ void main() {
             }
             return;
           }
-          for (final (gate, limit) in [
-            (shortBurst, limits[1]),
-            (burst, limits[2]),
-          ]) {
+          for (final (index, gate) in bursts.indexed) {
+            if (offset > end) break;
             await gate.future;
-            final next = limit.clamp(offset, end + 1);
+            final next = limits[index + 1].clamp(offset, end + 1);
             socket.add(bytes.sublist(offset, next));
             await socket.flush();
             offset = next;
           }
-          await finish.future;
+          if (offset <= end) await finish.future;
         }
         socket.add(bytes.sublist(offset, end + 1));
         await socket.flush();
@@ -198,6 +208,71 @@ void main() {
       }
       await tester.pumpWidget(MaterialApp(home: VideoSurface(engine: engine)));
       await _frames(tester, session.open(_detail, _part, rate: 2, volume: 0));
+      if (repeated) {
+        final generation = engine.currentSnapshot.generation;
+        Future<void> waitForGap(int after) async {
+          await _until(
+            tester,
+            () =>
+                engine.currentSnapshot.generation != generation ||
+                engine.currentSnapshot.isBuffering &&
+                    engine.currentSnapshot.position > Duration(seconds: after),
+          );
+          expect(engine.currentSnapshot.generation, generation);
+          debugPrint(
+            'DASH_GAP positionMs=${engine.currentSnapshot.position.inMilliseconds} '
+            'bad=$badRequests good=$goodRequests',
+          );
+        }
+
+        for (var i = 0; i < 3; i++) {
+          await waitForGap(2 + 10 * i);
+          await tester.pump(const Duration(seconds: 3));
+          bursts[i].complete();
+        }
+        // Supply only 6.5 media seconds. A raised 8s resume threshold would
+        // leave the third pause blocked until another burst arrives.
+        await _until(
+          tester,
+          () =>
+              !engine.currentSnapshot.isBuffering &&
+              engine.currentSnapshot.position > const Duration(seconds: 27),
+        );
+        bursts[3].complete();
+        await waitForGap(33);
+        final stalled = engine.currentSnapshot.position;
+        await tester.pump(const Duration(milliseconds: 850));
+        bursts[4].complete();
+        // On sample one of the fourth pause the reader is already refilling.
+        await tester.pump(const Duration(milliseconds: 1800));
+        final partial = engine.currentSnapshot.buffered - stalled;
+        expect(partial, greaterThan(const Duration(seconds: 2)));
+        expect(engine.currentSnapshot.isBuffering, true);
+        finish.complete();
+        await _until(
+          tester,
+          () =>
+              engine.currentSnapshot.position >
+              stalled + const Duration(seconds: 4),
+        );
+        expect(engine.currentSnapshot.generation, generation);
+        expect(engine.currentSnapshot.rate, 2);
+        expect(engine.inspectDiagnostics().hasDecodedVideo, true);
+        expect(engine.inspectDiagnostics().hasDecodedAudio, true);
+        expect(
+          diagnostics.where((e) => e.kind == PlayerDiagnosticKind.failed),
+          isEmpty,
+        );
+        expect(session.error, isNull);
+        expect(repository.resolutions, 1);
+        expect(goodRequests, 0);
+        debugPrint(
+          'REPEATED_GAPS_RECOVERED partialMs=${partial.inMilliseconds} '
+          'resumedMs=${engine.currentSnapshot.position.inMilliseconds} '
+          'good=$goodRequests resolves=${repository.resolutions}',
+        );
+        return;
+      }
       if (fault != _Fault.temporaryGap) {
         await _until(
           tester,
@@ -275,7 +350,7 @@ void main() {
         diagnostics.any((e) => e.nativeState?.pausedForCache == true),
         true,
       );
-      shortBurst.complete();
+      bursts[0].complete();
       await _until(
         tester,
         () =>
@@ -285,7 +360,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(engine.currentSnapshot.isBuffering, true);
       expect(engine.currentSnapshot.position, firstPosition);
-      burst.complete();
+      bursts[1].complete();
       await _until(
         tester,
         () =>
@@ -333,8 +408,9 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     } finally {
-      if (!shortBurst.isCompleted) shortBurst.complete();
-      if (!burst.isCompleted) burst.complete();
+      for (final gate in bursts) {
+        if (!gate.isCompleted) gate.complete();
+      }
       if (!finish.isCompleted) finish.complete();
       await _frames(tester, session.close());
       if (idle != null) await _frames(tester, idle.dispose());

@@ -10,6 +10,8 @@ void main() {
       'flat',
       'bursts',
       'frequent',
+      'partial refill',
+      'refilling',
       'recovered',
       'idle',
       'expired',
@@ -42,17 +44,32 @@ void main() {
           onUnderrun: (_, _) => switches++,
         );
         addTearDown(monitor.reset);
-        if (scenario == 'frequent' || scenario == 'expired') {
-          for (var i = 0; i < 4; i++) {
+        if ([
+          'frequent',
+          'partial refill',
+          'refilling',
+          'expired',
+        ].contains(scenario)) {
+          for (var i = 0; i < 3; i++) {
             monitor.advanced();
             monitor.bufferingChanged(true);
             await tester.pump(const Duration(seconds: 3));
             monitor.bufferingChanged(false);
-            if (i < 3) expect(switches, 0);
+            expect(switches, 0);
             await tester.pump(
               Duration(seconds: scenario == 'expired' ? 15 : 1),
             );
           }
+          monitor.advanced();
+          monitor.bufferingChanged(true);
+          if (scenario == 'partial refill') ahead = 2750;
+          await tester.pump(const Duration(seconds: 2));
+          expect(switches, 0, reason: 'one sample cannot establish a stall');
+          if (scenario == 'partial refill') {
+            monitor.bufferingChanged(false);
+          }
+          if (scenario == 'refilling') ahead = 1200;
+          await tester.pump(const Duration(seconds: 2));
           expect(switches, scenario == 'frequent' ? 1 : 0);
         } else {
           monitor.advanced();
@@ -322,12 +339,12 @@ void main() {
     expect(calls, 1);
   });
 
-  for (final gap in [2, 46]) {
+  for (final (gap, refilling) in [(2, false), (46, false), (2, true)]) {
     testWidgets(
-      'live requires three recent pauses separated by playback: gap $gap',
+      'live requires three recent pauses and a current stall: gap $gap, refilling=$refilling',
       (tester) async {
         final start = tester.binding.clock.now();
-        var underruns = 0;
+        var underruns = 0, ahead = 0;
         final monitor = CacheUnderrunMonitor(
           live: true,
           now: () => tester.binding.clock.now().difference(start),
@@ -336,11 +353,11 @@ void main() {
             generation: 1,
             desiredPlaying: true,
           ),
-          sample: () async => const NativePlaybackState(
+          sample: () async => NativePlaybackState(
             pausedForCache: true,
             cacheReading: true,
             cacheEof: false,
-            cacheDurationMs: 0,
+            cacheDurationMs: ahead,
           ),
           onUnderrun: (_, _) => underruns++,
         );
@@ -348,11 +365,12 @@ void main() {
           monitor.advanced();
           monitor.bufferingChanged(true);
           await tester.pump(const Duration(seconds: 2));
+          if (refilling && i == 2) ahead = 1800;
           await tester.pump(const Duration(seconds: 2));
           monitor.bufferingChanged(false);
           await tester.pump(Duration(seconds: gap));
         }
-        expect(underruns, gap == 2 ? 1 : 0);
+        expect(underruns, gap == 2 && !refilling ? 1 : 0);
         monitor.reset();
       },
     );

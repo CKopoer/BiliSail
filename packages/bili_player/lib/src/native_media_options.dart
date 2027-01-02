@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import '../playback_cache_limits.dart';
 import 'player_contract.dart';
-import 'player_diagnostics.dart';
 
 /// The pinned backend takes User-Agent and Referer separately from header fields.
 ({String? userAgent, String? referer, Map<String, String> fields})
@@ -82,30 +81,7 @@ final class NativeVodCache {
   double _rate, _applied;
   double _played = 0, _atRate = 0;
   Duration? _position;
-  (int, double, int, int)? _lastPlan;
-  double? _lastWait;
-  bool _repeated = false;
-  int _appliedWait = 5;
-
-  /// Reuse the underrun monitor's samples. Don't change a wait already in
-  /// progress, or raise the threshold if the other track fills the byte cap.
-  void observeWait(NativePlaybackState state) {
-    if (state.pausedForCache != true ||
-        state.cacheEof != false ||
-        state.cacheReading != true ||
-        (state.cacheDurationMs ?? 5000) >= 5000) {
-      return;
-    }
-    if ((state.cacheBytes ?? 0) >= limits.forwardMiB * 1024 * 1024 * .8) {
-      _lastWait = null;
-      _repeated = false;
-      return;
-    }
-    final last = _lastWait;
-    if (last == _played) return;
-    _repeated = last != null && _played - last < 45;
-    _lastWait = _played;
-  }
+  (int, double, int)? _lastPlan;
 
   void interrupt() {
     _position = null;
@@ -145,13 +121,7 @@ final class NativeVodCache {
         : _played >= 12
         ? 30
         : 16;
-    final sinceWait = _played - (_lastWait ?? 0);
-    final extra = !_repeated || sinceWait >= 45
-        ? 0
-        : sinceWait >= 20
-        ? 1
-        : 3;
-    final plan = (seconds, rate, limits.forwardMiB, extra);
+    final plan = (seconds, rate, limits.forwardMiB);
     if (_lastPlan == plan) return null;
     _lastPlan = plan;
     final capacity = bitsPerSecond > 0
@@ -162,22 +132,13 @@ final class NativeVodCache {
       16 * rate,
       math.min(capacity, math.min(120.0, seconds * rate)),
     );
-    // Only repeated, confirmed underruns qualify. Leave headroom for VBR.
-    final wait = math
-        .min(5 + extra, math.min(6 * rate, capacity * .75).floor())
-        .clamp(5, 8);
-    if (target == _applied && wait == _appliedWait) return null;
-    final changes = {
-      if (target != _applied)
-        ...nativeCacheWindowOptions(
-          Duration(microseconds: (target * 1e6).round()),
-          1,
-        ),
-      if (wait != _appliedWait) 'cache-pause-wait': '$wait',
-    };
+    // Adjust prefetch independently of the fixed native resume threshold.
+    if (target == _applied) return null;
     _applied = target;
-    _appliedWait = wait;
-    return changes;
+    return nativeCacheWindowOptions(
+      Duration(microseconds: (target * 1e6).round()),
+      1,
+    );
   }
 }
 

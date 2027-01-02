@@ -734,37 +734,141 @@ void main() {
     expect(engine.currentSnapshot.phase, PlaybackPhase.failed);
   });
 
-  test(
-    'live read error allows a progressing native reader to recover',
-    () async {
-      final backend = _Backend()..pausedForCache = true;
+  for (final refilled in [true, false]) {
+    testWidgets('live cached progress after a read error: refilled=$refilled', (
+      tester,
+    ) async {
+      final backend = _Backend()..buffered = const Duration(seconds: 10);
       final engine = SharedPlayerEngine(createBackend: () => backend);
-      addTearDown(engine.dispose);
       final failures = <PlayerFailure>[];
       engine.failures.listen(failures.add);
       await engine.open(
         ProgressiveSource(track('live'), isLive: true),
         const OpenOptions(play: true),
       );
-      backend.signals.add(
-        const BackendEvent(BackendEventKind.buffering, value: true),
-      );
-      backend.signals.add(const BackendEvent(BackendEventKind.networkError));
-      backend.pausedForCache = false;
-      backend.signals.add(
-        const BackendEvent(BackendEventKind.buffering, value: false),
-      );
+      for (var i = 0; i < 2; i++) {
+        backend.signals.add(const BackendEvent(BackendEventKind.networkError));
+      }
       backend.signals.add(
         const BackendEvent(
           BackendEventKind.sample,
-          position: Duration(seconds: 2),
+          position: Duration(seconds: 3),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 3100));
+      await tester.pump(const Duration(seconds: 3));
       expect(failures, isEmpty);
-      expect(engine.currentSnapshot.phase, PlaybackPhase.playing);
-    },
-  );
+      if (refilled) {
+        backend.signals.add(
+          const BackendEvent(
+            BackendEventKind.sample,
+            buffered: Duration(seconds: 14),
+          ),
+        );
+      }
+      backend.signals.add(buffering);
+      await tester.pump(const Duration(seconds: 2));
+      expect(failures, isEmpty);
+      await tester.pump(const Duration(seconds: 2));
+      expect(failures.map((e) => e.kind), [
+        if (!refilled) PlayerFailureKind.networkRead,
+      ]);
+      await tester.runAsync(engine.dispose);
+    });
+  }
+  for (final scenario in ['active', 'eof', 'pause', 'replaced']) {
+    test(
+      'live reader that emits final packets after a TCP error: $scenario',
+      () async {
+        final backend = _CacheBackend()..buffered = const Duration(seconds: 11);
+        final engine = SharedPlayerEngine(createBackend: () => backend);
+        addTearDown(engine.dispose);
+        final failures = <PlayerFailure>[];
+        engine.failures.listen(failures.add);
+        await engine.open(
+          ProgressiveSource(track('live'), isLive: true),
+          const OpenOptions(play: true),
+        );
+        final gate = backend.pendingSample = Completer<NativePlaybackState?>();
+        final sampling = Completer<void>();
+        backend.onSample = (_) => sampling.complete();
+        backend.signals.add(const BackendEvent(BackendEventKind.networkError));
+        backend.signals.add(
+          const BackendEvent(
+            BackendEventKind.sample,
+            position: Duration(seconds: 3),
+            buffered: Duration(seconds: 12),
+          ),
+        );
+        await sampling.future.timeout(const Duration(seconds: 6));
+        expect(backend.samples, 1);
+        if (scenario == 'pause') await engine.pause();
+        if (scenario == 'replaced') {
+          await engine.open(pair, const OpenOptions(play: true));
+        }
+        gate.complete(
+          NativePlaybackState(
+            cacheEof: scenario != 'active',
+            cacheReading: scenario == 'active',
+          ),
+        );
+        await tick();
+        expect(failures.map((e) => e.kind), [
+          if (scenario == 'eof') PlayerFailureKind.networkRead,
+        ]);
+      },
+    );
+  }
+  for (final paused in [true, false, null]) {
+    testWidgets(
+      'live read error allows a progressing native reader to recover (paused=$paused)',
+      (tester) async {
+        final backend = _Backend()
+          ..pausedForCache = paused
+          ..buffered = const Duration(seconds: 20);
+        final engine = SharedPlayerEngine(createBackend: () => backend);
+        final failures = <PlayerFailure>[];
+        engine.failures.listen(failures.add);
+        await engine.open(
+          ProgressiveSource(track('live'), isLive: true),
+          const OpenOptions(play: true),
+        );
+        backend.signals.add(
+          const BackendEvent(
+            BackendEventKind.sample,
+            position: Duration(seconds: 10),
+            buffered: Duration(seconds: 20),
+          ),
+        );
+        backend.signals.add(
+          const BackendEvent(BackendEventKind.buffering, value: true),
+        );
+        backend.signals.add(
+          BackendEvent(
+            BackendEventKind.networkError,
+            failureKind: paused == true
+                ? PlayerFailureKind.networkRead
+                : PlayerFailureKind.networkRejected,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        backend.pausedForCache = false;
+        backend.signals.add(
+          const BackendEvent(BackendEventKind.buffering, value: false),
+        );
+        backend.signals.add(
+          const BackendEvent(
+            BackendEventKind.sample,
+            position: Duration(seconds: 13),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        final phase = engine.currentSnapshot.phase;
+        await tester.runAsync(engine.dispose);
+        expect(failures, isEmpty);
+        expect(phase, PlaybackPhase.playing);
+      },
+    );
+  }
 
   for (final live in [false, true]) {
     test(

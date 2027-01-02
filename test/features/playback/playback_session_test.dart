@@ -3335,6 +3335,41 @@ void main() {
       );
     }
 
+    for (final stable in [false, true]) {
+      testWidgets(
+        'slowing down cannot retroactively confirm a retry (stable=$stable)',
+        (tester) async {
+          setupSession();
+          await session.open(_detail('one'), _part('one'), rate: 2);
+          advance(20);
+          fail(PlayerFailureKind.networkRead);
+          await tester.pump(Duration.zero);
+          expect(engine.sources, hasLength(2));
+          for (final pos in [20, 22, 24]) {
+            engine.emit(
+              engine.currentSnapshot.copyWith(
+                position: Duration(seconds: pos),
+                buffered: Duration(seconds: pos + 1),
+              ),
+            );
+          }
+          expect(engine.currentSnapshot.rate, 2);
+          await session.setRate(1);
+          expect(engine.confirmedRoutes, isEmpty);
+          if (stable) {
+            advance(25);
+            expect(engine.confirmedRoutes, isEmpty);
+            advance(26);
+            expect(engine.confirmedRoutes, [true]);
+          }
+          fail(PlayerFailureKind.networkRead);
+          await tester.pump(Duration.zero);
+          expect(engine.sources, hasLength(stable ? 3 : 2));
+          expect(repository.qualities, hasLength(1));
+        },
+      );
+    }
+
     testWidgets('buffering interrupts the four seconds of confirmed progress', (
       tester,
     ) async {
@@ -3933,6 +3968,120 @@ void main() {
     expect(session.highEnergy.value, isNull);
     expect(session.error, isNull);
   });
+
+  for (final scenario in [
+    'timeout',
+    'network',
+    'unchanged',
+    'expired backup',
+    'pin during refresh',
+    'different room',
+    'offline',
+    'permission',
+    'unconfirmed',
+    'pause',
+    'switch',
+  ]) {
+    testWidgets('live refresh fallback after rejection: $scenario', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final urls = [
+        Uri.parse('https://primary.test/stream.m3u8'),
+        Uri.parse(
+          'https://backup.test/stream.m3u8${scenario == 'expired backup' ? '?deadline=1' : ''}',
+        ),
+      ];
+      PlaybackMedia live(List<Uri> lines, {String room = '42'}) =>
+          PlaybackMedia(
+            liveRoomId: room,
+            video: PlaybackTrack(urls: lines, codec: 'avc', bandwidth: 0),
+            audio: null,
+            quality: 400,
+            qualities: const [400],
+            duration: Duration.zero,
+            headers: const {},
+            kind: PlaybackMediaKind.liveHls,
+          );
+      final content = _FakeContentRepository()..resolvedMedia = live(urls);
+      var checks = 0;
+      final session = PlaybackSession(
+        engine: engine,
+        repository: _FakeRepository(),
+        contentRepository: content,
+        progress: _FakeProgress(),
+        accountScope: () => 'guest',
+        isRoomLive: scenario == 'unconfirmed'
+            ? null
+            : (_, _) async {
+                checks++;
+                return true;
+              },
+      );
+      addTearDown(session.close);
+      await session.open(null, null, target: const LivePlaybackTarget('42'));
+      final response = content.pending = Completer<PlaybackMedia>();
+      void reject() => engine._failures.add(
+        PlayerFailure(
+          PlayerFailureKind.networkRejected,
+          '403',
+          engine.currentSnapshot.generation,
+        ),
+      );
+      reject();
+      await tester.pump(Duration.zero);
+      reject();
+      await tester.pump(Duration.zero);
+      expect(content.targets, hasLength(2));
+      expect(checks, scenario == 'unconfirmed' ? 0 : 1);
+      final cancellation = content.cancellations.last;
+      if (scenario == 'pin during refresh') await session.changeLiveLine(0);
+      if (scenario == 'pause') await session.pause();
+      if (scenario == 'switch') {
+        content.resolvedMedia = live(urls, room: '43');
+        await session.open(null, null, target: const LivePlaybackTarget('43'));
+      }
+      switch (scenario) {
+        case 'timeout':
+          await tester.pump(const Duration(seconds: 9));
+          response.complete(live([Uri.parse('https://late.test/new.m3u8')]));
+        case 'unchanged':
+          response.complete(live([urls.first]));
+        case 'different room':
+          response.complete(live(urls, room: '43'));
+        case 'offline':
+          response.completeError(
+            const AppFailure(AppFailureKind.playback, 'off air'),
+          );
+        case 'permission':
+          response.completeError(
+            const AppFailure(AppFailureKind.permission, 'denied'),
+          );
+        default:
+          response.completeError(
+            const AppFailure(AppFailureKind.network, 'unavailable'),
+          );
+      }
+      await tester.pump(const Duration(seconds: 1));
+      expect(cancellation.isCancelled, isTrue);
+      expect(session.isRecovering, isFalse);
+      final fallback = ['timeout', 'network', 'unchanged'].contains(scenario);
+      expect(engine.openedUris, [
+        urls.first,
+        if (fallback) urls.last,
+        if (scenario == 'switch') urls.first,
+      ]);
+      if (fallback) {
+        expect(session.error, isNull);
+        expect(session.liveLine, 1);
+        reject();
+        await tester.pump(const Duration(seconds: 1));
+        expect(engine.openedUris, urls);
+        expect(content.targets, hasLength(2));
+        expect(checks, 1);
+      }
+    });
+  }
 
   testWidgets(
     'live third retry renews exhausted URLs and charges one attempt',
